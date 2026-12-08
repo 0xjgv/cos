@@ -1036,12 +1036,14 @@ class Queue(unittest.TestCase):
 
     def test_an_answer_for_a_chief_with_no_address_is_never_closed_or_sent_until_it_has_one(self):
         # The task-less ask #13's asker is the chief, whose conversation has no Reason address; chief.json's previous,
-        # the one before its /clear, runs elsewhere at an address of its own.
-        self.chief(conv="conv-now")
+        # the one before its /clear, runs elsewhere at an address of its own. Both are conversation ids as Claude Code
+        # writes them, so a fallback to previous that took only such ids would send.
+        now, before = "c41ef000-2222-4333-8444-555555555555", "07be4000-2222-4333-8444-555555555555"
+        self.chief(conv=now)
         rec = json.loads((self.ledger / "chief.json").read_text())
-        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, conv="conv-now", previous="conv-before-clear")))
-        (self.tmp / "who-conv-now").unlink()
-        (self.tmp / "who-conv-before-clear").write_text(json.dumps({"person": "me", "sessions": [
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, conv=now, previous=before)))
+        (self.tmp / f"who-{now}").unlink()
+        (self.tmp / f"who-{before}").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "me/chief-old@m", "since": 1}]}))
         self.assertIn("cos decide: the chief was not reached (left as inbox item #",
                       self.decide("cos-x:ask:#13", "approve", code=1))
@@ -1053,7 +1055,7 @@ class Queue(unittest.TestCase):
         got = self.cos("queue", "--next", input="q")
         self.assertIn(f"cos queue: #{told['n']} for the chief is still undelivered", got.stderr)
         self.assertEqual((self.item(told["n"])["status"], self.sends()), ("open", []))
-        (self.tmp / "who-conv-now").write_text(json.dumps({"person": "me", "sessions": [
+        (self.tmp / f"who-{now}").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "me/chief-now@m", "since": 1}]}))
         for _ in range(2):
             self.cos("queue", "--next", input="q")

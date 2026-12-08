@@ -71,6 +71,7 @@ an answer to the chief's task-less ask while its conversation has no Reason addr
 `chief.json`'s `previous`,
 its conversation before its `/clear`,
 live at an address of its own,
+both conversation ids as Claude Code writes them,
 left open with nothing sent by `cos decide` and by the `cos queue --next` after it,
 then sent once,
 to the address its conversation gets,

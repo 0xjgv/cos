@@ -21,7 +21,8 @@ review_queue.ring_item, until a ring reaches it (ledger rung) or the item closes
 it, and an answer cos decide left undelivered (a decision: item) is never rung here. A ledger whose deliver.lock
 another run holds is not waited for, and one whose chief has no live address, or whose Reason who fails, is asked of
 Reason once per conversation of its chief: its items left wait for the next pass. An item whose send Reason only
-queued or failed, or whose ledger failed, is rung again next pass, and the ledger's next item still rings.
+queued or failed, whose chief moved during its lookup, or whose ledger failed, is rung again next pass, and the
+ledger's next item still rings.
 A pass that cannot read rex-agents reads each ledger's inbox alone and rings its pending items, with no board read, no
 PR task followed and the record left as it was, and exits 1.
 <state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
@@ -51,7 +52,8 @@ SAID = {"delivered": "told its {}", "unreachable": "its {} not reached",
 def tell(rung, ledger, conv, text):
     """Sends text to ledger's chief (rung "chief"; conv is unused) with review_queue.chief_send: delivered; unreachable
     only when each of its conversations was absent or queued, none at all included; else unknown, told again next
-    pass: Reason's who or send failed for one, or the chief stopped running one during its lookup (moved)."""
+    pass: Reason's who or send failed for one, or a chief process that ran one stopped running it during its lookup
+    (moved)."""
     got = review_queue.chief_send(ledger, text)
     return "delivered" if "delivered" in got else "unreachable" if got <= {"absent", "queued"} else "unknown"
 
@@ -143,8 +145,8 @@ def ring(ledger, items, auto):
     decision: item, review_queue.undelivered) is never rung here: cos decide and cos queue deliver it. It never waits
     for the ledger's deliver.lock, which a cos tell or cos flag holds while it files and rings: once that lock is held
     (busy), or none of the chief's conversations has a live address or Reason's who failed (absent), the rest wait for
-    the next pass, which would meet it too; a send Reason only queued or failed, which may be one message's, holds up
-    no other."""
+    the next pass, which would meet it too; a send Reason only queued or failed, which may be one message's, or a
+    chief that moved during the lookup (waiting), holds up no other."""
     label = Path(ledger).name
     pending = [i for i in items if i.get("ring") == "pending" and isinstance(i.get("n"), int)
                and not review_queue.undelivered(i)]

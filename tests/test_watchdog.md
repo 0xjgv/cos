@@ -19,7 +19,8 @@ While the lead's `cos teammate ask` is in flight, its missed wake files and ring
 A task with no lead (the chief's own, task `a`) is never silenced by the ask of lead `a` (of task `login`): `cos watchdog` prints the item it would file for `a`, and `a`'s missed wake is filed and rung.
 A ring Reason fails is tried again each pass while its item is open, until one goes through, and not after the item is answered.
 A chief with two conversations, a Claude Code one of two processes, one whose Reason address cannot be read and one whose send is only queued, is unknown, not unreachable: the item is filed once and its ring left untold, and the next pass's delivered ring marks it told with no second item.
-A ring to a conversation the chief stops running while Reason looks it up (`chief.json` comes to name `chief-2`) is unknown: nothing is sent and its ring is left untold, and the next pass tells `chief-2` and marks it told.
+A ring to a conversation the chief stops running while Reason looks it up (`chief.json` comes to name `chief-2`) is unknown: nothing is sent and its ring is left untold, and the next pass tells `chief-2` and marks it told;
+so is one whose lookup finds no address for the conversation the chief then leaves, which would be unreachable, and so told, were the move not checked.
 A chief whose one conversation's send Reason only queues is unreachable (`its chief not reached`): its ring is told and not sent again.
 A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
 A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) gets no subscribe (not even for a former lead's conversation rex-agents still records under its id), and its ready PR is no orphan;
@@ -43,7 +44,12 @@ two `ring_item` processes on one item at once, each send taking a second, send i
 a `ledger show` that fails, or a `ledger rung` that fails and fails again when run once more, prints its line with the cause (`show refused`, `rung refused`) and `rung again next pass`, and the next pass rings it again and marks it;
 a `ledger rung` that fails once runs again, and the item reads `rung` after one send and two `rung` calls, with no failure line;
 an item answered between its send and its `ledger rung` (refused `item_closed`) counts as rung and is not rung again;
-an answer `cos decide` left undelivered (`ledger ask --key decision:r --ring`, from `human`) is never rung by the watchdog, though its chief is live, while a `cos flag --key decision:ship` filed while the chief is offline is rung by the first pass once it is reachable;
+an answer `cos decide` left undelivered (`ledger ask --key decision:r --ring`, from `human`) is never rung by the watchdog,
+though its chief is live,
+nor is one the pass's inbox read shows as lead `a`'s tell,
+whose ring's read under the lock shows the human's `decision:r` item for lead `a`: it prints `not rung: it is an answer cos decide delivers to its asker`,
+sends nothing and leaves its ring `pending`,
+while a `cos flag --key decision:ship` filed while the chief is offline is rung by the first pass once it is reachable;
 a pass over open items with no ring pending (one rung, one filed with no ring, a pending one answered) calls `ledger` only for its board and inbox reads, and Reason, `gh` and `claude` not at all;
 `cos watchdog` alone prints `cos-x: inbox #3: its ring is pending: would ring its chief` and sends nothing;
 three pending items with no live chief cost one Reason `who` in a pass,
@@ -63,6 +69,9 @@ prints that line with `rung again next pass` for the first and `rung next pass, 
 sends nothing,
 and the pass after Reason answers rings all three;
 a send of one item alone that Reason fails (exits nonzero) or only queues prints `Reason failed, so whether its chief got it is unknown` or `its chief went offline as it was rung (queued)` with `rung again next pass`, the next item still rings in that pass, and the next pass rings the first;
+a chief that moves during the first item's lookup (`chief.json` comes to name `chief-2`, live at its own address) prints `its chief moved as it was rung, before any send` with `rung again next pass` for it and sends it nothing,
+the next item rings `chief-2` in that pass,
+and the next pass rings the first there;
 a chief of two processes, one conversation's send of the first item only queued and the other's `who` failing, prints the queued line for that item, and the next item still rings in that pass;
 a `ledger show` or `ledger rung` that hangs (the bound on a ring's ledger calls cut to half a second) is cut off and prints its failed line with the timeout as its cause, the item pending, and the next pass rings it;
 a `ring_item` that raises prints `ring failed, rung again next pass` with its cause, and the next item still rings;

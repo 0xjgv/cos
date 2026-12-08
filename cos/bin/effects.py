@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -145,14 +146,15 @@ def read_json(check, *command, env=None, timeout=None):
 
 def ledger_dir(d):
     """Whether d, a Path in a state root, is a ledger directory: a named folder holding events.jsonl. Raises OSError
-    when d cannot be read."""
-    return not d.name.startswith(".") and d.is_dir() and (d / "events.jsonl").exists()
+    when d cannot be read, a link that loops or leads nowhere included."""
+    return not d.name.startswith(".") and stat.S_ISDIR(d.stat().st_mode) and (d / "events.jsonl").exists()
 
 
 def ledgers(root=None):
-    """(the state root, or root, each ledger directory under it: ledger_dir)."""
+    """(the state root, or root, each ledger directory under it: ledger_dir, of the entries is_dir reads as folders,
+    so a link that loops or leads nowhere is skipped)."""
     root = root or state_root()
-    dirs = sorted(d for d in Path(root).iterdir() if ledger_dir(d)) if Path(root).is_dir() else []
+    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and ledger_dir(d)) if Path(root).is_dir() else []
     return root, [f"{root}/{d.name}" for d in dirs]
 
 
@@ -514,17 +516,18 @@ def conversation_address(conv, timeout=60):
 
 
 def send(conv, text, current):
-    """delivered when Reason took text for conv's live address; absent when its `who` lists no live address for conv;
-    moved when current(), asked once that address is found, says conv is no longer the one to send to, so no send ran;
-    queued when Reason only queued it (its `queued:` receipt: the session went offline since `who`); unread when its
-    `who` failed, so no send ran; unknown when the send ran and exited nonzero, so text may have arrived."""
+    """moved when current(), asked once Reason's `who` returns, whatever it returned, says conv is no longer the one to
+    send to, so no send ran; else delivered when Reason took text for conv's live address; absent when its `who` lists
+    no live address for conv; queued when Reason only queued it (its `queued:` receipt: the session went offline since
+    `who`); unread when its `who` failed, so no send ran; unknown when the send ran and exited nonzero, so text may have
+    arrived."""
     address = conversation_address(conv)
+    if not current():
+        return "moved"
     if address is READ_FAILED:
         return "unread"
     if not isinstance(address, str) or not address:
         return "absent"
-    if not current():
-        return "moved"
     ok, out, _ = run(REASON, "send", address, text, timeout=60)
     return "unknown" if not ok else "queued" if "queued:" in out else "delivered"
 

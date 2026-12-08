@@ -144,13 +144,14 @@ def ring(ledger, n, text, unheld=None):
     any watchdog's; a caller that could not open it passes the error (unheld), and the item is not rung, since a send
     needs the lock. `cos tell` rings with it too."""
     name, waits = Path(ledger).name, "; it waits in the inbox for its chief's next start"
+    retry = ", so the next cos watchdog --auto pass that reads this ledger{} rings its chief"
     if unheld is not None:
         return f"filed #{n} in {name}; not rung: its deliver.lock: {unheld}" + (
-            ", so cos watchdog --auto rings its chief once it can take the lock" if effects.watched(ledger) else waits)
+            retry.format(" and can take the lock") if effects.watched(ledger) else waits)
     import review_queue  # here, not at the top: only a new item rings, and review_queue imports most of cos/bin
     state, how = review_queue.ring_held(ledger, n, text)
     if state in ("waiting", "absent", "failed"):
-        how += ", so cos watchdog --auto rings its chief again until one is reached" if effects.watched(ledger) else waits
+        how += retry.format("") if effects.watched(ledger) else waits
     return f"filed #{n} in {name}; {how}"
 
 

@@ -437,17 +437,35 @@ class Watchdog(unittest.TestCase):
 
     def test_an_orphan_ring_to_a_conversation_the_chief_leaves_during_its_lookup_is_unknown_and_rung_again(self):
         # Reason finds chief-1 live, and meanwhile chief.json comes to name chief-2, at an address of its own.
-        rec = json.loads((self.dir / "chief.json").read_text())
-        moved = self.tmp / "moved.json"
-        moved.write_text(json.dumps(dict(rec, conv="chief-2")))
-        (self.tmp / "on-who").write_text(f"cp '{moved}' '{self.dir / 'chief.json'}'\n")
-        self.online("chief-2", "me/chief-2@m")
+        self.chief_moves_on_who()
         wake = self.missed()
         self.assertIn("its chief unknown, tried again next pass", self.tick())
         self.assertEqual((self.items(), self.sent()), ([("driver", self.orphan(wake), "open")], []))
         self.assertNotIn("told", self.record().get("cos-x/a", {}))
         self.assertIn("told its chief", self.tick(MIN))
         self.assertEqual((self.to(), self.record()["cos-x/a"]), (["me/chief-2@m"], {"told": self.orphan(wake)}))
+
+    def test_an_orphan_ring_whose_chief_moves_during_a_lookup_that_finds_no_address_is_unknown_and_rung_again(self):
+        # Reason finds no address for chief-1, and meanwhile chief.json comes to name chief-2, at an address of its own.
+        self.chief_moves_on_who()
+        (self.tmp / "who-chief-1").unlink()
+        wake = self.missed()
+        self.assertIn("its chief unknown, tried again next pass", self.tick())
+        self.assertEqual((self.items(), self.sent()), ([("driver", self.orphan(wake), "open")], []))
+        self.assertNotIn("told", self.record().get("cos-x/a", {}))
+        self.assertIn("told its chief", self.tick(MIN))
+        self.assertEqual((self.to(), self.record()["cos-x/a"]), (["me/chief-2@m"], {"told": self.orphan(wake)}))
+
+    def chief_moves_on_who(self, once=False):
+        """chief.json comes to name chief-2, at an address of its own, at each Reason who, or with once at the first
+        only."""
+        rec = json.loads((self.dir / "chief.json").read_text())
+        moved = self.tmp / "moved.json"
+        moved.write_text(json.dumps(dict(rec, conv="chief-2")))
+        move = f"cp '{moved}' '{self.dir / 'chief.json'}'"
+        (self.tmp / "on-who").write_text(f"[ -e '{self.tmp}/moved' ] || {{ {move}; touch '{self.tmp}/moved'; }}\n"
+                                         if once else move + "\n")
+        self.online("chief-2", "me/chief-2@m")
 
     def test_the_pr_pass_needs_only_the_ingress(self):
         # Every machine but the orchestrator: no admin API (COS_RESTATE_ADMIN is a closed port here), only the ingress.
@@ -536,8 +554,8 @@ class Watchdog(unittest.TestCase):
         self.claude_chief(NATIVE, previous=OTHER)
         self.online(OTHER, "me/chief-0@m")
         self.online("chief-y", "me/chief-y@m")
-        self.assertEqual(file_item(), "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
-                                      "again until one is reached\n")
+        self.assertEqual(file_item(), "filed #3 in cos-x; no live chief reached, so the next cos watchdog --auto pass "
+                                      "that reads this ledger rings its chief\n")
         for _ in range(2):
             self.assertEqual(self.tick(MIN), "cos-x: inbox #3: no live chief reached, rung again next pass\n")
         self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending")]))
@@ -626,6 +644,17 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.rings(), [(3, "pending")])
         self.assertEqual((self.tick(), self.sent(), self.rings()), ("", [], [(3, "pending")]))
 
+    def test_an_item_its_ring_reads_under_the_lock_as_an_undelivered_answer_is_never_sent(self):
+        # The pass read #3 as lead a's tell; under the lock it reads as the human's decision: item for lead a, which
+        # cos decide delivers (the ledger's name came to reach another ledger between the two reads, say).
+        subprocess.run(["ledger", "ask", "-", "your answer", "--as", "human", "--to", "a", "--key", "decision:r",
+                        "--ring"], check=True, capture_output=True, env=dict(os.environ, LEDGER_DIR=str(self.dir)))
+        real = watchdog.open_items
+        with mock.patch.object(watchdog, "open_items", lambda ledger: [dict(i, key=None, text="a: DONE: x", **{
+                "from": "a", "to": "driver"}) for i in real(ledger)]):
+            self.assertEqual(self.tick(), "cos-x: inbox #3: not rung: it is an answer cos decide delivers to its asker\n")
+        self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending")]))
+
     def test_a_flag_keyed_decision_is_rung_once_its_chief_is_reachable(self):
         # Only the human files cos decide's decision: items; another's key that starts so is its own.
         (self.tmp / "who-chief-1").unlink()
@@ -713,8 +742,8 @@ class Watchdog(unittest.TestCase):
     def test_a_chief_reason_cannot_read_costs_one_lookup_per_pass_and_its_ledgers_other_items_wait(self):
         (self.tmp / "who-fails").write_text("chief-1\n")
         self.assertEqual(self.tell("DONE: x"), "filed #3 in cos-x; Reason could not be read, so its chief was not "
-                                               "reached, so cos watchdog --auto rings its chief again until one is "
-                                               "reached\n")
+                                               "reached, so the next cos watchdog --auto pass that reads this "
+                                               "ledger rings its chief\n")
         self.tell("QUESTION: y?")
         self.tell("DONE: z")
         (self.tmp / "reason.log").unlink()
@@ -748,6 +777,21 @@ class Watchdog(unittest.TestCase):
 
     def test_a_send_reason_only_queues_for_one_item_holds_up_no_other(self):
         self.one_send_misses("queued", "its chief went offline as it was rung (queued)")
+
+    def test_a_chief_that_moves_during_one_items_lookup_holds_up_no_other(self):
+        # During #3's lookup chief.json comes to name chief-2, already live at its own address: #3 is not sent, and #4
+        # rings chief-2 in the same pass.
+        (self.tmp / "who-chief-1").unlink()
+        self.tell("DONE: x")
+        self.tell("QUESTION: y?")
+        self.online("chief-1", CHIEF_AT)
+        self.chief_moves_on_who(once=True)
+        self.assertEqual(self.tick(), "cos-x: inbox #3: its chief moved as it was rung, before any send, rung again "
+                                      "next pass\ncos-x: inbox #4: rang its chief\n")
+        self.assertEqual((self.sent(), self.rings()), ([("me/chief-2@m", "a: QUESTION: y? (inbox #4)")],
+                                                       [(3, "pending"), (4, "rung")]))
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
+        self.assertEqual(self.to(), ["me/chief-2@m"] * 2)
 
     def proc(self, pid):
         """pid as a chief.json process: its pid and the start ps gives it."""

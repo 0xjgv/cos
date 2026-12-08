@@ -127,8 +127,8 @@ class FlagTests(unittest.TestCase):
     def test_with_no_live_chief_the_items_ring_stays_pending_and_the_output_says_what_rings_it(self):
         got = self.flag("cos-x", "x breaks")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #1 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
-                                     "again until one is reached\n")
+        self.assertEqual(got.stdout, "filed #1 in cos-x; no live chief reached, so the next cos watchdog --auto pass "
+                                     "that reads this ledger rings its chief\n")
         self.assertEqual([(i["status"], i["ring"]) for i in self.items(self.cos_x)], [("open", "pending")])
         self.assertEqual(self.sends(), [])
         # Flagged again, the open item rings no one, and its ring stays pending for the watchdog.
@@ -165,8 +165,8 @@ class FlagTests(unittest.TestCase):
             with self.subTest(target):
                 got = self.flag(target, f"issue {n}")
                 self.assertEqual((got.returncode, got.stderr, got.stdout), (0, "", f"filed #{n} in cos-x; no live chief "
-                                 "reached, so cos watchdog --auto rings its chief again "
-                                 "until one is reached\n"))
+                                 "reached, so the next cos watchdog --auto pass that reads "
+                                 "this ledger rings its chief\n"))
         self.assertEqual(len(self.items(self.cos_x)), len(targets))
         self.assertEqual(self.items(self.me), [])
 
@@ -244,7 +244,8 @@ class FlagTests(unittest.TestCase):
         got = self.flag("x", "x breaks")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertRegex(got.stdout, r"\Afiled #1 in cos-x; not rung: its deliver\.lock: \[Errno 21\] Is a directory: "
-                                     r".*, so cos watchdog --auto rings its chief once it can take the lock\n\Z")
+                                     r".*, so the next cos watchdog --auto pass that reads this ledger and can take "
+                                     r"the lock rings its chief\n\Z")
         self.assertEqual(([(i["status"], i["ring"]) for i in self.items(self.cos_x)], self.sends()),
                          ([("open", "pending")], []))
         key = self.items(self.cos_x)[0]["key"]

@@ -112,8 +112,8 @@ class TellTests(unittest.TestCase):
     def test_with_no_live_chief_the_items_ring_stays_pending_and_the_output_says_what_rings_it(self):
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
-                                     "again until one is reached\n")
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so the next cos watchdog --auto pass "
+                                     "that reads this ledger rings its chief\n")
         self.assertEqual([(i["text"], i["status"], i["ring"]) for i in self.items()],
                          [("lead-a: QUESTION: merge or hold?", "open", "pending")])
         self.assertEqual(self.sends(), [])
@@ -128,8 +128,8 @@ class TellTests(unittest.TestCase):
         (self.tmp / "queued").write_text("me/cos-x-2@m\n")
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; its chief went offline as it was rung (queued), so cos watchdog "
-                                     "--auto rings its chief again until one is reached\n")
+        self.assertEqual(got.stdout, "filed #3 in cos-x; its chief went offline as it was rung (queued), so the next "
+                                     "cos watchdog --auto pass that reads this ledger rings its chief\n")
         self.assertEqual(len(self.sends()), 1)
         self.assertEqual([i["ring"] for i in self.items()], ["pending"])
 
@@ -144,34 +144,57 @@ class TellTests(unittest.TestCase):
                 got = self.tell("DONE: x")
                 (self.tmp / fails).unlink()
                 self.assertEqual((got.returncode, got.stderr), (0, ""))
-                self.assertEqual(got.stdout, f"filed #{3 + n} in cos-x; {line}, so cos watchdog --auto rings its chief "
-                                             "again until one is reached\n")
+                self.assertEqual(got.stdout, f"filed #{3 + n} in cos-x; {line}, so the next cos watchdog --auto pass "
+                                             "that reads this ledger rings its chief\n")
                 self.assertEqual([s.split()[1] for s in self.sends()[len(before):]], sent)
         self.assertEqual([i["ring"] for i in self.items()], ["pending", "pending"])
 
     def test_a_registry_its_chief_process_does_not_own_or_a_chief_on_another_harness_is_never_rung(self):
-        # Either way the registry at the chief's pid names conv-chief, live at its address: first an earlier process's
-        # under a reused pid, then this process's, for a Codex chief whose own conversation has no address.
-        no_chief = "no live chief reached, so cos watchdog --auto rings its chief again until one is reached\n"
+        # Each time the registry at the chief's pid names conv-chief, live at its address: first an earlier process's
+        # under a reused pid, then one whose startedAt is past what a time holds, then this process's, for a Codex
+        # chief whose own conversation has no address.
+        no_chief = "no live chief reached, so the next cos watchdog --auto pass that reads this ledger rings its chief\n"
         self.chief(stale=True)
         self.assertEqual(self.tell("DONE: x").stdout, f"filed #3 in cos-x; {no_chief}")
         self.chief()
+        registry = self.tmp / "claude/sessions" / f"{os.getpid()}.json"
+        registry.write_text(json.dumps(dict(json.loads(registry.read_text()), startedAt=10 ** 330)))
+        got = self.tell("DONE: y")
+        self.assertEqual((got.returncode, got.stderr, got.stdout), (0, "", f"filed #4 in cos-x; {no_chief}"))
+        self.chief()
         rec = json.loads((self.ledger / "chief.json").read_text())
         (self.ledger / "chief.json").write_text(json.dumps(dict(rec, harness="codex", conv="conv-codex")))
-        self.assertEqual(self.tell("DONE: y").stdout, f"filed #4 in cos-x; {no_chief}")
-        self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending", "pending"], []))
+        self.assertEqual(self.tell("DONE: z").stdout, f"filed #5 in cos-x; {no_chief}")
+        self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending"] * 3, []))
 
-    def test_a_conversation_the_chief_leaves_while_reason_looks_it_up_gets_no_send_and_its_ring_stays_pending(self):
-        # Reason finds conv-chief live, and meanwhile the chief's registry comes to name conv-new (a /clear).
-        self.chief()
-        registry = self.tmp / "claude/sessions" / f"{os.getpid()}.json"
-        cleared = self.tmp / "cleared.json"
-        cleared.write_text(json.dumps(dict(json.loads(registry.read_text()), sessionId="conv-new")))
-        (self.tmp / "on-who").write_text(f"cp {shlex.quote(str(cleared))} {shlex.quote(str(registry))}\n")
-        got = self.tell("DONE: x")
-        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; no live chief reached, so cos watchdog "
-                                                           "--auto rings its chief again until one is reached\n"))
-        self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending"], []))
+    def test_a_chief_that_moves_while_reason_looks_it_up_gets_no_send_and_its_ring_stays_pending(self):
+        # Reason finds conv-chief live at its address, and meanwhile the chief moves: its registry comes to name
+        # conv-new (a /clear), or chief.json comes to name another process, the test runner, whose own registry names
+        # conv-chief too, so the address found may be the gone process's.
+        runner, sessions = os.getppid(), self.tmp / "claude/sessions"
+        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(runner)], capture_output=True, text=True,
+                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+        for n, move in enumerate((
+                lambda reg, rec: ({**reg, "sessionId": "conv-new"}, rec),
+                lambda reg, rec: ({**reg, "pid": runner}, dict(rec, procs=[dict(rec["procs"][0], pid=runner,
+                                                                                 start=start)])))):
+            with self.subTest(n):
+                self.chief()
+                reg, rec = move(json.loads((sessions / f"{os.getpid()}.json").read_text()),
+                                json.loads((self.ledger / "chief.json").read_text()))
+                script = ""
+                for value, to in ((reg, sessions / f"{reg['pid']}.json"), (rec, self.ledger / "chief.json")):
+                    (self.tmp / to.name).write_text(json.dumps(value))
+                    script += f"cp {shlex.quote(str(self.tmp / to.name))} {shlex.quote(str(to))}\n"
+                (self.tmp / "on-who").write_text(script)
+                got = self.tell("DONE: x")
+                (self.tmp / "on-who").unlink()
+                self.assertEqual((got.returncode, got.stdout), (0, f"filed #{3 + n} in cos-x; its chief moved as it "
+                                                                   "was rung, before any send, so the next cos watchdog "
+                                                                   "--auto pass that reads this ledger rings its "
+                                                                   "chief\n"))
+                self.assertEqual(self.sends(), [])
+        self.assertEqual([i["ring"] for i in self.items()], ["pending", "pending"])
 
     def test_a_deliver_lock_that_cannot_be_opened_files_the_item_and_rings_no_one(self):
         self.chief()
@@ -179,7 +202,8 @@ class TellTests(unittest.TestCase):
         got = self.tell("DONE: x")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertRegex(got.stdout, r"\Afiled #3 in cos-x; not rung: its deliver\.lock: \[Errno 21\] Is a directory: "
-                                     r".*, so cos watchdog --auto rings its chief once it can take the lock\n\Z")
+                                     r".*, so the next cos watchdog --auto pass that reads this ledger and can take "
+                                     r"the lock rings its chief\n\Z")
         self.assertEqual(([(i["status"], i["ring"]) for i in self.items()], self.sends()), ([("open", "pending")], []))
 
     def test_a_ledger_dir_whose_parent_does_not_exist_is_refused_by_the_ledger_and_makes_no_folder(self):
@@ -210,8 +234,8 @@ class TellTests(unittest.TestCase):
         got = self.tell("DONE: x", env=dict(self.env, LEDGER_DIR=str(new)))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout, f"filed #1 in cos-new; not rung: its deliver.lock: [Errno 2] No such file or "
-                                     f"directory: {str(new / 'deliver.lock')!r}, so cos watchdog --auto rings its chief "
-                                     f"once it can take the lock\n")
+                                     f"directory: {str(new / 'deliver.lock')!r}, so the next cos watchdog --auto pass "
+                                     f"that reads this ledger and can take the lock rings its chief\n")
         items = json.loads(subprocess.run(["ledger", "inbox", "--all", "--json"], check=True, capture_output=True,
                                           text=True, env=dict(self.env, LEDGER_DIR=str(new))).stdout)
         self.assertEqual([(i["status"], i["ring"]) for i in items], [("open", "pending")])
@@ -232,16 +256,17 @@ class TellTests(unittest.TestCase):
         # cos-x by a path through a link to the state root: the ledger the watchdog reads.
         (self.tmp / "link").symlink_to(self.tmp / "state")
         got = self.tell("DONE: z", env=dict(self.env, LEDGER_DIR=str(self.tmp / "link" / "cos-x")))
-        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; no live chief reached, so cos watchdog "
-                                                           "--auto rings its chief again until one is reached\n"))
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; no live chief reached, so the next cos "
+                                                           "watchdog --auto pass that reads this ledger rings its "
+                                                           "chief\n"))
 
     def test_a_ledger_show_that_fails_before_the_send_prints_the_line_the_lead_terms_name(self):
         self.chief()
         (self.tmp / "show-fails").touch()
         got = self.tell("DONE: x")
         self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; ledger show #3 failed: show refused, so "
-                                                           "cos watchdog --auto rings its chief again until one is "
-                                                           "reached\n"))
+                                                           "the next cos watchdog --auto pass that reads this "
+                                                           "ledger rings its chief\n"))
         self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending"], []))
         # The lead terms tell the lead to tell its user on this line, by the phrase it prints.
         phrase = "ledger show #<n> failed"

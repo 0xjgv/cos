@@ -729,11 +729,11 @@ HELP = (
             "conversation, repo, branch, commit) and each evidence path, keyed by `--key`, else flag:<hash of the "
             "ledger and the issue>: the same issue flagged again, by anyone, finds the open item and rings no one",
             "a new item rings the ledger's live chief at its current Reason address (review_queue.ring_held), never "
-            "a session name; with none reached, `cos watchdog --auto` rings that chief with it until one is reached, "
-            "once",
+            "a session name; with none reached, it prints `so the next cos watchdog --auto pass that reads this "
+            "ledger rings its chief`, and each such pass rings that chief with it until one is reached, once",
             "with the ledger's `deliver.lock` it cannot open, a ledger folder not made yet included, it files the "
-            "item, rings no one and prints `not rung: its deliver.lock: <cause>`; `cos watchdog --auto` rings it once "
-            "it can take the lock",
+            "item, rings no one and prints `not rung: its deliver.lock: <cause>`; a `cos watchdog --auto` pass that "
+            "reads this ledger rings it once it can take the lock",
             "`cos watchdog --auto` reads the ledgers under the state root alone: for a ledger elsewhere, each line "
             "that would name it says `it waits in the inbox for its chief's next start` instead",
             "exits 1 when the ledger refuses the write")),
@@ -771,11 +771,13 @@ HELP = (
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
             "restarted under a new address still gets it, and Reason names the lead as the sender",
             "prints `no live chief reached` when no chief took it, `went offline as it was rung` for a send Reason "
-            "only queued for an offline chief, that Reason could not be read or failed, or `ledger show #<n> "
-            "failed`; `cos watchdog --auto` then rings the chief with it until one is reached, once",
+            "only queued for an offline chief, `moved as it was rung` for a chief that moved during Reason's "
+            "lookup, that Reason could not be read or failed, or `ledger show #<n> failed`, then `so the next cos "
+            "watchdog --auto pass that reads this ledger rings its chief`: each such pass rings the chief with it "
+            "until one is reached, once",
             "with the ledger's `deliver.lock` it cannot open, a ledger folder not made yet included, it files the "
-            "item, rings no one and prints `not rung: its deliver.lock: <cause>`; `cos watchdog --auto` rings it once "
-            "it can take the lock",
+            "item, rings no one and prints `not rung: its deliver.lock: <cause>`; a `cos watchdog --auto` pass that "
+            "reads this ledger rings it once it can take the lock",
             "`cos watchdog --auto` reads the ledgers under the state root alone: for a LEDGER_DIR elsewhere, each "
             "line that would name it says `it waits in the inbox for its chief's next start` instead",
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
@@ -1948,13 +1950,17 @@ def _pending_rings():
     flag file theirs, with no chief reached since), in each ledger under the state root `cos serve` reads
     (profiles.state_root, whatever LEDGER_DIR names), read as cos, so a message that waits for its chief stays in view;
     a ledger folder two names reach counts once. A line with its cause for a ledger whose inbox cannot be read within
-    INBOX_S, an entry of the state root that cannot be read and a state root that cannot be listed: none stops doctor.
+    INBOX_S, an entry of the state root that cannot be read (a link that loops or leads nowhere included) and a state
+    root that cannot be listed (not a folder included): none stops the list; a state root not made yet holds no ledger.
     Each name is escaped (teammate.shown)."""
     sys.path.insert(0, str(PKG / "bin"))
     import effects
-    shown, root, lines, seen = teammate_loop.shown, profile_config.state_root(), [], set()
+    # Absolute: the ledger refuses a relative LEDGER_DIR, which a relative COS_STATE would give.
+    shown, root, lines, seen = teammate_loop.shown, profile_config.state_root().absolute(), [], set()
     try:
-        entries = sorted(root.iterdir()) if root.is_dir() else []
+        entries = sorted(root.iterdir())
+    except FileNotFoundError:
+        return []
     except OSError as exc:
         return [f"{shown(root)}: {shown(exc)}"]
     for d in entries:

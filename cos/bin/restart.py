@@ -522,12 +522,13 @@ def started(reg):
 def owns(reg, start):
     """Whether the registry entry reg is the process that started at start (identities.lstart): an entry outlives a
     killed process and its pid can be reused, so a process that started after the entry's startedAt, or an entry with
-    none, is another one."""
+    none or one past what a time holds (10**15 ms, year 33658), is another one."""
+    ms = started(reg)
     try:
         began = datetime.strptime(start, "%a %b %d %H:%M:%S %Y")
     except ValueError:
         return False
-    return began.replace(tzinfo=timezone.utc).timestamp() <= started(reg) / 1000
+    return 0 < ms < 10 ** 15 and began.replace(tzinfo=timezone.utc).timestamp() <= ms / 1000
 
 
 def attempt(s, landed):
