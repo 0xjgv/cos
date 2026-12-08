@@ -3,7 +3,8 @@ A pass takes each approved head H in decision order, builds L, `main`'s tip B me
 Right before the push it reads the remote, GitHub's PRs of the branch, the task's board row (its `land_<q>` still as the pass read it), `machine.json` and git's url rewrites again, so a rewrite, a pull request, a hold or an `--off` during the check stops it.
 The opt-in is the human's, and it is not done yet, so nothing lands until the human runs `cos machine --write --land 0xjgv/cos --remote <url> --check <command> --ledger <dir>` from their own terminal on the orchestrator;
 it refuses every other repo and any agent session, and `cos machine --write --land 0xjgv/cos --off` takes the repo out.
-A candidate is the human's approval (`ledger decide ... --pr <compare key>`) of a ready item at a full head of an open task whose `pr` is the change's compare key; a done or dropped task's approval whose head is in `main` with no outcome is recorded `landed`, and nothing else is done for it.
+A candidate is the human's approval (`ledger decide ... --pr <compare key>`) of a ready item at a full head of a task, under a compare key that names that task;
+it is built, checked and pushed only while the task is open and its `pr` is that key, and otherwise, once its head is in `main` with no outcome, it is recorded `landed`, from the key, task and head the decision recorded, and nothing else is done for it.
 Each approval q gets its outcome in the task's `land_<q>`, ending in `#<n>`, the retry it answers, written before the human's pop-up, and `told_<q>` after it.
 `cos land` prints each approval's state and wakes the loop; `cos land --retry <task>`, the human's alone, releases a failed landing for the next pass, and only the failure it read.
 `verify.run_at` runs that check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes, without `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`;

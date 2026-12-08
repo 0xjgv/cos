@@ -38,7 +38,8 @@ Done criteria:
   `test_a_pass_killed_during_its_check_leaves_it_running_and_the_next_kills_it_by_its_group`,
   `test_a_pass_killed_after_its_push_records_landed_at_the_next`,
   `test_a_pass_killed_after_its_push_records_landed_at_the_next_once_the_task_is_closed_too` (the task done before the next pass: `landed H #0` and its pop-up, while a dropped task's approval at a head not in main is neither checked nor recorded),
-  `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_task_is_closed_too` (`COS_LAND_KILL_AT` at `built`, `check`, `pushed` and `recorded`: one L on main, one outcome, one pop-up),
+  `test_a_pass_killed_after_its_push_records_landed_at_the_next_once_the_tasks_pr_changed_and_it_closed` (the task's `pr` set to a PR and the task done before the next pass: `landed H #0` on that q and its pop-up, bound to the key the decision recorded),
+  `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_tasks_pr_changed_and_it_closed` (`COS_LAND_KILL_AT` at `built`, `check`, `pushed` and `recorded`: one L on main, one outcome, one pop-up),
   `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed` (a live process with another start time and a dead pid left alone with their checkouts and named; a record with no leader has its checkout, a worktree of the clone in `work/`, removed),
   and `test_recovery_deletes_only_a_checkout_it_made_and_signals_only_a_group_its_leader_heads` (a record with no leader naming the ledger's own directory, an unregistered directory in `work/` and a symlink there to the ledger are each left and named;
   a live leader with its recorded start whose recorded group is another live process's is signalled not at all, and its checkout stays).
@@ -71,7 +72,7 @@ Done criteria:
 The guarantee table:
 - exactly once: `test_a_second_pass_lands_nothing_more_and_a_revert_of_l_leaves_it_landed` (a second pass and a pass after a revert of L land nothing more), the kill-point cases above, and the lease case; a human resetting main past L is not tested, as the table says it can land H again.
 - approval order: `test_candidates_land_in_decision_order_each_onto_the_last` (q's order, not the tasks', each L on the last), `test_a_held_head_waits_while_a_later_approval_lands_then_lands_once_unheld`, and `test_an_after_waits_until_its_tasks_current_tip_is_in_main`.
-- an answer per approval: the first landing case (outcome before pop-up), `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_task_is_closed_too`, `test_a_retry_that_fails_the_same_way_pops_up_again_and_one_that_passes_lands`, and the `cos land` case for waiting reasons.
+- an answer per approval: the first landing case (outcome before pop-up), `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_tasks_pr_changed_and_it_closed`, `test_a_retry_that_fails_the_same_way_pops_up_again_and_one_that_passes_lands`, and the `cos land` case for waiting reasons.
 - withdrawal: `test_a_hold_during_the_check_stops_the_push_and_once_lifted_it_lands_on_the_recorded_pass` (held at the final read; once lifted it lands on the recorded pass at L, the check not run again);
   a `land_<q>` written during the check stops the push, with no pop-up: `test_a_land_field_written_during_the_check_stops_the_push`;
   the task's row is read after GitHub's answer, so a hold set while the gate waits on `gh` stops the push: `test_the_final_read_of_the_task_comes_after_githubs_so_a_hold_set_meanwhile_stops_the_push`;

@@ -928,11 +928,11 @@ HELP = (
             "seconds, and prints each candidate's state, one line each: its outcome, why it waits, that it lands next,"
             " or that it is unknown until a pass fetches the default branch; it builds, checks, pushes and writes "
             "nothing",
-            "a candidate is the human's approval of a ready item at a full head H whose pr is the canonical compare "
-            "key of an open task in machine.json's land_repos ledger, onto its default branch; each decision q gets "
+            "a candidate is the human's approval of a ready item at a full head H whose pr is a canonical compare "
+            "key naming its task in machine.json's land_repos ledger, onto its default branch; each decision q gets "
             "its own land_<q> in the task, written with `ledger set --if` before the human's pop-up, and told_<q> "
-            "after it; a done or dropped task's approval whose head is in the default branch with no outcome is "
-            "recorded landed, and nothing else is done for it",
+            "after it; one whose task is done or dropped, or whose pr is another change now, is recorded landed once "
+            "its head is in the default branch with no outcome, and nothing else is done for it",
             "`--pass` (what `cos serve` runs, on the orchestrator alone): in its own bare clone under <state "
             "root>/land/0xjgv-cos/, under a flock there, it builds L, B's merge of H dated at q, runs the entry's "
             "check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) minutes (a pass"

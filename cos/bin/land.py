@@ -18,8 +18,9 @@ usage: cos land [--pass | --retry <task>]
 
 A candidate is a decision q in the entry's ledger (LEDGER_DIR set to it for the ledger CLI, which it reads with ledger
 board --all --json and ledger show --json): by the human, not standing, on a ready item, approve, at a full head H,
-its own pr the canonical compare key of a task whose pr names the entry's repo, the entry's default branch as its
-base, the ledger's directory and the task itself. Candidates go in q's order. A pass, under an exclusive flock on
+its own pr a canonical compare key that names the entry's repo, the entry's default branch as its base, the ledger's
+directory and the decision's task, whatever that task's pr is now; it is live while the task is open and its pr is
+that key. Candidates go in q's order. A pass, under an exclusive flock on
 <state root>/land/0xjgv-cos/land.lock (a second pass leaves at once), in its own bare clone there (repo.git):
   1. stops, touching nothing, unless machine.json, read again under the lock, still names this machine the
      orchestrator and holds the entry main() read, and when COS_LAND_CHECK_MIN is set to no positive number whose
@@ -34,8 +35,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
      named by it, when one git ls-remote --symref of HEAD and every branch fails or names another HEAD branch, or
      when its default branch cannot be fetched;
   5. for each candidate whose land_<q> is unset or `retry <n> <H>`:
-     - H in the default branch is `landed <H>`, a done or dropped task's too; nothing else is ever done for a done or
-       dropped task's candidate;
+     - H in the default branch is `landed <H>`, a candidate that is not live too; nothing else is ever done for one
+       that is not live;
      - no branch waits; a tip not H, read again then (the first read came before the decisions), is `superseded <H>`,
        and that read stops the pass when it shows the default branch moved from B;
      - held at H, an after= task not done, dropped or landed, or a task not in review waits;
@@ -323,28 +324,30 @@ def title_at(history, q):
 
 def approvals(e, t):
     """{q: {task, q, head, key, branch, at, title}} of each decision q in task t's history (ledger show's) that
-    approves its change: by the human, not standing, on a ready item, approve, at a full head, its own pr t's canonical
-    compare key; {} while keyed() refuses t."""
-    k = keyed(e, t)
+    approves a change of t's as the ledger recorded it: by the human, not standing, on a ready item, approve, at a full
+    head, its own pr a compare key keyed() takes for t, whatever t's pr is now."""
     return {ev["seq"]: {"task": t["id"], "q": ev["seq"], "head": ev["sha"], "key": k[0], "branch": k[1],
                         "at": ev["at"], "title": title_at(t["history"], ev["seq"])}
             for ev in t.get("history") or []
             if ev.get("kind") == "decision" and ev.get("by") == "human" and not ev.get("standing")
             and ev.get("item_kind") == "ready" and ev.get("verdict") == "approve"
             and isinstance(ev.get("sha"), str) and FULL.fullmatch(ev["sha"])
-            and keys.change_key(ev.get("pr")) == k[0]} if k else {}
+            and (k := keyed(e, {"id": t["id"], "fields": {"pr": ev.get("pr")}}))}
 
 
-def candidates(e, tasks):
-    """[{task, q, head, key, branch, at, title, open}] of each approval that names a task's change, done and dropped
-    tasks' included (open False), in q's order."""
+def candidates(e, data):
+    """[{task, q, head, key, branch, at, title, live}] of each approval (approvals) of a task a compare key ever set
+    as a pr in the ledger names (board --all's pr_urls), done and dropped tasks' included, in q's order; live while the
+    task is open and its pr is the approval's key, which new work (build, check, push) needs."""
+    named = {ref[1][5] for url in data.get("pr_urls") or [] if (ref := keys.change_ref(url)) and ref[0] == "compare"}
     found = []
     # shortcut: one ledger show per land task each pass, closed ones included; bound the closed ones (by when each was
     # last updated, say) once they number in the hundreds.
-    for t in tasks:
-        full = show(e, t["id"]) if keyed(e, t) else None
-        found += [dict(c, open=full.get("state") not in ("done", "dropped")) for c in approvals(e, full).values()] \
-            if full else []
+    for t in data["tasks"]:
+        full = show(e, t["id"]) if t["id"] in named else None
+        k = keyed(e, t)
+        found += [dict(c, live=t.get("state") not in ("done", "dropped") and k is not None and k[0] == c["key"])
+                  for c in approvals(e, full).values()] if full else []
     return sorted(found, key=lambda c: c["q"])
 
 
@@ -471,7 +474,7 @@ def untold(e, tasks):
         f = t.get("fields") or {}
         due = {int(found[1]): value for name, value in f.items()
                if (found := FIELD.fullmatch(name)) and outcome(value) and f.get(f"told_{found[1]}") != value}
-        full = show(e, t["id"]) if due and keyed(e, t) else None
+        full = show(e, t["id"]) if due else None
         made = approvals(e, full) if full else {}
         for q, value in sorted(due.items()):
             c = made.get(q)
@@ -710,10 +713,10 @@ def run_pass(e):
                     if not fetched:
                         print(f"cos land: {t['id']}: {k[1]} cannot be fetched: {failed}")
             after = after_of(e, clone, data, tips, base)
-            for c in candidates(e, data["tasks"]):
+            for c in candidates(e, data):
                 t = tasks[c["task"]]
                 kind, detail = assess(clone, c, t, tips, base, after.get(c["task"]))
-                if not c["open"] and kind != "landed":
+                if not c["live"] and kind != "landed":
                     continue
                 expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
                 if kind == "superseded":
@@ -747,21 +750,21 @@ def status(e):
     clone = clone_of(machine.land_dir(machine.LAND_KEY))
     try:
         data = board(e)
-        found = candidates(e, data["tasks"])
+        found = candidates(e, data)
         base = None
         if (clone / "HEAD").exists():
             tips = remote(clone, e)
             base = tips.get(e["default"])
         if base is None or not has(clone, base):
             for c in found:
-                if c["open"]:
+                if c["live"]:
                     print(f"{c['task']} #{c['q']} {c['head'][:7]}: unknown until the next pass fetches {e['default']}")
             return 0
         after = after_of(e, clone, data, tips, base)
         tasks = {t["id"]: t for t in data["tasks"]}
         for c in found:
             kind, detail = assess(clone, c, tasks[c["task"]], tips, base, after.get(c["task"]))
-            if not c["open"] and kind != "landed":
+            if not c["live"] and kind != "landed":
                 continue
             what = {"done": detail, "landed": f"in {e['default']}: the next pass records it",
                      "superseded": "superseded: the next pass records it", "wait": f"waits: {detail}",
