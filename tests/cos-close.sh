@@ -117,7 +117,7 @@ echo MERGED >"$tmp/pr-state"
 # A compare key is no PR, though its branch spells PR 1's URL, which reads merged.
 compare="https://github.com/o/r/compare/main...x/github.com/o/r/pull/1#cos-x/a"
 task review ".fields.pr = \"$compare\""
-refuses "compare key" "cos-close: a: change: $compare is a compare key; nothing reads one yet"
+refuses "compare key" "cos-close: a: $compare is a compare key; cos close closes a PR's task alone"
 task review
 touch "$wt/notes.txt"
 refuses "untracked file" "cos-close: a: worktree $wt has uncommitted changes"

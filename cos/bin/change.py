@@ -1,9 +1,9 @@
-"""The one live read of a change's state: its facts from their source (prstate.states, GitHub's), then
-prstate.derive, the one derivation the PR object's observe runs too.
+"""The one live read of a change's state: its facts from their source (prstate.states: GitHub's for a PR, git's
+and the land ledger's for a compare key, land.facts), then prstate.derive, the one derivation the PR object's observe
+runs too.
 
-  python3 change.py read <key> [--timeout N]   print the key's state as JSON; exit 1 with one line on stderr when it
-                                               cannot be read (no change key, or a compare key: nothing reads one
-                                               yet), 2 on bad usage
+  python3 change.py read <key> [--timeout N]   print the key's state as JSON; exit 1 when it cannot be read, stderr's
+                                               last line saying why (no change key, or no read of it), 2 on bad usage
   python3 change.py key <url>                  print url's change key (keys.change_key); exit 1 with one line on
                                                stderr when it is none
 
@@ -58,10 +58,8 @@ def main(argv):
             return 1
         print(key)
         return 0
-    ref = change_ref(args.key)
-    if not ref or ref[0] == "compare":
-        print(f"change: {args.key} " + ("is a compare key; nothing reads one yet" if ref else "is no change key"),
-              file=sys.stderr)
+    if not change_ref(args.key):
+        print(f"change: {args.key} is no change key", file=sys.stderr)
         return 1
     s = read([args.key], timeout=args.timeout)[args.key]
     if s is None:

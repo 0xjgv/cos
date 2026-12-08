@@ -1,6 +1,9 @@
+import fcntl
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,9 +13,12 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import change  # noqa: E402
 import keys  # noqa: E402
 import prstate  # noqa: E402
+import test_land  # noqa: E402
+import verify  # noqa: E402
 
 PR = "https://github.com/o/r.js/pull/12"
 COMPARE = "https://github.com/0xjgv/cos/compare/main...feat/direct-land#cos-cos/cos-direct-land"
@@ -287,9 +293,11 @@ class Read(unittest.TestCase):
 
     def test_a_key_with_no_source_and_a_failed_read_are_none(self):
         embedded = COMPARE.replace("feat/direct-land", "x/github.com/a/b/pull/3")
-        with self.gh([]):
+        with self.gh([]), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
             self.assertEqual(change.read([COMPARE, embedded]), {COMPARE: None, embedded: None})
-        self.assertEqual(self.timeouts, [], "a compare key has no source in PR 1, nor a PR URL inside its branch")
+        self.assertEqual(self.timeouts, [], "a compare key asks GitHub nothing, nor a PR URL inside its branch")
+        self.assertEqual(err.getvalue(), "".join(f"cos land: {k}: machine.json enrolls no repo (land_repos)\n"
+                                                 for k in (COMPARE, embedded)), "with no repo enrolled, none")
         with mock.patch.object(prstate, "gh", lambda *a, **k: None):
             self.assertEqual(change.read([PR]), {PR: None})
 
@@ -378,7 +386,8 @@ class Read(unittest.TestCase):
 
     def test_the_cli_fails_an_unread_key_with_one_stderr_line(self):
         # A read state prints as JSON: cos-close.sh and cos-evidence.sh run it against a stub gh.
-        for key, why in ((COMPARE, f"change: {COMPARE} is a compare key; nothing reads one yet"),
+        for key, why in ((COMPARE, f"cos land: {COMPARE}: machine.json enrolls no repo (land_repos)\n"
+                                   f"change: no read of {COMPARE}"),
                          ("7", "change: 7 is no change key")):
             got = subprocess.run(["python3", change.__file__, "read", key], capture_output=True, text=True, timeout=60)
             self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", why + "\n"))
@@ -392,6 +401,184 @@ class Read(unittest.TestCase):
                 got = subprocess.run(["python3", change.__file__, "key", url], capture_output=True, text=True,
                                      timeout=60, env=env)
                 self.assertEqual((got.returncode, got.stdout, got.stderr), out, env and "bad settings")
+
+
+class LandRead(test_land.Land):
+    """A compare key's read: land.facts through prstate.states, then derive, against test_land's bare remote enrolled
+    in a temp machine.json, in this process with the fixture's environment; gh logs each call to gh.log, which no read
+    may add to."""
+
+    CHECK = "true"
+
+    def setUp(self):
+        super().setUp()
+        self.real_git = shutil.which("git")
+        patch = mock.patch.dict(os.environ, self.env, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        verify.env.cache_clear()  # its git environment, read from os.environ once
+        self.addCleanup(verify.env.cache_clear)
+        gh = mock.patch.object(prstate, "gh", lambda *a, **k: self.fail(f"gh ran: {a}"))
+        gh.start()
+        self.addCleanup(gh.stop)
+
+    def gh_calls(self):
+        log = self.tmp / "gh.log"
+        return log.read_text() if log.exists() else ""
+
+    def read(self, *keys_, **kwargs):
+        """change.read of keys_, then what it printed on stderr; it runs no gh."""
+        before = self.gh_calls()
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            got = change.read(list(keys_), **kwargs)
+        self.assertEqual(self.gh_calls(), before, "gh ran")
+        return got, err.getvalue()
+
+    def state(self, key):
+        got, err = self.read(key)
+        self.assertIsNotNone(got[key], err)
+        return got[key]
+
+    def judged(self, sha, verdict):
+        """The task's check's cos verify record at sha: verdict pass or fail, as cos verify writes it."""
+        records = self.tmp / "state/verify"
+        records.mkdir(parents=True, exist_ok=True)
+        (records / f"{sha}.running").touch()  # the marker a run makes before its record
+        passed = verdict == "pass"
+        (records / f"{sha}.json").write_text(json.dumps({"sha": sha, "command": "make test", "exit": 0 if passed else 1,
+                                                         "verdict": verdict, "why": [] if passed else ["exit 1"],
+                                                         "units": None}))
+
+    def test_a_compare_key_reads_merged_only_once_its_branchs_current_tip_is_in_main(self):
+        approved, _ = self.change("feat")
+        key, base = self.key("feat"), self.main()
+        s = self.state(key)
+        self.assertEqual({k: s[k] for k in ("state", "sha", "number", "url", "branch", "base", "base_sha", "base_oid",
+                                            "head_repo", "title", "merged_at", "merged_by", "review", "ready")},
+                         {"state": "OPEN", "sha": approved, "number": None, "url": key, "branch": "feat",
+                          "base": "main", "base_sha": base, "base_oid": base, "head_repo": "0xjgv/cos",
+                          "title": "Task feat", "merged_at": None, "merged_by": "", "review": "REVIEW_REQUIRED",
+                          "ready": False})
+        self.assertEqual(s["diff"], {"additions": 1, "deletions": 0, "files": 1,
+                                     "top": [{"path": "feat.txt", "additions": 1, "deletions": 0}]})
+        self.assertEqual(s["committed_at"], at(int(self.git(self.work, "log", "-1", "--format=%ct", approved))))
+        newer = self.branch("feat", {"feat.txt": "newer\n"}, start="feat")
+        self.git(self.work, "push", "-q", "origin", f"{approved}:refs/heads/main")
+        s = self.state(key)
+        self.assertEqual((s["state"], s["sha"], s["base_sha"]), ("OPEN", newer, approved),
+                         "an approved head in main, its branch's newer tip not, reads open")
+        self.git(self.work, "push", "-q", "origin", f"{newer}:refs/heads/main")
+        s = self.state(key)
+        self.assertEqual((s["state"], s["sha"], s["merged_at"], s["merged_by"], s["next"]),
+                         ("MERGED", newer, "", "", "close"), "merged by another way than cos land")
+
+    def test_a_tip_cos_land_pushed_reads_merged_by_it_and_a_dropped_tasks_tip_closed_until_it_is_in_main(self):
+        head, q = self.change("ship")
+        self.passed()
+        written = next(ev["at"] for ev in json.loads(self.ledger("show", "ship", "--json").stdout)["history"]
+                       if f"land_{q}" in (ev.get("fields") or {}))
+        s = self.state(self.key("ship"))
+        self.assertEqual((s["state"], s["sha"], s["merged_at"], s["merged_by"], s["updated_at"]),
+                         ("MERGED", head, written, "cos land", written))
+        gone, _ = self.change("gone")
+        self.ledger("set", "gone", "state=dropped")
+        self.assertEqual(self.state(self.key("gone"))["state"], "CLOSED")
+        self.git(self.work, "push", "-q", "origin", f"{gone}:refs/heads/main", "--force")
+        s = self.state(self.key("gone"))
+        self.assertEqual((s["state"], s["merged_at"], s["merged_by"]), ("MERGED", "", ""), "a dropped task's tip in main")
+
+    def test_conflict_and_ci_failed_are_the_only_flags_a_land_change_sets(self):
+        # main moves on a.txt, which clash changes too; calm changes a file of its own.
+        clash, _ = self.change("clash", {"a.txt": "theirs\n"}, check="make test")
+        calm, _ = self.change("calm", check="make test")
+        self.branch("main", {"a.txt": "ours\n"})
+        cases = []
+        for verdict in (None, "fail", "pass"):
+            if verdict:
+                self.judged(clash, verdict)
+                self.judged(calm, verdict)
+            got, err = self.read(self.key("clash"), self.key("calm"), now=T)
+            self.assertEqual(err, "")
+            cases += [(verdict, "clash", got[self.key("clash")]), (verdict, "calm", got[self.key("calm")])]
+        for verdict, task, s in cases:
+            with self.subTest(verdict=verdict, task=task):
+                want = (["conflict"] if task == "clash" else []) + (["ci-failed"] if verdict == "fail" else [])
+                self.assertEqual(s["flags"], want)
+                self.assertEqual(s["checks"]["rollup"], {None: "EXPECTED", "fail": "FAILURE", "pass": "SUCCESS"}[verdict])
+                self.assertEqual((s["changes_on_head"], s["threads"], s["comments"], s["ready"]), (False, [], [], False))
+                self.assertEqual(s["next"], "lead fixing" if want else "CI running" if verdict is None else
+                                 "waiting on review")
+        waiting = next(s for verdict, task, s in cases if verdict is None and task == "calm")
+        self.assertEqual(waiting["checks"]["pending"], ["cos verify"])
+        later = prstate.derive(prstate.check_facts(waiting), prstate.prior(waiting, wait(at(T))), T + prstate.NO_CHECKS_S)
+        self.assertEqual((later["ready"], "no_checks_since" in later), (False, False), "no record gets no grace")
+
+    def test_a_read_that_fails_is_none_named_on_stderr_and_spares_the_other_keys(self):
+        self.change("feat")
+        self.change("gone")
+        feat, gone = self.key("feat"), self.key("gone")
+        self.git(self.work, "push", "-q", "origin", ":refs/heads/gone")
+        got, err = self.read(feat, gone)
+        self.assertEqual((got[feat]["state"], got[gone]), ("OPEN", None))
+        self.assertEqual(err, f"cos land: {gone}: no branch gone on the remote\n")
+        for key, why in ((self.key("feat", base="dev"), "not a change of 0xjgv/cos onto main in cos-cos"),
+                         (self.key("feat", ledger="cos-x"), "not a change of 0xjgv/cos onto main in cos-cos"),
+                         (self.key("feat", repo="0xjgv/other"), "not a change of 0xjgv/cos onto main in cos-cos")):
+            with self.subTest(key=key):
+                self.assertEqual(self.read(key), ({key: None}, f"cos land: {key}: {why}\n"))
+        # A new tip the clone lacks, while git fails each fetch.
+        self.branch("feat", {"feat.txt": "newer\n"}, start="feat")
+        test_land.stub(self.tmp / "bin", "git", f'for a; do [ "$a" = fetch ] && {{ echo "fatal: offline" >&2; exit 128; }}; '
+                                                f'done; exec {self.real_git} "$@"')
+        self.assertEqual(self.read(feat), ({feat: None}, f"cos land: {feat}: feat cannot be fetched: fatal: offline\n"))
+        test_land.stub(self.tmp / "bin", "git", f'exec {self.real_git} "$@"')
+        test_land.stub(self.tmp / "bin", "ledger", 'echo "ledger: down" >&2; exit 1')
+        self.assertEqual(self.read(feat), ({feat: None}, f"cos land: feat: ledger show failed: ledger: down\n"
+                                                         f"cos land: {feat}: its task cannot be read\n"))
+        self.enroll()
+        (self.tmp / "state/machine.json").write_text((self.tmp / "state/machine.json").read_text().replace(
+            str(self.remote), str(self.tmp / "nowhere.git")))
+        got, err = self.read(feat, gone)
+        self.assertEqual(got, {feat: None, gone: None})
+        self.assertRegex(err, rf"\Acos land: {re.escape(feat)}: the remote cannot be read: .+\n"
+                              rf"cos land: {re.escape(gone)}: the remote cannot be read: .+\n\Z")
+        self.enroll(land_repos=None)
+        self.assertEqual(self.read(feat), ({feat: None}, f"cos land: {feat}: machine.json enrolls no repo (land_repos)\n"))
+
+    def test_a_read_installs_the_clone_only_while_no_pass_holds_the_land_lock_and_leaves_no_ref_of_its_own(self):
+        self.change("feat")
+        key, home = self.key("feat"), self.home()
+        home.mkdir(parents=True)
+        with open(home / "land.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertEqual(self.read(key), ({key: None},
+                                              f"cos land: {key}: no clone here yet, and a pass holds the land lock\n"))
+            self.assertFalse((home / "repo.git").exists())
+        self.assertEqual(self.state(key)["state"], "OPEN")
+        self.assertEqual(self.git(home / "repo.git", "for-each-ref", "refs/land-read/"), "")
+
+    def test_the_live_and_the_durable_read_derive_one_state_from_the_same_facts_prior_and_clock(self):
+        self.change("calm")
+        self.change("clash", {"a.txt": "theirs\n"})
+        merged, _ = self.change("merged")
+        self.git(self.work, "push", "-q", "origin", f"{merged}:refs/heads/main", "--force")
+        self.branch("main", {"a.txt": "ours\n"})
+        for task in ("calm", "clash", "merged"):
+            key = self.key(task)
+            first = self.state(key)
+            prior = prstate.prior(prstate.derive(prstate.check_facts(first), {}, T), None)
+            with self.subTest(task):
+                live, err = self.read(key, priors={key: prior}, now=T + 1000)
+                facts = prstate.states([key])[key]
+                # As the poller sends them to PR.observe, which derives with the object's prior at its clock.
+                self.assertEqual(live[key], prstate.derive(prstate.check_facts(facts), prior, T + 1000))
+                self.assertEqual((live[key]["flags"], err), (["conflict"] if task == "clash" else [], ""))
+        # The command prints the same state for a clean head, whose state no clock changes.
+        before = self.gh_calls()
+        got = subprocess.run(["python3", change.__file__, "read", self.key("calm")], capture_output=True, text=True,
+                             timeout=120, env=self.env)
+        self.assertEqual((got.returncode, got.stderr, self.gh_calls()), (0, "", before))
+        self.assertEqual(json.loads(got.stdout), self.state(self.key("calm")))
 
 
 if __name__ == "__main__":

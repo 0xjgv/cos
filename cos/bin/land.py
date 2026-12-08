@@ -41,7 +41,9 @@ Each outcome is written with ledger set land_<q>=<outcome> --if land_<q>=<what i
 
 It prints each outcome, each wait and each reason a pass stops, any text from outside on one line, quoted and escaped
 when it holds a character not printable. It exits 0; 1 when a pass stops, a read fails or a retry finds no failed
-landing; 2 for bad usage, a pass off the orchestrator or with no entry, and a retry from an agent. Runs under the
+landing; 2 for bad usage, a pass off the orchestrator or with no entry, and a retry from an agent.
+
+facts is the source of a compare key's facts, which prstate.states hands it, as github_facts is a PR's. Runs under the
 system python3 (3.9); stdlib only."""
 import fcntl
 import json
@@ -62,6 +64,7 @@ import effects
 import human
 import keys
 import machine
+import prstate
 import review_queue
 import verify
 
@@ -203,7 +206,7 @@ def show(e, task):
     """The task with its history, else None (its error printed)."""
     ok, data, err = ledger(e, "show", task)
     if not ok or not isinstance(data, dict) or data.get("id") != task:
-        print(f"cos land: {task}: ledger show failed: {err}")
+        print(f"cos land: {task}: ledger show failed: {err}", file=sys.stderr)
         return None
     return data
 
@@ -643,6 +646,127 @@ def retry(e, task):
     wake()
     print(shown(f"cos land: {task}: land_{q} was {value}; now retry {n} {head}, for the next pass"))
     return 0
+
+
+def facts(urls):
+    """{url: its change's prstate.FACTS, else None} for compare keys, read with no gh call: one git ls-remote, the
+    branch's tip and the default branch fetched into this machine's clone under refs of this read's own, deleted after,
+    so no pass's fetch meets them, the task's ledger show, and the record of the task's check at the tip (verify.judge).
+    A url is read while machine.json enrolls the repo and keyed() takes it as its task's change of this repo onto the
+    entry's default branch in the entry's ledger. state is MERGED once the tip, the branch's current head, is in the
+    default branch, CLOSED for a dropped task's tip that is not, else OPEN; mergeable is merge-tree's of the tip onto
+    the default branch (UNKNOWN when git fails); checks are SUCCESS for a pass, EXPECTED for no record or a run at the
+    tip, so the no-checks grace never makes it green, and FAILURE for any other record; review is REVIEW_REQUIRED, so
+    derive never reads it ready; merged_at and merged_by are when cos land wrote that it pushed the tip (land_<q>
+    `landed <tip> <B> <L>`) and `cos land`, else "" for a tip in the default branch another way. None, which stderr
+    names, for a repo not enrolled, a url keyed() refuses, an unreadable remote or ledger, a missing branch and a failed
+    fetch or git read; for every url while this machine has no clone and a pass holds the land lock, which a read takes
+    to install one."""
+    found, asked, e = dict.fromkeys(urls), {}, entry()
+
+    def unread(url, why):
+        print(shown(f"cos land: {url}: {why}"), file=sys.stderr)
+    for url in found:
+        ref = keys.change_ref(url)
+        if e and ref and ref[0] == "compare" and keyed(e, {"id": ref[1][5], "fields": {"pr": url}}):
+            asked[url] = ref[1]
+        else:
+            unread(url, "machine.json enrolls no repo (land_repos)" if e is None else
+                   f"not a change of {machine.LAND_KEY} onto {e['default']} in {Path(e['ledger']).name}")
+    if not asked:
+        return found
+    home = machine.land_dir(machine.LAND_KEY)
+    clone, mine = clone_of(home), f"refs/land-read/{os.getpid()}-{threading.get_ident()}"
+    try:
+        if not (clone / "HEAD").exists():
+            home.mkdir(parents=True, exist_ok=True)
+            with open(home / "land.lock", "a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise Stop("no clone here yet, and a pass holds the land lock") from None
+                ensure_clone(home)
+        tips = advertised(clone, e)[1]
+        base = tips.get(e["default"])
+        if base is None:
+            raise Stop(f"the remote has no {e['default']}")
+        ok, failed = fetch(clone, e, base, f"{mine}/main")
+        if not ok:
+            raise Stop(f"{e['default']} cannot be fetched: {failed}")
+    except (Stop, verify.Refused, OSError) as exc:
+        for url in asked:
+            unread(url, exc)
+        return found
+    try:
+        for i, (url, ref) in enumerate(asked.items()):
+            try:
+                found[url] = change_facts(e, clone, url, ref, tips, base, f"{mine}/{i}")
+            except Stop as exc:
+                unread(url, exc)
+            except Exception as exc:
+                unread(url, repr(exc))
+    finally:
+        git(clone, "update-ref", "--stdin", data="".join(
+            f"delete {mine}/{name}\n" for name in ("main", *map(str, range(len(asked))))).encode())
+    return found
+
+
+def change_facts(e, clone, url, ref, tips, base, into):
+    """The FACTS of compare key url, its parts ref, from the remote's tips, its default branch's tip base, fetched, and
+    the branch's tip fetched into ref into; Stop naming what cannot be read."""
+    owner, repo, _, branch, _, task = ref
+    tip = tips.get(branch)
+    if tip is None:
+        raise Stop(f"no branch {branch} on the remote")
+    ok, failed = fetch(clone, e, tip, into)
+    if not ok:
+        raise Stop(f"{branch} cannot be fetched: {failed}")
+    t = show(e, task)
+    if t is None:
+        raise Stop("its task cannot be read")
+    committed = git(clone, "rev-list", "--no-walk", "--no-commit-header", "--format=%ct", tip)
+    numstat = git(clone, "diff", "--numstat", "-z", "--no-renames", f"{base}...{tip}")
+    for done in (committed, numstat):
+        if done.returncode:
+            raise Stop(f"git cannot read {tip[:7]}: {why(done)}")
+    fields, merged = t.get("fields") or {}, in_main(clone, tip, base)
+    try:
+        mergeable = "MERGEABLE" if verify.merge_tree(str(clone), base, tip)[0] else "CONFLICTING"
+    except verify.Refused:
+        mergeable = "UNKNOWN"
+    unchecked = verify.judge(tip, fields["check"])[0] if fields.get("check") else verify.NO_RECORD
+    rollup = "SUCCESS" if unchecked is None else \
+        "EXPECTED" if unchecked in (verify.NO_RECORD, verify.RUNNING) else "FAILURE"
+    files = []
+    for line in numstat.stdout.split(b"\0"):
+        if line:
+            added, deleted, path = line.split(b"\t", 2)
+            files.append({"path": path.decode(errors="backslashreplace"), "additions": int(added) if added.isdigit()
+                          else 0, "deletions": int(deleted) if deleted.isdigit() else 0})
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(committed.stdout)))
+    landed = landed_at(t, tip) if merged else None
+    return prstate.check_facts({
+        "state": "MERGED" if merged else "CLOSED" if t.get("state") == "dropped" else "OPEN", "number": None,
+        "url": url, "branch": branch, "sha": tip, "head_repo": f"{owner}/{repo}", "title": t.get("title") or "",
+        "base": e["default"], "base_sha": base, "base_oid": base, "mergeable": mergeable, "merge_state": None,
+        "review": "REVIEW_REQUIRED", "requested": [], "threads": [], "rerequest": [], "changes_on_head": False,
+        "checks": {"rollup": rollup, "pass": int(rollup == "SUCCESS"),
+                   "failed": [{"name": "cos verify", "url": ""}] if rollup == "FAILURE" else [],
+                   "pending": ["cos verify"] if rollup == "EXPECTED" else [], "blocked": []},
+        "updated_at": landed or at, "committed_at": at, "merged_at": (landed or "") if merged else None,
+        "merged_by": "cos land" if landed else "", "comments": [],
+        "diff": prstate.diff({"additions": sum(f["additions"] for f in files), "changedFiles": len(files),
+                              "deletions": sum(f["deletions"] for f in files), "files": {"nodes": files}})})
+
+
+def landed_at(t, tip):
+    """When task t's history wrote the land_<q> that holds `landed <tip> <B> <L>`, cos land's push of tip; None for
+    none."""
+    fields = t.get("fields") or {}
+    held = {name: value for name, value in fields.items() if FIELD.fullmatch(name) and isinstance(value, str)
+            and len(value.split()) == 4 and value.split()[:2] == ["landed", tip]}
+    return next((ev.get("at") for ev in reversed(t.get("history") or []) if ev.get("kind") == "set"
+                 and any((ev.get("fields") or {}).get(name) == value for name, value in held.items())), None)
 
 
 def wake():

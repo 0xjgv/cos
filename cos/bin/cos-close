@@ -62,6 +62,11 @@ others=$(grep -vxF "$rex_owner" <<<"$found")
 [[ -z $others ]] || die "$id: a live worker $lead belongs to another conversation ($others), not $owner"
 [[ $(grep -cxF "$rex_owner" <<<"$found") -le 1 ]] || die "$id: $owner has more than one live worker named $lead"
 
+# A PR's task alone: change.py reads a compare key's state too, but its change lands by cos land.
+python3 -c 'import sys; sys.path[0] = sys.argv[1]
+import keys
+sys.exit(3 if (keys.change_ref(sys.argv[2]) or ("",))[0] == "compare" else 0)' "$(dirname "$(realpath "$0")")" "$pr"
+(($? != 3)) || die "$id: $pr is a compare key; cos close closes a PR's task alone"
 err=$(mktemp) || die "$id: mktemp failed"
 trap 'rm -f "$err"' EXIT
 pr_json=$(python3 "$(dirname "$(realpath "$0")")/change.py" read "$pr" 2>"$err") || die "$id: $(tail -n 1 "$err")"

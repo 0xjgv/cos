@@ -299,17 +299,26 @@ def branch_prs(repo, branch, timeout=60):
 def states(urls, timeout=60):
     """{url: facts or None}: the FACTS (github_facts) of a url keys.change_ref reads whole as a PR's, the head (head) of
     the first of its branch's PRs that reads open at a head for a url TREE matches whole, from one GraphQL read per
-    CHUNK URLs of an owner whose partial reply keeps each PR that parsed; None for one unread, one that is neither (a
-    compare key: nothing reads one yet), or one that does not parse or check_facts refuses (a head with no lifecycle,
-    say), which stderr names."""
+    CHUNK URLs of an owner whose partial reply keeps each PR that parsed, and the FACTS of a compare key from git and
+    the land ledger (land.facts, which asks GitHub nothing); None for one unread, one that is none of these, or one
+    that does not parse or check_facts refuses (a head with no lifecycle, say), which stderr names."""
     found = dict.fromkeys(urls)
-    owners = {}
+    owners, compares = {}, []
     for url in found:
         ref, m = keys.change_ref(url), isinstance(url, str) and TREE.fullmatch(url)
         if ref and ref[0] == "pr":
             owners.setdefault(ref[1][0], []).append((url, "pr", ref[1]))
+        elif ref:
+            compares.append(url)
         elif m:
             owners.setdefault(m[1].lower(), []).append((url, "tree", m.groups()))
+    if compares:
+        # Here, not at load: land imports machine, which imports effects, which imports this module.
+        try:
+            from . import land
+        except ImportError:
+            import land
+        found.update(land.facts(compares))
     for prs in owners.values():
         for start in range(0, len(prs), CHUNK):
             batch = prs[start:start + CHUNK]

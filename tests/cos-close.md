@@ -1,10 +1,9 @@
 `tests/cos-close.sh`: `cos close` refusals (open PR,
 dirty worktree,
 missing fields,
-a PR that cannot be read and a change's compare key,
-which nothing reads yet,
-each with `change.py read`'s reason,
-even when the compare key's branch spells a merged PR's URL) and the close order (a blocked task goes straight to done),
+a PR that cannot be read, with `change.py read`'s reason,
+and a change's compare key, which `cos close` refuses before it reads one,
+even when its branch spells a merged PR's URL) and the close order (a blocked task goes straight to done),
 never `-f` or a bare cleanup;
 cleanup as the task's owner conversation, refusing a missing or mismatched owner and keeping the worktree while the worker is open;
 processes left running in the worktree stopped (KILL after TERM), sparing those outside it and the shell running close;
