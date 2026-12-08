@@ -180,10 +180,12 @@ and `cos doctor`'s `_stuck` on #280's shape, both flagged an hour, filing only t
 `prstate`'s rule (`AckRuleTests`) runs without `restate-server`: an ack row answers only the comments its key names at its head,
 rows that are no row,
 carry no reason,
-are no wake key (a token among its threads or in a conflict's base place, a part after the threads that is no token, or no `pr-comments` in its flags),
+are no key `wake_key` writes for a state with `pr-comments` (`prstate.ACKED`: a token among its threads or in a conflict's base place, a part after the threads that is no token or an empty id, flags out of order or doubled, or no `pr-comments` in its flags),
+a conflict's empty base is taken,
 name no comment or were trimmed answer nothing,
 a conflict's base segment is skipped,
 rows at the head answer the union of what they name,
+every key `wake_key` writes for a state with `pr-comments` (each subset of the other flags) answers its comments,
 `prstate.show` prints `comments acked: <reason>`,
 and `prstate.object_prior` reads a PR object's acks (none for `{}` or `None`).
 The rest is skipped without `restate-server` on PATH.

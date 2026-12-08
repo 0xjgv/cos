@@ -715,7 +715,7 @@ HELP = (
             "it answers the PR comments and review bodies the wake named, at that head: they set no `pr-comments` "
             "flag, so a PR flagged by them alone reads ready once review, checks and mergeable allow; a later "
             "comment, a new head or any other flag still counts, and a wake with other flags beside them comes once "
-            "more with those alone, unless a wake of that state was already delivered on this PR",
+            "more with those alone, unless the PR still keeps a delivery of that state's wake (its last 20)",
             "`--ask` also pops your human up once with the reason as its question and the session's resume line",
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer, and outside an "
             "agent session, where it sends nothing (README's Answering without a push)")),

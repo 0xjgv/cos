@@ -498,6 +498,12 @@ def wake_key(s):
     return key + "".join(f"/{token(c)}" for c in unacked(s))
 
 
+# A wake key of a pr-comments state, as wake_key writes it: its head, its flags in FLAGS order, its threads' ids, a
+# conflict's base, then one token per comment. A key any other way answers nothing.
+ACKED = re.compile(r"(?P<sha>[^/]+)/(?:(?P<conflict>conflict\+)?(?:ci-failed\+)?(?:changes-requested\+)?"
+                   r"(?:review-threads\+)?pr-comments)/[^/:]*(?(conflict)/[0-9a-f]*)(?P<tokens>(?:/[cr]:[^/]+)+)")
+
+
 def token(c):
     """Comment c's part of a wake key: its kind's initial and its id, both GraphQL's and free of /."""
     return f"{c['kind'][0]}:{c['id']}"
@@ -505,18 +511,15 @@ def token(c):
 
 def answered(acks, sha):
     """{token: reason} for each comment an ack answered at head sha: an ack (PR.ack's row, as stored, with a reason)
-    answers the comments its wake's key names, when the key starts with sha, its flags hold pr-comments and all it
-    holds after its threads (and a conflict's base) is comment tokens, as wake_key writes it; nothing else."""
+    answers the comments its wake's key names when the key is one wake_key writes for a pr-comments state at sha
+    (ACKED); nothing else."""
     found = {}
     for row in acks:
         ok = isinstance(row, dict) and isinstance(row.get("key"), str) and isinstance(row.get("reason"), str) \
             and row["reason"].strip()
-        parts = row["key"].split("/") if ok else []
-        flags = parts[1].split("+") if len(parts) >= 3 else []
-        tokens = parts[3 + ("conflict" in flags):]
-        if parts[:1] == [sha] and "pr-comments" in flags and tokens \
-                and all(t[:2] in ("c:", "r:") and len(t) > 2 for t in tokens):
-            for t in tokens:
+        m = ACKED.fullmatch(row["key"]) if ok else None
+        if m and m["sha"] == sha:
+            for t in m["tokens"].split("/")[1:]:
                 found.setdefault(t, row["reason"])
     return found
 

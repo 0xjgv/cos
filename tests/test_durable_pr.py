@@ -1922,14 +1922,27 @@ class AckRuleTests(unittest.TestCase):
                            ([self.row("aaaaaaa1/ci-failed//")], both),  # a wake that named no comment
                            ([self.row("aaaaaaa1/conflict+pr-comments//" + "b" * 40 + "/r:R1")], [COMMENT]),
                            ([self.row("aaaaaaa1/conflict+pr-comments//r:R1")], both),  # R1 in the base's place
-                           ([self.row("aaaaaaa1/pr-comments//r:R1/x"), self.row("aaaaaaa1/pr-comments//c:")],
-                            both),  # not a token after the threads
+                           ([self.row("aaaaaaa1/pr-comments//r:R1/x"), self.row("aaaaaaa1/pr-comments//r:R1/c:"),
+                             self.row("aaaaaaa1/conflict+pr-comments//c:C1/r:R1"),
+                             self.row("aaaaaaa1/pr-comments++//r:R1"), self.row("aaaaaaa1/pr-comments+ci-failed//r:R1"),
+                             self.row("aaaaaaa1/pr-comments/c:C1/r:R1")], both),  # no key wake_key writes
+                           ([self.row("aaaaaaa1/conflict+pr-comments///r:R1")], [COMMENT]),  # an empty base
                            ([self.row("aaaaaaa1/pr-comments//r:R1"), self.row("aaaaaaa1/pr-comments//c:C1")], []),
                            ([self.row("aaaaaaa1/pr-comments//c:C1/r:R1")] + [self.row("aaaaaaa1/x//")] * 20, []),
                            ([self.row("aaaaaaa1/x//")] * 20, both)):  # PR.ack keeps the last 20: one trimmed is gone
             with self.subTest(acks=acks):
                 s = prstate.derive(facts, prstate.prior(acks=acks), 0)
                 self.assertEqual((prstate.unacked(s), s["comments"]), (left, both))
+
+    def test_every_key_wake_key_writes_for_comments_answers_them(self):
+        for n in range(16):
+            flags = tuple(f for i, f in enumerate(prstate.FLAGS[:4]) if n >> i & 1) + ("pr-comments",)
+            with self.subTest(flags=flags):
+                facts = pr_facts(1, **dict(NO_FINDINGS, flags=flags, comments=[COMMENT, REVIEW]))
+                s = prstate.derive(facts, {}, 0)
+                self.assertEqual(s["flags"], list(flags))
+                acked = prstate.derive(facts, prstate.prior(acks=[self.row(s["wake_key"])]), 0)
+                self.assertEqual((prstate.unacked(acked), acked["flags"]), ([], list(flags[:-1])))
 
     def test_cos_pr_shows_the_ack_that_answered_the_comments(self):
         facts = pr_facts(1, **NO_FINDINGS)
