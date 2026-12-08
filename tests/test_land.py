@@ -340,11 +340,12 @@ class Landing(Land):
         self.enroll(check=f'touch "{self.tmp}/checked"')
         self.change("feat")
         before = self.events()
-        for bound in ("nan", "inf", "1e400", "0", "-1", "soon"):
+        for bound in ("nan", "inf", "1e400", "1e307", "0", "-1", "soon"):
             with self.subTest(bound=bound):
                 done = self.land("--pass", COS_LAND_CHECK_MIN=bound)
-                self.assertEqual((done.returncode, done.stdout), (1, f"cos land: stopped: COS_LAND_CHECK_MIN is {bound}, "
-                                                                     f"not a finite positive number of minutes\n"))
+                self.assertEqual((done.returncode, done.stdout),
+                                 (1, f"cos land: stopped: COS_LAND_CHECK_MIN is {bound}, not a positive number of "
+                                     "minutes whose seconds are finite\n"))
         self.assertEqual((self.main(), self.events(), self.sent(), (self.tmp / "checked").exists()),
                          (base, before, [], False))
 

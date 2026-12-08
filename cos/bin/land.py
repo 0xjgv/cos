@@ -22,7 +22,8 @@ its own pr the canonical compare key of a task whose pr names the entry's repo, 
 base, the ledger's directory and the task itself. Candidates go in q's order. A pass, under an exclusive flock on
 <state root>/land/0xjgv-cos/land.lock (a second pass leaves at once), in its own bare clone there (repo.git):
   1. stops, touching nothing, unless machine.json, read again under the lock, still names this machine the
-     orchestrator and holds the entry main() read, and when COS_LAND_CHECK_MIN is set to no finite positive number;
+     orchestrator and holds the entry main() read, and when COS_LAND_CHECK_MIN is set to no positive number whose
+     seconds are finite;
   2. kills a check a killed pass left running when attempt.json's leader is alive with its recorded start time and
      its recorded group is the leader's pid, by its group (verify.killed), then removes its checkout; any other leader
      is left alone with its checkout and named; a checkout goes only while it is a worktree of the clone directly in
@@ -123,14 +124,14 @@ def kill_at(point):
 
 def minutes():
     """COS_LAND_CHECK_MIN, the check's bound in minutes, CHECK_MIN while it is unset or empty; Stop when it is no
-    finite positive number."""
+    positive number whose seconds are finite."""
     raw = os.environ.get("COS_LAND_CHECK_MIN") or ""
     try:
         bound = float(raw) if raw else CHECK_MIN
     except ValueError:
         bound = math.nan
-    if not math.isfinite(bound) or bound <= 0:
-        raise Stop(f"COS_LAND_CHECK_MIN is {shown(raw)}, not a finite positive number of minutes")
+    if not math.isfinite(bound * 60) or bound <= 0:
+        raise Stop(f"COS_LAND_CHECK_MIN is {shown(raw)}, not a positive number of minutes whose seconds are finite")
     return bound
 
 

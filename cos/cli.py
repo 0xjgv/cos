@@ -935,20 +935,20 @@ HELP = (
             "recorded landed, and nothing else is done for it",
             "`--pass` (what `cos serve` runs, on the orchestrator alone): in its own bare clone under <state "
             "root>/land/0xjgv-cos/, under a flock there, it builds L, B's merge of H dated at q, runs the entry's "
-            "check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) minutes (a pass "
-            "stops when that is no finite positive number), reads the branch and GitHub again (main moved from B stops "
-            "the pass with no outcome, as it does at the branch's read before a superseded), then the task's board "
-            "row (key, state, hold, after= and land_<q>), the entry and the orchestrator, any change there writing no "
-            "outcome and pushing nothing, then pushes with "
+            "check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) minutes (a pass"
+            " stops when that is no positive number whose seconds are finite), reads the branch and GitHub again "
+            "(main moved from B stops the pass with no outcome, as it does at the branch's read before a superseded),"
+            " then the task's board row (key, state, hold, after= and land_<q>), the entry and the orchestrator, any "
+            "change there writing no outcome and pushing nothing, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:conflict:git:<git's error> (no history in common with B; it goes on to "
-            "the next, where any other merge failure stops the pass), "
-            "failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it answers (#0 before any); "
-            "held at H, after= not met, a task not in review, a missing branch, a failed fetch or gh read (or one that"
-            " cannot say: a row with no boolean isCrossRepository, or 1000 rows, its limit, and no row of a PR of the "
-            "repo itself, which refuses whatever the other rows hold) and a check that cannot "
-            "start only wait; GitHub is asked again right before the push",
+            "the next, where any other merge failure stops the pass), failed:check:<exit-N|timeout|altered>, each "
+            "value ending in #<n>, the retry it answers (#0 before any); held at H, after= not met, a task not in "
+            "review, a missing branch, a failed fetch or gh read (or one that cannot say: a row with no boolean "
+            "isCrossRepository, or 1000 rows, its limit, and no row of a PR of the repo itself, which refuses "
+            "whatever the other rows hold) and a check that cannot start only wait; GitHub is asked again right "
+            "before the push",
             "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, git's config defines a "
             "remote named by its url, or the remote's HEAD is not the entry's default branch, each read at its start "
             "and again right before its push; plain `cos land` and a compare key's read then show no state",
