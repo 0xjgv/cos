@@ -30,8 +30,13 @@ def failing(owner, n, **more):
         "nodes": [{"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}]}}}}]}, **more)
 
 
+def derived(pr):
+    """The state PR.observe derives from the GraphQL node pr with no last read."""
+    return prstate.derive(prstate.github_facts(pr), {}, time.time())
+
+
 def wake(pr, key):
-    return f"{effects.packet(dict(prstate.derive(pr), viewer='me'))}\nYou own this wake. " \
+    return f"{effects.packet(dict(derived(pr), viewer='me'))}\nYou own this wake. " \
            f"Next if you don't answer: none.\nNothing to push? Answer with cos ack {key} \"<why>\"; " \
            f"add --ask to put a question to your human.\ncos unwatch {key} stops these."
 
@@ -127,7 +132,7 @@ class CutoverTests(unittest.TestCase):
                          ("me/cos-actions", "block:s-1", str(wt)))
         self.assertEqual((st["owner"], st["pending"]["to"]), ("claude-code:s-1", "claude-code:s-1"))
         self.assertEqual(self.h.state("Owner", "claude-code:s-1")["prs"][key]["wake"]["key"],
-                         prstate.derive(pr)["wake_key"])
+                         derived(pr)["wake_key"])
         self.assertEqual(self.h.state("Branch", "hk/r feat"), {"pr": {"url": key, "at": at}})
         shutil.rmtree(self.state / ".sessions" / "pushes")
         self.hook(wt, "s-1")

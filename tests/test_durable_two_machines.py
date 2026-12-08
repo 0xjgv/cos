@@ -154,7 +154,8 @@ me=$(printf 'claude-code:%s' "$CLAUDE_CODE_SESSION_ID" | shasum -a 256 | cut -c 
 [ "$1 $2" = "cleanup --name" ] || exit 2
 awk -v n="$3" -v o="$me" '!($1 == n && $2 == o)' "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"
 """,
-    "gh": '[ "$1 $2" = "pr view" ] && cat "$STUB/pr-state"; [ "$1 $2" != "auth token" ]',
+    "gh": '[ "$1 $2" = "api graphql" ] && jq -nc --arg s "$(cat "$STUB/pr-state")" '
+          '\'{data: {p0: {pullRequest: {state: $s, headRefOid: "a1"}}}}\'; [ "$1 $2" != "auth token" ]',
     "wt-impl": """
 [ "$1" = rm ] || exit 2
 wt=$(git worktree list --porcelain | awk -v b="branch refs/heads/$2" '/^worktree /{w=substr($0, 10)} $0 == b {print w}')

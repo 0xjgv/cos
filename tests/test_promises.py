@@ -237,9 +237,9 @@ class Promises(unittest.TestCase):
         self.restate.fail.add("https://github.com/o/r/pull/8")
         out = self.sweep("--auto")
         self.assertEqual((self.fired(merged), self.fired(closed)), ([], []))
-        self.assertRegex(out, rf"\Acos-x/{closed}: https://github.com/O/R/pull/8 unread "
+        self.assertRegex(out, rf"\Acos-x/{closed}: https://github.com/o/r/pull/8 unread "
                               r"\(restate: [^\n]*HTTP 500[^\n]*\); waits\n\Z",
-                         "a term that cannot be read does not hold, and its line says why")
+                         "a term that cannot be read does not hold, and its line says why; the ledger keeps its key")
         self.restate.prs[PR] = {"last": {"state": "MERGED"}}
         self.restate.fail.clear()
         self.restate.prs["https://github.com/o/r/pull/8"] = {"last": {"state": "CLOSED"}}
@@ -709,7 +709,7 @@ class Grammar(unittest.TestCase):
         self.assertEqual([(t.kind, t.text, t.value) for t in got], [
             ("task", "build", (None, "build")),
             ("task", "cos-y/qa", ("cos-y", "qa")),
-            ("pr", "https://github.com/O/r.js/pull/12", "https://github.com/O/r.js/pull/12"),
+            ("pr", "https://github.com/o/r.js/pull/12", "https://github.com/o/r.js/pull/12"),
             ("time", "2026-12-03T15:00Z", AT_1500),
             ("time", "2026-12-03T15:00:30Z", AT_1500 + 30),
             ("queue", "queue<5", 5), ("leads", "leads<10", 10), ("load", "load<2.5", 2.5)])
@@ -736,6 +736,27 @@ class Grammar(unittest.TestCase):
                     when.parse(text)
                 self.assertIn(why, str(caught.exception))
 
+    def test_a_pr_url_with_a_dot_segment_a_backslash_or_pr_0_says_so(self):
+        import when
+        for text, why in (("https://github.com/o/r/pull/12/../13", "a PR URL holds no . or .. segment"),
+                          ("https://github.com/o/r/pull/12/%2E%2e/13", "a PR URL holds no . or .. segment"),
+                          ("https://github.com/o/../pull/12", "a PR URL holds no . or .. segment"),
+                          ("https://github.com/o/r/pull/12#notes\\text", "a PR URL holds no backslash"),
+                          ("https://github.com/o/r/pull/12\\files", "a PR URL holds no backslash"),
+                          ("https://github.com/o/r\\pull\\12", "a PR URL holds no backslash"),
+                          ("https://github.com/o/r/pull/0", "no PR is numbered 0")):
+            with self.subTest(text), self.assertRaises(ValueError) as caught:
+                when.parse(text)
+            self.assertEqual(str(caught.exception), f"{text}: {why}")
+
+    def test_a_term_an_earlier_build_stored_still_parses(self):
+        # It kept a PR URL as written: up to 20 digits, leading zeros included, and a dotted owner.
+        import when
+        for text, key in (("https://github.com/o/r/pull/00000000001", "https://github.com/o/r/pull/1"),
+                          ("https://github.com/o.x/r/pull/7", "https://github.com/o.x/r/pull/7")):
+            with self.subTest(text):
+                self.assertEqual(when.parse(text)[0].value, key)
+
     def test_a_ledger_name_may_hold_a_dot(self):
         import when
         self.assertEqual(when.parse("cos-app.codex/qa")[0].value, ("cos-app.codex", "qa"))
@@ -747,13 +768,15 @@ class Grammar(unittest.TestCase):
             with self.subTest(len(name)):
                 self.assertEqual(when.parse(f"{name}/qa")[0].value, (name, "qa"))
 
-    def test_a_pr_url_pasted_with_more_is_kept_as_the_prs_own(self):
+    def test_a_pr_url_pasted_with_more_is_kept_as_the_prs_own_key(self):
         import when
         pr = "https://github.com/O/r.js/pull/12"
-        for text in (pr + "/", pr + "/files", pr + "#issuecomment-1", pr + "/files#diff-1", pr + "?w=1"):
+        for text in (pr, pr + "/", pr + "/files", pr + "#issuecomment-1", pr + "/files#diff-1", pr + "?w=1"):
             with self.subTest(text):
                 [t] = when.parse(text)
-                self.assertEqual((t.kind, t.text, t.value), ("pr", pr, pr))
+                self.assertEqual((t.kind, t.text, t.value), ("pr", pr.lower(), pr.lower()))
+        with self.assertRaises(ValueError, msg="a change's compare key is no PR term"):
+            when.parse("https://github.com/o/r/compare/main...feat#l/x")
 
     def test_counts_parse_whole_and_exact(self):
         import when

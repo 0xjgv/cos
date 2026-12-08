@@ -12,7 +12,8 @@ from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
-from ..bin.prstate import flags_since, no_checks, pr_key, wake_due
+from ..bin.keys import change_key, change_ref, is_pr
+from ..bin.prstate import check_facts, derive, prior, superseded, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -130,7 +131,8 @@ def merge(subs, new, take=False):
 
 
 def pr_label(key):
-    return "/".join(key.split("/")[3:5]) + "#" + key.rsplit("/", 1)[1]
+    ref = change_ref(key)
+    return "{}/{}#{}".format(*ref[1]) if ref and ref[0] == "pr" else key
 
 
 def login_of(key):
@@ -335,16 +337,6 @@ async def assign(ctx, owner, pending: Pending):
                     idempotency_key=f"timeout:{key}:{pending['key']}:{owner}:{pending['gen']}")
 
 
-async def grace(ctx, s):
-    s = dict(s)
-    no_checks(s, await ctx.get("no_checks", type_hint=dict) or {}, await ctx.time())
-    if "no_checks_since" in s:
-        ctx.set("no_checks", {"sha": s["sha"], "no_checks_since": s["no_checks_since"]})
-    else:
-        ctx.clear("no_checks")
-    return s
-
-
 async def settled(ctx, key, s):
     settle = await ctx.get("settle", type_hint=dict)
     sticky_due = bool(settle and settle.get("due"))
@@ -441,8 +433,8 @@ async def close(ctx, subs, told, telling, now):
 @pr.handler()
 async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     url = ctx.key()
-    if pr_key(url) != url or not isinstance(arg, dict):
-        raise restate.TerminalError(f"PR.subscribe: {url} is not a pr_key, or {arg!r} is not an object")
+    if not is_pr(url) or change_key(url) != url or not isinstance(arg, dict):
+        raise restate.TerminalError(f"PR.subscribe: {url} is not a PR's change key, or {arg!r} is not an object")
     new = subscriber(arg.get("sub"), iso(await ctx.time()))
     take = arg.get("take") is True
     subs, ended = await entries_of(ctx), await ctx.get("ended", type_hint=dict)
@@ -551,21 +543,26 @@ async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
 
 @pr.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
-    s = arg.get("s") if isinstance(arg, dict) else None
+    facts = arg.get("facts") if isinstance(arg, dict) else None
     key = ctx.key()
-    if not isinstance(s, dict) or not isinstance(s.get("state"), str) or not isinstance(s.get("flags"), list) \
-            or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
-            or not isinstance(s.get("sha"), str):
-        raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
-    last = await ctx.get("last", type_hint=dict) or {}
-    # A merged PR never reopens: a read taken before its merge that lands after a later one (cos queue's) is stale.
-    if last.get("state") == "MERGED" and s["state"] != "MERGED":
-        return
-    if s["state"] == "OPEN":
-        s = await grace(ctx, s)
+    last, wait = await ctx.get("last", type_hint=dict), await ctx.get("no_checks", type_hint=dict)
     now = await ctx.time()
-    since = flags_since(s, last, now)
-    ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
+    try:
+        s = derive(check_facts(facts), prior(last, wait), now)
+    except Exception as exc:
+        # A retry derives the same facts again: it would hold the object's queue, subscribe and ack behind it.
+        raise restate.TerminalError(f"PR.observe: {key}: {arg!r} is not {{facts, cycle}} with a change's facts "
+                                    f"it derives a state from: {exc!r}") from None
+    if superseded(last, s):
+        return
+    # Beside the state, derived from the facts alone: when it was read, and the login that read it (states' viewer).
+    ctx.set("last", dict(s, read_at=iso(now), **({"viewer": facts["viewer"]} if "viewer" in facts else {})))
+    # The head's no-checks wait: an open read with no checks keeps it (a new head's starts over), one with checks ends
+    # it, and a merged or closed read leaves it, so a PR reopened at its head resumes it.
+    if s["state"] == "OPEN" and "no_checks_since" in s:
+        ctx.set("no_checks", {"sha": s["sha"], "no_checks_since": s["no_checks_since"]})
+    elif s["state"] == "OPEN":
+        ctx.clear("no_checks")
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
@@ -844,8 +841,8 @@ async def branch_prune(ctx: restate.ObjectContext) -> None:
 @poller.handler(name="add")
 async def poller_add(ctx: restate.ObjectContext, arg: dict) -> None:
     key = arg.get("key") if isinstance(arg, dict) else None
-    if not isinstance(key, str) or pr_key(key) != key and not TREE_KEY.fullmatch(key):
-        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <pr_key or tree URL>}}")
+    if not isinstance(key, str) or not (is_pr(key) and change_key(key) == key or TREE_KEY.fullmatch(key)):
+        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <a PR's change key or tree URL>}}")
     keys = await ctx.get("keys", type_hint=list) or []
     if key not in keys:
         ctx.set("keys", sorted([*keys, key]))

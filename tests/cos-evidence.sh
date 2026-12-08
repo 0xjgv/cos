@@ -18,11 +18,11 @@ SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ "$1 $2 $3 $4" = "auth token --user o" ] && echo tok-o && exit
-# pr view first runs the shell in on-view, if any, once: something written while GitHub is read.
-[ "$1 $2" = "pr view" ] && [ -e "$STUB/on-view" ] && { sh "$STUB/on-view"; rm "$STUB/on-view"; }
-[ "$1 $2" = "pr view" ] && echo "${GH_TOKEN-}" >"$STUB/token" && [ -e "$STUB/head" ] &&
-  jq -nr --arg h "$(cat "$STUB/head")" --arg b "$(cat "$STUB/base")" \
-    '{headRefOid: $h, url: "https://github.com/o/r/pull/1", baseRefOid: $b}' | jq -r "$7"
+# The PR read first runs the shell in on-view, if any, once: something written while GitHub is read.
+[ "$1 $2" = "api graphql" ] && [ -e "$STUB/on-view" ] && { sh "$STUB/on-view"; rm "$STUB/on-view"; }
+[ "$1 $2" = "api graphql" ] && echo "${GH_TOKEN-}" >"$STUB/token" && [ -e "$STUB/head" ] &&
+  jq -nc --arg h "$(cat "$STUB/head")" --arg b "$(cat "$STUB/base")" '{data: {p0: {pullRequest:
+    {state: "OPEN", headRefOid: $h, url: "https://github.com/o/r/pull/1", baseRefOid: $b}}}}'
 SH
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/state"
@@ -229,11 +229,9 @@ got=$("$root/bin/cos-evidence" a | sed -n 1p) || fail "short sha: exited $?"
 [[ $got == "ok a: 2 criteria pass at 1111111" ]] || fail "short sha: got '$got'"
 evidence '.sha = "111111"'
 refuses "too short sha" "cos-evidence: a: stale: evidence at 111111, PR head $sha"
+# An old ledger's bare PR number names no PR: GitHub is never asked which repository's it is.
 task .cos/evidence.json 1
-evidence '.pr = "1"'
-"$root/bin/cos-evidence" a >/dev/null || fail "PR as number: exited $?"
-evidence
-"$root/bin/cos-evidence" a >/dev/null || fail "ledger PR number, evidence PR url: exited $?"
+refuses "ledger PR number" "cos-evidence: a: change: 1 is no change key"
 task
 evidence
 
@@ -546,10 +544,18 @@ refuses "no criteria" "cos-evidence: a: $ev lacks pr, sha, criteria[{criterion, 
 
 evidence '.pr = "https://github.com/o/r/pull/2"'
 refuses "other PR" "cos-evidence: a: evidence is for https://github.com/o/r/pull/2, task PR is $pr"
+# Any spelling of the task PR's key names it, as the exact URL does: owner and repo in capitals, a trailing slash.
+evidence
+want=$("$root/bin/cos-evidence" a 2>&1; echo "exit $?")
+for spelled in https://github.com/O/R/pull/1 https://github.com/o/r/pull/1/; do
+  evidence ".pr = \"$spelled\""
+  got=$("$root/bin/cos-evidence" a 2>&1; echo "exit $?")
+  [[ $got == "$want" ]] || fail "evidence spelled $spelled: got '$got', want '$want'"
+done
 
 evidence
 rm "$tmp/head"
-refuses "gh fails" "cos-evidence: a: gh pr view $pr failed"
+refuses "gh fails" "cos-evidence: a: change: no read of $pr"
 echo "$sha" >"$tmp/head"
 
 task ""

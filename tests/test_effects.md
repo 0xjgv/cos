@@ -12,7 +12,7 @@ in a conflict's key alone) and `states` (a branch read asking for its PRs' heads
 the PR fragment sent only with a PR and asking for the base branch's head);
 a check GitHub never started for billing (its annotation, as read on a real PR) `BLOCKED`,
 no flag,
-ready only once `no_checks`'s grace passes (its next `CI blocked: billing` until then),
+ready only once `prstate.derive`'s no-checks grace passes (its next `CI blocked: billing` until then),
 listed under `blocked` and shown as `CI blocked: billing` by `prstate.show` and `prstate.board`,
 a real failure beside it `ci-failed` with only itself in the packet,
 a job that ran and quotes the billing text in a second annotation,
@@ -20,18 +20,31 @@ a rollup with more checks than the 100 read,
 and a null annotation node,
 `ci-failed`,
 and one beside a running check `PENDING`;
-`prstate.flags_since` (kept while one head stays flagged, more flags included; now at a new head, at flags new on a head, or for an earlier build's read with none; none with no flags) and `prstate.todo`, the wake packet's `do:` line, one step per flag in order.
+`prstate.todo`, the wake packet's `do:` line, one step per flag in order.
 `Guards`,
 against a stub `gh`,
-a real repo and temp rex-agents records and state: `lead_pr` reads the recorded PR,
-else the branch's: none for a branch never pushed,
+a real repo (made with git's environment the fixture's own: every caller `GIT_` variable cleared, system and global config off, `commit.gpgsign=false`;
+`COS_GH_BIN` names the stub and `BASH_ENV` is cleared, so a direct run's git and gh calls stay in its temp dir) and temp rex-agents records and state: `lead_pr` reads the recorded PR,
+else the branch's,
+read with the GraphQL query `gh pr list --head <branch> --state all` sends (`prstate.branch_prs`: open, closed and merged, its first 30, newest first),
+of two ended PRs at heads the worktree holds the first GitHub returns: none for a branch never pushed,
 a merged one when its tracking ref was pruned,
 or below a newer local commit,
-an open PR from its repository (its owner's login in any case) or an ended one at a commit the worktree holds,
+an open PR from its repository (owner and repo in any case) or an ended one at a commit the worktree holds,
 never an older one at another commit,
 one whose head is already on the default branch (unless it is HEAD itself: the lead's own, merged),
 or a fork's;
-unknown for an unreadable worktree or a failed `gh`;
+unknown for an unreadable worktree, a failed `gh`, a reply that does not parse, or a listing whose nodes are no list of objects (`{}`, a null row, a null row beside the lead's own merged PR);
+a found PR's state the one its listing read,
+with no second read,
+and unknown,
+with no PR named,
+for a row of its repository that is not `prstate.known`: a state that is none of open,
+merged and closed (empty, null, `DRAFT`) at a head the worktree holds or not,
+or an open or merged row with no head (empty or null),
+alone or beside the lead's own merged PR,
+so `pr_refusal` refuses the resume as unknown,
+while a fork's such row is none;
 none for a repository with no GitHub origin or a task with no worktree or branch;
 `lead_conversation` refuses a malformed or disputed one;
 `refusal` names each reason a lead stays down (another conversation, Reason unread or elsewhere, an ended PR, named before a clean exit with its `ledger set` line when unrecorded, a clean exit unless `clean=False`);

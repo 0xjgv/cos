@@ -52,7 +52,7 @@ def node(n, ci="SUCCESS", review="APPROVED", state="OPEN", threads=()):
 
 def last(n, read_s=30, **kw):
     """PR.last: the derived state of node(n) and when the poller read it."""
-    return dict(prstate.derive(node(n, **kw)), read_at=iso(read_s))
+    return dict(prstate.derive(prstate.github_facts(node(n, **kw)), {}, time.time() - read_s), read_at=iso(read_s))
 
 
 def rows(kind, key, **values):
@@ -61,8 +61,11 @@ def rows(kind, key, **values):
 
 class Admin(BaseHTTPRequestHandler):
     def do_POST(self):
-        self.server.seen.append(json.loads(self.rfile.read(int(self.headers["content-length"])))["query"])
-        data = json.dumps({"rows": self.server.rows}).encode()
+        query = json.loads(self.rfile.read(int(self.headers["content-length"])))["query"]
+        self.server.seen.append(query)
+        # As the admin API does: only the state keys the query names.
+        named = set(re.findall(r"'([^']*)'", query.split(" key IN ", 1)[1])) if " key IN " in query else None
+        data = json.dumps({"rows": [r for r in self.server.rows if named is None or r["key"] in named]}).encode()
         self.send_response(200)
         self.send_header("content-length", str(len(data)))
         self.end_headers()
@@ -425,6 +428,55 @@ class Board(unittest.TestCase):
         self.assertEqual(down.stdout.splitlines()[0], "live: PRs from GitHub, read now")
         self.assertNotIn(" merged", down.stdout)
         self.assertRegex(down.stderr, r"\Acos board: restate: unreachable: [^\n]*\n\Z")
+
+    def test_live_derives_each_pr_from_its_objects_last_read_and_no_checks_wait(self):
+        # PR 1 waited an hour with no checks at its head, then read closed at another: open at that head again, it is
+        # ready, as its PR object derives it from the same last read, wait and clock (PR.observe: derive of
+        # prstate.prior(last, no_checks)).
+        self.restate()
+        bare = dict(node(1), commits={"nodes": [{"commit": {"committedDate": iso(3600), "statusCheckRollup": None}}]})
+        closed, wait = dict(last(1, state="CLOSED"), sha="9" * 40), {"sha": "1" * 40, "no_checks_since": iso(3600)}
+        self.admin.rows = [r for r in self.admin.rows if r["service_key"] != URL.format(1)] + rows(
+            "PR", URL.format(1), last=closed, no_checks=wait)
+        (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": bare if n == 1 else node(n)}
+                                                                    for i, n in enumerate((1, 2, 5, 7))}}))
+        got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        derived = prstate.derive(prstate.github_facts(bare), prstate.prior(closed, wait), time.time())
+        self.assertEqual((derived["ready"], derived["next"]), (True, "human merges"))
+        self.assertIn(f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=NONE review=APPROVED threads=0 "
+                      "worker=working next: human merges", got.stdout.splitlines())
+
+    def test_live_keeps_a_merged_last_read_over_a_later_one_that_is_not_and_a_closed_one_reopens(self):
+        # b's PR object read it merged an hour ago, then read it open: a merged PR never reopens, so that open read was
+        # taken before the merge, and the board shows the merged read, as PR.observe keeps it. a's read closed, then
+        # open: it reopened, and shows open.
+        self.restate()
+        merged, closed = last(2, read_s=3600, state="MERGED"), last(1, read_s=3600, state="CLOSED")
+        self.admin.rows = [r for r in self.admin.rows if r["service_key"] not in (URL.format(1), URL.format(2))] \
+            + rows("PR", URL.format(1), last=closed) + rows("PR", URL.format(2), last=merged)
+        (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": node(n)}
+                                                                    for i, n in enumerate((1, 2, 5, 7))}}))
+        got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        lines = got.stdout.splitlines()
+        self.assertIn(f"  b b2 active [#2 PR 2]({URL.format(2)}) ci=SUCCESS review=APPROVED threads=0 "
+                      "worker=idle next: close", lines)
+        self.assertIn(f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=SUCCESS review=APPROVED threads=0 "
+                      "worker=working next: human merges", lines)
+
+    def test_live_keeps_a_lifecycle_only_merged_last_read_over_a_later_one_that_is_not(self):
+        # e's PR object holds an earlier build's merged read, its lifecycle alone (no sha), then GitHub reads it open:
+        # the merged read stays, as PR.observe keeps it, so e's gone lead is closed, not resumed.
+        self.restate()
+        self.admin.rows = [r for r in self.admin.rows if r["service_key"] != URL.format(5)] + rows(
+            "PR", URL.format(5), last={"url": URL.format(5), "state": "MERGED", "read_at": iso(3600), "full": False})
+        (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": node(n)}
+                                                                    for i, n in enumerate((1, 2, 5, 7))}}))
+        got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertIn(f"  e - active {URL.format(5)} (merged) worker=gone (no rex pane) next: close",
+                      got.stdout.splitlines())
 
     def delta(self, conv, *args, ledger=None):
         """cos board --delta from conversation conv's shell."""

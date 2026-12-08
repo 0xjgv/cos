@@ -7,7 +7,7 @@ a local HTTP server standing in for restate-server's ingress alone (`PR.get` ans
 and the clock patched,
 so nothing real runs.
 An open task with a PR: a PR object that does not list the task's lead (one never read, as when the lead's push went unseen) gets one `PR.subscribe` with `via: ledger`, the lead's address, worktree, this machine's person, its pane and its real cwd, and none once it is listed;
-a lead listed declined or offline, a PR last read merged or closed, and an ended task get none.
+a lead listed declined or offline, a PR last read merged or closed, an ended task and a task whose `pr` is a change's compare key (nothing reads one yet) get none, and nothing is sent for the last.
 A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` item to the driver and rings the chief, naming the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <PR> --take`;
 the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included.
 While the lead's `cos teammate ask` is in flight, its missed wake files and rings nothing; once the ask is killed it is filed and rung.
