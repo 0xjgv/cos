@@ -50,19 +50,20 @@ def remove(tmp):
     except FileNotFoundError:
         pass
     except OSError as exc:
-        write(2, f"{exc}\n")
+        if sys.stderr is not None:  # with fd 2 closed at launch, fd 2 may now be a file of ours
+            write(2, f"{exc}\n")
 
 
 def write(fd, text):
-    """Write text to fd unbuffered, as the shell wrote each line, so nothing is left to fail at exit; False when its
-    reader is gone (EPIPE). A closed fd or another write error is no failure of the check's."""
+    """Write all of text to fd unbuffered, as the shell wrote each line, so nothing is left to fail at exit. A write
+    error (a reader gone, a closed fd) is no failure of the check's: `cos check` runs with SIGPIPE ignored, as cli.py
+    passes it on, so the shell's echo failed and its status stood."""
+    data = os.fsencode(text)
     try:
-        os.write(fd, os.fsencode(text))
-    except BrokenPipeError:
-        return False
+        while data:
+            data = data[os.write(fd, data):]
     except OSError:
         pass
-    return True
 
 
 def append(path, text):
@@ -167,12 +168,9 @@ def main(argv):
             die(f"{tid}: cannot write {log}", exc)
         if not moved:
             die(f"{tid}: cannot write {log}")
-        said = write(1, f"exit {status} at {sha[:7]} in {wall}s: {log}\n")
+        write(1, f"exit {status} at {sha[:7]} in {wall}s: {log}\n")
     finally:
         remove(tmp)
-    if not said:  # a reader of stdout gone ends cos check by SIGPIPE, as it ended the shell
-        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-        os.kill(os.getpid(), signal.SIGPIPE)
     return status
 
 
