@@ -1493,7 +1493,13 @@ A pass takes the approvals in decision order, once `machine.json`, read again un
 For each, it builds L, `main`'s tip B merged with H (B its first parent), and runs the entry's check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes.
 A `COS_LAND_CHECK_MIN` that is no finite positive number stops the pass before it touches any approval.
 A check that exits 0 but moves HEAD from L, changes a tracked file or leaves a checkout git cannot read fails all the same, as under `cos verify`.
-It then reads the task, the branch, the entry and the orchestrator again and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
+It then reads the branch and GitHub again,
+then,
+after those slow reads,
+the task's one board row (its key, state, hold, `after=` and `land_<q>`, which must still hold what the pass read),
+the entry and the orchestrator,
+and pushes L with `--force-with-lease=refs/heads/main:<B>`,
+so `main` moves from B to L or not at all.
 A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote, or a remote HEAD naming another branch than the entry's default, stops the pass, read at its start and again right before its push, so the push goes to the repo the pass read;
 `cos land` and a compare key's read then show no state.
 So once the repo is enrolled, `main` moves by that pass besides a merged PR, a session's own push and `make release`, as today.

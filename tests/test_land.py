@@ -707,6 +707,26 @@ class FinalRead(Land):
         self.assertEqual(self.parents(self.main()), [base, head])
         self.assertEqual((self.tmp / "checks").read_text(), "ran\nran\n", "L is checked itself")
 
+    def test_a_land_field_written_during_the_check_stops_the_push(self):
+        base = self.main()
+        head, q = self.change("feat")
+        self.enroll(check=f'LEDGER_DIR="{self.ledger_dir}" ledger set feat land_{q}=withheld --as chief')
+        self.assertIn(f"feat: not pushed: land_{q} changed during the pass", self.passed())
+        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"], self.sent()), (base, "withheld", []))
+
+    def test_the_final_read_of_the_task_comes_after_githubs_so_a_hold_set_meanwhile_stops_the_push(self):
+        base = self.main()
+        head = self.branch("feat", {"f.txt": "f\n"})
+        self.enroll(check=f'touch "{self.tmp}/checked"')
+        # gh, once the check ran, holds the head before it answers: a hold set while the gate waits on GitHub.
+        stub(self.tmp / "bin", "gh", f'[ "$1 $2" = "auth token" ] && exit 1; [ -e "{self.tmp}/checked" ] && '
+                                     f'LEDGER_DIR="{self.ledger_dir}" ledger set feat held={head[:7]} --as chief >/dev/null; '
+                                     f'echo "[]"')
+        self.task("feat")
+        q = self.approve("feat", head)
+        self.assertIn(f"feat: not pushed: held at {head[:7]}", self.passed())
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}")), (base, None))
+
     def test_an_after_set_during_the_check_stops_the_push_until_its_task_is_done(self):
         base = self.main()
         self.task("other", pr=self.key("other"))

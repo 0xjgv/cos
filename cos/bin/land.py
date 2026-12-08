@@ -23,33 +23,38 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
 <state root>/land/0xjgv-cos/land.lock (a second pass leaves at once), in its own bare clone there (repo.git):
   1. stops, touching nothing, unless machine.json, read again under the lock, still names this machine the
      orchestrator and holds the entry main() read, and when COS_LAND_CHECK_MIN is set to no finite positive number;
-     kills a check a killed
-     pass left running when attempt.json's leader is alive with its recorded start time and its recorded group is
-     the leader's pid, by its group (verify.killed), then removes its checkout; any other leader is left alone with
-     its checkout and named; a checkout goes only while it is a worktree of the clone directly in work/, by git
-     worktree remove alone, and any other is left and named;
-  2. pops up each outcome whose told_<q> differs, closed tasks included;
-  3. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, when one git ls-remote --symref of
+  2. kills a check a killed pass left running when attempt.json's leader is alive with its recorded start time and
+     its recorded group is the leader's pid, by its group (verify.killed), then removes its checkout; any other leader
+     is left alone with its checkout and named; a checkout goes only while it is a worktree of the clone directly in
+     work/, by git worktree remove alone, and any other is left and named;
+  3. pops up each outcome whose told_<q> differs, closed tasks included, while q is an approval of that task's change
+     at the head the outcome names;
+  4. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, when one git ls-remote --symref of
      HEAD and every branch fails or names another HEAD branch, or when its default branch cannot be fetched;
-  4. for each candidate whose land_<q> is unset or `retry <n> <H>`: H in the default branch is `landed <H>`, a done or
-     dropped task's included, and nothing else is ever done for a done or dropped task's candidate; no branch waits; a tip not H, read again then (the first read came before the decisions), is
-     `superseded <H>`; held at H, an after= task not done, dropped or landed, or a task not in
-     review waits; a failed gh read (gh pr list --head <branch> --limit PR_LIMIT through cos-gh), or one that cannot
-     say (a row with no boolean isCrossRepository, PR_LIMIT rows), waits, and a PR with that branch as its head is
-     `refused:pr <H>`, at the final read too; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
-     title as of q (its id once a set emptied it) and trailers, by `cos land` dated at q, its first parent checked to
-     be B; a conflict is `failed:conflict:<paths> <H> <B>`, and a head git cannot merge onto B (unrelated
-     histories, say) `failed:conflict:git:<git's error, quoted> <H> <B>`, while a B git cannot read stops the pass; the check (the entry's, verify.run_at in a checkout under work/, bounded by
-     COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass of it that checked L itself (its
-     record's merged L) is recorded at L already, and a
-     fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>` (altered: it exited 0 but left L's checkout at another
-     HEAD or with a tracked file changed, verify.altered); a check that cannot start (another run at L, a leader
-     whose start ps cannot read, never released) waits; then the task, the branch tip, the entry and the
-     orchestrator read again (either of the last two changed stops the pass): a
-     moved tip is superseded, and any other change waits; the url rewrites and the remote's HEAD are read again too,
-     the rewrites last, and stop the pass as at its start; then git push --no-follow-tags
-     --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>, a compare-and-swap of the branch
-     from B to L, `landed <H> <B> <L>`, and B is L for the next candidate; a refused push ends the pass.
+  5. for each candidate whose land_<q> is unset or `retry <n> <H>`:
+     - H in the default branch is `landed <H>`, a done or dropped task's too; nothing else is ever done for a done or
+       dropped task's candidate;
+     - no branch waits; a tip not H, read again then (the first read came before the decisions), is `superseded <H>`;
+     - held at H, an after= task not done, dropped or landed, or a task not in review waits;
+     - a failed gh read (gh pr list --head <branch> --limit PR_LIMIT through cos-gh), or one that cannot say (a row
+       with no boolean isCrossRepository, PR_LIMIT rows), waits, and a PR with that branch as its head is
+       `refused:pr <H>`; a failed fetch of H waits;
+     - L is commit-tree -p B -p H of merge-tree B H, the task's title as of q (its id once a set emptied it) and
+       trailers, by `cos land` dated at q, its first parent checked to be B; a conflict is
+       `failed:conflict:<paths> <H> <B>`, a head git cannot merge onto B (unrelated histories, say)
+       `failed:conflict:git:<git's error, quoted> <H> <B>`, and a B git cannot read stops the pass;
+     - the check, the entry's, runs in verify.run_at in a checkout under work/, bounded by COS_LAND_CHECK_MIN minutes,
+       attempt.json recording its leader, unless a pass of it that checked L itself (its record's merged L) is
+       recorded at L; a fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>` (altered: it exited 0 but left
+       L's checkout at another HEAD or with a tracked file changed, verify.altered); a check that cannot start
+       (another run at L, a leader whose start ps cannot read, never released) waits;
+     - the final gate reads the remote and GitHub's PRs of the branch again, then one board row of the task (its key,
+       state, hold, after= and land_<q>, which must still hold what the pass read), machine.json and, last, the url
+       rewrites: a moved tip is superseded, a PR refuses, a changed entry or orchestrator, a rewrite or another
+       remote HEAD stops the pass, and any other change waits;
+     - then git push --no-follow-tags --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>,
+       a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
+       refused push ends the pass.
 Each outcome is written with ledger set land_<q>=<outcome> --if land_<q>=<what it read> before its pop-up
 (deliver.popup), then told_<q>=<outcome>; every outcome ends in #<n>, the retry it answers (#0 before any), so a
 --retry, bound to the failure it read, never releases a later one. Every git call takes full OIDs and verify.env(),
@@ -569,17 +574,12 @@ def build(e, clone, c, base):
     return sha, None
 
 
-def final(e, c, clone, base):
-    """Read the entry, the task, its board, the remote and GitHub's PRs of the branch again: (None, None) to push;
-    ("superseded", None) for a moved tip, ("refused:pr", None) for a PR of the branch; (None, why it waits) else. Stop when still() refuses, or remote() or, last, pinned() refuses."""
-    still(e, "during the pass")
-    t = show(e, c["task"])
-    if t is None:
-        return None, "the task cannot be read"
-    data = board(e)
-    k = keyed(e, t)
-    if not k or k[0] != c["key"]:
-        return None, "the task's pr names another change now"
+def final(e, c, clone, base, expected):
+    """The gate right before the push of candidate c, its land_<q> holding expected when the pass read it: the slow
+    reads first, the remote (remote()) and GitHub's PRs of the branch, then the fast local ones, one board read for
+    the task's row and its after= tasks, machine.json (still()) and, last, the url rewrites (pinned()). (None, None)
+    to push; ("superseded", None) for a moved tip, ("refused:pr", None) for a PR of the branch; (None, why it waits)
+    for a row whose key, land_<q>, state, hold or after= says no. Stop when still(), remote() or pinned() refuses."""
     tips = remote(clone, e)
     tip = tips.get(c["branch"])
     if tip is None:
@@ -591,8 +591,14 @@ def final(e, c, clone, base):
         return "refused:pr", None
     if found is None:
         return None, "gh cannot say whether a pull request has its branch"
+    data = board(e)
+    t = next((t for t in data["tasks"] if t.get("id") == c["task"]), None)
+    if t is None or (keyed(e, t) or ("",))[0] != c["key"]:
+        return None, "the task's pr names another change now"
+    if ((t.get("fields") or {}).get(f"land_{c['q']}") or "") != expected:
+        return None, f"land_{c['q']} changed during the pass"
     waiting = waits(t, c, after_of(e, clone, data, tips, base).get(c["task"]))
-    # Last, right before the push: a rewrite added since the read above would send it to another repo.
+    still(e, "during the pass")
     pinned(clone, e)
     return None, waiting
 
@@ -622,7 +628,7 @@ def land_one(e, home, clone, c, expected, base):
 
 def push(e, clone, c, expected, base, sha):
     """Push L sha onto base after the final read; L once it landed, else None."""
-    kind, waiting = final(e, c, clone, base)
+    kind, waiting = final(e, c, clone, base, expected)
     if kind:
         record(e, c, expected, f"{kind} {c['head']}")
         return None
