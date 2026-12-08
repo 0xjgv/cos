@@ -572,6 +572,23 @@ class LandRead(test_land.Land):
         self.assertEqual(self.state(key)["state"], "OPEN")
         self.assertEqual(self.git(home / "repo.git", "for-each-ref", "refs/land-read/"), "")
 
+    def test_the_package_reader_and_cos_pr_read_a_compare_key(self):
+        # As cos pr and the durable endpoint load it, cos.bin.prstate, with cos/bin on no path the caller set.
+        head, _ = self.change("feat")
+        key, root = self.key("feat"), str(test_land.ROOT)
+        read = (f"import sys; sys.path.insert(0, {root!r}); from cos.bin import change; "
+                f"print(change.read([{key!r}])[{key!r}]['state'])")
+        pr = f"import sys; sys.path.insert(0, {root!r}); from cos import cli; sys.exit(cli.main(['pr', 'feat']))"
+        env = dict(self.env, LEDGER_DIR=str(self.ledger_dir))
+        got = subprocess.run([sys.executable, "-c", read], capture_output=True, text=True, timeout=120, env=env)
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "OPEN\n", ""))
+        got = subprocess.run([sys.executable, "-c", pr], capture_output=True, text=True, timeout=120, env=env)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        lines = got.stdout.splitlines()
+        self.assertEqual((lines[0].split(f"({key}) ")[1], lines[-2], lines[-1]),
+                         (f"feat @ {head[:7]} · open · mergeable: MERGEABLE", "ledger: feat state=review",
+                          "state: CI running"))
+
     def test_the_live_and_the_durable_read_derive_one_state_from_the_same_facts_prior_and_clock(self):
         self.change("calm")
         self.change("clash", {"a.txt": "theirs\n"})

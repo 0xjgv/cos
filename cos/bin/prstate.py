@@ -313,11 +313,12 @@ def states(urls, timeout=60):
         elif m:
             owners.setdefault(m[1].lower(), []).append((url, "tree", m.groups()))
     if compares:
-        # Here, not at load: land imports machine, which imports effects, which imports this module.
-        try:
-            from . import land
-        except ImportError:
-            import land
+        # Here, not at load: land imports machine, which imports effects, which imports this module. land imports its
+        # siblings from this directory, which a caller that loaded this module as cos.bin.prstate never put on sys.path.
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.append(here)
+        import land
         found.update(land.facts(compares, timeout))
     for prs in owners.values():
         for start in range(0, len(prs), CHUNK):
