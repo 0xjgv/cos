@@ -215,7 +215,8 @@ class LeadRuleTests(Fixture):
 
     def test_a_lead_talks_only_to_its_parent_with_cos_tell_opening_question_done_or_failed(self):
         self.assertIn("is at the Reason address `me/x`", self.text)
-        self.assertIn('It is the only one you talk to: send every message with `cos tell "<message>"`', self.text)
+        self.assertIn('It is the only one you talk to, besides an other-harness reviewer your brief names (below): '
+                      'send every message with `cos tell "<message>"`', self.text)
         self.assertIn("its first line opening with one of:", self.text)
         for opening in ("`QUESTION:` a decision you need", "`DONE: PR <url> @ <sha>, evidence <path>`",
                         "`FAILED:` what blocks you"):
@@ -248,8 +249,8 @@ class LeadRuleTests(Fixture):
         self.assertIn("on the PR diff at your head before the PR opens", self.text)
         self.assertIn("and not your verdict", self.text)
         self.assertIn('`cos teammate ask <name> "<question>"` in the background', self.text)
-        self.assertIn("When your brief names an other-harness reviewer, send it the worktree, base and scope over Reason "
-                      "and wait for its findings.", self.text)
+        self.assertIn("When your brief names an other-harness reviewer, send it the worktree, base, scope and evidence "
+                      "paths over Reason before the PR opens, wait for its findings and fix them.", self.text)
 
     def test_the_evidence_file_and_its_keys(self):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
