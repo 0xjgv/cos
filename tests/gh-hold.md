@@ -42,10 +42,15 @@ and with a failed record whose reason holds a newline,
 an escape sequence and U+061C it names both gates,
 both remedies,
 and shows that reason escaped on one line.
-At a ready head gh runs, under either `SHELLOPTS` too, as the caller's `GH_TOKEN` under one and as origin's owner with an origin, its stdin left to gh while the ledger reads its own, and with the environment `gh pr view` gets.
+At a ready head gh runs,
+under either `SHELLOPTS` too,
+as the caller's `GH_TOKEN` under one and as origin's owner with an origin,
+its stdin left to gh while the ledger reads its own,
+and with the environment `gh pr view` gets (each variable's name, and the values of those the test sets, so no caller's value lands in a file or a failure).
 Once the call is in scope a check that cannot finish runs gh and prints one line,
-`cos: gh pr create not checked for readiness: <cause>`: git gives no HEAD (a worktree with no commit, a git that answers with nothing or a 7-character id, or one that fails, named by its last line on stderr that is not blank, escaped, else `git gave no HEAD`),
-or `COS_HUNG_MIN` does not parse.
+`cos: gh pr create not checked for readiness: <cause>`: git gives no HEAD (a worktree with no commit, a git that answers with nothing or a 7-character id, or one that fails, named by its last line on stderr that is not blank, escaped, else `git gave no HEAD`, a line holding U+2028 kept whole),
+`COS_HUNG_MIN` does not parse,
+or a SIGINT to the check alone while git reads HEAD (`interrupted`).
 With a fake `python3` in the check's place,
 the shim runs it only with `LEDGER_AS` set,
 on no stdin (one that reads a line leaves `gh pr create -F -` its body),

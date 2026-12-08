@@ -78,7 +78,7 @@ def refusal(args, fields):
     done = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, stdin=subprocess.DEVNULL)
     sha = done.stdout.decode(errors="replace").removesuffix("\n")
     if done.returncode or not OID.fullmatch(sha):
-        said = [line for line in done.stderr.decode(errors="backslashreplace").splitlines() if line.strip()]
+        said = [line for line in done.stderr.decode(errors="backslashreplace").split("\n") if line.strip()]
         raise RuntimeError(said[-1] if said else "git gave no HEAD")
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import review_queue
@@ -94,7 +94,8 @@ def refusal(args, fields):
 def check(args):
     """(the lines to print, whether they refuse gh) for gh run with args, within BOUND_S seconds: ([], False) out of
     scope, when it cannot tell, or at a ready head; (the refusal, True) at a head that is not ready; and ([the line
-    naming the cause], False) when the check cannot finish once the call is in scope."""
+    naming the cause], False) when the check cannot finish once the call is in scope. An interrupt (SIGINT) raises
+    again, after printing that line as interrupted once the call is in scope."""
     fields = None
     signal.alarm(BOUND_S)
     try:
@@ -104,6 +105,10 @@ def check(args):
         return lines, bool(lines)
     except Late:
         cause = f"gave no answer in {BOUND_S} s"
+    except KeyboardInterrupt:  # said, then raised again, so an interrupt still stops a caller that waits on it
+        if fields is not None:
+            print(f"cos: gh pr {args[1]} not checked for readiness: interrupted", flush=True)
+        raise
     except Exception as exc:
         cause = str(exc) or type(exc).__name__
     finally:

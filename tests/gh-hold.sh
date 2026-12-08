@@ -32,11 +32,13 @@ cat "$STUB/tasks/$3.json"
 SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
-# gh auth token --user o prints o's token. Anything else prints what ran and as whom, writes its environment to
-# STUB/gh-env, prints its stdin while STUB/gh-stdin exists, and exits STUB/gh-exit's status (0).
+# gh auth token --user o prints o's token. Anything else prints what ran and as whom, writes to STUB/gh-env the name
+# of each variable it got and the values of those the test set, prints its stdin while STUB/gh-stdin exists, and exits
+# STUB/gh-exit's status (0).
 if [ "${1-} ${2-}" = "auth token" ]; then [ "${3-} ${4-}" != "--user o" ] || echo owner-tok; exit 0; fi
 echo "gh${1+ }$* as ${GH_TOKEN:-none}"
-env | sort >"$STUB/gh-env"
+awk 'BEGIN { for (k in ENVIRON) print k }' | sort >"$STUB/gh-env"
+printf '%s\n' "LEDGER_AS=${LEDGER_AS-}" "PATH=$PATH" "HOME=$HOME" "PROBE=${PROBE-}" >>"$STUB/gh-env"
 [ ! -e "$STUB/gh-stdin" ] || cat
 exit "$(cat "$STUB/gh-exit" 2>/dev/null || echo 0)"
 SH
@@ -56,8 +58,10 @@ SH
 cat >"$tmp/nohead/git" <<'SH'
 #!/bin/sh
 # git rev-parse --verify -q HEAD prints STUB/head-says and succeeds, or, while STUB/head-err exists, prints that on
-# stderr and fails; the rest runs git.
+# stderr and fails, or, while STUB/head-hang exists, writes the process id that ran it to STUB/head-waiting and gives
+# no answer; the rest runs git.
 if [ "$*" = "rev-parse --verify -q HEAD" ]; then
+  [ ! -e "$STUB/head-hang" ] || { echo "$PPID" >"$STUB/head-wait"; mv "$STUB/head-wait" "$STUB/head-waiting"; exec sleep 30; }
   [ ! -e "$STUB/head-err" ] || { cat "$STUB/head-err" >&2; exit 128; }
   cat "$STUB/head-says"; exit 0
 fi
@@ -302,9 +306,17 @@ for answer in "" "${head:0:7}"; do
 done
 printf 'error: bad line\nfatal: bad packed-refs \e[2J\n\n' >"$tmp/head-err"
 opened 'fatal: bad packed-refs \\x1b\[2J' "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
+printf 'fatal: unexpected line: interrupted\xe2\x80\xa8suffix\n' >"$tmp/head-err"
+opened 'fatal: unexpected line: interrupted\\u2028suffix' "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
 printf ' \n' >"$tmp/head-err"
 opened "git gave no HEAD" "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
 rm "$tmp/head-err"
+# SIGINT to the check alone, while git reads HEAD, says so in one line and runs gh.
+touch "$tmp/head-hang"
+(for _ in {1..100}; do [[ -s $tmp/head-waiting ]] && exec kill -INT "$(cat "$tmp/head-waiting")"; sleep 0.1; done) &
+opened "interrupted" "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
+wait "$!" || fail "the check got no SIGINT"
+rm "$tmp/head-hang" "$tmp/head-waiting"
 opened "invalid literal for int* with base 10: 'x'" "$tmp/wt" env COS_HUNG_MIN=x gh pr create
 
 # The shim runs the check only with LEDGER_AS set and on no stdin, shows its stdout on stderr and never its stderr, and
