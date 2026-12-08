@@ -217,10 +217,16 @@ class LeadRuleTests(Fixture):
         self.assertIn("is at the Reason address `me/x`", self.text)
         self.assertIn('It is the only one you talk to, besides an other-harness reviewer your brief names (below): '
                       'send every message with `cos tell "<message>"`', self.text)
-        self.assertIn("`, never to the user, opening with one of:", self.text)
+        self.assertIn("`, never to the user but as below, opening with one of:", self.text)
+        self.assertIn("When `cos tell` prints `no live chief reached`, also send the message to your user with "
+                      "`notify: true` before you go idle.", self.text)
         for opening in ("`QUESTION:` a decision you need", "`DONE: PR <url> @ <sha>, evidence <path>`",
                         "`FAILED:` what blocks you"):
             self.assertIn(f"\n- {opening}", self.text)
+
+    def test_a_lead_records_each_correction_it_takes_as_a_lesson(self):
+        self.assertIn("Record each correction (an overruled assumption, a fixed thread or check, a blocked "
+                      "command) as `ledger say", self.text)
 
     def test_a_lead_never_clears_its_own_wait_for_and_checks_the_dependency_once_cleared(self):
         self.assertIn("if `wait_for` is set, stay `blocked` until `me/x` clears it, never clearing it yourself; once it "
