@@ -70,7 +70,10 @@ The guarantee table:
   the task's row is read after GitHub's answer, so a hold set while the gate waits on `gh` stops the push: `test_the_final_read_of_the_task_comes_after_githubs_so_a_hold_set_meanwhile_stops_the_push`;
   a pass recorded at L whose `merged` is another commit, as `cos verify` records a run at L, is never reused: `test_a_pass_recorded_at_l_that_checked_another_commit_is_never_reused` (the check runs again at L before the push).
 - head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;
-  a push completing between the final read and the push is the table's one weaker case and has no test.
+  a push completing between the final read and the push is the table's one weaker case and has no test;
+  a read of the branch that shows main moved from B writes no outcome,
+  and the next pass records a head landed meanwhile `landed`,
+  not `superseded`: `test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed` (at the final read) and `test_main_moved_onto_the_head_before_the_tip_is_read_again_writes_no_superseded` (at the read before a `superseded`).
 - carried work: `test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed`.
 - rename or delete of main: `test_a_remote_head_naming_another_branch_stops_the_pass` (an unborn and an existing other HEAD branch stop the pass before any check) and the lease case's deleted main.
 - a killed run: the kill-point and recovery cases above.

@@ -584,6 +584,38 @@ class Refusals(Land):
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, later])
 
+    def test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed(self):
+        # Another session lands H on main and pushes the branch on: the final read shows both.
+        base = self.main()
+        self.enroll(check=f'git -C "{self.work}" push -q origin HEAD:refs/heads/main && '
+                          f'git -C "{self.work}" commit -q --allow-empty -m later && '
+                          f'git -C "{self.work}" push -q origin HEAD:refs/heads/feat')
+        head, q = self.change("feat")
+        done = self.land("--pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
+        self.passed()
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
+
+    def test_main_moved_onto_the_head_before_the_tip_is_read_again_writes_no_superseded(self):
+        # The branch moved past H before the pass; right after its first ls-remote another session lands H on main.
+        base = self.main()
+        head, q = self.change("feat")
+        self.commit({"g.txt": "g\n"})
+        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
+        (self.tmp / "after-ls-remote").write_text(f'git -C "{self.work}" push -q origin {head}:refs/heads/main\n')
+        stub(self.tmp / "bin", "git", f'for a; do [ "$a" = ls-remote ] && [ -e "{self.tmp}/after-ls-remote" ] && {{ '
+                                      f'{shutil.which("git")} "$@"; rc=$?; mv "{self.tmp}/after-ls-remote" '
+                                      f'"{self.tmp}/ran"; sh "{self.tmp}/ran"; exit $rc; }}; done; '
+                                      f'exec {shutil.which("git")} "$@"')
+        done = self.land("--pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
+        self.passed()
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
+
     def test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read(self):
         base = self.main()
         self.enroll(check=f'git -C "{self.work}" commit -q --allow-empty -m later && '

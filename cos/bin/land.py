@@ -35,7 +35,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
   5. for each candidate whose land_<q> is unset or `retry <n> <H>`:
      - H in the default branch is `landed <H>`, a done or dropped task's too; nothing else is ever done for a done or
        dropped task's candidate;
-     - no branch waits; a tip not H, read again then (the first read came before the decisions), is `superseded <H>`;
+     - no branch waits; a tip not H, read again then (the first read came before the decisions), is `superseded <H>`,
+       and that read stops the pass when it shows the default branch moved from B;
      - held at H, an after= task not done, dropped or landed, or a task not in review waits;
      - a failed gh read (gh pr list --head <branch> --limit PR_LIMIT through cos-gh), or one that cannot say (a row
        with no boolean isCrossRepository, PR_LIMIT rows), waits, and a PR with that branch as its head is
@@ -51,8 +52,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
        (another run at L, a leader whose start ps cannot read, never released) waits;
      - the final gate reads the remote and GitHub's PRs of the branch again, then one board row of the task (its key,
        state, hold, after= and land_<q>, which must still hold what the pass read), machine.json and, last, the url
-       rewrites: a moved tip is superseded, a PR refuses, a changed entry or orchestrator, a rewrite or another
-       remote HEAD stops the pass, and any other change waits;
+       rewrites: a moved tip is superseded, a PR refuses, a default branch moved from B, a changed entry or
+       orchestrator, a rewrite or another remote HEAD stops the pass, and any other change waits;
      - then git push --no-follow-tags --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>,
        a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
        refused push ends the pass.
@@ -203,6 +204,15 @@ def remote(clone, e, timeout=REMOTE_S):
     head, tips = advertised(clone, e, timeout)
     if head != f"refs/heads/{e['default']}":
         raise Stop(f"the remote's HEAD is {head}, not refs/heads/{e['default']}")
+    return tips
+
+
+def fresh(clone, e, base):
+    """remote()'s tips, read again; Stop when the default branch is no longer at base, the B the pass read, since an
+    outcome decided from this read could miss a head landed since: the next pass decides it."""
+    tips = remote(clone, e)
+    if tips.get(e["default"]) != base:
+        raise Stop(f"{e['default']} moved from {base[:7]} during the pass")
     return tips
 
 
@@ -581,11 +591,11 @@ def build(e, clone, c, base):
 
 def final(e, c, clone, base, expected):
     """The gate right before the push of candidate c, its land_<q> holding expected when the pass read it: the slow
-    reads first, the remote (remote()) and GitHub's PRs of the branch, then the fast local ones, one board read for
+    reads first, the remote (fresh()) and GitHub's PRs of the branch, then the fast local ones, one board read for
     the task's row and its after= tasks, machine.json (still()) and, last, the url rewrites (pinned()). (None, None)
     to push; ("superseded", None) for a moved tip, ("refused:pr", None) for a PR of the branch; (None, why it waits)
-    for a row whose key, land_<q>, state, hold or after= says no. Stop when still(), remote() or pinned() refuses."""
-    tips = remote(clone, e)
+    for a row whose key, land_<q>, state, hold or after= says no. Stop when still(), fresh() or pinned() refuses."""
+    tips = fresh(clone, e, base)
     tip = tips.get(c["branch"])
     if tip is None:
         return None, f"no branch {c['branch']} on the remote"
@@ -689,7 +699,7 @@ def run_pass(e):
                 expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
                 if kind == "superseded":
                     # The tips were read before the decisions: a branch pushed to H and approved since is not past H.
-                    tip = remote(clone, e).get(c["branch"])
+                    tip = fresh(clone, e, base).get(c["branch"])
                     kind, detail = ("superseded", None) if tip not in (None, c["head"]) else \
                         ("wait", f"no branch {c['branch']} on the remote") if tip is None else \
                         ("wait", f"its branch moved to {c['head'][:7]} after this pass read it")
