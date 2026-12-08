@@ -32,15 +32,17 @@ def text(value, default=""):
 
 
 def write(fd, line):
-    """Write all of line to fd unbuffered, as echo wrote it, so nothing is left to fail at exit. A write error (a
-    reader gone, a closed fd) is said on stderr and changes no status: the tools run with SIGPIPE ignored, as cli.py
-    passes it on, so the shell's echo failed and its status stood."""
+    """Write all of line, UTF-8, to fd unbuffered, as echo wrote it, so nothing is left to fail at exit; whether it
+    went, as echo's status says. A write error (a reader gone, a closed fd) is said on stderr: the tools run with
+    SIGPIPE ignored, as cli.py passes it on, so the shell's echo failed and went on."""
     if fd == 2 and sys.stderr is None:  # fd 2 closed at launch, so it may now be a file of ours
-        return
-    data = os.fsencode(line)
+        return False
+    data = line.encode("utf-8", "surrogateescape")
     try:
         while data:
             data = data[os.write(fd, data):]
     except OSError as exc:
         if fd != 2:
             write(2, f"{exc}\n")
+        return False
+    return True

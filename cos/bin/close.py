@@ -173,8 +173,9 @@ def main(argv):
             die(f"{tid}: wt-impl rm {branch} failed")
     if not quiet(["ledger", "set", tid, f"state={to}"]):
         die(f"{tid}: ledger set state={to} failed")
-    write(1, f"closed {tid}: {pr} {pr_state}, state={to}" + (f", stopped processes: {stopped}" if stopped else "") + "\n")
-    return 0
+    # The shell's last echo gave its status.
+    return 0 if write(1, f"closed {tid}: {pr} {pr_state}, state={to}" +
+                      (f", stopped processes: {stopped}" if stopped else "") + "\n") else 1
 
 
 if __name__ == "__main__":
