@@ -19,4 +19,8 @@ and a wake held to settle on a cold owner read again at the hot delay (`Poller.h
 With `COS_ACK_S=600`, so the session holds each WAKE unacked as a lead at work does, and `baseRefOid` held at `b0` as GitHub holds a conflicting PR's, a conflicting PR whose base branch's head moves to `b1`, `b2` and `b3` is woken once per head, each packet's `conflict:` line naming it;
 a PR with a failed check and no conflict whose base head moves the same way is woken once, for the check, and its `PR.last` reads `base_sha` `b3`.
 A PR whose only red check GitHub never started for billing wakes nobody over two reads and reads `BLOCKED`; a real failure beside it wakes once, for that check alone.
+`LandReadTests`: compare keys in the Poller of `0xjgv`, read by `land.facts` from a bare remote the harness's `machine.json` enrolls, the ledger the worktree's own.
+`Poller.add` takes a compare key in its canonical form alone.
+One `PR.observe` per slot carries a compare key's land facts while the PR beside it fails its GitHub read and is not observed; with its branch gone and GitHub back, the PR is read, the compare key is not, and its `PR.last` keeps its last read.
+A batch whose PR and compare key both fail raises (`no change read of 2`) and observes nothing, while a batch of a branch alone whose read fails is read once a tick.
 Skipped without `restate-server` on PATH.

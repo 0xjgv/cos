@@ -41,8 +41,16 @@ a node with a head but no lifecycle reads None from `prstate.states` and from `c
 a branch's read takes the first of its PRs that reads open at a head, past one with no lifecycle, another state, an empty head or a head that is no string, and None when none does;
 `prstate.states` reads a PR in capitals through the real `cos-gh` (a stub `gh` behind `COS_GH_BIN`) with its owner's account (`auth token --user o`), its state kept under the spelling asked;
 as `cos.bin.prstate`, with an unrelated top-level `keys` module loaded, `prstate.states` still reads a PR;
-a compare key reads None with nothing asked of GitHub, one whose branch spells a PR's URL too, and a failed read None;
+with no repo enrolled, a compare key reads None with nothing asked of GitHub, one whose branch spells a PR's URL too, each named on stderr, and a failed read None;
 a key is read by its kind as a whole: a PR URL in capitals asks for that PR, and a tree URL for its branch's open PRs whatever the branch holds;
 its default clock is read once the facts are (a read that ends past the wait is ready), an explicit `now` kept.
-`python3 change.py read` of a compare key or of no change key exits 1 with one stderr line saying which and prints nothing;
+`python3 change.py read` of no change key exits 1 with one stderr line saying so, and of a compare key with no repo enrolled exits 1, its stderr naming why `land.facts` read none, then `change: no read of <key>`, both printing nothing;
 `python3 change.py key` prints a URL's change key, and exits 1 with one stderr line for no change key, malformed `COS_NO_CHECKS_S`, `COS_POLL_S` and `COS_SETTLE_MAX_MIN` included.
+`LandRead`: a compare key read in this process through `land.facts`, against `tests/test_land.py`'s fixture (a bare remote enrolled by a `file://` URL in a temp `machine.json`, the ledger shim), each read adding nothing to the stub `gh`'s log while `prstate.gh` fails the test if called.
+Its facts: `OPEN` at the branch's tip, `number` null, the key as `url`, the default branch's tip as `base_sha` and `base_oid`, `0xjgv/cos`, the task's title, `REVIEW_REQUIRED` and never ready, its diff and its committer date.
+An approved head in `main` with a newer tip on its branch reads `OPEN`, and `MERGED` once that tip is in `main`, `merged_at` and `merged_by` empty.
+A head `cos land` pushed reads `MERGED` by `cos land` at its `land_<q>` write, one another session pushed (`landed <H>`) merged by nobody, and a dropped task's tip `CLOSED` until it is in `main`.
+Over a conflicting and a clean change, with no record of the task's check, a failing one and a passing one, `conflict` and `ci-failed` are the only flags: `EXPECTED` with no record (`CI running`, and no grace past `NO_CHECKS_S`), `FAILURE` and `SUCCESS`.
+A read that fails is None, named on stderr, and spares the other keys: a missing branch, a key of another base, ledger or repo, a failed fetch, an unreadable ledger, an unreadable remote and no repo enrolled.
+With no clone, a read while a pass holds the land lock is None and installs nothing, the next installs it, and no read leaves a ref of its own.
+The live read (`change.read`) and the durable one (`prstate.states`' facts derived as `PR.observe` derives them) give one state from the same facts, prior and clock, for a clean, a conflicting and a merged change, and `python3 change.py read <compare key>` prints a clean change's state.

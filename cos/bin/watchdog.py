@@ -67,7 +67,7 @@ def follow(ledger, tasks, live, recs, save, items, auto):
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     for t in tasks:
         pr = (t.get("fields") or {}).get("pr")
-        # A compare key has no PR object to subscribe to: nothing reads one yet.
+        # A compare key's lead is never subscribed: PR.subscribe takes a PR's key alone.
         url = keys.change_key(pr) if keys.is_pr(pr) else None
         if t.get("state") in ("done", "dropped") or not url:
             continue

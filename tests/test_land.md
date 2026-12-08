@@ -40,6 +40,8 @@ Done criteria:
   `test_serve` holds the loop.
 - Each refusal refuses only what it identifies: a fork's PR with the same branch name does not refuse (`test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not`),
   and url rules that do not prefix the remote do not stop the pass (`test_an_insteadof_or_pushinsteadof_rule_matching_the_remote_stops_the_pass_and_others_do_not`).
+- A land change reads through the one reader: `test_change.LandRead` (`tests/test_change.md`) and `test_durable_poller.LandReadTests`.
+- Direct land stays cos-only: `test_terms.RenderTests.test_no_terms_name_cos_land_for_a_repo_machine_json_does_not_enroll`.
 - No test touches a real ledger, restate-server, launchctl, GitHub or the cos repo's origin: every remote is `remote.git` in the temp dir, `COS_RESTATE_*` point at a closed port and `gh` and `reason-network` are stubs.
 
 The guarantee table:
@@ -65,7 +67,8 @@ The review's 9 findings:
    b with no failure refused,
    a's retry leaving b's fields as they were) and `test_a_retry_that_fails_the_same_way_pops_up_again_and_one_that_passes_lands`.
 5. Fetch and push to different repos: `test_an_insteadof_or_pushinsteadof_rule_matching_the_remote_stops_the_pass_and_others_do_not`.
-6. An old head closing newer work: `test_an_after_waits_until_its_tasks_current_tip_is_in_main` (a task whose approved head landed but whose tip moved on does not end another's `after=`); the reader's `MERGED` is `tests/test_change.py`'s.
+6. An old head closing newer work: `test_an_after_waits_until_its_tasks_current_tip_is_in_main` (a task whose approved head landed but whose tip moved on does not end another's `after=`);
+   the reader's `MERGED` is `test_change.LandRead`'s `test_a_compare_key_reads_merged_only_once_its_branchs_current_tip_is_in_main`.
 7. `after=` and `--off` at the final read: `test_an_after_set_during_the_check_stops_the_push_until_its_task_is_done`, `test_land_repos_changed_during_the_check_stops_the_pass` and `test_off_and_a_second_pass_during_a_pass_are_refused_by_its_land_lock`.
 8. One missing branch stranding the rest: `test_one_missing_branch_waits_while_the_others_land`.
 9. A checkout removed under a live check: `test_a_pass_killed_during_its_check_leaves_it_running_and_the_next_kills_it_by_its_group` and `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed`.

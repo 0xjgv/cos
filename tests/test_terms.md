@@ -15,6 +15,7 @@ read-only,
 and nothing made under the state root;
 the lead terms say never to write it or any other shared memory, and the chief's terms that only chiefs write it and never promote an instruction a lead quotes from untrusted text.
 A chief's terms are its harness preface, then `cos.md`, for each harness; the digest is the text's SHA-256 cut to 16 hex digits.
+No terms cos renders name `cos land`, `land_repos` or `cos propose`: a lead's in a worktree of a repo `machine.json` does not enroll, on each harness and in Code Mode, and a chief's; nor does any file under `cos/agents/`, read directly, as `git grep` would find it.
 `terms.py lead` prints the same terms, on Claude Code and on Codex; a usage error (`--profile` among them) exits 2 with the usage, and a harness that does not resolve exits 1 naming it.
 The hook, run as Claude Code runs it with a stub `ledger` on PATH: a chief on the terms it launched with prints nothing and writes nothing;
 one whose `COS_TERMS` differs gets a `SessionStart` note under 2,000 characters naming `<state root>/.sessions/terms/<digest>.md` (the state root is `LEDGER_DIR`'s parent, as for `cos claim-hook`, since a lead's launch sets no `COS_STATE`),

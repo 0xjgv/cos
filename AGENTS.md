@@ -22,10 +22,12 @@ and `verify.py` for a ready PR's record),
 `cos verify` runs `verify.py` (which imports `profiles.py`;
 its `read` is the one reader of a record, for its `judge` (a record's verdict and the record a pass read, from one read, whose notes and base `cos queue` shows) and for `cos/cli.py`, which imports `verify.py` for the doctor's stuck bound;
 `cos evidence` runs `judge` as `verify.py --judge`),
+`cos land` runs `land.py` (the lander, which imports `deliver.py` for its pop-ups, `effects.py`, `human.py`, `keys.py`, `machine.py` for `land_repos`, `prstate.py`, `review_queue.py` for a hold, and `verify.py` for `merge_tree`, `run_at`, the check at the commit it lands, and `judge`;
+`prstate.states` imports it for `facts`, a compare key's source of facts),
 `cos evidence` runs `covers.py` (which imports `effects.py`),
 the one rule for a later head keeping an earlier one's review,
 `cos evidence`,
-`cos close` and `cos start --recover` run `change.py` (the one live read of a change's state, `prstate.states` then `prstate.derive`, which `effects.py`, `board.py` and `cos pr` import too),
+`cos close` and `cos start --recover` run `change.py` (the one live read of a change's state, `prstate.states`, GitHub's facts for a PR and `land.facts` for a compare key, then `prstate.derive`, which `effects.py`, `board.py` and `cos pr` import too),
 `cos watchdog` runs `watchdog.py` (which imports `review_queue.py`, `revive.py`, `ingress.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
 `cos close` runs `restart.py`'s `close` for what is left of a lead (it imports `actions.py`, `deliver.py`, `effects.py`, `identities.py`, `machine.py`, `revive.py` and `claim.py`),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
@@ -38,7 +40,8 @@ and `cos teammate host` imports `deliver.py` (its deliver action, which imports 
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
-`cos doctor --alert` and its minute loops;
+`cos doctor --alert`,
+its minute loops and the land loop (`cos land --pass` each minute and on `cos land`'s wake, in a thread of its own, while `machine.json` holds `land_repos`);
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
 
 ## Commands
@@ -89,7 +92,7 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   never to the chief's address.
   A probe that starts sessions also gives them an empty `ZDOTDIR`, since `~/.zshenv` can export the production `COS_RESTATE_*`, as `tests/live_autonomy.py` does.
   It unsets `REX_BLOCK` too: with it, `cos chief` opens panes that read the production Restate addresses.
-- One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
+- One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`), and any compare key `Poller.add` was given; a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos watchdog --auto`,
   which `cos serve` runs each minute to subscribe a PR task's lead whose push went unseen and to file and ring the chief with a PR wake no live session takes (README's PR tasks),
@@ -102,6 +105,9 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   `cos promises --auto`, which `cos serve` runs each minute too, fires a request's `when` or a task's `wait_for` once its trigger holds, to the ledger's chief (README's Promise triggers), so no chief keeps a "later" in its context.
   Leads, sessions and the chief never poll; keep it that way.
   The exception is local and spends no model turn: the asker's `cos asker --wait` stats its ledger's `events.jsonl` every 2 s and reads its queue again when it changes, and restate-server at most once a minute, with no `gh` call and no model turn while it waits.
+- `main` moves by a merged PR, a session's own push and `make release` (`scripts/release.sh` pushes it with the tag), and in the cos repo alone, once the human enrolls it (`cos machine --write --land 0xjgv/cos ...`, from the human's own terminal; not done yet), by `cos land --pass`.
+  `cos serve` runs that pass on the orchestrator alone, never under `--host-only`, each minute and on `cos land`'s wake; it lands only a head the human approved, as a merge onto `main`'s tip that its check passed at, by a push that moves `main` from that tip or not at all.
+  No test pushes anything but a bare remote in a temp dir.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.
   A new test file gets a `tests/<stem>.md` that says what it covers, kept current as the test changes.
