@@ -345,16 +345,22 @@ def lstart(pid):
 def bounded(check, tree, log, minutes, started):
     """The exit of check run in tree, None when it runs past minutes. Its leader, sh, waits on a pipe while
     started({pid, start, group}) records it (start: lstart), then execs bash -o pipefail -c check with stdin /dev/null,
-    so a caller that dies first closes the pipe and nothing runs. It runs in a session of its own, whose group, the
-    leader's pid, is killed (SIGKILL) at the bound and once the leader exits, so no child it leaves outlives it; its
-    environment is env() without GH_TOKEN, GITHUB_TOKEN, SSH_AUTH_SOCK and GIT_ASKPASS; its output goes to log."""
+    so a caller that dies first closes the pipe and nothing runs. Refused, the leader killed unreleased and nothing
+    run, when lstart cannot read its start, which no recovery could then tell from another process's. It runs in a
+    session of its own, whose group, the leader's pid, is killed (SIGKILL) at the bound and once the leader exits, so no
+    child it leaves outlives it; its environment is env() without GH_TOKEN, GITHUB_TOKEN, SSH_AUTH_SOCK and
+    GIT_ASKPASS; its output goes to log."""
     bare = {k: v for k, v in env().items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS")}
     with open(log, "wb") as out:
         proc = subprocess.Popen(["sh", "-c", 'read _ || exit 1; exec bash -o pipefail -c "$0" </dev/null', check],
                                 cwd=tree, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True, env=bare)
         try:
-            started({"pid": proc.pid, "start": lstart(proc.pid), "group": proc.pid})
+            start = lstart(proc.pid)
+            if not start:
+                proc.stdin.close()
+                raise Refused(f"ps cannot read when the check's leader {proc.pid} started")
+            started({"pid": proc.pid, "start": start, "group": proc.pid})
             try:
                 proc.stdin.write(b"\n")
                 proc.stdin.close()
@@ -377,7 +383,7 @@ def run_at(repo, sha, base, default, check, work, minutes, started):
     a checkout of sha at work, git worktree add --detach, removed once the check's group is gone. It holds sha's marker
     as run does and publishes the record run writes, with base (also the merge-base: sha's first parent) and default,
     the branch sha lands on, units, skipped and load empty: exit null and why `the check ran past <minutes> min` at the
-    bound. Refused while another run holds sha."""
+    bound. Refused, with no record, while another run holds sha and when bounded refuses."""
     root = records()
     root.mkdir(parents=True, exist_ok=True)
     held = claim(root / f"{sha}.running")

@@ -935,7 +935,7 @@ HELP = (
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:check:<exit-N|timeout>; held at H, after= not met, a task not in "
-            "review, a missing branch and a failed fetch or gh read only wait",
+            "review, a missing branch, a failed fetch or gh read and a check that cannot start only wait",
             "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, or the remote's HEAD is "
             "not the entry's default branch",
             "`--retry <task>`, the human's alone, releases the task's newest failed landing as `retry <n> <H>`, "

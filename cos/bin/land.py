@@ -32,7 +32,8 @@ its base, the ledger's directory and the task itself. Candidates go in q's order
      title as of q and trailers, by `cos land` dated at q, its first parent checked to be B; a conflict is
      `failed:conflict:<paths> <H> <B>`; the check (the entry's, verify.run_at in a checkout under work/, bounded by
      COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass at L is recorded already, and a
-     fail is `failed:check:<exit-N|timeout> <H> <B> <L>`; then the task, the branch tip and the entry read again: a
+     fail is `failed:check:<exit-N|timeout> <H> <B> <L>`; a check that cannot start (another run at L, a leader
+     whose start ps cannot read, never released) waits; then the task, the branch tip and the entry read again: a
      moved tip is superseded, and any other change waits; then git push --no-follow-tags
      --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>, a compare-and-swap of the branch
      from B to L, `landed <H> <B> <L>`, and B is L for the next candidate; a refused push ends the pass.

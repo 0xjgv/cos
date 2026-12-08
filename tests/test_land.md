@@ -34,6 +34,7 @@ Done criteria:
   `test_a_check_that_fails_or_runs_past_its_bound_is_failed_check_and_lands_nothing` (`exit 3`, and `sleep 30` past `COS_LAND_CHECK_MIN=0.02`),
   and the killed-check case above,
   where the test takes the land lock while the orphaned check runs;
+  a check whose leader's start `ps -o lstart=` cannot read is never released: `test_a_check_whose_leaders_start_ps_cannot_read_never_runs_and_waits_with_no_outcome` (the leader killed, the check never run, no record, outcome, pop-up, checkout or `attempt.json` left, then the next pass lands);
   `test_verify.RunAt` holds the leader that leaves a child.
 - `cos land` only wakes and prints: `test_cos_land_wakes_the_loop_and_prints_each_candidates_state_and_does_nothing_else` (one line per candidate, `wake` touched, no check, main and the ledger unchanged);
   it calls each state unknown until a pass fetches the remote's main, with no clone and with a main tip the clone lacks that holds the head, then the outcome the next pass records: `test_cos_land_calls_each_state_unknown_until_a_pass_fetches_the_remotes_main`;

@@ -694,6 +694,26 @@ class Killed(Land):
         self.passed()
         self.assertFalse(unreleased.exists())
 
+    def test_a_check_whose_leaders_start_ps_cannot_read_never_runs_and_waits_with_no_outcome(self):
+        base = self.main()
+        self.enroll(check=f'touch "{self.tmp}/checked"')
+        head, q = self.change("feat")
+        # ps -o lstart= -p <pid> shows nothing, as for a process ps cannot see; every other ps is the fixture's.
+        stub(self.tmp / "bin", "ps", f'[ "$1 $2" = "-o lstart=" ] && {{ echo "$4" >"{self.tmp}/unread"; exit 1; }}; '
+                                     f'exec "{ROOT}/tests/fixtures/bin/ps" "$@"')
+        out = self.passed()
+        leader = int((self.tmp / "unread").read_text())
+        self.assertRegex(out, rf"cos land: feat: the check at [0-9a-f]{{7}} cannot run: ps cannot read when the "
+                              rf"check's leader {leader} started\n")
+        self.assertFalse(alive(leader) or (self.tmp / "checked").exists())
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
+        self.assertEqual([*(self.home() / "work").iterdir(), *(self.tmp / "state/verify").glob("*.json")], [])
+        self.assertFalse((self.home() / "attempt.json").exists())
+        (self.tmp / "bin/ps").unlink()
+        self.passed()
+        self.assertEqual(self.parents(self.main()), [base, head])
+        self.assertTrue((self.tmp / "checked").exists())
+
 
 class Carried(Land):
     def test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed(self):
