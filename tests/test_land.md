@@ -52,6 +52,7 @@ Done criteria:
   and url rules that do not prefix the remote do not stop the pass (`test_an_insteadof_or_pushinsteadof_rule_matching_the_remote_stops_the_pass_and_others_do_not`).
 - A land change reads through the one reader: `test_change.LandRead` (`tests/test_change.md`) and `test_durable_poller.LandReadTests`.
 - Every claim is bound to the task `ledger show` returns and to a decision in its history: `test_a_read_takes_a_key_only_as_its_tasks_own_pr` (the task's own key reads `OPEN`, the same task under `main...main` reads nothing, naming why);
+  `test_a_land_field_on_no_approval_never_reads_as_cos_lands_merge` (a `land_999` holding `landed <tip> B L #0` on a task whose tip another session pushed to main reads `MERGED` with no `merged_at` or `merged_by`);
   `test_an_outcome_on_no_approval_of_its_task_is_never_popped_up_or_retried` (a `land_999` on a PR's task, a `land_<q>` whose q is no decision and one whose head is not its decision's are neither popped up nor marked told, each named, and `--retry` finds no failure in them).
 - Direct land stays cos-only: `test_terms.RenderTests.test_no_terms_name_cos_land_for_a_repo_machine_json_does_not_enroll`.
 - No test touches a real ledger, restate-server, launchctl, GitHub or the cos repo's origin: every remote is `remote.git` in the temp dir, `COS_RESTATE_*` point at a closed port and `gh` and `reason-network` are stubs.

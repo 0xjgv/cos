@@ -998,6 +998,15 @@ class Bound(Land):
         self.assertIn(f"cos land: {alias}: its task feat's pr is another change\n", done.stderr)
         self.assertNotEqual(head, self.main())
 
+    def test_a_land_field_on_no_approval_never_reads_as_cos_lands_merge(self):
+        base = self.main()
+        tip = self.branch("feat", {"f.txt": "f\n"})
+        self.task("feat", state="active", land_999=f"landed {tip} {base} {tip} #0")
+        self.git(self.work, "push", "-q", "origin", f"{tip}:refs/heads/main")
+        done = self.read(self.key("feat"))
+        s = json.loads(done.stdout or "{}")
+        self.assertEqual((s.get("state"), s.get("merged_at"), s.get("merged_by")), ("MERGED", "", ""), done.stderr)
+
     def test_an_outcome_on_no_approval_of_its_task_is_never_popped_up_or_retried(self):
         head = self.branch("feat", {"f.txt": "f\n"})
         self.task("feat", state="active")

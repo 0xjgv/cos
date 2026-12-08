@@ -775,7 +775,8 @@ def facts(urls, timeout=REMOTE_S):
     the default branch (UNKNOWN when git fails); checks are SUCCESS for a pass, EXPECTED for no record or a run at the
     tip, so the no-checks grace never makes it green, and FAILURE for any other record; review is REVIEW_REQUIRED, so
     derive never reads it ready; merged_at and merged_by are when cos land wrote that it pushed the tip (land_<q>
-    `landed <tip> <B> <L>`) and `cos land`, else "" for a tip in the default branch another way. None, which stderr
+    `landed <tip> <B> <L> #<n>`, q an approval of the task's change at the tip) and `cos land`, else "" for a tip in
+    the default branch another way. None, which stderr
     names, for a repo not enrolled, a url keyed() refuses, a task whose pr is another change, a remote remote()
     refuses (a url rewrite, a HEAD naming another branch), an unreadable remote or ledger, a missing branch and a failed
     fetch or git read; for every url while this machine has no clone and a pass holds the land lock, which a read takes
@@ -864,7 +865,7 @@ def change_facts(e, clone, url, ref, tips, base, into, timeout):
             files.append({"path": path.decode(errors="backslashreplace"), "additions": int(added) if added.isdigit()
                           else 0, "deletions": int(deleted) if deleted.isdigit() else 0})
     at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(committed.stdout)))
-    landed = landed_at(t, tip) if merged else None
+    landed = landed_at(e, t, tip) if merged else None
     return prstate.check_facts({
         "state": "MERGED" if merged else "CLOSED" if t.get("state") == "dropped" else "OPEN", "number": None,
         "url": url, "branch": branch, "sha": tip, "head_repo": f"{owner}/{repo}", "title": t.get("title") or "",
@@ -879,12 +880,13 @@ def change_facts(e, clone, url, ref, tips, base, into, timeout):
                               "deletions": sum(f["deletions"] for f in files), "files": {"nodes": files}})})
 
 
-def landed_at(t, tip):
-    """When task t's history wrote the land_<q> that holds `landed <tip> <B> <L> #<n>`, cos land's push of tip; None
-    for none."""
+def landed_at(e, t, tip):
+    """When task t's history wrote the land_<q> that holds `landed <tip> <B> <L> #<n>`, cos land's push of tip, for a
+    q that approves t's change at tip (approvals); None for none."""
     fields = t.get("fields") or {}
-    held = {name: value for name, value in fields.items() if FIELD.fullmatch(name) and isinstance(value, str)
-            and len(value.split()) == 5 and value.split()[:2] == ["landed", tip]}
+    held = {f"land_{q}": value for q, c in approvals(e, t).items() if c["head"] == tip
+            and isinstance(value := fields.get(f"land_{q}"), str) and len(value.split()) == 5
+            and value.split()[:2] == ["landed", tip]}
     return next((ev.get("at") for ev in reversed(t.get("history") or []) if ev.get("kind") == "set"
                  and any((ev.get("fields") or {}).get(name) == value for name, value in held.items())), None)
 
