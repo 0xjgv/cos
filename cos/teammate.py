@@ -961,19 +961,21 @@ def ask_remote(name, machine, machines, question, thread_id):
 def answer_here(name, path, question, thread_id, asker, asker_dir=None):
     """ask's work on this machine: the teammate at path answers as itself, logged under asker; a global one reads
     asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy."""
-    try:
-        before = profile_of(name)
-    except (OSError, ValueError, KeyError, TypeError):
-        before = None
-    # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
-    # A recorded profile that is gone moved, so its log follows the one found now.
-    if before and before != path and before.is_file() and not same(before, path):
-        print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
-              file=sys.stderr)
-        return 1
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
+    # Held from the read of profile.json to its write, so two asks of one name check and write it one at a time.
+    with locked(folder / "profile.lock"):
+        try:
+            before = profile_of(name)
+        except (OSError, ValueError, KeyError, TypeError):
+            before = None
+        # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
+        # A recorded profile that is gone moved, so its log follows the one found now.
+        if before and before != path and before.is_file() and not same(before, path):
+            print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
+                  file=sys.stderr)
+            return 1
+        (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
     log = folder / "requests.jsonl"
     if question.startswith("lesson:"):
         record(log, {"from": asker, "outcome": "lesson", "lesson": question[len("lesson:"):].strip(), "about": thread_id,
