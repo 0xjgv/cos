@@ -858,11 +858,14 @@ A worktree on a branch that no task of the repo names prints as `other:` and nee
 It exits 2 for a usage error, a bad path, a brief with no `files:` line, no ledger, a board it cannot read or a git read that failed.
 It finds two tasks that edit one file, not two tasks that change one behaviour from different files.
 
-`cos start` holds a new lead in two cases, and prints the promise to file; once the hold lifts, `cos promises --auto` (which `cos serve` runs) files a `FIRED` item for the chief, who reruns the line the promise holds.
+`cos start` holds a new lead in three cases, and prints the promise to file; once the hold lifts, `cos promises --auto` (which `cos serve` runs) files a `FIRED` item for the chief, who reruns the line the promise holds.
 While `COS_QUEUE_MAX` PRs (5) wait on you in `cos queue`, it prints `ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'`.
+While `COS_LEADS_MAX` tasks with a lead (5) are open in its ledger, as `ledger board --json` counts them in `leads`, it names them and prints the same promise with `leads<N`;
+a rerun of a start that failed half way leaves its own task out of the count and counts it in N, so one lead ending lifts both.
 While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core, where its lead would run, it prints the same promise with `load<N`, N the cap times the cores, since `cos check` starts to flake from about 4 a core.
-`--recover` skips both; `--dry-run` checks the queue and the cap's value but reads no load.
-Each held start's rerun line keeps a `COS_LOAD_MAX` or `COS_QUEUE_MAX` set for that start, so the rerun holds against the same caps.
+`--recover` skips all three; `--dry-run` checks the queue, the open leads and each cap's value but reads no load.
+An unreadable queue, count of leads or load only warns.
+Each held start's rerun line keeps a `COS_QUEUE_MAX`, `COS_LEADS_MAX` or `COS_LOAD_MAX` set for that start, so the rerun holds against the same caps.
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
 Two things supervise a lead.
@@ -1419,7 +1422,7 @@ or with a `.` or `..` segment anywhere in its path (`/pull/12/../13`, `/o/../pul
 which a browser would read as another PR or none;
 a UTC time passed (`2026-12-03T15:00Z`, seconds optional);
 `queue<N`, fewer than N PRs waiting on you (`cos queue`'s ready and stalled items, as `cos start` counts them against `COS_QUEUE_MAX`);
-`leads<N`, fewer than N open tasks with a lead in the ledger, requests left out, as `ledger board --json` counts them in `leads`;
+`leads<N`, fewer than N open tasks with a lead in the ledger, requests left out, as `ledger board --json` counts them in `leads` (and `cos start` counts them against `COS_LEADS_MAX`);
 and `load<N`, this machine's 1-minute load average below N (as `cos start` holds a lead against `COS_LOAD_MAX`).
 `cos/bin/when.py` holds the grammar, and `ledger` loads it by its path; it refuses a term on a task not in the ledger, on a ledger not beside it (beside its path as given, not where a symlink leads, where `cos promises` reads it), or on a task not in that ledger.
 A PR term reads the PR's object, which exists only once a session subscribed to the PR and is pruned days after the PR ends, so a PR no lead pushed needs `cos watch <url>`: until then the term is unread, and the pass says so.
