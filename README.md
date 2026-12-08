@@ -559,6 +559,11 @@ The asker decides whether a question continues an earlier answer's thread; any o
   An agy model ID carries its level (`gemini-4-neon-xhigh`), so the limits read that level; only a spec whose model ID has none names an effort, which agy then gets as `--effort`, and one that names both is refused.
   Permissions and MCP servers stay in the files Claude Code reads beside it: `.claude/settings.json` and `.mcp.json`.
   Only Claude Code honors them, so a codex or agy teammate with either beside its `PROFILE.md` is refused.
+  `account: <name>` runs a claude teammate on that Claude Code account, `~/.claude-<name>`, and `account: default` on `~/.claude` (no `CLAUDE_CONFIG_DIR`), whoever asks, so its usage and its threads' transcripts stay on one account.
+  Without it the run keeps the asker's `CLAUDE_CONFIG_DIR`, so a `--thread` asked from another account finds no transcript and answers fresh.
+  A name is `[a-z0-9][a-z0-9_-]*`, as for `cos start --account`, and a codex or agy teammate with an `account` is refused wherever the profile is read.
+  The machine that runs the teammate checks the account: where `~/.claude-<name>` holds no `.claude.json`, the ask is one line, an `error` in the log and no run.
+  `cos failover` moves no teammate.
   Commit `memory/` beside it.
 - Ask: `cos teammate ask <name> "<question>"` runs the teammate's harness once in its directory: on claude, `claude -p` reads what is piped to `ask`; codex and agy get nothing on stdin.
   It reads one repo besides its directory: the repo that holds `teammates/`, or for a global teammate the asker's worktree (`git rev-parse --show-toplevel` in the asker's cwd), where a lead's changes live; asked outside a git repo, from `~` say, it reads none.

@@ -6,7 +6,8 @@ main checkout), else the global one, and answers with one run of its harness in 
 `claude -p` (its auto-memory in `memory/` beside PROFILE.md, its `.claude/settings.json` and `.mcp.json` loaded), a
 `codex exec` or an `agy -p`, each fenced to write only its run's copy of `memory/` (RUNNERS). Each reads a scoped
 teammate's repo (codex and agy a snapshot of its tracked files), and a global one asked here reads the asker's
-worktree (none outside one). The run gets the asker's environment without its agent session variables. `ask`
+worktree (none outside one). The run gets the asker's environment without its agent session variables, and a claude
+teammate whose PROFILE.md names an `account:` runs on that Claude Code account, whoever asks. `ask`
 prints the answer, then `thread: <id>`; `ask --thread <id>`
 within a day of that thread's last answer resumes its session, and any other question starts clean, so only memory
 carries over. A question that starts `lesson:` is logged, never run (a global teammate's with the asker's
@@ -99,6 +100,8 @@ tools: [read_file, grep_search, find_by_name, list_dir, edit_file, write_file, r
 
 """
 THREAD_DAYS = 1
+# A teammate's `account:`, as `cos start --account` names one: default, or <name> for ~/.claude-<name>.
+ACCOUNT = re.compile(r"[a-z0-9][a-z0-9_-]*")
 # Teammates over Reason Network: the envelope tag on questions and replies between machines, the Reason session
 # each machine's host listens as, and how long one `reason-network listen` waits before it is run again.
 WIRE = "cos-teammate/1"
@@ -113,8 +116,10 @@ def state(name):
 
 
 def role(path):
-    """PROFILE.md's description, terms and harness; a teammate needs a description, a harness within the human's
-    limits and, off claude, no Claude Code grants beside it."""
+    """PROFILE.md's description, terms and harness, the harness with the profile's `account` (None for the asker's);
+    a teammate needs a description, a harness within the human's limits and, off claude, no Claude Code grants beside
+    it and no account. Whether this machine holds the account is the run's check (on_account), since a profile is read
+    on a machine its teammate does not live on."""
     meta, body = profiles.parse(path)
     if not meta.get("description"):
         raise profiles.Error(f"no description in {path}")
@@ -131,7 +136,13 @@ def role(path):
     if grants and harness["kind"] != "claude":
         raise profiles.Error(f"{' and '.join(grants)}: only Claude Code honors these grants, so a {harness['harness']} "
                              f"teammate cannot keep them; remove them or run it on claude")
-    return meta["description"], body, harness
+    account = meta.get("account") or None
+    if account and harness["kind"] != "claude":
+        raise profiles.Error(f"account: {account} in {path}: only a claude teammate takes an account, a Claude Code "
+                             f"config dir; remove it or run it on claude")
+    if account and not ACCOUNT.fullmatch(account):
+        raise profiles.Error(f"bad account '{account}' in {path}: use default, or <name> for ~/.claude-<name>")
+    return meta["description"], body, {**harness, "account": account}
 
 
 def parse_harness(spec):
@@ -679,6 +690,20 @@ def without_shims(env):
     return env
 
 
+def on_account(env, account):
+    """env on a claude teammate's `account:`, whatever the asker's: default is no CLAUDE_CONFIG_DIR at all (~/.claude
+    and ~/.claude.json; CLAUDE_CONFIG_DIR=~/.claude is another, unconfigured account), and <name> is ~/.claude-<name>,
+    refused on a machine where that holds no .claude.json. None leaves the asker's, as before accounts."""
+    if account == "default":
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    elif account:
+        config = Path.home() / f".claude-{account}"
+        if not (config / ".claude.json").is_file():
+            raise profiles.Error(f"no account '{account}' on this machine: no {config / '.claude.json'}")
+        env["CLAUDE_CONFIG_DIR"] = str(config)
+    return env
+
+
 def locked(path, flags=0):
     """path opened read-only (a harness gets its slot's) and flocked exclusively; with fcntl.LOCK_NB,
     BlockingIOError while another open file holds it."""
@@ -883,10 +908,12 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
     teammate overlap, reading its repo; a global teammate, which has none, reads asker_dirs. A harness that reads a
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
-    teammate's fence denies (git would exit 126)."""
+    teammate's fence denies (git would exit 126), on the profile's account when it names one (on_account)."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
+    asker = on_account(without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV}),
+                       harness.get("account"))
     with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
         told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
                        f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
@@ -901,8 +928,7 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         # leaves the slot and its dir to the harness until that ends.
         done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
                               stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S, pass_fds=(lock,),
-                              env={**without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV}),
-                                   **env})
+                              env={**asker, **env})
     answer, cost, session, why = reply(done)
     if done.returncode != 0 or not answer:
         raise RuntimeError(f"{label} exit {done.returncode}: {str(why)[-300:]}")  # agy's error may be an object

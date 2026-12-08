@@ -494,6 +494,8 @@ HELP = (
             "cursor (tidy.json)",
             "`machine: <name>` in PROFILE.md keeps a teammate on that Reason Network machine: `ask` from any other "
             "machine sends the question there and prints the reply, so its access never leaves its machine",
+            "`account: <name>|default` in PROFILE.md runs a claude teammate on that Claude Code account "
+            "(~/.claude-<name>, or ~/.claude), whoever asks; without it the run keeps the asker's CLAUDE_CONFIG_DIR",
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
             "time, as each teammate whose PROFILE.md names this machine, and replies to each sender; `cos serve` "
             "runs it, and com.0xjgv.cos keeps that running with PATH and REX_SERVER",
