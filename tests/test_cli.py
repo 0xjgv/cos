@@ -248,8 +248,11 @@ class LandOptInTests(unittest.TestCase):
 
     def test_the_human_enrolls_the_cos_repo_with_the_remotes_head_branch_from_each_github_remote_form(self):
         for remote in ("git@github.com:0xjgv/cos.git", "git@github.com:0xjgv/cos", "ssh://git@github.com/0xjgv/cos.git",
-                       "ssh://git@github.com:22/0xjgv/cos", "https://github.com/0xjgv/cos.git",
-                       "https://github.com/0xjgv/cos", "https://github.com/0xJGV/Cos.git"):
+                       "ssh://git@github.com:22/0xjgv/cos", "ssh://git@github.com:22/0xjgv/cos.git",
+                       "https://github.com/0xjgv/cos.git", "https://github.com/0xjgv/cos",
+                       "https://github.com/0xJGV/Cos.git", "https://github.com:443/0xjgv/cos.git",
+                       "https://github.com:443/0xjgv/cos", "https://github.com/0xjgv/cos/",
+                       "https://github.com:443/0xjgv/cos.git/"):
             with self.subTest(remote=remote):
                 got = self.land(remote)
                 self.assertEqual((got.returncode, got.stderr), (0, ""))
@@ -274,9 +277,14 @@ class LandOptInTests(unittest.TestCase):
                  ({}, {"key": "o/r", "remote": "git@github.com:o/r.git"}, "cos land lands on 0xjgv/cos alone, not o/r")]
         for remote in ("git@github.com.example:0xjgv/cos.git", "https://github.com.evil/0xjgv/cos",
                        "https://gitlab.com/0xjgv/cos", "git@github.com:0xjgv/cos2", "git@github.com:0xjgv/cos/x",
-                       "git@github.com:0xjgv/other.git", "file:///tmp/0xjgv/cos", "https://github.com/0xjgv/cos/",
+                       "git@github.com:0xjgv/other.git", "file:///tmp/0xjgv/cos",
                        "ssh://git@github.com:2222/0xjgv/cos", "http://github.com/0xjgv/cos",
-                       "https://user@github.com/0xjgv/cos"):
+                       "https://user@github.com/0xjgv/cos", "https://github.com:8443/0xjgv/cos",
+                       "https://github.com:22/0xjgv/cos", "ssh://git@github.com:443/0xjgv/cos",
+                       "https://github.com:443@evil.example/0xjgv/cos", "https://github.com.evil:443/0xjgv/cos",
+                       "https://github.com:443/0xjgv/cos/x", "https://github.com/0xjgv/cos//",
+                       "ssh://user@github.com:22/0xjgv/cos", "user@github.com:0xjgv/cos",
+                       "ssh://git@github.com/0xjgv/cos/", "git@github.com:0xjgv/cos.git/"):
             cases.append(({}, {"remote": remote}, f"{remote} is not 0xjgv/cos on github.com"))
         for ledger in (self.dir / "elsewhere", self.state / "missing", self.state / "cos-cos/nested",
                        self.state / "link", self.state / "machine.json"):

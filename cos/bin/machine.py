@@ -14,10 +14,10 @@ a read takes as none.
 
 --land 0xjgv/cos --remote <url> --check <command> --ledger <dir> refuses, writing nothing, any session an agent runs
 (human.py), any repo but 0xjgv/cos, a remote that is not that repo on github.com (git@github.com:0xjgv/cos[.git],
-ssh://git@github.com[:22]/0xjgv/cos[.git] or https://github.com/0xjgv/cos[.git]), a ledger that is not a directory
-directly in the state root and a remote whose HEAD git ls-remote --symref cannot read; it records that branch as
-"default". --off removes land_repos while it holds <state root>/land/0xjgv-cos/land.lock, so never during a pass,
-and refuses while one runs.
+ssh://git@github.com[:22]/0xjgv/cos[.git] or https://github.com[:443]/0xjgv/cos[.git][/]), a ledger that is not a
+directory directly in the state root and a remote whose HEAD git ls-remote --symref cannot read; it records the remote
+as typed and that branch as "default". --off removes land_repos while it holds
+<state root>/land/0xjgv-cos/land.lock, so never during a pass, and refuses while one runs.
 
 usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]
        cos machine --write --land 0xjgv/cos (--remote <url> --check <command> --ledger <dir> | --off)
@@ -43,8 +43,9 @@ CHOICES = {"stop_gate": ("block", "off"), "auto_restart": ("on", "off"), "auto_w
 LAND_KEY = "0xjgv/cos"
 LAND_FIELDS = ("remote", "default", "check", "ledger")
 LAND_FLAGS = ("--land", "--remote", "--check", "--ledger")
-REMOTE = re.compile(r"(?:git@github\.com:|ssh://git@github\.com(?::22)?/|https://github\.com/)"
-                    r"([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?", re.ASCII)
+# Only https takes a trailing slash: git asks for <path>/info/refs with one or without, but sends an ssh path as typed.
+REMOTE = re.compile(r"(?:git@github\.com:|ssh://git@github\.com(?::22)?/|(?P<https>https://github\.com(?::443)?/))"
+                    r"(?P<owner>[A-Za-z0-9-]+)/(?P<repo>[A-Za-z0-9._-]+?)(?:\.git)?(?(https)/?)", re.ASCII)
 SYMREF = re.compile(rb"^ref: refs/heads/(\S+)\tHEAD$", re.M)
 LS_REMOTE_S = 60
 NO_MACHINE = "reason-network who --json names no machine"
@@ -176,7 +177,7 @@ def enrolled(key, remote, check, ledger):
     if key != LAND_KEY:
         return None, f"cos land lands on {LAND_KEY} alone, not {key}"
     found = REMOTE.fullmatch(remote)
-    if not found or f"{found[1]}/{found[2]}".lower() != LAND_KEY:
+    if not found or f"{found['owner']}/{found['repo']}".lower() != LAND_KEY:
         return None, f"{remote} is not {LAND_KEY} on github.com"
     ledger = os.path.abspath(ledger)
     try:
