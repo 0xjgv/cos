@@ -15,7 +15,7 @@ A profile's `account:` picks the `CLAUDE_CONFIG_DIR` the claude run gets, and th
 `HOME` is a temp dir that holds `~/.claude-work`, `~/.claude-Personal`, the copy `~/.claude-work.bak`, `~/.claude-ı` (dotless i, which `re.I` takes for `i`) and, on a case-sensitive disk, `~/.claude-Work`.
 None keeps the caller's, `work` gives `~/.claude-work` as typed (never `~/.claude-Work`), `personal` gives `~/.claude-personal` on a case-insensitive disk, `default` drops it, and an edit to `PROFILE.md` between asks changes what the next run gets.
 `work` is found in a home dir the run may search but not list, and a relative `HOME`, or one through a link then `..`, gives the harness that account's dir, absolute.
-An account the machine lacks is refused before the run takes a slot, so `memory/` stays as it was.
+An account the machine lacks is refused before the run takes a slot, and one removed while it waits for the slot is refused once it holds it, each leaving `memory/` as it was.
 An account that is no name (`work.bak`, `Work`, `../x`, one with an escape and a format character, a blank one shown as `""`) or that a codex or agy teammate names is refused as the profile is read, and one the machine lacks as the run starts.
 Each runs no harness and is one stderr line naming the profile, the value (escaped) and the accounts a teammate can name, each once: `default, personal, work`, or `default, work` on a case-sensitive disk, where `personal` cannot reach `~/.claude-Personal`.
 The `claude -p` run gets the profile's model and effort, the contract then the role as its system prompt, only the teammate's `.mcp.json`, its auto-memory in its run's copy of `memory/`, credentials denied, the asker's stdin and a 30-minute timeout.

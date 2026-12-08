@@ -918,7 +918,7 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
     teammate's fence denies (git would exit 126), on the account PROFILE.md names (on_account), which is resolved
-    before the run takes a slot."""
+    before the run takes a slot and checked again once it holds one."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
@@ -936,6 +936,9 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         # refuse, and failed (measured on agy 1.5.24).
         told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
                  f"thread named before." if resume else "")
+        # Again once the slot is held: an account signed out while the run waited is refused, and the merge finds
+        # memory/'s copy as it was made.
+        on_account(home / "PROFILE.md", harness.get("account"), env)
         # The harness holds its slot's lock too (an flock belongs to the open file, which it shares), so a killed cos
         # leaves the slot and its dir to the harness until that ends.
         done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,

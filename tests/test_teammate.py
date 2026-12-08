@@ -1925,6 +1925,20 @@ class AccountTest(RepoTest):
         self.assertIn("account: late in", err)
         self.assertFalse((teammate.state("echo") / "runs").exists())
 
+    def test_an_account_removed_while_the_run_waits_for_its_slot_is_refused_and_memory_is_untouched(self):
+        note = self.repo / "teammates/echo/memory/note.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("kept\n")
+
+        def slot(runs, real=teammate.slot):
+            (self.home / ".claude-work/.claude.json").unlink()  # signed out while the run waits
+            return real(runs)
+
+        with mock.patch.object(teammate, "slot", slot):
+            rc, err, envs = self.ask("account: work\n")
+        self.assertEqual((rc, envs, note.read_text()), (1, [], "kept\n"))
+        self.assertIn("account: work in", err)
+
     def test_a_relative_home_or_one_through_a_link_and_dot_dot_gives_the_harness_that_account(self):
         # outer/link/.. is the parent of the link's target, home, not outer: there a decoy account waits.
         (self.tmp / "outer/.claude-work").mkdir(parents=True)
