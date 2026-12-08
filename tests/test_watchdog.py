@@ -34,6 +34,8 @@ LEAD_AT, CHIEF_AT = "me/lead-a@m", "me/chief@m"
 # A Claude Code chief's conversation (claude_chief), and the one it ran before its /clear, at an address of its own.
 NATIVE, CLEARED = "c41ef000-2222-4333-8444-555555555555", "0c1ea4ed-2222-4333-8444-555555555555"
 CLEARED_AT = "me/chief-cleared@m"
+# A chief that replaced it, at an address of its own; a second process's conversation, which Reason cannot read.
+REPLACED, REPLACED_AT, OTHER = "4e91ace0-2222-4333-8444-555555555555", "me/chief-new@m", "07be4000-2222-4333-8444-555555555555"
 MIN = 60
 # Reason: each call's verb is logged to reason.log; who answers per conversation (who-<native id>) and fails for a native
 # id listed in who-fails; send logs "<to>\t<text>", takes a second while slow exists, fails for an address or text
@@ -558,13 +560,12 @@ class Watchdog(unittest.TestCase):
                 self.assertEqual(watchdog.main(["--auto"]), 0)
             return out.getvalue()
         (self.tmp / "show-fails").touch()
-        self.assertEqual(tick(), "cos-x: inbox #3: ledger show #3 failed, so cos watchdog --auto rings it again: "
-                                 "show refused\n")
+        self.assertEqual(tick(), "cos-x: inbox #3: ledger show #3 failed: show refused, rung again next pass\n")
         self.assertEqual(self.sent(), [])
         (self.tmp / "show-fails").unlink()
         (self.tmp / "rung-fails").write_text("2\n")  # its retry fails too
-        self.assertEqual(tick(), "cos-x: inbox #3: rang its chief, but ledger rung 3 failed, so cos watchdog --auto "
-                                 "rings it again: rung refused\n")
+        self.assertEqual(tick(), "cos-x: inbox #3: rang its chief, but ledger rung 3 failed: rung refused, rung again "
+                                 "next pass\n")
         self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
         self.assertEqual(self.tick(MIN), "")
         self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
@@ -752,6 +753,94 @@ class Watchdog(unittest.TestCase):
         self.assertEqual((gone, self.to(), self.rings()), ([f"claude-code:{NATIVE}"], [CLEARED_AT],
                                                            [(3, "rung"), (4, "pending")]))
 
+    def test_cleared_gets_no_copy_once_its_process_exits_during_its_own_lookup(self):
+        self.claude_chief()
+        self.tell("DONE: x")
+        self.online(CLEARED, CLEARED_AT)
+        real_lookup, real_alive, gone = effects.conversation_address, watchdog.review_queue.restart.alive, []
+
+        def lookup(conv, timeout=60):  # it exits as Reason answers for cleared
+            address = real_lookup(conv, timeout)
+            gone.extend([conv] if conv == f"claude-code:{CLEARED}" else [])
+            return address
+        with mock.patch.object(effects, "conversation_address", lookup), mock.patch.object(
+                watchdog.review_queue.restart, "alive", lambda pid, start: not gone and real_alive(pid, start)):
+            self.assertEqual(watchdog.review_queue.ring_item(str(self.dir), 3, "a: DONE: x (inbox #3)"),
+                             ("absent", "no live chief reached"))
+        self.assertEqual((gone, self.to(), self.rings()), ([f"claude-code:{CLEARED}"], [], [(3, "pending")]))
+
+    def proc(self, pid):
+        """pid as a chief.json process: its pid and the start ps gives it."""
+        return {"pid": pid, "start": subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True,
+                                                    text=True, env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()}
+
+    def replaced(self, cleared):
+        """The ledger's chief replaced by one in this test's parent process, whose registry names REPLACED, online at
+        REPLACED_AT; with cleared, its own cleared names CLEARED too, owned by it."""
+        proc = self.proc(os.getppid())
+        (self.tmp / f"claude/sessions/{proc['pid']}.json").write_text(json.dumps({"pid": proc["pid"],
+                                                                                  "sessionId": REPLACED}))
+        self.online(REPLACED, REPLACED_AT)
+        rec = json.loads((self.dir / "chief.json").read_text())
+        (self.dir / "chief.json").write_text(json.dumps(dict(rec, procs=[proc], conv=REPLACED,
+                                                             cleared=dict(proc, conv=CLEARED) if cleared else None)))
+
+    def replaced_during_the_own_lookup(self, cleared):
+        """A patch of effects.send under which the chief is replaced (replaced) as Reason answers for its own
+        conversation, once."""
+        real_send, done = effects.send, []
+
+        def send(conv, text):
+            if not done:
+                done.append(conv)
+                self.replaced(cleared)
+            return real_send(conv, text)
+        return mock.patch.object(effects, "send", send)
+
+    def test_a_chief_replaced_during_the_own_lookup_gets_no_copy_at_cleared_and_its_item_stays_pending(self):
+        self.claude_chief()
+        self.tell("DONE: x")
+        self.online(CLEARED, CLEARED_AT)
+        # The replacement left CLEARED too, in a process of its own: chief.json's cleared is the same conversation,
+        # owned by another process, and the replacement is reachable at its own.
+        with self.replaced_during_the_own_lookup(cleared=True):
+            self.assertEqual(watchdog.review_queue.ring_item(str(self.dir), 3, "a: DONE: x (inbox #3)"),
+                             ("absent", "no live chief reached"))
+        self.assertEqual((self.to(), self.rings()), ([], [(3, "pending")]))
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
+        self.assertEqual(self.to(), [REPLACED_AT])
+
+    def test_an_orphan_wake_whose_chief_is_replaced_during_the_own_lookup_is_told_again_next_pass(self):
+        self.claude_chief()
+        self.online(CLEARED, CLEARED_AT)
+        wake = self.missed()
+        with self.replaced_during_the_own_lookup(cleared=False):
+            self.assertIn("its chief unknown, tried again next pass", self.tick())
+        self.assertEqual((self.to(), self.record().get("cos-x/a")), ([], None))
+        self.assertIn("told its chief", self.tick(MIN))
+        self.assertEqual((self.to(), self.record()["cos-x/a"]), ([REPLACED_AT], {"told": self.orphan(wake)}))
+
+    def two_conversation_chief(self):
+        """The ledger's chief as a Claude Code one of two processes: this test's own, whose registry names NATIVE, then
+        its parent, whose registry names OTHER, which Reason cannot read (who-fails)."""
+        procs = [self.proc(os.getpid()), self.proc(os.getppid())]
+        (self.tmp / "claude/sessions").mkdir(parents=True)
+        for p, conv in zip(procs, (NATIVE, OTHER)):
+            (self.tmp / f"claude/sessions/{p['pid']}.json").write_text(json.dumps({"pid": p["pid"], "sessionId": conv}))
+        rec = json.loads((self.dir / "chief.json").read_text())
+        (self.dir / "chief.json").write_text(json.dumps(dict(rec, harness="claude", conv=NATIVE, procs=procs)))
+        (self.tmp / "who-fails").write_text(OTHER + "\n")
+
+    def test_a_send_reason_queued_beside_a_conversation_it_cannot_read_holds_up_no_other_item(self):
+        self.two_conversation_chief()
+        self.tell("DONE: x")
+        self.tell("QUESTION: y?")
+        self.online(NATIVE, CHIEF_AT)
+        (self.tmp / "queued").write_text("a: DONE: x (inbox #3)\n")
+        self.assertEqual(self.tick(), "cos-x: inbox #3: its chief went offline as it was rung (queued), rung again "
+                                      "next pass\ncos-x: inbox #4: rang its chief\n")
+        self.assertEqual((self.to(), self.rings()), ([CHIEF_AT] * 2, [(3, "pending"), (4, "rung")]))
+
     def test_a_ledger_call_of_a_ring_that_hangs_is_cut_off_and_rung_again(self):
         (self.tmp / "who-chief-1").unlink()
         self.tell("DONE: x")
@@ -762,13 +851,12 @@ class Watchdog(unittest.TestCase):
             if tuple(command[:2]) in (("ledger", "show"), ("ledger", "rung")) and kw.get("timeout"):
                 kw["timeout"] = 0.5
             return real(command, **kw)
-        again = "so cos watchdog --auto rings it again"
         with mock.patch.object(subprocess, "run", run):
             for verb, line, sent in (
-                    ("show", f"ledger show #3 failed, {again}: Command '('ledger', 'show', '#3', '--json', '--as', "
-                             f"'cos')' timed out after 0.5 seconds", []),
-                    ("rung", f"rang its chief, but ledger rung 3 failed, {again}: Command '('ledger', 'rung', '3', "
-                             f"'--as', 'cos', '--json')' timed out after 0.5 seconds", [CHIEF_AT])):
+                    ("show", "ledger show #3 failed: Command '('ledger', 'show', '#3', '--json', '--as', 'cos')' timed "
+                             "out after 0.5 seconds", []),
+                    ("rung", "rang its chief, but ledger rung 3 failed: Command '('ledger', 'rung', '3', '--as', "
+                             "'cos', '--json')' timed out after 0.5 seconds", [CHIEF_AT])):
                 with self.subTest(verb):
                     (self.tmp / f"{verb}-hangs").touch()
                     self.assertEqual(watchdog.review_queue.ring_item(str(self.dir), 3, "a: DONE: x (inbox #3)"),

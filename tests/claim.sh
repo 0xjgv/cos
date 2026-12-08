@@ -683,12 +683,19 @@ jq -e '.conv == "claude-c"' "$tmp/agy-ledger/chief.json" >/dev/null ||
 [[ ! -s $log ]] || fail "agy SessionStart sent $(cat "$log")"
 # A Claude Code chief's record follows its conversation too: a /clear starts a new one, which a crash then resumes.
 mkdir -p "$tmp/claude-ledger"
-jq -nc --argjson pid $$ '{procs: [{pid: $pid, start: "x"}], conv: "c-1", previous: null, pane: "block:c", session: "s",
+jq -nc --argjson pid $$ '{procs: [{pid: $pid, start: "x"}], conv: "c-0", previous: null, pane: "block:c", session: "s",
                           cwd: "/w", config: null}' >"$tmp/claude-ledger/chief.json"
+# A conversation no process is recorded as naming (an earlier cos's record, or one a prune left): this hook's process
+# names its new one, and the one it leaves, which it may never have run, is no cleared.
+LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after /clear, a conversation no one named" \
+  '{"hook_event_name": "SessionStart", "session_id": "c-1", "source": "clear", "cwd": "/w"}' ""
+jq -e --argjson pid $$ '.conv == "c-1" and .cleared == null and .conv_by == {pid: $pid, start: "x"}' \
+  "$tmp/claude-ledger/chief.json" >/dev/null ||
+  fail "claude SessionStart after /clear, a conversation no one named: chief.json $(cat "$tmp/claude-ledger/chief.json")"
 LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after /clear" \
   '{"hook_event_name": "SessionStart", "session_id": "c-2", "source": "clear", "cwd": "/w"}' ""
-jq -e --argjson pid $$ '.conv == "c-2" and .previous == "c-1" and .cleared == {conv: "c-1", pid: $pid, start: "x"}' \
-  "$tmp/claude-ledger/chief.json" >/dev/null ||
+jq -e --argjson pid $$ '.conv == "c-2" and .previous == "c-1" and .cleared == {conv: "c-1", pid: $pid, start: "x"}
+                        and .conv_by == {pid: $pid, start: "x"}' "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart after /clear: chief.json $(cat "$tmp/claude-ledger/chief.json")"
 [[ ! -s $log ]] || fail "claude SessionStart after /clear sent $(cat "$log")"
 # A record of two processes, this hook under the second: it cannot say which of them ran c-2, so the cleared the last

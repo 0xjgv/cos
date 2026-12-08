@@ -724,9 +724,9 @@ HELP = (
             "a new item rings the ledger's live chief at its current Reason address (review_queue.ring_held), never "
             "a session name; with none reached, `cos watchdog --auto` rings that chief with it until one is reached, "
             "once",
-            "with the ledger's `deliver.lock` it cannot open, a ledger folder not made yet included, it files the "
-            "item, rings no one and prints `not rung: its deliver.lock: <cause>`; `cos watchdog --auto` rings it "
-            "once it can take the lock",
+            "with the ledger's `deliver.lock` it cannot open it files the item, rings no one and prints `not rung: "
+            "its deliver.lock: <cause>`; `cos watchdog --auto` rings it once it can take the lock; in a ledger "
+            "folder not made yet, which its `ledger ask` makes, it rings once that lock can be taken at once",
             "exits 1 when the ledger refuses the write")),
         ("handoff", "<brief> | --where <name>", "hand a thread's brief to its repo's chief as a request and ring that "
          "chief", "w",
@@ -762,11 +762,13 @@ HELP = (
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
             "restarted under a new address still gets it, and Reason names the lead as the sender",
             "prints `no live chief reached` when no chief took it, `went offline as it was rung` for a send Reason "
-            "only queued for an offline chief, or that Reason could not be read or failed; `cos watchdog --auto` "
-            "then rings the chief with it until one is reached, once",
-            "with the ledger's `deliver.lock` it cannot open, a ledger folder not made yet included, it files the "
-            "item, rings no one and prints `not rung: its deliver.lock: <cause>`; `cos watchdog --auto` rings it "
-            "once it can take the lock",
+            "only queued for an offline chief, that Reason could not be read or failed, or `ledger show #<n> "
+            "failed`; `cos watchdog --auto` then rings the chief with it until one is reached, once",
+            "with the ledger's `deliver.lock` it cannot open it files the item, rings no one and prints `not rung: "
+            "its deliver.lock: <cause>`; `cos watchdog --auto` rings it once it can take the lock; in a ledger "
+            "folder not made yet, which its `ledger ask` makes, it rings once that lock can be taken at once",
+            "`cos watchdog --auto` reads the ledgers under the state root alone: for a LEDGER_DIR elsewhere, each "
+            "line that would name it says `it waits in the inbox for its chief's next start` instead",
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (

@@ -143,12 +143,30 @@ def read_json(check, *command, env=None, timeout=None):
     return data if data is not None and check(data) else None
 
 
-def ledgers():
-    """(the state root, each ledger directory under it: a named folder holding events.jsonl)."""
-    root = state_root()
+def ledgers(root=None):
+    """(the state root, or root, each ledger directory under it: a named folder holding events.jsonl)."""
+    root = root or state_root()
     dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
         if Path(root).is_dir() else []
     return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
+
+
+def watched(ledger):
+    """Whether ledger is one of the ledgers cos watchdog --auto rings: ledgers() under the state root `cos serve`
+    reads, COS_STATE or else XDG's, whatever LEDGER_DIR names (profiles.state_root), by the folder its path names.
+    False for a ledger outside it, or a state root that cannot be listed."""
+    import profiles  # here, not at the top: only a ring that reached no chief asks
+    try:
+        found = ledgers(profiles.state_root())[1]
+    except OSError:
+        return False
+    for d in found:
+        try:
+            if os.path.samefile(d, ledger):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 BOARD_S = 20
@@ -499,6 +517,13 @@ def send(conv, text):
         return "unread"
     if not isinstance(address, str) or not address:
         return "absent"
+    return send_to(address, text)
+
+
+def send_to(address, text):
+    """delivered when Reason took text for address, a live one its `who` gave; queued when Reason only queued it (its
+    `queued:` receipt: the session went offline since `who`); unknown when the send exited nonzero, so text may have
+    arrived."""
     ok, out, _ = run(REASON, "send", address, text, timeout=60)
     return "unknown" if not ok else "queued" if "queued:" in out else "delivered"
 

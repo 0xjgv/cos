@@ -596,10 +596,11 @@ def ancestors():
 def record_chief(kind, native):
     """A chief's SessionStart names its conversation in <ledger>/chief.json, when this hook runs in the chief's own
     session (chiefs_own): the first one for a harness that takes no conversation id at launch (Codex, agy), and a
-    claude /clear or /resume's new one, so the record names the conversation `cos chief` resumes after a crash. The
-    conversation it leaves is recorded as cleared, owned by the record's one process, which this hook runs under (its
-    pid and start), and which Reason may still key to it (review_queue.chief_reach); a record of two processes cannot
-    say which of them ran it, so its cleared is none."""
+    claude /clear or /resume's new one, so the record names the conversation `cos chief` resumes after a crash, and
+    that the process this hook runs under named it (conv_by: its pid and start). The conversation it leaves is
+    recorded as cleared, owned by that process, which Reason may still key to it (review_queue.chief_reach), only when
+    it is the record's one process and named that conversation itself: a record of two processes cannot say which of
+    them ran it, nor can one whose conversation a process that exited named, so its cleared is none."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return
@@ -616,12 +617,12 @@ def record_chief(kind, native):
         owner = chiefs_own(pids)
         if not owner:
             return
-        lone = rec["procs"][0] if len(rec["procs"]) == 1 else {}
-        cleared = {"conv": rec["conv"], "pid": owner, "start": lone.get("start")} \
-            if lone.get("pid") == owner and isinstance(rec.get("conv"), str) else None
+        by = {"pid": owner, "start": next(p for p in rec["procs"] if p.get("pid") == owner).get("start")}
+        cleared = dict(by, conv=rec["conv"]) \
+            if len(rec["procs"]) == 1 and rec.get("conv_by") == by and isinstance(rec.get("conv"), str) else None
         tmp = path.with_name("chief.json.tmp")
         tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"),
-                                       cleared=cleared)))
+                                       cleared=cleared, conv_by=by)))
         tmp.replace(path)
 
 

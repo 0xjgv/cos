@@ -4,6 +4,7 @@ registry are faked."""
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,12 @@ class TellTests(unittest.TestCase):
         t = self.tmp = Path(folder.name).resolve()
         bin_ = t / "bin"
         bin_.mkdir()
-        stub(bin_, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
+        # The ledger: ledger show fails while show-fails exists, and ledger ask first runs the shell in on-ask, which
+        # stands for what another process does just before the ask.
+        q = shlex.quote(str(t))
+        stub(bin_, "ledger", f'[ "$1" = show ] && [ -e {q}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
+                             f'[ "$1" = ask ] && [ -e {q}/on-ask ] && . {q}/on-ask; '
+                             f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
         # `who` answers from who-<conversation>, its name matched in its case on any disk, and fails for a conversation
         # listed in who-fails. A send records the session it ran in: Reason names that session as its sender. It fails
@@ -218,19 +224,85 @@ class TellTests(unittest.TestCase):
                          (False, False))
         self.assertEqual((self.items(), self.sends()), ([], []))
 
-    def test_a_ledger_dir_not_made_yet_under_a_folder_files_its_item_unrung_in_the_folder_the_ledger_makes(self):
+    def tell_new(self, on_ask=""):
+        """`cos tell "DONE: x"` into state/cos-new, a ledger folder not made yet, with on_ask run just before its
+        ledger ask: (its output, the folder's files, its items' (status, ring))."""
         new = self.tmp / "state" / "cos-new"
+        (self.tmp / "on-ask").write_text(on_ask)
         got = self.tell("DONE: x", env=dict(self.env, LEDGER_DIR=str(new)))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        # Its deliver.lock cannot be opened in a folder not made yet, so the item is filed and not rung.
-        self.assertEqual(got.stdout, f"filed #1 in cos-new; not rung: its deliver.lock: [Errno 2] No such file or "
-                                     f"directory: {str(new / 'deliver.lock')!r}, so cos watchdog --auto rings its "
-                                     f"chief once it can take the lock\n")
-        # The ledger ask made the folder and its own files; cos tell made no lock there.
-        self.assertEqual(sorted(p.name for p in new.iterdir()), ["events.jsonl", "lock"])
         items = json.loads(subprocess.run(["ledger", "inbox", "--all", "--json"], check=True, capture_output=True,
                                           text=True, env=dict(self.env, LEDGER_DIR=str(new))).stdout)
-        self.assertEqual([(i["status"], i["ring"]) for i in items], [("open", "pending")])
+        return got.stdout, sorted(p.name for p in new.iterdir()), [(i["status"], i["ring"]) for i in items]
+
+    def test_a_ledger_dir_not_made_yet_files_its_item_in_the_folder_the_ledger_makes_then_rings(self):
+        # Its deliver.lock cannot be opened in a folder not made yet: the item is filed unlocked, in the folder the
+        # ledger ask makes, and rung under the lock there; with no chief, its ring stays pending.
+        self.assertEqual(self.tell_new(), (
+            "filed #1 in cos-new; no live chief reached, so cos watchdog --auto rings its chief again until one is "
+            "reached\n", ["deliver.lock", "events.jsonl", "lock"], [("open", "pending")]))
+
+    def test_a_chief_that_starts_before_the_ask_in_a_ledger_dir_not_made_yet_is_rung(self):
+        # Its cos chief makes the folder and records itself there between cos tell's failed lock and its ledger ask.
+        self.chief()
+        out, _, rings = self.tell_new(f'mkdir -p "$LEDGER_DIR" && cp {shlex.quote(str(self.ledger / "chief.json"))} '
+                                      f'"$LEDGER_DIR/chief.json"\n')
+        self.assertEqual((out, rings), ("filed #1 in cos-new; rang its chief\n", [("open", "rung")]))
+        self.assertEqual(self.sends(), ["conv-lead me/cos-x-2@m lead-a: DONE: x (inbox #1)"])
+
+    def test_a_ledger_dir_not_made_yet_whose_lock_still_fails_or_is_held_after_the_ask_is_not_rung(self):
+        self.chief()
+        lock = self.tmp / "state" / "cos-new" / "deliver.lock"
+        # A directory at deliver.lock, made just before the ask.
+        out, _, rings = self.tell_new('mkdir -p "$LEDGER_DIR/deliver.lock"\n')
+        self.assertEqual((out, rings), (f"filed #1 in cos-new; not rung: its deliver.lock: [Errno 21] Is a directory: "
+                                        f"{str(lock)!r}, so cos watchdog --auto rings its chief once it can take the "
+                                        f"lock\n", [("open", "pending")]))
+        shutil.rmtree(lock.parent)
+        # Another run takes the lock just before the ask and holds it: never waited for.
+        held, holder = self.tmp / "held", self.tmp / "holder"
+        code = ("import fcntl, sys, time; f = open(sys.argv[1] + '/deliver.lock', 'a'); fcntl.flock(f, fcntl.LOCK_EX); "
+                "open(sys.argv[2], 'w').close(); time.sleep(60)")
+        out, _, rings = self.tell_new(
+            f'mkdir -p "$LEDGER_DIR"; {shlex.quote(sys.executable)} -c {shlex.quote(code)} "$LEDGER_DIR" '
+            f'{shlex.quote(str(held))} </dev/null >/dev/null 2>&1 & echo $! >{shlex.quote(str(holder))}\n'
+            f'while [ ! -e {shlex.quote(str(held))} ]; do sleep 0.05; done\n')
+        os.kill(int(holder.read_text()), 9)
+        self.assertEqual((out, rings), ("filed #1 in cos-new; not rung: its deliver.lock: another run holds it, so cos "
+                                        "watchdog --auto rings its chief once it can take the lock\n",
+                                        [("open", "pending")]))
+        self.assertEqual(self.sends(), [])
+
+    def test_a_ledger_outside_the_state_root_waits_for_its_chiefs_next_start_and_one_linked_there_is_rung_again(self):
+        # cos watchdog --auto reads the ledgers under the state root alone: elsewhere/cos-z is none of them.
+        z = self.tmp / "elsewhere" / "cos-z"
+        z.mkdir(parents=True)
+        waits = "; it waits in the inbox for its chief's next start\n"
+        got = self.tell("DONE: x", env=dict(self.env, LEDGER_DIR=str(z)))
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #1 in cos-z; no live chief reached" + waits))
+        (z / "deliver.lock").unlink()
+        (z / "deliver.lock").mkdir()
+        got = self.tell("DONE: y", env=dict(self.env, LEDGER_DIR=str(z)))
+        self.assertEqual((got.returncode, got.stdout), (0, f"filed #2 in cos-z; not rung: its deliver.lock: [Errno 21] "
+                                                           f"Is a directory: {str(z / 'deliver.lock')!r}" + waits))
+        # cos-x by a path through a link to the state root: the ledger the watchdog reads.
+        (self.tmp / "link").symlink_to(self.tmp / "state")
+        got = self.tell("DONE: z", env=dict(self.env, LEDGER_DIR=str(self.tmp / "link" / "cos-x")))
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; no live chief reached, so cos watchdog "
+                                                           "--auto rings its chief again until one is reached\n"))
+
+    def test_a_ledger_show_that_fails_before_the_send_prints_the_line_the_lead_terms_name(self):
+        self.chief()
+        (self.tmp / "show-fails").touch()
+        got = self.tell("DONE: x")
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; ledger show #3 failed: show refused, so "
+                                                           "cos watchdog --auto rings its chief again until one is "
+                                                           "reached\n"))
+        self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending"], []))
+        # The lead terms tell the lead to tell its user on this line, by the phrase it prints.
+        phrase = "ledger show #<n> failed"
+        self.assertIn(f"`{phrase}`", (ROOT / "cos/agents/lead.md").read_text())
+        self.assertIn(phrase.replace("<n>", "3"), got.stdout)
 
     def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
         self.chief()

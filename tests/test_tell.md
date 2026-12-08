@@ -24,5 +24,17 @@ and the ring stays `pending`.
 A directory at `<ledger>/deliver.lock` files the item with its ring `pending`, sends nothing, prints `filed #3 in cos-x; not rung: its deliver.lock: `, the cause and `, so cos watchdog --auto rings its chief once it can take the lock` and exits 0 with nothing on stderr;
 a `LEDGER_DIR` whose parent does not exist exits 1 with the ledger's refusal, sends nothing and makes no folder;
 a relative `LEDGER_DIR`, naming the ledger from the folder above it or a folder not made, exits 1 with the ledger's refusal and leaves no `deliver.lock` in the ledger and no folder;
-an absolute `LEDGER_DIR` not made yet files its item `pending` with `not rung: its deliver.lock: [Errno 2] No such file or directory: <its path>` and exit 0, in the folder its `ledger ask` makes, which holds only `events.jsonl` and `lock`.
+an absolute `LEDGER_DIR` not made yet files its item in the folder its `ledger ask` makes and rings under the lock there: with no chief it prints `no live chief reached` with the retry line, its ring `pending`, the folder holding `deliver.lock`, `events.jsonl` and `lock`;
+a chief whose `chief.json` lands there just before the ask (a `cos chief` started between the failed lock and the ask) is rung, `filed #1 in cos-new; rang its chief`, with one send to its address and the ring `rung`;
+a directory made at `deliver.lock` just before the ask prints `not rung: its deliver.lock: [Errno 21] Is a directory: <its path>` with the lock's retry line,
+and a lock another process takes just before the ask and holds prints `not rung: its deliver.lock: another run holds it` with that line,
+at once,
+each with no send and the ring `pending`.
+A ledger outside the state root, which the watchdog does not read, prints `filed #1 in cos-z; no live chief reached; it waits in the inbox for its chief's next start`, and with a directory at its `deliver.lock` the `not rung` line with that ending;
+cos-x named through a link to the state root still prints the watchdog's retry line.
+A `ledger show` that fails before the send prints `filed #3 in cos-x; ledger show #3 failed: show refused` with the retry line,
+sends nothing and leaves the ring `pending`,
+and `cos/agents/lead.md` names `ledger show #<n> failed`,
+the phrase that line holds,
+among the lines on which a lead tells its user.
 No message, an empty or second argument, or a missing or empty `LEDGER_DIR` or `LEDGER_AS` is refused with exit 2 and the usage, writing and sending nothing; a name the ledger refuses exits 1 with its reason and rings no one.

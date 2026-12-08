@@ -260,12 +260,15 @@ def check(ledger, conv):
         return None
     live, native = current(rec, procs)
     if live != rec.get("conv") or procs != rec["procs"]:
-        # A /clear or /resume its hook has not recorded leaves the conversation cleared, as claim.record_chief
-        # records it, owned by the record's one process; a record of two, or one a process left, cannot say which
-        # process ran it, so none.
-        lone = len(procs) == 1 and procs == rec["procs"] and isinstance(rec.get("conv"), str)
-        cleared = {"conv": rec["conv"], "pid": procs[0]["pid"], "start": procs[0]["start"]} if lone else None
-        write(ledger, dict(rec, conv=live, procs=procs, cleared=cleared))
+        # A /clear or /resume its hook has not recorded: the record's one process, unchanged, whose registry names the
+        # new conversation, named it (conv_by), and the one it leaves is cleared, as claim.record_chief records it,
+        # only when that process named that one too. A prune, or a record of two, cannot say who named its
+        # conversation, so no one, and no cleared.
+        by = {"pid": procs[0]["pid"], "start": procs[0]["start"]} \
+            if native and len(procs) == 1 and procs == rec["procs"] else None
+        cleared = dict(by, conv=rec["conv"]) if by and rec.get("conv_by") == by and isinstance(rec.get("conv"), str) \
+            else None
+        write(ledger, dict(rec, conv=live, procs=procs, cleared=cleared, conv_by=by))
     if native and conv == live:
         return "join"
     reopen, plain = reopening(ledger, rec)
@@ -387,9 +390,11 @@ def launch(args):
                 # cannot say which of them left the conversation cleared names, so it names none.
                 write(ledger, dict(old, procs=[*old["procs"], me], cleared=None))
             elif verdict is None:
-                # With ps unreadable ("unrecorded") the record stays as it was.
+                # With ps unreadable ("unrecorded") the record stays as it was. This process, which claude runs as
+                # once exec'd, starts as conv: it names it (conv_by).
                 write(ledger, {
                     "procs": [me], "conv": conv,
+                    "conv_by": {"pid": me["pid"], "start": me["start"]} if conv else None,
                     "previous": old.get("conv") if old and harness(old) == "claude" and old.get("conv") != conv
                     else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
