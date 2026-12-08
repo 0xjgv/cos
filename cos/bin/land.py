@@ -30,19 +30,23 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
      is left alone with its checkout and named; a checkout goes only while it is a worktree of the clone directly in
      work/, by git worktree remove alone, and any other is left and named;
   3. pops up each outcome whose told_<q> differs, closed tasks included, while q is an approval of that task's change
-     at the head the outcome names;
+     at the head the outcome names, then reads the candidates, so the ledger is read before the remote;
   4. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, or git's config defines a remote
      named by it, when one git ls-remote --symref of HEAD and every branch fails or names another HEAD branch, or
      when its default branch cannot be fetched;
   5. for each candidate whose land_<q> is unset or `retry <n> <H>`:
      - H in the default branch is `landed <H>`, a candidate that is not live too; nothing else is ever done for one
        that is not live;
-     - no branch waits; a tip not H, read again then (the first read came before the decisions), is `superseded <H>`,
-       and that read stops the pass when it shows the default branch moved from B;
+     - no branch waits; a tip not H is `superseded <H>`;
      - held at H, an after= task not done, dropped or landed, or a task not in review waits;
      - a row of gh pr list --head <branch> --limit PR_LIMIT (through cos-gh) that shows a PR of the repo itself is
        `refused:pr <H>`, whatever the other rows hold; else a failed read, or one that cannot say (a row with no
        boolean isCrossRepository, PR_LIMIT rows), waits; a failed fetch of H waits;
+     - each of those three outcomes is written only through the guard, which reads again one advertisement of the
+       remote, then the task's board row, machine.json and the url rewrites: a default branch moved from B, a changed
+       entry or orchestrator, a rewrite or another remote HEAD stops the pass, and a row changed since the pass read
+       it (its pr and land_<q>, and while the candidate is live its state, hold and what its after= waits on) writes
+       nothing; the next pass decides either;
      - L is commit-tree -p B -p H of merge-tree B H, the task's title as of q (its id once a set emptied it) and
        trailers, by `cos land` dated at q, its first parent checked to be B; a conflict merge-tree names its
        paths for is `failed:conflict:<paths> <H> <B>`, one it names no path for (exit 1 with a tree: a directory
@@ -56,11 +60,9 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
        rerun, and only a --retry runs a fresh check; a fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>`
        (altered: it exited 0 but left L's checkout at another HEAD or with a tracked file changed, verify.altered); a
        check that cannot start (another run at L, a leader whose start ps cannot read, never released) waits;
-     - the final gate reads the remote and GitHub's PRs of the branch again, then one board row of the task (its key,
-       state, hold, after= and land_<q>, which must still hold what the pass read), machine.json and, last, the url
-       rewrites, all before it answers: a default branch moved from B, a changed entry or orchestrator, a rewrite
-       or another remote HEAD stops the pass, any other change waits, and only then is a moved tip superseded
-       and a PR refuses;
+     - the final gate reads GitHub's PRs of the branch again, then goes through the guard: what the guard stops
+       stops the pass, a changed row or a missing branch waits, and only then is a moved tip superseded and a PR
+       refuses;
      - then git push --no-follow-tags --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>,
        a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
        refused push ends the pass.
@@ -211,15 +213,6 @@ def remote(clone, e, timeout=REMOTE_S):
     head, tips = advertised(clone, e, timeout)
     if head != f"refs/heads/{e['default']}":
         raise Stop(f"the remote's HEAD is {head}, not refs/heads/{e['default']}")
-    return tips
-
-
-def fresh(clone, e, base):
-    """remote()'s tips, read again; Stop when the default branch is no longer at base, the B the pass read, since an
-    outcome decided from this read could miss a head landed since: the next pass decides it."""
-    tips = remote(clone, e)
-    if tips.get(e["default"]) != base:
-        raise Stop(f"{e['default']} moved from {base[:7]} during the pass")
     return tips
 
 
@@ -392,6 +385,36 @@ def assess(clone, c, t, tips, main, after):
         return "superseded", None
     waiting = waits(t, c, after)
     return ("wait", waiting) if waiting else ("ready", None)
+
+
+def row(c, t, after):
+    """What of candidate c's task t, after what it waits on (after_of), must hold still from the pass's read to an
+    outcome it observes: t's pr and land_<q>, and while c is live its state and hold and after; None for no t."""
+    if t is None:
+        return None
+    f = t.get("fields") or {}
+    seen = {"pr": f.get("pr"), f"land_{c['q']}": f.get(f"land_{c['q']}") or ""}
+    return dict(seen, state=t.get("state"), held=f.get("held") or "", after=after) if c["live"] else seen
+
+
+def guard(e, clone, c, base, seen):
+    """The one gate of every outcome a pass observes (landed by ancestry, superseded, refused:pr) and of the push: it
+    reads again one advertisement of the remote (remote()), then c's task in one board read, machine.json (still())
+    and, last, the url rewrites (pinned()). Stop when still() or pinned() refuses or the default branch is no longer
+    at base, the B the pass assessed (so a head in base is in it still); (None, why) when the task's row (row()) is not
+    seen, as the pass read it; else (the tips, None)."""
+    tips = remote(clone, e)
+    data = board(e)
+    t = next((t for t in data["tasks"] if t.get("id") == c["task"]), None)
+    still(e, "during the pass")
+    pinned(clone, e)
+    if tips.get(e["default"]) != base:
+        raise Stop(f"{e['default']} moved from {base[:7]} during the pass")
+    now = row(c, t, after_of(e, clone, data, tips, base).get(c["task"]) if c["live"] and t else None)
+    if now != seen:
+        changed = ", ".join(k for k in seen if (now or {}).get(k) != seen[k])
+        return None, (c["live"] and t and waits(t, c, now["after"])) or f"{changed} changed during the pass"
+    return tips, None
 
 
 def after_of(e, clone, data, tips, main):
@@ -612,25 +635,14 @@ def build(e, clone, c, base):
     return sha, None
 
 
-def final(e, c, clone, base, expected):
-    """The gate right before the push of candidate c, its land_<q> holding expected when the pass read it: the slow
-    reads first, the remote (fresh()) and GitHub's PRs of the branch at H, then the fast local ones, one board read
-    for the task's row and its after= tasks, machine.json (still()) and, last, the url rewrites (pinned()), all before
-    any answer. (None, why it waits) for a row whose key, land_<q>, state, hold or after= says no, then for a missing
-    branch; ("superseded", None) for a moved tip, ("refused:pr", None) for a PR of the branch; (None, None) to push.
-    Stop when still(), fresh() or pinned() refuses."""
-    tips = fresh(clone, e, base)
-    tip = tips.get(c["branch"])
-    found = pull_requests(c["branch"]) if tip == c["head"] else False
-    data = board(e)
-    t = next((t for t in data["tasks"] if t.get("id") == c["task"]), None)
-    if t is None or (keyed(e, t) or ("",))[0] != c["key"]:
-        return None, "the task's pr names another change now"
-    if ((t.get("fields") or {}).get(f"land_{c['q']}") or "") != expected:
-        return None, f"land_{c['q']} changed during the pass"
-    waiting = waits(t, c, after_of(e, clone, data, tips, base).get(c["task"]))
-    still(e, "during the pass")
-    pinned(clone, e)
+def final(e, c, clone, base, seen):
+    """The gate right before the push of candidate c, its task's row seen (row()) when the pass read it: GitHub's PRs of
+    the branch, then guard(), so H in main or a row changed meanwhile writes nothing. (None, why it waits) for what
+    guard() says no to, then for a missing branch; ("superseded", None) for a moved tip, ("refused:pr", None) for a PR
+    of the branch; (None, None) to push."""
+    found = pull_requests(c["branch"])
+    tips, waiting = guard(e, clone, c, base, seen)
+    tip = (tips or {}).get(c["branch"])
     if waiting or tip is None:
         return None, waiting or f"no branch {c['branch']} on the remote"
     if tip != c["head"]:
@@ -640,9 +652,10 @@ def final(e, c, clone, base, expected):
     return ("refused:pr" if found else None), None
 
 
-def land_one(e, home, clone, c, expected, base):
-    """Build, check and push candidate c, its land_<q> holding expected, onto base; the new base when it landed, else
+def land_one(e, home, clone, c, base, seen):
+    """Build, check and push candidate c, its task's row seen (row()), onto base; the new base when it landed, else
     None. Stop when the push is refused, since base is stale."""
+    expected = seen[f"land_{c['q']}"]
     sha, conflict = build(e, clone, c, base)
     if conflict:
         record(e, c, expected, f"{conflict} {c['head']} {base}")
@@ -660,12 +673,13 @@ def land_one(e, home, clone, c, expected, base):
         token = "timeout" if r.get("exit") is None else f"exit-{r['exit']}" if r["exit"] else "altered"
         record(e, c, expected, f"failed:check:{token} {c['head']} {base} {sha}")
         return None
-    return push(e, clone, c, expected, base, sha)
+    return push(e, clone, c, base, sha, seen)
 
 
-def push(e, clone, c, expected, base, sha):
+def push(e, clone, c, base, sha, seen):
     """Push L sha onto base after the final read; L once it landed, else None."""
-    kind, waiting = final(e, c, clone, base, expected)
+    expected = seen[f"land_{c['q']}"]
+    kind, waiting = final(e, c, clone, base, seen)
     if kind:
         record(e, c, expected, f"{kind} {c['head']}")
         return None
@@ -697,6 +711,7 @@ def run_pass(e):
             recover(home)
             data = board(e)
             untold(e, data["tasks"])
+            found = candidates(e, data)
             clone = ensure_clone(home)
             tips = remote(clone, e)
             base = tips.get(e["default"])
@@ -713,30 +728,27 @@ def run_pass(e):
                     if not fetched:
                         print(f"cos land: {t['id']}: {k[1]} cannot be fetched: {failed}")
             after = after_of(e, clone, data, tips, base)
-            for c in candidates(e, data):
+            for c in found:
                 t = tasks[c["task"]]
                 kind, detail = assess(clone, c, t, tips, base, after.get(c["task"]))
                 if not c["live"] and kind != "landed":
                     continue
-                expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
-                if kind == "superseded":
-                    # The tips were read before the decisions: a branch pushed to H and approved since is not past H.
-                    tip = fresh(clone, e, base).get(c["branch"])
-                    kind, detail = ("superseded", None) if tip not in (None, c["head"]) else \
-                        ("wait", f"no branch {c['branch']} on the remote") if tip is None else \
-                        ("wait", f"its branch moved to {c['head'][:7]} after this pass read it")
-                if kind in ("landed", "superseded"):
-                    record(e, c, expected, f"{kind} {c['head']}")
-                elif kind == "wait":
+                seen = row(c, t, after.get(c["task"]))
+                if kind == "wait":
                     print(f"cos land: {c['task']} #{c['q']}: waits: {shown(detail)}")
                 elif kind == "ready":
-                    found = pull_requests(c["branch"])
-                    if found:
-                        record(e, c, expected, f"refused:pr {c['head']}")
-                    elif found is False and not has(clone, c["head"]):
+                    prs = pull_requests(c["branch"])
+                    kind = "refused:pr" if prs else kind
+                    if prs is False and not has(clone, c["head"]):
                         print(f"cos land: {c['task']} #{c['q']}: waits: {c['head'][:7]} is not fetched")
-                    elif found is False:
-                        base = land_one(e, home, clone, c, expected, base) or base
+                    elif prs is False:
+                        base = land_one(e, home, clone, c, base, seen) or base
+                if kind in ("landed", "superseded", "refused:pr"):
+                    _, waiting = guard(e, clone, c, base, seen)
+                    if waiting:
+                        print(f"cos land: {c['task']} #{c['q']}: not recorded: {shown(waiting)}")
+                    else:
+                        record(e, c, seen[f"land_{c['q']}"], f"{kind} {c['head']}")
         except (Stop, verify.Refused, OSError) as exc:
             print(f"cos land: stopped: {shown(str(exc))}")
             return 1

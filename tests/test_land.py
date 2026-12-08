@@ -168,6 +168,14 @@ class Land(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
 
+    def after_ls_remote(self, script):
+        """Run shell script once, as another session, right after the next pass's first git ls-remote."""
+        (self.tmp / "after-ls-remote").write_text(script)
+        stub(self.tmp / "bin", "git", f'for a; do [ "$a" = ls-remote ] && [ -e "{self.tmp}/after-ls-remote" ] && {{ '
+                                      f'{shutil.which("git")} "$@"; rc=$?; mv "{self.tmp}/after-ls-remote" '
+                                      f'"{self.tmp}/ran"; sh "{self.tmp}/ran"; exit $rc; }}; done; '
+                                      f'exec {shutil.which("git")} "$@"')
+
     def record(self, sha):
         """The lander's record of its check at L sha, before any retry."""
         return json.loads((self.home() / "checks/0" / f"{sha}.json").read_text())
@@ -638,24 +646,19 @@ class Refusals(Land):
         self.assertNotEqual(newer, head)
         self.assertFalse((self.tmp / "checked").exists(), "a superseded head is never checked")
 
-    def test_a_head_pushed_and_approved_after_the_pass_read_the_tips_is_not_superseded(self):
+    def test_a_head_pushed_and_approved_after_the_pass_read_the_ledger_waits_for_the_next_pass(self):
         base = self.main()
         self.branch("feat", {"f.txt": "f\n"})
         self.task("feat")
         later = self.commit({"g.txt": "g\n"})
         # Right after the pass's first ls-remote, the branch moves to later and the human approves later.
-        (self.tmp / "after-ls-remote").write_text(
-            f'git -C "{self.work}" push -q origin {later}:refs/heads/feat\n'
-            f'LEDGER_DIR="{self.ledger_dir}" ledger decide feat approve --id {LEDGER}:ready:feat --kind ready '
-            f'--sha {later} --pr "{self.key("feat")}" >/dev/null\n')
-        stub(self.tmp / "bin", "git", f'for a; do [ "$a" = ls-remote ] && [ -e "{self.tmp}/after-ls-remote" ] && {{ '
-                                      f'{shutil.which("git")} "$@"; rc=$?; mv "{self.tmp}/after-ls-remote" '
-                                      f'"{self.tmp}/ran"; sh "{self.tmp}/ran"; exit $rc; }}; done; '
-                                      f'exec {shutil.which("git")} "$@"')
+        self.after_ls_remote(f'git -C "{self.work}" push -q origin {later}:refs/heads/feat\n'
+                             f'LEDGER_DIR="{self.ledger_dir}" ledger decide feat approve --id {LEDGER}:ready:feat '
+                             f'--kind ready --sha {later} --pr "{self.key("feat")}" >/dev/null\n')
         out = self.passed()
         q = next(ev["seq"] for ev in json.loads(self.ledger("show", "feat", "--json").stdout)["history"]
                  if ev.get("kind") == "decision")
-        self.assertIn(f"feat #{q}: waits: its branch moved to {later[:7]} after this pass read it", out)
+        self.assertNotIn(f"feat #{q}", out)
         self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}")), (base, None))
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, later])
@@ -680,17 +683,58 @@ class Refusals(Land):
         head, q = self.change("feat")
         self.commit({"g.txt": "g\n"})
         self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
-        (self.tmp / "after-ls-remote").write_text(f'git -C "{self.work}" push -q origin {head}:refs/heads/main\n')
-        stub(self.tmp / "bin", "git", f'for a; do [ "$a" = ls-remote ] && [ -e "{self.tmp}/after-ls-remote" ] && {{ '
-                                      f'{shutil.which("git")} "$@"; rc=$?; mv "{self.tmp}/after-ls-remote" '
-                                      f'"{self.tmp}/ran"; sh "{self.tmp}/ran"; exit $rc; }}; done; '
-                                      f'exec {shutil.which("git")} "$@"')
+        self.after_ls_remote(f'git -C "{self.work}" push -q origin {head}:refs/heads/main\n')
         done = self.land("--pass")
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
         self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
         self.passed()
         self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
+
+    def test_main_reset_from_a_head_to_b_before_its_approval_writes_no_landed(self):
+        # main moved onto H, then, right after the pass's first ls-remote, back to B, and the human approved H.
+        base = self.main()
+        head = self.branch("feat", {"f.txt": "f\n"})
+        self.git(self.work, "push", "-q", "origin", f"{head}:refs/heads/main")
+        self.task("feat")
+        self.after_ls_remote(f'git -C "{self.work}" push -q -f origin {base}:refs/heads/main\n'
+                             f'LEDGER_DIR="{self.ledger_dir}" ledger decide feat approve --id {LEDGER}:ready:feat '
+                             f'--kind ready --sha {head} --pr "{self.key("feat")}" >/dev/null\n')
+        self.passed()
+        q = next(ev["seq"] for ev in json.loads(self.ledger("show", "feat", "--json").stdout)["history"]
+                 if ev.get("kind") == "decision")
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
+        self.passed()
+        self.assertEqual(self.parents(self.main()), [base, head])
+
+    def test_a_head_integrated_during_the_first_or_final_github_read_writes_no_refused_pr(self):
+        # gh's nth pr list lands H on main, then shows a PR of the branch.
+        for n, read in ((1, "first"), (2, "final")):
+            with self.subTest(read=read):
+                base, name = self.main(), f"t{n}"
+                head, q = self.change(name)
+                (self.tmp / "lists").write_text("")
+                stub(self.tmp / "bin", "gh", f'[ "$1 $2" = "auth token" ] && exit 1; echo >>"{self.tmp}/lists"; '
+                                             f'[ $(wc -l <"{self.tmp}/lists") -eq {n} ] || {{ echo "[]"; exit 0; }}; '
+                                             f'git -C "{self.work}" push -q origin {head}:refs/heads/main; '
+                                             f'echo \'[{{"number": 5, "isCrossRepository": false}}]\'')
+                done = self.land("--pass")
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
+                self.assertEqual((self.main(), self.fields(name).get(f"land_{q}"), self.sent()), (head, None, []))
+                self.passed()
+                self.assertEqual(self.fields(name)[f"land_{q}"], f"landed {head} #0")
+                (self.tmp / "sent").unlink()
+
+    def test_a_task_dropped_during_the_first_github_read_gets_no_outcome(self):
+        base = self.main()
+        head, q = self.change("feat")
+        stub(self.tmp / "bin", "gh", f'[ "$1 $2" = "auth token" ] && exit 1; LEDGER_DIR="{self.ledger_dir}" ledger set '
+                                     f'feat state=dropped --as chief >/dev/null; '
+                                     f'echo \'[{{"number": 5, "isCrossRepository": false}}]\'')
+        self.assertIn(f"cos land: feat #{q}: not recorded: the task is dropped, not in review\n", self.passed())
+        self.passed()
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
 
     def test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read(self):
         base = self.main()

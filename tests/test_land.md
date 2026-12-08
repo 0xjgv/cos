@@ -79,9 +79,19 @@ The guarantee table:
   a pass at L in `cos verify`'s store, as a `cos verify` run at L leaves it, is never taken: `test_a_pass_in_cos_verifys_store_at_l_is_never_taken_and_l_is_checked_itself` (the check runs again at L before the push).
 - head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;
   a push completing between the final read and the push is the table's one weaker case and has no test;
-  a read of the branch that shows main moved from B writes no outcome,
+  every outcome the pass observes goes through one guard,
+  whose read of the remote,
+  after the observation,
+  stops the pass when main moved from B,
   and the next pass records a head landed meanwhile `landed`,
-  not `superseded`: `test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed` (at the final read) and `test_main_moved_onto_the_head_before_the_tip_is_read_again_writes_no_superseded` (at the read before a `superseded`).
+  not `superseded` or `refused:pr`: `test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed` (at the final read),
+  `test_main_moved_onto_the_head_before_the_tip_is_read_again_writes_no_superseded` (before a `superseded`) and `test_a_head_integrated_during_the_first_or_final_github_read_writes_no_refused_pr` (gh's first,
+  then its final,
+  `pr list` lands H on main and shows a PR of the branch: the pass stops,
+  no outcome,
+  and the next records `landed H #0`);
+  the guard's read of the task's row writes nothing when it changed since the pass read it: `test_a_task_dropped_during_the_first_github_read_gets_no_outcome` (`not recorded: the task is dropped, not in review`, and no outcome at the next pass either);
+  the pass reads the ledger before the remote, so main moved onto H and back to B after the pass's first `ls-remote`, then H approved, writes no `landed`: `test_main_reset_from_a_head_to_b_before_its_approval_writes_no_landed` (the next pass lands H as L onto B).
 - carried work: `test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed`.
 - rename or delete of main: `test_a_remote_head_naming_another_branch_stops_the_pass` (an unborn and an existing other HEAD branch stop the pass before any check) and the lease case's deleted main.
 - a killed run: the kill-point and recovery cases above.
@@ -96,7 +106,7 @@ The review's 9 findings:
 1. A squash merge, then a revert: `test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not` (any PR, any state, whose head is the branch refuses).
 2. A vote on another destination: `test_a_decision_on_another_key_or_base_and_a_task_on_another_change_are_no_candidates` (a decision under another base or repo; a task whose key names another base, repo, ledger or task).
 3. A source push before the push to main: `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read` and `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent`;
-   a branch pushed to H and H approved after the pass's first `ls-remote` is not superseded by that earlier read: `test_a_head_pushed_and_approved_after_the_pass_read_the_tips_is_not_superseded` (it waits, then the next pass lands H).
+   a branch pushed to H and H approved after the pass's first `ls-remote` is not seen by that pass, which read the ledger first: `test_a_head_pushed_and_approved_after_the_pass_read_the_ledger_waits_for_the_next_pass` (the pass names no such approval, then the next lands H).
 4. One slot turning a failure into a retry: `test_one_decisions_failure_and_retry_never_touch_anothers` (a's failure,
    b's landing,
    a retry from an agent refused,

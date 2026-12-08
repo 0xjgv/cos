@@ -938,11 +938,13 @@ HELP = (
             "check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) minutes (a pass"
             " stops when that is no positive number whose seconds are finite), its record kept in checks/<n>/<L>.json"
             " there for retry n, never in cos verify's store, and taken by a later pass whatever its verdict, so only "
-            "--retry runs it again, reads the branch and GitHub again "
-            "(main moved from B stops the pass with no outcome, as it does at the branch's read before a superseded),"
-            " then the task's board row (key, state, hold, after= and land_<q>), the entry and the orchestrator, any "
-            "change there writing no outcome and pushing nothing, then pushes with "
+            "--retry runs it again, asks GitHub again and goes through the guard, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
+            "the ledger is read before the remote; every outcome a pass observes (landed by ancestry, superseded, "
+            "refused:pr) and the push go through one guard: it reads the remote, the task's board row, the entry "
+            "and the orchestrator again; main moved from the B the pass assessed, a changed entry or orchestrator "
+            "stops the pass, and a row changed since the pass read it (pr and land_<q>, and for one it may still "
+            "build, state, hold and after=) writes nothing, so the next pass decides",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:conflict:git:<git's error> (no history in common with B; it goes on to "
             "the next, where any other merge failure stops the pass), failed:check:<exit-N|timeout|altered>, each "

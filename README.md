@@ -1491,15 +1491,17 @@ A change to land is a task in that ledger whose `pr` is its compare key, `https:
 You approve its ready item at a full head H under that key with `ledger decide <task> approve --id <ledger>:ready:<task> --kind ready --sha <H> --pr <key>`; `cos queue` and the asker offer no such item yet.
 `cos serve` runs `cos land --pass` each minute and within seconds of `cos land`'s wake, in a thread of its own, so a check of minutes holds none of its other loops.
 A pass takes the approvals in decision order, once `machine.json`, read again under its land lock, still names this machine the orchestrator and holds the entry it started with, so an `--off` that ran first leaves every approval as it was.
+It reads the ledger, its board and the decisions, before the remote, so a decision it acts on came before the branches it read.
 For each, it builds L, `main`'s tip B merged with H (B its first parent), and runs the entry's check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes.
 A `COS_LAND_CHECK_MIN` that is no positive number whose seconds are finite (`1e307` minutes overflow) stops the pass before it touches any approval.
 A check that exits 0 but moves HEAD from L, changes a tracked file or leaves a checkout git cannot read fails all the same, as under `cos verify`.
 Its record goes in the lander's own store, `<state root>/land/0xjgv-cos/checks/<n>/<L>.json`, n the retry the approval's `land_<q>` answers, never in `cos verify`'s, so no PR gate reads it.
 A pass takes the record there for that L and n whatever its verdict, so a failure whose outcome a ledger write lost is recorded by the next pass with no rerun, and only `cos land --retry` runs the check at L again.
-It then reads the branch and GitHub again, and after them the task's board row (key, state, hold, `after=`, and `land_<q>` as the pass read it), the entry and the orchestrator.
-A change in any of them writes no outcome and pushes nothing, so a `superseded` or `refused:pr` from that read lands only on an approval the pass may still act on.
-Then it pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
-A read of the branch again, at that gate or before a `superseded`, that shows `main` moved from B stops the pass with no outcome, so a head another session landed meanwhile is recorded `landed` by the next pass, not `superseded` or `refused:pr`.
+Every outcome the pass observes rather than builds (`landed` because H is in `main`, `superseded`, `refused:pr`) goes through one guard, and so does the push.
+The guard reads the remote again, then the task's board row, the entry and the orchestrator.
+`main` moved from the B the pass assessed, a changed entry or orchestrator stops the pass with no outcome, so a head another session landed meanwhile is recorded `landed` by the next pass, not `superseded` or `refused:pr`.
+A row changed since the pass read it (its `pr` and `land_<q>`, and for an approval it may still build, the task's state, hold and what its `after=` waits on) writes nothing, and the next pass decides.
+Right before the push the pass asks GitHub again, then goes through the guard, then pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
 A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote,
 a remote that git's config,
 in any scope,
@@ -1516,7 +1518,7 @@ Each approval q gets its outcome in the task's `land_<q>`, written before you ar
 An approval of a done or dropped task, or of one whose `pr` names another change now, is only ever recorded `landed`, once its head is in `main` with no outcome yet (a pass killed after its push, say); nothing is built, checked or pushed for it.
 That record and every pop-up bind to the key, task and head the ledger recorded with your decision, so only building, checking and pushing need the task's `pr` to be that key still.
 An outcome is `landed`,
-`superseded` (its branch moved past H, so its new head needs your approval; read again before it is written, so a tip read before your decision never spends it),
+`superseded` (its branch moved past H, so its new head needs your approval; the pass reads the branches only after your decisions, so a tip read before your decision never spends it),
 `refused:pr` (a pull request has its branch),
 `failed:conflict:<paths>`,
 `failed:conflict:git:<git's message>` (a conflict git's merge names no path for, such as a directory rename split, or H has no history in common with `main`;
