@@ -3,17 +3,19 @@
 # stub ledger and a fake gh.
 set -euo pipefail
 # Git reads only the fixture's repositories: none of the caller's git variables, no global or system config and no
-# template.
+# template. No python writes bytecode where a caller's PYTHONPYCACHEPREFIX names: one that reads these variables
+# writes none, and the check, run with -I, reads neither.
 for v in $(compgen -e); do [[ $v != GIT_* ]] || unset "$v"; done
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=
-unset COS_STATE XDG_STATE_HOME GH_REPO GH_TOKEN GITHUB_TOKEN COS_GH PYTHONPATH COS_HUNG_MIN
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR= PYTHONDONTWRITEBYTECODE=1
+unset COS_STATE XDG_STATE_HOME GH_REPO GH_TOKEN GITHUB_TOKEN COS_GH PYTHONPATH PYTHONPYCACHEPREFIX COS_HUNG_MIN
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "gh-hold: $*" >&2; exit 1; }
 cd "$tmp"
-export HOME="$tmp/home" STUB="$tmp" PROBE=$'a probe\non two lines'
+export HOME="$tmp/home" STUB="$tmp" PROBE=$'a probe\non two lines' REAL_GIT
+REAL_GIT=$(command -v git)
 
 mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/checker" "$tmp/nohead" "$tmp/fault"
 cat >"$tmp/bin/ledger" <<'SH'
@@ -30,43 +32,41 @@ cat "$STUB/tasks/$3.json"
 SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
-# gh auth token --user o prints o's token. Anything else prints what ran and as whom, writes the values of variables
-# the test set to STUB/gh-env, prints its stdin while STUB/gh-stdin exists, and exits STUB/gh-exit's status (0).
+# gh auth token --user o prints o's token. Anything else prints what ran and as whom, writes its environment to
+# STUB/gh-env, prints its stdin while STUB/gh-stdin exists, and exits STUB/gh-exit's status (0).
 if [ "${1-} ${2-}" = "auth token" ]; then [ "${3-} ${4-}" != "--user o" ] || echo owner-tok; exit 0; fi
 echo "gh${1+ }$* as ${GH_TOKEN:-none}"
-printf '%s\n' "LEDGER_AS=${LEDGER_AS-}" "PATH=$PATH" "HOME=$HOME" "PROBE=${PROBE-}" >"$STUB/gh-env"
+env | sort >"$STUB/gh-env"
 [ ! -e "$STUB/gh-stdin" ] || cat
 exit "$(cat "$STUB/gh-exit" 2>/dev/null || echo 0)"
 SH
 cat >"$tmp/checker/python3" <<'SH'
 #!/bin/sh
-# A checker that reads a line of its stdin while STUB/gh-stdin exists, prints a line on stderr and STUB/says on
-# stdout, then exits STUB/says-exit's status, or kills itself with signal 9 when that is kill.
+# A python3 that stands in for the checker: it notes that it ran, reads a line of its stdin while STUB/gh-stdin
+# exists, prints a line on stdout and one on stderr, then exits STUB/says-exit's status, or kills itself with
+# signal 9 when that is kill.
+touch "$STUB/checked"
 [ ! -e "$STUB/gh-stdin" ] || read -r _ || :
+echo "a line"
 echo "Traceback (most recent call last):" >&2
-cat "$STUB/says"
 st=$(cat "$STUB/says-exit")
 [ "$st" != kill ] || kill -9 $$
 exit "$st"
 SH
-cat >"$tmp/nohead/git" <<SH
+cat >"$tmp/nohead/git" <<'SH'
 #!/bin/sh
 # git rev-parse --verify -q HEAD prints STUB/head-says and succeeds; the rest runs git.
-[ "\$*" != "rev-parse --verify -q HEAD" ] || { cat "\$STUB/head-says"; exit 0; }
-exec "$(command -v git)" "\$@"
+[ "$*" != "rev-parse --verify -q HEAD" ] || { cat "$STUB/head-says"; exit 0; }
+exec "$REAL_GIT" "$@"
 SH
-cat >"$tmp/fault/sitecustomize.py" <<'PY'
-# A lock call that fails, as on a file system without locks.
-import errno
-import fcntl
-
-
-def flock(fd, op):
-    raise OSError(errno.ENOLCK, "No locks available")
-
-
-fcntl.flock = flock
-PY
+# Code python runs as it starts only when PYTHONPATH or site reaches it: each file leaves its name in STUB/ran, then
+# fails.
+for name in sitecustomize json; do
+  printf 'import os\nwith open(os.path.join(os.environ["STUB"], "ran"), "a") as f:\n    f.write("%s\\n")\nraise SystemExit(5)\n' \
+    "$name" >"$tmp/fault/$name.py"
+done
+python3 -m venv --without-pip "$tmp/venv"
+cp "$tmp/fault/sitecustomize.py" "$tmp"/venv/lib/python3*/site-packages/
 chmod +x "$tmp/bin/"* "$tmp/checker/python3" "$tmp/nohead/git"
 lead_path="$root/shims:$tmp/bin:$PATH"
 
@@ -121,8 +121,9 @@ opened() {
 }
 
 # In its task's worktree, at a head with no cos verify record, gh pr create (draft too), gh pr new and a bare
-# gh pr ready are held, from a subdirectory too, on each route the shim takes to gh, and under a caller's exported
-# SHELLOPTS (read where /bin/sh is bash, as on macOS).
+# gh pr ready are held, from a subdirectory too, on each route the shim takes to gh, under a caller's exported
+# SHELLOPTS (read where /bin/sh is bash, as on macOS), and with a sitecustomize and a json module on PYTHONPATH, or a
+# venv's python3 whose site-packages holds a sitecustomize, none of which runs.
 task "$tmp/wt"
 held "$tmp/wt" gh pr create
 held "$tmp/wt/sub" gh pr create --draft --title x
@@ -133,6 +134,9 @@ held "$tmp/wt" env SHELLOPTS=nounset gh pr create
 held "$tmp/wt" env SHELLOPTS=errexit gh pr create
 held "$tmp/wt" env GH_TOKEN=mine gh pr create
 held "$tmp/wt" env GITHUB_TOKEN=mine gh pr create
+held "$tmp/wt" env PYTHONPATH="$tmp/fault" gh pr create
+held "$tmp/wt" env PATH="$root/shims:$tmp/venv/bin:$tmp/bin:$PATH" gh pr create
+[[ ! -e $tmp/ran ]] || fail "the check ran what PYTHONPATH or site reached: $(cat "$tmp/ran")"
 git -C "$tmp/wt" remote add origin git@github.com:o/r.git
 held "$tmp/wt" gh pr create
 
@@ -234,8 +238,9 @@ run "$tmp/wt" gh pr create
   $err == *"Run cos verify and the brief check (step 3 of your terms)"* && $err != *$'\e'* ]] ||
   fail "gh pr create at a failed record: exited $status: $out$err"
 
-# At a ready head gh runs as the caller ran it, under a caller's exported SHELLOPTS too: its stdin left to gh (a ledger
-# that reads its stdin gets none of it), and the values gh pr view gets of the variables this test set.
+# At a ready head gh runs as the caller ran it, on each route the shim takes to gh and under a caller's exported
+# SHELLOPTS too: its stdin left to gh (a ledger that reads its stdin gets none of it), and the environment gh pr view
+# gets.
 mkdir -p "$tmp/wt/.cos/brief-check"
 printf '# sha: %s\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n' "$head" \
   >"$tmp/wt/.cos/brief-check/$head.md"
@@ -244,6 +249,12 @@ passed "$tmp/wt" gh pr create
 passed "$tmp/wt" gh pr ready
 passed "$tmp/wt" env SHELLOPTS=nounset gh pr create
 passed "$tmp/wt" env SHELLOPTS=errexit gh pr create
+passed "$tmp/wt" env GH_TOKEN=mine gh pr create
+[[ $out == *" as mine" ]] || fail "gh pr create under a caller's GH_TOKEN: $out"
+git -C "$tmp/wt" remote add origin git@github.com:o/r.git
+passed "$tmp/wt" gh pr create
+[[ $out == *" as owner-tok" ]] || fail "gh pr create at a ready head: not run as origin's owner: $out"
+git -C "$tmp/wt" remote remove origin
 touch "$tmp/ledger-reads" "$tmp/gh-stdin"
 run "$tmp/wt" gh pr create -F - <<<"the body"
 [[ $status -eq 0 && $out == $'gh pr create -F - as none\nthe body' && -z $err ]] ||
@@ -252,12 +263,11 @@ rm "$tmp/ledger-reads" "$tmp/gh-stdin"
 run "$tmp/wt" gh pr view 1
 mv "$tmp/gh-env" "$tmp/view-env"
 run "$tmp/wt" gh pr create
-cmp -s "$tmp/gh-env" "$tmp/view-env" || fail "gh pr create got other values than gh pr view: $(cat "$tmp/gh-env")"
+cmp -s "$tmp/gh-env" "$tmp/view-env" || fail "gh pr create got another environment than gh pr view: $(diff "$tmp/view-env" "$tmp/gh-env")"
 grep -qxF "PROBE=a probe" "$tmp/gh-env" || fail "gh got no PROBE: $(cat "$tmp/gh-env")"
 
 # A check that cannot finish once the call is in scope runs gh and says why in one line: git gives no HEAD (a worktree
-# with no commit, an answer that is empty or a short id), a lock call fails inside the readiness check, or a cos
-# setting does not parse.
+# with no commit, or an answer that is empty or a short id), or a cos setting does not parse.
 rm "$records/$head.json"
 task "$tmp/unborn"
 opened "git gave no HEAD" "$tmp/unborn" gh pr create
@@ -266,60 +276,43 @@ for answer in "" "${head:0:7}"; do
   printf '%s\n' "$answer" >"$tmp/head-says"
   opened "git gave no HEAD" "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
 done
-opened "*No locks available" "$tmp/wt" env PYTHONPATH="$tmp/fault" gh pr create
 opened "invalid literal for int* with base 10: 'x'" "$tmp/wt" env COS_HUNG_MIN=x gh pr create
 
-# The shim runs the checker only with LEDGER_AS set, gives it none of gh's stdin, never shows its stderr, and takes a
-# refusal only as its stdout says it after scope, `held` then its lines, with exit 3. ok, or anything before scope
-# (nothing, a held, a crash, exit 3), runs gh with nothing printed; error <cause> runs gh and names the cause; scope
-# then no verdict, or a held without exit 3, runs gh and names the exit status or signal.
+# The shim runs the check only with LEDGER_AS set and on no stdin, shows its stdout on stderr and never its stderr, and
+# refuses gh on its exit 3 alone: exit 0, 1 or 2, or a kill (which a shell may report on a line of its own), runs gh.
 lead_path="$root/shims:$tmp/checker:$tmp/bin:$PATH"
-# says <exit> <line...>: the checker prints those lines, then exits so.
-says() {
-  : >"$tmp/says"
-  [[ $# -lt 2 ]] || printf '%s\n' "${@:2}" >"$tmp/says"
-  echo "$1" >"$tmp/says-exit"
-}
-says 3
-passed "$tmp/wt" gh pr create
-says 1
-passed "$tmp/wt" gh pr create
-passed "$tmp/wt" env SHELLOPTS=errexit gh pr create
-says 3 held "x: refused"
-passed "$tmp/wt" gh pr create
-says 0 scope ok
-passed "$tmp/wt" gh pr create
+passed "$tmp/wt" env LEDGER_AS= gh pr create
+[[ ! -e $tmp/checked ]] || fail "the check ran with no LEDGER_AS"
+for opts in "" errexit; do
+  echo 3 >"$tmp/says-exit"
+  run "$tmp/wt" env SHELLOPTS=$opts gh pr create
+  [[ $status -eq 1 && -z $out && $err == "a line" ]] || fail "a check's exit 3 under '$opts': exited $status: $out$err"
+  for st in 0 1 2 kill; do
+    echo "$st" >"$tmp/says-exit"
+    run "$tmp/wt" env SHELLOPTS=$opts gh pr create
+    [[ $status -eq 0 && $out == "gh pr create as none" && ($err == "a line" || $st == kill && $err == $'a line\n'*) ]] ||
+      fail "a check's exit $st under '$opts': exited $status: $out$err"
+  done
+done
 touch "$tmp/gh-stdin"
 run "$tmp/wt" gh pr create -F - <<<"the body"
-[[ $status -eq 0 && $out == $'gh pr create -F - as none\nthe body' && -z $err ]] ||
-  fail "gh pr create -F - past a checker that reads stdin: exited $status: $out$err"
+[[ $status -eq 0 && $out == $'gh pr create -F - as none\nthe body' ]] ||
+  fail "gh pr create -F - past a check that reads stdin: exited $status: $out$err"
 rm "$tmp/gh-stdin"
-says 3 scope held "x: refused" "  y"
-run "$tmp/wt" gh pr create
-[[ $status -eq 1 && -z $out && $err == $'x: refused\n  y' ]] || fail "a held verdict: exited $status: $out$err"
-passed "$tmp/wt" env LEDGER_AS= gh pr create
-says 0 scope "error the ledger is gone"
-opened "the ledger is gone" "$tmp/wt" gh pr create
-says 3 scope
-opened "the check exited 3 without a verdict" "$tmp/wt" gh pr create
-says 1 scope held "x: refused"
-opened "the check exited 1 without a verdict" "$tmp/wt" gh pr create
-says 1 scope
-opened "the check exited 1 without a verdict" "$tmp/wt" gh pr create
-opened "the check exited 1 without a verdict" "$tmp/wt" env SHELLOPTS=errexit gh pr create
-says kill scope
-opened "the check was killed by signal 9" "$tmp/wt" gh pr create
 lead_path="$root/shims:$tmp/bin:$PATH"
 
 # The whole check answers within 30 s, the two cases at once here, each within 60 s: a ledger that gives no answer,
 # before scope, runs gh with nothing printed, and a FIFO at the head's cos verify marker, after scope, runs gh with one
-# line.
+# line. Past 60 s the test lets a reader of the FIFO through (opened for reading and writing, which never waits), so a
+# check with no bound fails here instead of hanging.
 rm "$records/$head.running"
 mkfifo "$records/$head.running"
 SECONDS=0
 (cd "$tmp/wt" && LEDGER_AS=lead-a PATH="$lead_path" gh pr create >"$tmp/fifo-out" 2>"$tmp/fifo-err") &
 fifo=$!
 passed "$tmp/wt" env LEDGER_AS=hang gh pr create
+while kill -0 "$fifo" 2>/dev/null && (( SECONDS < 60 )); do sleep 1; done
+(( SECONDS < 60 )) || : 3<>"$records/$head.running"
 wait "$fifo" || fail "gh pr create at a FIFO marker exited $?: $(cat "$tmp/fifo-out" "$tmp/fifo-err")"
 [[ $(cat "$tmp/fifo-out") == "gh pr create as none" &&
   $(cat "$tmp/fifo-err") == "cos: gh pr create not checked for readiness: gave no answer in 30 s" ]] ||

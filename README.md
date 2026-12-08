@@ -1591,6 +1591,7 @@ A pull request with no checks counts as green after the grace, as before.
 as `cos queue` asks of a ready PR (one check, `review_queue.readiness`): no passing `cos verify` record at it for a task with a `check` field,
 or no brief check at it that reads clean for a task with a brief (Rules list and Local check, above).
 `cos start` puts `cos/shims` first on a lead's `PATH`, and its gh shim asks `prhold.py` before it picks an account, so a caller's `GH_TOKEN` or `GITHUB_TOKEN` is held too.
+The check runs as `python3 -I -S`, so no `PYTHON*` variable, site-packages or `sitecustomize` reaches it.
 It holds gh only in the lead's own worktree: `$LEDGER_AS` names a task that `ledger show --json` gives led by `$LEDGER_AS`,
 as `cos start` leaves it,
 in an open state (`todo`, `active`, `blocked` or `review`) and not a request,
@@ -1600,10 +1601,11 @@ with no `GIT_DIR`,
 `GIT_WORK_TREE` or `GIT_COMMON_DIR` set,
 which could point gh at another repository.
 A refusal exits 1 and prints each reason (`not verified at <sha7>: <why>`, `rules not checked at <sha7>: <problem>`), a character that does not print escaped, then which of `cos verify` and the brief check to run.
-The shim runs the check with its stdin from `/dev/null` and its stderr dropped, and the check sets no variable, so gh gets the caller's stdin, arguments and environment.
-The whole check answers within 30 s.
+The shim runs the check as a child, on stdin from `/dev/null`, its stdout on gh's stderr and its stderr dropped: its exit 3 refuses gh, and any other exit runs gh from the shim, so gh gets the caller's stdin, arguments and environment.
+The whole check answers within 30 s of `python3` starting: a slow interpreter start adds to that, and a caller that blocks `SIGALRM` leaves the check unbounded.
 Until the call is known to be in scope a failure passes with nothing printed: a ledger that fails or gives no answer, a git that finds no root, a `python3` that does not start.
-Once it is in scope, a check that cannot finish (git gives no full object id for HEAD, the readiness check raises or gives no answer in 30 s, the checker stops without a verdict) runs gh with one line on stderr, `cos: gh pr <create, new or ready> not checked for readiness: <cause>`.
+Once it is in scope, a check that cannot finish (git gives no full object id for HEAD, the readiness check raises or gives no answer in 30 s) runs gh with one line on stderr, `cos: gh pr <create, new or ready> not checked for readiness: <cause>`;
+a check killed by a signal runs gh with no line of its own (the shell may report the kill).
 The hold stops a lead's mistake;
 it is not a boundary, and these pass unheld: a push, to a branch or to an open PR;
 `gh api`, `gh pr edit` and every other gh command;

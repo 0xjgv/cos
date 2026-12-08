@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""The gh shim's hold on a lead's gh pr create and gh pr ready (README's PR hold): prhold.py <gh's arguments>.
+"""The gh shim's hold on a lead's gh pr create and gh pr ready (README's PR hold): python3 -I -S prhold.py <gh's
+arguments>, run by the shim before gh, which it then refuses on exit HELD and runs on any other.
 
-It answers on stdout alone, so the shim can tell a refusal from a check that failed: `scope` once the call is in a
-lead's own worktree (in_scope), then one verdict, `held` and the lines that refuse gh (exit HELD), `ok`, or
-`error <cause>` when the readiness check cannot finish. Out of scope, or when it cannot tell, it prints nothing.
-Each line is escaped to one printable line, and the whole check ends within BOUND_S seconds. Up to `scope` it needs
-only the standard library: review_queue, which reads cos's settings as it loads, loads after it, so a fault there is
-an `error` line."""
+It exits HELD at a head that is not ready once the call is in a lead's own worktree (in_scope), after printing the
+lines that refuse gh, each reason among them. Else it exits 0: with one line naming the cause when the check cannot
+finish once the call is in scope, and with nothing printed out of scope or when it cannot tell. It prints on stdout,
+which the shim points at gh's stderr, each line escaped to one printable line, and the check ends within BOUND_S
+seconds. -I leaves its own directory off sys.path, so it puts it there for review_queue, which loads once the call is
+in scope: up to then it needs only the standard library."""
+import contextlib
 import json
 import os
 import re
@@ -16,7 +18,7 @@ import sys
 
 # A task's states before done and dropped; gh pr create's arguments that name a repo or head (-R/--repo, -H/--head,
 # alone, after = or in a short cluster) or create nothing (--dry-run, help); what a lead runs for each gate readiness
-# fails, by the start of its reason; a full object id; the exit after `held`; and the bound on the whole check.
+# fails, by the start of its reason; a full object id; the exit that refuses gh; and the bound on the whole check.
 OPEN = ("todo", "active", "blocked", "review")
 ELSEWHERE = re.compile(r"--(repo|head|dry-run|help)(=|$)|-[^-]*[RHh]")
 RUNS = (("not verified", "cos verify"), ("rules not checked", "the brief check (step 3 of your terms)"))
@@ -31,6 +33,15 @@ class Late(BaseException):
 
 def late(signum, frame):
     raise Late
+
+
+def git_path(*args):
+    """The one path git, run with args, prints: its bytes as the file system has them. Raises when git fails or
+    prints no line."""
+    done = subprocess.run(["git", *args], capture_output=True, stdin=subprocess.DEVNULL)
+    if done.returncode or not done.stdout.endswith(b"\n"):
+        raise OSError(f"git {' '.join(args)} gave no path")
+    return done.stdout[:-1]
 
 
 def in_scope(args, lead):
@@ -54,9 +65,7 @@ def in_scope(args, lead):
     worktree = fields.get("worktree")
     if not isinstance(worktree, str) or not os.path.isabs(worktree):
         return None
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, stdin=subprocess.DEVNULL)
-    # git prints the root, bytes as the file system has them, and a line end
-    here = top.returncode == 0 and top.stdout.endswith(b"\n") and os.path.samefile(top.stdout[:-1], worktree)
+    here = os.path.samefile(git_path("rev-parse", "--show-toplevel"), worktree)
     return fields if here else None
 
 
@@ -68,6 +77,7 @@ def refusal(args, fields):
     sha = done.stdout.decode(errors="replace").removesuffix("\n")
     if done.returncode or not OID.fullmatch(sha):
         raise RuntimeError("git gave no HEAD")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import review_queue
     why = review_queue.readiness(fields, sha)[0]
     if not why:
@@ -78,28 +88,32 @@ def refusal(args, fields):
             *(f"  {w}" for w in why), f"Run {runs} at HEAD, then {command} again."]
 
 
-def main(argv):
-    signal.signal(signal.SIGALRM, late)
+def check(args):
+    """(the lines to print, whether they refuse gh) for gh run with args, within BOUND_S seconds: ([], False) out of
+    scope, when it cannot tell, or at a ready head; (the refusal, True) at a head that is not ready; and ([the line
+    naming the cause], False) when the check cannot finish once the call is in scope."""
+    fields = None
     signal.alarm(BOUND_S)
     try:
-        fields = in_scope(argv, os.environ.get("LEDGER_AS") or "")
-    except (Exception, Late):  # what it cannot place in scope is out of it
-        fields = None
-    if fields is None:
-        return 0
-    print("scope", flush=True)
-    try:
-        lines = refusal(argv, fields)
-        signal.alarm(0)
-        said = ["held", *lines] if lines else ["ok"]
+        with contextlib.suppress(Exception):  # what it cannot place in scope is out of it
+            fields = in_scope(args, os.environ.get("LEDGER_AS") or "")
+        lines = refusal(args, fields) if fields is not None else []
+        return lines, bool(lines)
     except Late:
-        said = [f"error gave no answer in {BOUND_S} s"]
+        cause = f"gave no answer in {BOUND_S} s"
     except Exception as exc:
+        cause = str(exc) or type(exc).__name__
+    finally:
         signal.alarm(0)
-        said = [f"error {str(exc) or type(exc).__name__}"]
-    for line in said:
+    return ([f"cos: gh pr {args[1]} not checked for readiness: {cause}"] if fields is not None else []), False
+
+
+def main(args):
+    signal.signal(signal.SIGALRM, late)
+    lines, held = check(args)
+    for line in lines:
         print("".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in line))
-    return HELD if said[0] == "held" else 0
+    return HELD if held else 0
 
 
 if __name__ == "__main__":
