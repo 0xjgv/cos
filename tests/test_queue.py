@@ -550,6 +550,53 @@ class Queue(unittest.TestCase):
         ids = [i["id"] for i in json.loads(r.stdout) if i["kind"] == "ready"]
         self.assertEqual(ids, ["cos-x:ready:g", "watch:ready:o/r#7", "cos-x:ready:r", "cos-x:ready:h"])
 
+    def test_a_watch_id_never_decides_a_pr_an_open_task_holds(self):
+        # r's PR 1 reads ready and is watched, but its ledger item is stalled: no cos verify record at its head.
+        self.append(kind="set", task="r", fields={"check": "make test"})
+        self.watch(watched(1), watched(7))
+        self.assertIn("cos-x:stalled:r", [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)])
+        self.restate.seen.clear()
+        self.assertIn("cos decide: watch:ready:o/r#1 is not in the queue",
+                      self.decide("watch:ready:o/r#1", "approve", code=1))
+        self.assertEqual((self.merges(), [path for path, _, _ in self.restate.seen if path != "/query"]), ([], []))
+        # PR 7, which no task holds, still decides through its watch id.
+        self.assertIn("merged https://github.com/o/r/pull/7", self.decide("watch:ready:o/r#7", "approve"))
+
+    def test_a_watch_id_is_refused_while_a_ledger_cannot_be_read(self):
+        # cos-y may hold PR 7, so its decision waits until cos-y reads again.
+        self.watch(watched(7))
+        (self.tmp / "state/cos-y/events.jsonl").write_text("not json\n")
+        self.restate.seen.clear()
+        out = self.decide("watch:ready:o/r#7", "approve", code=1)
+        self.assertIn("cos decide: watch:ready:o/r#7: a ledger that may hold its PR could not be read; nothing recorded",
+                      out)
+        self.assertIn(f"{self.tmp / 'state/cos-y'}: ledger read failed", out)
+        self.assertEqual((self.merges(), [path for path, _, _ in self.restate.seen if path != "/query"]), ([], []))
+
+    def test_the_asker_of_a_ledger_named_watch_asks_while_another_ledger_cannot_be_read(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        (self.tmp / "state/watch").mkdir()
+        ask = {"seq": 1, "v": 3, "at": iso(60), "actor": "driver", "kind": "ask", "task": None, "to": "human",
+               "text": "Ship it?", "options": []}
+        (self.tmp / "state/watch/events.jsonl").write_text(json.dumps(ask) + "\n")
+        (self.tmp / "state/cos-y/events.jsonl").write_text("not json\n")
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            objects = review_queue.restate()
+            self.assertIsNotNone(objects)  # with none, a ledger named watch reads no other ledger
+            self.assertEqual([i["id"] for i in review_queue.waiting(str(self.tmp / "state/watch"), objects)],
+                             ["watch:ask:#1"])
+            self.assertIsNone(review_queue.waiting(str(self.tmp / "state/cos-y"), objects))
+
+    def test_a_queue_of_one_ledger_lists_only_its_items(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        self.watch(watched(7))
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            self.assertEqual(review_queue.queue(only="cos-y")[0], [])
+            self.assertEqual({i["ledger"] for i in review_queue.queue(only="cos-x")[0]}, {"cos-x"})
+            self.assertEqual([i["id"] for i in review_queue.queue(only="watch")[0]], ["watch:ready:o/r#7"])
+
     def test_a_cos_watch_pr_is_ready_while_restate_reads_it_ready_and_undecided(self):
         self.watch(watched(7), watched(8, ready=False), watched(9, subs=("declined",)),
                    watched(10, decisions=[{"sha": "1" * 40, "verdict": "approve"}, {"sha": "10" * 40, "verdict": "note"}]),

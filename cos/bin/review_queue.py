@@ -386,8 +386,8 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
 
 def watch_items(objects, claimed=()):
     """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head, with the base its
-    last read shows when that read is at the ready head, else none (merge refuses it); a PR an open ledger task
-    holds (claimed) is left to its ledger item."""
+    last read shows when that read is at the ready head, else none (merge refuses it); a PR an open task of any ledger
+    holds (claimed, which queue fills from every ledger) is left to its ledger item."""
     items = []
     for (kind, url), st in sorted(objects.items()):
         if kind != "PR" or url in claimed:
@@ -597,10 +597,13 @@ def after_hint(item):
 
 
 def queue(only=None, reads=None, read=None):
-    """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None). read, the
-    (workers, objects) an earlier call returned, is used instead of reading Rex and Restate again (cos promises, with
-    the objects it read)."""
-    found = [d for d in effects.ledgers()[1] if only in (None, Path(d).name)]
+    """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None). only, a ledger's
+    name or WATCH, keeps the items of that ledger or the cos watch items; None keeps all. While cos watch items are
+    listed, every ledger is read, so a PR an open task of any ledger holds is left to its ledger item, and each one
+    that cannot be read is a problem. read, the (workers, objects) an earlier call returned, is used
+    instead of reading Rex and Restate again (cos promises, with the objects it read)."""
+    every = effects.ledgers()[1]
+    found = [d for d in every if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
     live = read[0] if read else effects.live_workers() if found else []
     if live is None:
@@ -611,13 +614,16 @@ def queue(only=None, reads=None, read=None):
         objects, why = None, exc
     if objects is None:
         problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {why}")
+    watching = only in (None, WATCH) and objects is not None
     claimed = set()
-    for ledger in found:
-        got = ledger_items(ledger, live, reads, objects, claimed)
+    for ledger in every if watching else found:
+        kept = ledger in found
+        got = ledger_items(ledger, live if kept else None, reads, objects, claimed)
         if got is None:
             problems.append(f"{ledger}: {UNREAD}")
-        items += got or []
-    if only in (None, WATCH) and objects is not None:
+        if kept:
+            items += got or []
+    if watching:
         items += watch_items(objects, claimed)
     now = time.time()
     items.sort(key=lambda i: (RANK[i["kind"]], prstate.epoch(i["at"]) or now))
@@ -655,12 +661,17 @@ def decide(qid, verdict, reason, shown=None):
 
 
 def find(qid):
-    """(qid's item in the queue now, the Rex workers, None), else (None, None, why nothing is recorded)."""
+    """(qid's item in the queue now, the Rex workers, None), else (None, None, why nothing is recorded). A cos watch
+    item is refused while a ledger cannot be read: an open task there may hold its PR."""
     items, problems, live, _ = queue(only=qid.split(":", 1)[0])
     item = next((i for i in items if i["id"] == qid), None)
     if item is None:
         return None, None, "\n".join([f"cos decide: {qid} is not in the queue (unknown, or no longer waiting); "
                                       "nothing recorded. cos queue lists the items."] + problems)
+    unread = [p for p in problems if p.endswith(UNREAD)]
+    if item["dir"] is None and unread:
+        return None, None, "\n".join([f"cos decide: {qid}: a ledger that may hold its PR could not be read; "
+                                      "nothing recorded."] + unread)
     return item, live, None
 
 
@@ -715,9 +726,11 @@ def askable(i):
 def waiting(ledger, objects):
     """The decisions ledger holds for the human that the asker asks (askable), as cos queue ranks them, read without
     Rex and by objects, the Restate objects restate() returned; with Restate down (None), its asks alone; None when
-    the ledger could not be read."""
+    the ledger could not be read. Another ledger that could not be read does not count, though a ledger named watch
+    reads them all while Restate is up."""
     items, problems, _, _ = queue(only=Path(ledger).name, read=(None, objects))
-    return None if any(p.endswith(UNREAD) for p in problems) else [i for i in items if askable(i)]
+    unread = {Path(p[:-len(UNREAD) - 2]).name for p in problems if p.endswith(f": {UNREAD}")}
+    return None if Path(ledger).name in unread else [i for i in items if askable(i)]
 
 
 def option_reason(options, i):

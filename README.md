@@ -1088,7 +1088,8 @@ When the poller reads a subscribed PR ready to merge,
 you get one pop-up per head (``cos <o/r#n>: <title> <url> is ready to merge (review <decision>, checks green|no checks|CI blocked: <why>); cos queue lists it``,
 `no checks` once a head has had none for 2 minutes,
 `CI blocked: <why>` once it has had only checks GitHub never started for as long) while a `cos watch` subscriber has not declined it,
-and `cos queue` lists it as `watch:ready:` while no open ledger task claims the PR and no one decided its head;
+and `cos queue` lists it as `watch:ready:` while no open task of any ledger claims the PR and no one decided its head;
+`cos decide` refuses a `watch:ready:` id while a ledger cannot be read, since an open task there may claim the PR;
 a PR only pushed, a lead's included, gets neither, and `cos queue` lists a ledger task's ready PR, verified at its head when the task has a `check`, as `<ledger>:ready:<task>`.
 A machine that cannot read its Rex or Reason, or does not answer, wakes no session: the wake waits for the next read.
 

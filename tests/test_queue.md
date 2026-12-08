@@ -37,7 +37,7 @@ none at all for an evidence file that is no JSON, whose captures are no list, or
 a PR whose only red check GitHub never started for billing (`prstate.derive` of the node's facts, past its no-checks grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
-a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;
+a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand, a queue of one ledger listing that ledger's items alone;
 listed while its `PR` object holds `ready` and a `cos watch` subscriber that has not declined, not for one only pushed, not once an approve or reject is recorded at its head, a note leaving it);
 `cos decide` for each kind and verdict (an ask answered and its answer sent to its live lead over Reason,
 its option's text named,
@@ -77,6 +77,13 @@ a decided PR out of the queue until its head moves,
 a second approve or reject refused under the lock,
 a reason starting with `-`,
 a prompt and a note recorded only;
+a `watch:ready:` id for a PR an open task holds refused as not in the queue,
+with no `gh pr merge` and no `PR.decide`,
+its task's item stalled with no `cos verify` record at its head,
+a `watch:ready:` id refused while another ledger cannot be read,
+naming that ledger's problem line,
+with no merge and no `PR.decide`,
+while the asker of a ledger named `watch` still gets its asks;
 a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<sha>:approve`, a note keyed by its reason's digest, a reject naming who was told or exiting 1 when nobody was, a refused repeat, a failed merge calling nothing;
 a `watch:ready:` approve merging only into the base its `PR` object's `last` read shows at the ready head: no `gh pr merge` and no `PR.decide` when GitHub shows another base at that head (`its base is release on GitHub, not main as shown`) or when `last` is at another head (`cannot check its base: none was read`),
 and a merge once GitHub shows that base),
