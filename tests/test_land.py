@@ -577,6 +577,23 @@ class FinalRead(Land):
         self.assertEqual(self.parents(self.main()), [base, head])
         self.assertEqual((self.tmp / "checks").read_text(), "ran\n", "the pass recorded at L stands")
 
+    def test_a_pass_recorded_at_l_that_checked_another_commit_is_never_reused(self):
+        base = self.main()
+        head = self.branch("feat", {"f.txt": "f\n"})
+        self.enroll(check=f'echo ran >>"{self.tmp}/checks"; [ -e "{self.tmp}/once" ] || {{ touch "{self.tmp}/once"; '
+                          f'LEDGER_DIR="{self.ledger_dir}" ledger set feat held={head[:7]} --as chief; }}')
+        self.task("feat")
+        self.approve("feat", head)
+        self.assertIn(f"feat: not pushed: held at {head[:7]}", self.passed())
+        # As cos verify records a run at L: the merge it checked, M, is another commit than L.
+        built = next((self.tmp / "state/verify").glob("*.json"))
+        r = json.loads(built.read_text())
+        built.write_text(json.dumps(dict(r, merged=base)))
+        self.ledger("set", "feat", "held=")
+        self.passed()
+        self.assertEqual(self.parents(self.main()), [base, head])
+        self.assertEqual((self.tmp / "checks").read_text(), "ran\nran\n", "L is checked itself")
+
     def test_an_after_set_during_the_check_stops_the_push_until_its_task_is_done(self):
         base = self.main()
         self.task("other", pr=self.key("other"))

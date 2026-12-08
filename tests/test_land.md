@@ -58,7 +58,8 @@ The guarantee table:
 - exactly once: `test_a_second_pass_lands_nothing_more_and_a_revert_of_l_leaves_it_landed` (a second pass and a pass after a revert of L land nothing more), the kill-point cases above, and the lease case; a human resetting main past L is not tested, as the table says it can land H again.
 - approval order: `test_candidates_land_in_decision_order_each_onto_the_last` (q's order, not the tasks', each L on the last), `test_a_held_head_waits_while_a_later_approval_lands_then_lands_once_unheld`, and `test_an_after_waits_until_its_tasks_current_tip_is_in_main`.
 - an answer per approval: the first landing case (outcome before pop-up), `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_task_is_closed_too`, `test_a_retry_that_fails_the_same_way_pops_up_again_and_one_that_passes_lands`, and the `cos land` case for waiting reasons.
-- withdrawal: `test_a_hold_during_the_check_stops_the_push_and_once_lifted_it_lands_on_the_recorded_pass` (held at the final read; once lifted it lands on the recorded pass at L, the check not run again).
+- withdrawal: `test_a_hold_during_the_check_stops_the_push_and_once_lifted_it_lands_on_the_recorded_pass` (held at the final read; once lifted it lands on the recorded pass at L, the check not run again);
+  a pass recorded at L whose `merged` is another commit, as `cos verify` records a run at L, is never reused: `test_a_pass_recorded_at_l_that_checked_another_commit_is_never_reused` (the check runs again at L before the push).
 - head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;
   a push completing between the final read and the push is the table's one weaker case and has no test.
 - carried work: `test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed`.

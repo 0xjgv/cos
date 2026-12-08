@@ -33,7 +33,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
      head is `refused:pr <H>`; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
      title as of q (its id once a set emptied it) and trailers, by `cos land` dated at q, its first parent checked to
      be B; a conflict is `failed:conflict:<paths> <H> <B>`; the check (the entry's, verify.run_at in a checkout under work/, bounded by
-     COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass at L is recorded already, and a
+     COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass of it that checked L itself (its
+     record's merged L) is recorded at L already, and a
      fail is `failed:check:<exit-N|timeout> <H> <B> <L>`; a check that cannot start (another run at L, a leader
      whose start ps cannot read, never released) waits; then the task, the branch tip and the entry read again: a
      moved tip is superseded, and any other change waits; then git push --no-follow-tags
@@ -468,9 +469,10 @@ def recover(home):
 
 
 def check(e, home, clone, c, base, sha):
-    """The record of the entry's check at L sha: a pass recorded at sha already, else a new run's."""
+    """The record of the entry's check at L sha: a pass recorded at sha already whose run checked sha itself (merged:
+    a cos verify run at sha checks its merge onto a base), else a new run's."""
     unchecked, passed = verify.judge(sha, e["check"])
-    if unchecked is None:
+    if unchecked is None and passed.get("merged") == sha:
         return passed
     work = home / "work" / f"{sha[:12]}-{os.getpid()}"
     attempt = {"task": c["task"], "q": c["q"], "sha": sha, "checkout": str(work)}
