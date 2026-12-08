@@ -9,6 +9,7 @@ one), `cos teammate new` (`--global` and the packaged roles included), and `cos 
 and report."""
 
 from datetime import datetime, timedelta, timezone
+import fcntl
 import hashlib
 import io
 import json
@@ -1652,6 +1653,16 @@ class GlobalTest(StateTest):
         self.assertEqual((on_codex.returncode, on_codex.stderr), (0, ""))
         self.assertEqual(teammate.role(self.tmp / "out/teammates/fast/PROFILE.md")[2]["kind"], "codex")
 
+    def test_a_global_profile_is_global_under_any_spelling_and_a_teammates_dir_elsewhere_is_not(self):
+        path = write_profile(self.tmp / "config/cos/teammates/g/PROFILE.md", "description: d\n")
+        (self.tmp / "alias").symlink_to(self.tmp / "config")
+        spellings = [path, self.tmp / "alias/cos/teammates/g/PROFILE.md"]
+        if (self.tmp / "config/cos/TEAMMATES").exists():  # a disk that ignores case
+            spellings.append(self.tmp / "config/cos/TEAMMATES/g/PROFILE.md")
+        self.assertEqual([teammate.scope(p) for p in spellings], [None] * len(spellings))
+        other = write_profile(self.tmp / "out/teammates/g/PROFILE.md", "description: d\n")
+        self.assertEqual(teammate.scope(other), self.tmp / "out")
+
     def test_new_with_no_description_writes_the_packaged_role_and_harness_replaces_its_line(self):
         (self.tmp / "out").mkdir()
         roles, limits = self.tmp / "config/cos/teammates", self.tmp / "config/cos/limits.json"
@@ -1809,6 +1820,41 @@ class AskTest(RepoTest):
         self.profile.unlink()  # the teammate moved to the global root
         self.assertEqual(self.ask("q?")[0], 0)
         self.assertEqual(teammate.profile_of("echo"), shared)
+
+    def test_a_name_logged_under_another_spelling_of_the_found_profile_answers_and_re_points(self):
+        (self.tmp / "alias").symlink_to(self.repo)
+        spellings = [self.tmp / "alias/teammates/echo/PROFILE.md"]
+        if (self.repo / "TEAMMATES").exists():  # a disk that ignores case
+            spellings.append(self.repo / "TEAMMATES/echo/PROFILE.md")
+        (self.tmp / "state/teammates/echo").mkdir(parents=True)
+        for spelling in spellings:
+            (self.tmp / "state/teammates/echo/profile.json").write_text(json.dumps({"profile": str(spelling)}))
+            rc, out, err, claude = self.ask("q?")
+            self.assertEqual((rc, err, len(claude)), (0, "", 1), spelling)
+            self.assertEqual(teammate.profile_of("echo"), self.profile)
+
+    def test_an_ask_reads_and_writes_profile_json_only_while_it_holds_its_state_folders_lock(self):
+        (self.tmp / "alias").symlink_to(self.repo)
+        folder = self.tmp / "state/teammates/echo"
+        folder.mkdir(parents=True)
+        (folder / "profile.json").write_text(json.dumps({"profile": str(self.tmp / "alias/teammates/echo/PROFILE.md")}))
+        got = []
+        held = os.open(folder, os.O_RDONLY)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            asking = threading.Thread(target=lambda: got.append(self.ask("q?")))
+            asking.start()
+            asking.join(0.5)
+            self.assertTrue(asking.is_alive())
+            # Another ask of a different live profile claims the name while the first one waits.
+            other = write_profile(self.tmp / "other/teammates/echo/PROFILE.md", "description: o\n")
+            (folder / "profile.json").write_text(json.dumps({"profile": str(other)}))
+        finally:
+            os.close(held)
+        asking.join(10)
+        self.assertEqual((got[0][0], got[0][3]), (1, []))
+        self.assertIn(f"echo answers from {other} on this machine, not {self.profile}", got[0][2])
+        self.assertEqual(teammate.profile_of("echo"), other)
 
     def test_no_such_teammate_is_one_line_and_logs_nothing(self):
         with mock.patch("sys.stderr") as err:
