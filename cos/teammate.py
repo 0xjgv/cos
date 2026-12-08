@@ -973,10 +973,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
         return 1
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
-    # Replaced whole, so asks that write it at once under two spellings leave one complete record.
-    written = folder / f"profile.json.{uuid.uuid4().hex}"
-    written.write_text(json.dumps({"profile": str(path)}) + "\n")
-    os.replace(written, folder / "profile.json")
+    (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
     log = folder / "requests.jsonl"
     if question.startswith("lesson:"):
         record(log, {"from": asker, "outcome": "lesson", "lesson": question[len("lesson:"):].strip(), "about": thread_id,
