@@ -3,6 +3,7 @@
 
 Runs under the system python3 (3.9); stdlib only."""
 import contextlib
+import functools
 import io
 import json
 import os
@@ -15,6 +16,10 @@ import identities
 import restart
 
 
+# Commands start as the shell started them: with the fds it was given and the signals it was told to ignore.
+run = functools.partial(subprocess.run, close_fds=False, restore_signals=False)
+
+
 def die(text):
     print(f"cos-close: {text}", file=sys.stderr)
     sys.exit(1)
@@ -22,7 +27,7 @@ def die(text):
 
 def raw(value):
     """value as text: null as "null", a string as is, else its JSON."""
-    return "null" if value is None else value if isinstance(value, str) else json.dumps(value, indent=2)
+    return "null" if value is None else value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)
 
 
 def text(value, default=""):
@@ -34,8 +39,8 @@ def text(value, default=""):
 def worker_owners(lead):
     """The owner of each live rex-agents worker named lead, as lines, or None when the status cannot be read."""
     try:
-        done = subprocess.run(["rex-agents", "status", "--all"], stdin=subprocess.DEVNULL, capture_output=True)
-        if done.returncode == 0 and not done.stdout.strip():
+        done = run(["rex-agents", "status", "--all"], stdin=subprocess.DEVNULL, capture_output=True)
+        if done.returncode == 0 and not done.stdout.strip(b" \t\r\n"):  # JSON's whitespace
             return []  # no status to read: no worker
         workers = json.loads(done.stdout)["workers"] if done.returncode == 0 else None
     except (OSError, ValueError, TypeError, KeyError):
@@ -49,7 +54,7 @@ def worker_owners(lead):
 def git(wt, *args):
     """(ok, stdout) of git in wt, its bytes as a path's (os.fsdecode), its last newlines cut."""
     try:
-        done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        done = run(["git", "-C", wt, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return False, ""
     return done.returncode == 0, os.fsdecode(done.stdout).rstrip("\n")
@@ -58,8 +63,7 @@ def git(wt, *args):
 def quiet(argv, **kw):
     """Whether argv ran and exited 0, its output discarded."""
     try:
-        return subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=False,
-                              **kw).returncode == 0
+        return run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw).returncode == 0
     except OSError:
         return False
 
@@ -69,7 +73,7 @@ def main(argv):
         die("usage: cos close <task>")
     tid = argv[0]
     try:
-        done = subprocess.run(["ledger", "show", "--json", tid], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        done = run(["ledger", "show", "--json", tid], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         t = json.loads(done.stdout) if done.returncode == 0 else None
     except (OSError, ValueError):
         t = None
@@ -189,4 +193,3 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

@@ -3,6 +3,7 @@
 the check's output and a footer with its exit status, which cos check exits with.
 
 Runs under the system python3 (3.9); stdlib only."""
+import functools
 import json
 import os
 import signal
@@ -10,6 +11,11 @@ import subprocess
 import sys
 import tempfile
 import time
+
+
+# Commands start as the shell started them: with the fds it was given and the signals it was told to ignore.
+run = functools.partial(subprocess.run, close_fds=False, restore_signals=False)
+Popen = functools.partial(subprocess.Popen, close_fds=False, restore_signals=False)
 
 
 def die(text, cause=None):
@@ -24,8 +30,7 @@ def git(wt, *args, quiet=False):
     """git's stdout in wt, its bytes as a path's (os.fsdecode), its last newlines cut, and whether it exited 0; its
     stderr discarded when quiet."""
     try:
-        done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL if quiet else None)
+        done = run(["git", "-C", wt, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL if quiet else None)
     except OSError:
         return "", False
     return os.fsdecode(done.stdout).rstrip("\n"), done.returncode == 0
@@ -36,7 +41,7 @@ def text(value):
     them."""
     if value is None or value is False:
         return ""
-    return (value if isinstance(value, str) else json.dumps(value, indent=2)).rstrip("\n")
+    return (value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)).rstrip("\n")
 
 
 def dirty(wt):
@@ -56,14 +61,15 @@ def remove(tmp):
 
 def write(fd, text):
     """Write all of text to fd unbuffered, as the shell wrote each line, so nothing is left to fail at exit. A write
-    error (a reader gone, a closed fd) is no failure of the check's: `cos check` runs with SIGPIPE ignored, as cli.py
-    passes it on, so the shell's echo failed and its status stood."""
+    error (a reader gone, a closed fd) is said on stderr and is no failure of the check's: `cos check` runs with
+    SIGPIPE ignored, as cli.py passes it on, so the shell's echo failed and its status stood."""
     data = os.fsencode(text)
     try:
         while data:
             data = data[os.write(fd, data):]
-    except OSError:
-        pass
+    except OSError as exc:
+        if fd != 2 and sys.stderr is not None:
+            write(2, f"{exc}\n")
 
 
 def append(path, text):
@@ -78,7 +84,7 @@ def main(argv):
     if not tid:
         die("usage: cos check [<task>]")
     try:
-        done = subprocess.run(["ledger", "show", "--json", tid], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        done = run(["ledger", "show", "--json", tid], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         t = json.loads(done.stdout) if done.returncode == 0 else None
     except (OSError, ValueError):
         t = None
@@ -145,8 +151,8 @@ def main(argv):
         with open(tmp, "ab") as out:
             # A shell's cd, which resolves the worktree's path as typed, and its report of a check a signal killed.
             try:
-                child = subprocess.Popen(["bash", "-c", '(cd "$1" && bash -o pipefail -c "$2")', "cos-check", wt, check],
-                                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=False)
+                child = Popen(["bash", "-c", '(cd "$1" && bash -o pipefail -c "$2")', "cos-check", wt, check],
+                              stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
             except OSError as exc:  # logged, and the status a shell gives a command it cannot find or run
                 out.write(f"{exc}\n".encode())
                 status = 127 if isinstance(exc, FileNotFoundError) else 126
@@ -163,7 +169,7 @@ def main(argv):
         # mv, as the log was always moved: it asks on a terminal before it replaces a log it may not write, and a
         # directory at the log's path takes the log inside it.
         try:
-            moved = subprocess.run(["mv", tmp, log], close_fds=False).returncode == 0
+            moved = run(["mv", tmp, log]).returncode == 0
         except OSError as exc:
             die(f"{tid}: cannot write {log}", exc)
         if not moved:
