@@ -1491,6 +1491,7 @@ You approve its ready item at a full head H under that key with `ledger decide <
 `cos serve` runs `cos land --pass` each minute and within seconds of `cos land`'s wake, in a thread of its own, so a check of minutes holds none of its other loops.
 A pass takes the approvals in decision order.
 For each, it builds L, `main`'s tip B merged with H (B its first parent), and runs the entry's check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes.
+A `COS_LAND_CHECK_MIN` that is no finite positive number stops the pass before it touches any approval.
 It then reads the task, the branch and the entry again and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
 So once the repo is enrolled, `main` moves by that pass besides a merged PR, a session's own push and `make release`, as today.
 The lander trusts the ledger's decision events and `machine.json` as written, as `cos decide` trusts the ledger and `main` takes every session's own `git push`.

@@ -20,8 +20,9 @@ board --all --json and ledger show --json): by the human, not standing, on a rea
 its own pr the canonical compare key of an open task whose pr names the entry's repo, the entry's default branch as
 its base, the ledger's directory and the task itself. Candidates go in q's order. A pass, under an exclusive flock on
 <state root>/land/0xjgv-cos/land.lock (a second pass leaves at once), in its own bare clone there (repo.git):
-  1. kills a check a killed pass left running when attempt.json's leader is alive with its recorded start time, by
-     its group, then removes its checkout; any other leader is left alone with its checkout and named;
+  1. stops, touching nothing, when COS_LAND_CHECK_MIN is set to no finite positive number; kills a check a killed
+     pass left running when attempt.json's leader is alive with its recorded start time, by its group, then removes
+     its checkout; any other leader is left alone with its checkout and named;
   2. pops up each outcome whose told_<q> differs, closed tasks included;
   3. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, when one git ls-remote --symref of
      HEAD and every branch fails or names another HEAD branch, or when its default branch cannot be fetched;
@@ -48,6 +49,7 @@ facts is the source of a compare key's facts, which prstate.states hands it, as 
 system python3 (3.9); stdlib only."""
 import fcntl
 import json
+import math
 import os
 import re
 import shutil
@@ -94,10 +96,16 @@ def kill_at(point):
 
 
 def minutes():
+    """COS_LAND_CHECK_MIN, the check's bound in minutes, CHECK_MIN while it is unset or empty; Stop when it is no
+    finite positive number."""
+    raw = os.environ.get("COS_LAND_CHECK_MIN") or ""
     try:
-        return float(os.environ.get("COS_LAND_CHECK_MIN") or CHECK_MIN)
+        bound = float(raw) if raw else CHECK_MIN
     except ValueError:
-        return CHECK_MIN
+        bound = math.nan
+    if not math.isfinite(bound) or bound <= 0:
+        raise Stop(f"COS_LAND_CHECK_MIN is {shown(raw)}, not a finite positive number of minutes")
+    return bound
 
 
 def entry():
@@ -543,6 +551,7 @@ def run_pass(e):
             print("cos land: another pass runs")
             return 0
         try:
+            minutes()
             recover(home)
             data = board(e)
             untold(e, data["tasks"])

@@ -32,6 +32,7 @@ Done criteria:
   and `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed` (a live process with another start time and a dead pid left alone with their checkouts and named; a record with no leader has its checkout removed).
 - The lander checks L itself: `test_the_check_runs_in_a_fresh_checkout_of_l_in_its_own_group_without_tokens` (a checkout under `work/` at L, removed after, its own group, stdin at EOF, no `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`),
   `test_a_check_that_fails_or_runs_past_its_bound_is_failed_check_and_lands_nothing` (`exit 3`, and `sleep 30` past `COS_LAND_CHECK_MIN=0.02`),
+  `test_a_check_bound_that_is_no_finite_positive_number_stops_the_pass_before_any_decision` (`nan`, `inf`, `1e400`, `0`, `-1` and `soon` stop the pass with one line before any check, write or pop-up),
   and the killed-check case above,
   where the test takes the land lock while the orphaned check runs;
   a check whose leader's start `ps -o lstart=` cannot read is never released: `test_a_check_whose_leaders_start_ps_cannot_read_never_runs_and_waits_with_no_outcome` (the leader killed, the check never run, no record, outcome, pop-up, checkout or `attempt.json` left, then the next pass lands);

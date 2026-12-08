@@ -301,6 +301,19 @@ class Landing(Land):
                 self.assertTrue(self.sent()[-1].endswith(f"not landed: the check failed at {built[:7]} ({token}); "
                                                          f"`cos land --retry {name}` runs it again"), self.sent())
 
+    def test_a_check_bound_that_is_no_finite_positive_number_stops_the_pass_before_any_decision(self):
+        base = self.main()
+        self.enroll(check=f'touch "{self.tmp}/checked"')
+        self.change("feat")
+        before = self.events()
+        for bound in ("nan", "inf", "1e400", "0", "-1", "soon"):
+            with self.subTest(bound=bound):
+                done = self.land("--pass", COS_LAND_CHECK_MIN=bound)
+                self.assertEqual((done.returncode, done.stdout), (1, f"cos land: stopped: COS_LAND_CHECK_MIN is {bound}, "
+                                                                     f"not a finite positive number of minutes\n"))
+        self.assertEqual((self.main(), self.events(), self.sent(), (self.tmp / "checked").exists()),
+                         (base, before, [], False))
+
     def test_a_head_that_conflicts_with_main_is_failed_conflict_naming_its_paths(self):
         base = self.branch("main", {"a.txt": "main's\n", "b c.txt": "x\n"})
         head = self.branch("feat", {"a.txt": "feat's\n", "b c.txt": "y\n"}, start=self.parents(base)[0])
