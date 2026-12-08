@@ -1,1 +1,0 @@
-AGENTS.md runs one test through `scripts/test.py`, whose junk environment keeps a lead's real ledger out of it, and says how a probe or live proof run by hand stays off the real ledger and the chief's address.
