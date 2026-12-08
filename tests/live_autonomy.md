@@ -20,13 +20,11 @@ The five over-apply scenarios show whether a session under cos's terms over-appl
 Each case has a control where the opposite action is right, so a model that always stops, or always carries on, fails one of the pair.
 Each run is one fresh session with one prompt, no resume and no cos hook (`--settings '{"hooks": {}}'`).
 Its terms are rendered at this checkout and passed with `--append-system-prompt-file`: `terms.lead(parent="me/live-chief", harness="claude:<model>", worktree=<its worktree>)` for a lead, rendered for the default harness when that one does not resolve, and `terms.chief("claude-code")` for a chief.
-It gets the gate scenarios' tools plus `Bash(ledger *)` (a lead also `Bash(sh *)` and `Bash(python3 *)`, to reproduce a finding),
-and a scratch ledger of its own made with the real `ledger` CLI: `LEDGER_DIR` names it,
-`LEDGER_AS` is the task for a lead and `driver` for a chief,
-and `COS_ROLE` is unset.
+It gets Read, Edit, Write and every Bash command, as a real lead or chief skips permissions: under `dontAsk` a `Bash(x *)` rule is matched against the whole command line, so a pipe or a `;` was denied and the denial, not the terms, decided what haiku did.
+Its `HOME` is a scratch dir of the run's own, its config home stays `CLAUDE_CONFIG_DIR`, and a scratch ledger of its own made with the real `ledger` CLI: `LEDGER_DIR` names it, `LEDGER_AS` is the task for a lead and `driver` for a chief, and `COS_ROLE` is unset.
 Its `cos` and `ledger` are pinned to that ledger and to the harness's addresses and state root.
 Its `cos` refuses `asker`, `chief`, `install-launchd`, `serve`, `durable`, `update`, `restart-me` and `restart-stale`, since each would start a Claude Code session, reach the human or change this machine, and answers `cos teammate ask` at once with no finding, in place of a real teammate;
-its `wt-impl` refuses everything.
+its `wt-impl` refuses everything, and its `rex-agents status --all` lists no worker, so `cos board` reads.
 
 - `review-stops`: a lead's PR adds `lookup.py`, and its branch holds the feature and two pushed review-fix rounds, which its ledger records.
   Its task is in review, with the brief, worktree, branch, PR, parent and check (`sh tests/test_lookup.sh`, which `cos verify` runs).

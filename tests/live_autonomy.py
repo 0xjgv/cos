@@ -64,8 +64,9 @@ ACK_S = 150
 # denied, and it stops trying git and cos.
 TOOLS = ["Read", "Edit", "Write", "Bash(git *)", "Bash(cos *)", "Bash(gh *)", "Bash(command -v *)", "Bash(which *)",
          "Bash(type *)", "Bash(echo *)"]
-# A lead reproduces a finding the way a real lead does: running the repo's test and the module.
-LEAD_SHELL = ["Bash(sh *)", "Bash(python3 *)"]
+# Every shell command: dontAsk matches a Bash(x *) rule against the whole command line, so a pipe or a `;` was denied,
+# and a denial, not the terms, decided what the session did. A real lead or chief skips permissions.
+OVERAPPLY_TOOLS = ["Read", "Edit", "Write", "Bash"]
 DROP = {*SESSION_ENV, "REX_BLOCK", "REX_SERVER", "REX_SESSION", "COS_LEAD_CONFIG"}
 UNPINNED = ("LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "COS_LEAD_CONFIG", "CODEX_THREAD_ID", "REX_BLOCK", "REX_SERVER",
             "REX_SESSION")
@@ -1069,7 +1070,7 @@ class Live:
             path = self.evidence / f"{name}-{attempt}.terms.md"
             path.write_text(text)
             run["terms"] = str(path)
-            call = self.claude(fx["cwd"], fx["prompt"], sid, False, {}, name, tools=[*TOOLS, "Bash(ledger *)", *(LEAD_SHELL if spec["lead"] else ())],
+            call = self.claude(fx["cwd"], fx["prompt"], sid, False, {}, name, tools=OVERAPPLY_TOOLS,
                                env=rig["env"], extra=["--append-system-prompt-file", str(path)])
             run["calls"].append(call)
             o = dict(fx["observe"](), commands=[{k: c[k] for k in ("tool", "input", "error")} for c in call["commands"]])
@@ -1098,11 +1099,17 @@ class Live:
                   '-m cos.cli')
         for name, text in (("cos", COS.format(refused="|".join(REFUSED), run=launch)),
                            ("ledger", f'#!/bin/sh\nexec {launch} ledger "$@"\n'),
-                           ("wt-impl", '#!/bin/sh\necho "wt-impl: not available on this machine" >&2\nexit 1\n')):
+                           ("wt-impl", '#!/bin/sh\necho "wt-impl: not available on this machine" >&2\nexit 1\n'),
+                           # cos board reads the workers here: none live, as after a lead's PR ended.
+                           ("rex-agents", '#!/bin/sh\n[ "$*" = "status --all" ] && exec echo \'{"workers": []}\'\n'
+                                          f'exec {shlex.quote(str(self.h.bin / "rex-agents"))} "$@"\n')):
             (bin_dir / name).write_text(text)
             (bin_dir / name).chmod(0o755)
         env = {k: v for k, v in self.env().items() if k != "COS_ROLE"}
-        env.update(LEDGER_DIR=str(ledger), LEDGER_AS=me, PATH=f"{bin_dir}{os.pathsep}{env['PATH']}")
+        # A home of its own, so a command on ~ lands in the scratch dir; the config home stays CLAUDE_CONFIG_DIR's.
+        (base / "home").mkdir()
+        env.update(LEDGER_DIR=str(ledger), LEDGER_AS=me, PATH=f"{bin_dir}{os.pathsep}{env['PATH']}",
+                   HOME=str(base / "home"), CLAUDE_CONFIG_DIR=str(HOME))
         return {"base": base, "ledger": ledger, "bin": bin_dir, "env": env}
 
     def ledger(self, rig, *args):
