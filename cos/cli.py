@@ -926,7 +926,7 @@ HELP = (
             "after it",
             "`--pass` (what `cos serve` runs, on the orchestrator alone): in its own bare clone under "
             "<state root>/land/0xjgv-cos/, under a flock there, it builds L, B's merge of H dated at q, runs the "
-            "entry's check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (30) "
+            "entry's check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) "
             "minutes, reads the task, the branch and the entry again, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
