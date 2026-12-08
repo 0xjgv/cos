@@ -503,6 +503,14 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual((self.recorded()["conv"], len(self.recorded()["procs"])), ("other", 1))
         self.assertNotIn("cleared", self.recorded())
 
+    def test_a_repair_of_a_chief_of_two_live_processes_records_no_cleared(self):
+        # A joined record: old-chief may have been the other process's, so neither cleared it.
+        self.record(procs=[{"pid": os.getpid(), "start": self.ps_start(os.getpid())}] * 2)
+        self.session_record("other")
+        self.assertEqual(self.cli("chief", "--report").returncode, 1)
+        self.assertEqual((self.recorded()["conv"], len(self.recorded()["procs"])), ("other", 2))
+        self.assertNotIn("cleared", self.recorded())
+
     def test_a_lead_reaches_a_chief_after_clear_at_the_address_reason_still_keys_to_its_previous_conversation(self):
         # The hooks cos chief registers run this tree's cos and ledger.
         self.script("cos", f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -m cos.cli \"$@\"\n")

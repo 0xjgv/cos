@@ -236,15 +236,17 @@ class FlagTests(unittest.TestCase):
         self.assertIn("Bad key", got.stderr)
         self.assertEqual(self.items(self.cos_x), [])
 
-    def test_a_deliver_lock_that_cannot_be_opened_costs_a_line_and_the_item_is_still_filed_and_rung(self):
+    def test_a_deliver_lock_that_cannot_be_opened_files_the_item_and_rings_no_one(self):
         self.chief(self.cos_x)
         (self.cos_x / "deliver.lock").mkdir()
         got = self.flag("x", "x breaks")
-        self.assertEqual((got.returncode, got.stdout), (0, "filed #1 in cos-x; rang its chief\n"))
-        self.assertRegex(got.stderr, r"\Acos flag: cos-x's deliver\.lock: \[Errno 21\] Is a directory: .*; filing and "
-                                     r"ringing without it\n\Z")
-        self.assertEqual(([(i["status"], i["ring"]) for i in self.items(self.cos_x)], len(self.sends())),
-                         ([("open", "rung")], 1))
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertRegex(got.stdout, r"\Afiled #1 in cos-x; not rung: its deliver\.lock: \[Errno 21\] Is a directory: "
+                                     r".*, so cos watchdog --auto rings its chief once it can take the lock\n\Z")
+        self.assertEqual(([(i["status"], i["ring"]) for i in self.items(self.cos_x)], self.sends()),
+                         ([("open", "pending")], []))
+        key = self.items(self.cos_x)[0]["key"]
+        self.assertEqual(self.flag("x", "x breaks").stdout, f"#1 already open in cos-x (key {key}); not rung again\n")
 
 
 if __name__ == "__main__":

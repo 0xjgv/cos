@@ -200,7 +200,8 @@ def chief_conversations(ledger):
 def chief_reach(ledger):
     """(the live chief's own conversations, its cleared fallback or None): a Claude Code chief's from its session
     registry, another harness's from chief.json; then the conversation its live process ran before its latest /clear
-    or /resume (chief.json's cleared), where Reason still finds it until its next Reason tool call."""
+    or /resume (chief.json's cleared), where Reason still finds it until its next Reason tool call, only while that
+    process is the record's one: a joined record's (COS_CHIEF_FORCE, a resume) cleared may be another process's."""
     found = [s["conv"] for s in restart.chief_sessions(ledger)]
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
@@ -218,8 +219,10 @@ def chief_reach(ledger):
     # A cleared that is no Claude Code conversation id (a --resume search term) is never looked up.
     cleared = rec.get("cleared") if isinstance(rec.get("cleared"), str) else ""
     claude = next(k for k, h in HARNESSES.items() if h["cli"] == "claude")
-    if (rec.get("harness") or "claude") == "claude" and live and f"{claude}:{cleared}" not in found \
-            and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", cleared):
+    alone = live and isinstance(rec.get("procs"), list) and len(rec["procs"]) == 1
+    if (rec.get("harness") or "claude") == "claude" and alone and f"{claude}:{cleared}" not in found \
+            and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", cleared,
+                             re.IGNORECASE):
         return found, f"{claude}:{cleared}"
     return found, None
 
@@ -244,11 +247,12 @@ def send_chief(ledger, text):
 
 
 def ring_held(ledger, n, text):
-    """(rung | waiting | skipped | failed, how) of ringing the ledger's live chief with text for inbox item #n, filed
-    with ledger ask --ring, by a caller that holds the ledger's deliver.lock (effects.deliver_lock). Only while the item
-    is open and its ring pending, so two rings never both send it; once the chief is reached, ledger rung marks it so
-    no later ring sends it again, run a second time when it fails. A chief not reached, or a Reason that failed, leaves
-    it pending (waiting) for cos watchdog --auto's next pass."""
+    """(rung | absent | waiting | skipped | failed, how) of ringing the ledger's live chief with text for inbox item
+    #n, filed with ledger ask --ring, by a caller that holds the ledger's deliver.lock (effects.deliver_lock). Only
+    while the item is open and its ring pending, so two rings never both send it; once the chief is reached, ledger
+    rung marks it so no later ring sends it again, run a second time when it fails. A chief none of whose conversations
+    has a live address (absent), or a Reason that failed, which may be this message's alone (waiting), leaves it
+    pending for cos watchdog --auto's next pass."""
     env, again = dict(os.environ, LEDGER_DIR=ledger), "so cos watchdog --auto rings it again"
 
     def cause(err):  # the ledger's last line on stderr: its one-line JSON refusal, under --json
@@ -265,7 +269,8 @@ def ring_held(ledger, n, text):
             "its chief was rung with it already" if item.get("ring") == "rung" else "not rung: it has no ring"
     reached, failed = send_chief(ledger, text)
     if not reached:
-        return "waiting", "Reason failed, so whether its chief got it is unknown" if failed else "no live chief reached"
+        return ("waiting", "Reason failed, so whether its chief got it is unknown") if failed else \
+            ("absent", "no live chief reached")
     for _ in range(2):
         ok, _, err = run("ledger", "rung", str(n), "--as", "cos", "--json", env=env)
         # Answered or marked since the read: no later ring sends it either.
@@ -316,15 +321,20 @@ def deliver(ledger, n, t, text, live):
     return ("sent", how) if reached else ("moot", why)
 
 
+def undelivered(i):
+    """Whether inbox item i holds an answer for its asker that cos decide left undelivered: a decision: item the human
+    filed, which redeliver retries. An earlier build's heartbeat filed decision: items for a reject the human then
+    told by hand: not ours."""
+    return i.get("from") == "human" and str(i.get("key") or "").startswith(TOLD)
+
+
 def redeliver():
     """Retry each answer an earlier run left undelivered (an open decision: item); a line for each."""
     lines, live = [], None
     for ledger in effects.ledgers()[1]:
         env = dict(os.environ, LEDGER_DIR=ledger)
         inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) or []
-        # An earlier build's heartbeat filed decision: items for a reject the human then told by hand: not ours.
-        waiting = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("from") == "human"
-                   and str(i.get("key") or "").startswith(TOLD)]
+        waiting = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and undelivered(i)]
         found = effects.read_board(env) if waiting else None
         if found is None:
             lines += [f"{Path(ledger).name}: ledger read failed: its undelivered answers wait"] if waiting else []

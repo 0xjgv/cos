@@ -19,8 +19,9 @@ Then each open inbox item whose ring is pending (filed with ledger ask --ring, a
 when no live chief took their ring) rings the ledger's chief with its text and (inbox #<n>), through
 review_queue.ring_item, until a ring reaches it (ledger rung) or the item closes; a ledger with none makes no call for
 it, and an answer cos decide left undelivered (a decision: item) is never rung here. A ledger whose deliver.lock
-another run holds is not waited for: its items left wait for the next pass. An item whose chief was not reached, or
-whose Reason or ledger failed, is rung again next pass, and the ledger's next item still rings.
+another run holds is not waited for, and one whose chief has no live address is asked of Reason once: its items left
+wait for the next pass. An item whose Reason or ledger failed is rung again next pass, and the ledger's next item
+still rings.
 A pass that cannot read rex-agents reads each ledger's inbox alone and rings its pending items, with no board read, no
 PR task followed and the record left as it was, and exits 1.
 <state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
@@ -138,12 +139,13 @@ def ring(ledger, items, auto):
     """Rings the ledger's chief again with each of items, its open inbox items, whose ring is pending (filed with
     ledger ask --ring, as cos tell and cos flag file theirs, and no live chief reached since), through
     review_queue.ring_item; with auto off it says it would. A line each. An answer cos decide left undelivered (its
-    decision: item) is never rung here: cos decide and cos queue deliver it. It never waits for the ledger's
-    deliver.lock, which a cos tell or cos flag holds while it files and rings: once that lock is held (busy), the rest
-    wait for the next pass, which would meet it too."""
+    decision: item, review_queue.undelivered) is never rung here: cos decide and cos queue deliver it. It never waits
+    for the ledger's deliver.lock, which a cos tell or cos flag holds while it files and rings: once that lock is held
+    (busy), or none of the chief's conversations has a live address (absent), the rest wait for the next pass, which
+    would meet it too; a Reason failure, which may be one message's, holds up no other."""
     label = Path(ledger).name
     pending = [i for i in items if i.get("ring") == "pending" and isinstance(i.get("n"), int)
-               and not str(i.get("key") or "").startswith(review_queue.TOLD)]
+               and not review_queue.undelivered(i)]
     for k, i in enumerate(pending):
         if not auto:
             print(f"{label}: inbox #{i['n']}: its ring is pending: would ring its chief")
@@ -153,8 +155,9 @@ def ring(ledger, items, auto):
         except Exception as exc:  # the ledger's other items run
             print(f"{label}: inbox #{i['n']}: ring failed, rung again next pass: {type(exc).__name__}: {exc}")
             continue
-        print(f"{label}: inbox #{i['n']}: {how}" + (", rung again next pass" if state in ("waiting", "busy") else ""))
-        if state == "busy":
+        print(f"{label}: inbox #{i['n']}: {how}"
+              + (", rung again next pass" if state in ("waiting", "absent", "busy") else ""))
+        if state in ("busy", "absent"):
             rest = [f"#{j['n']}" for j in pending[k + 1:]]
             if rest:
                 print(f"{label}: inbox {', '.join(rest)}: rung next pass, as #{i['n']} is")

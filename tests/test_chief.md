@@ -22,7 +22,7 @@ a chief in a linked worktree of a repo with no `origin` names `<COS_STATE>/memor
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`, with its own flags as `args`;
 a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and `--fresh` starts anew once it exits;
 the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`, and the record then names it, with the one it left as `cleared`, which a joining process keeps;
-of a record with two processes, the one that ran its conversation exited, the repair records the other's conversation and no `cleared`;
+of a record with two processes, the one that ran its conversation exited, the repair records the other's conversation and no `cleared`, and so it does of a record whose two processes both run;
 a held chief started on conversation id `old` and told `clear <new>` rewrites its session record (with its pid, as Claude Code's) and runs the `SessionStart` hooks from the `--settings` cos chief passed with a `/clear` payload through stub `cos` and `ledger` commands on this tree,
 so `chief.json` names `new`,
 and `old` as `previous` and `cleared`;

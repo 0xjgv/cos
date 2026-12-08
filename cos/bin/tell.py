@@ -6,8 +6,8 @@ stays open after the lead's task ends. Then it rings the ledger's live chief at 
 (flag.ring, as cos flag does), so a chief that restarted under a new address is reached; Reason names the lead as the
 sender, so the chief can reply. The item is filed with --ring, so with no live chief reached its ring stays pending,
 and cos watchdog --auto rings the chief with it until one is reached, once. It holds the ledger's deliver.lock from
-before the ledger ask until its ring returns, so its ring is the first; a lock it cannot open costs a line on stderr,
-and it files and rings without it.
+before the ledger ask until its ring returns, so its ring is the first; with a lock it cannot open it files the item
+and does not ring, so no send runs without the lock, and says so: the watchdog rings it once it can take the lock.
 Exits 0 once the item is written, 1 when the ledger refuses it, 2 with no message or no LEDGER_DIR and LEDGER_AS.
 
 Runs under the system python3 (3.9); stdlib only."""
@@ -15,7 +15,6 @@ import contextlib
 import json
 import os
 import sys
-from pathlib import Path
 
 import effects
 import flag
@@ -31,18 +30,17 @@ def main(argv):
         return 2
     text = f"{me}: {argv[0].strip()}"
     with contextlib.ExitStack() as held:
+        unheld = None
         try:
-            Path(ledger).mkdir(parents=True, exist_ok=True)  # the lock's folder: ledger ask makes a new one only later
             held.enter_context(effects.deliver_lock(ledger))
         except OSError as exc:
-            print(f"cos tell: {Path(ledger).name}'s deliver.lock: {exc}; filing and ringing without it",
-                  file=sys.stderr)
+            unheld = exc
         ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--json", "--ring")
         if not ok:
             print(f"cos tell: ledger ask failed: {err.strip()}", file=sys.stderr)
             return 1
         n = json.loads(out)["seq"]
-        print(flag.ring(ledger, n, f"{text} (inbox #{n})"))
+        print(flag.ring(ledger, n, f"{text} (inbox #{n})", unheld))
     return 0
 
 
