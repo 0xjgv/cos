@@ -258,6 +258,21 @@ class Landing(Land):
         self.assertTrue((self.tmp / "state/land/wake").exists())
         self.assertEqual((self.main(), self.events(), (self.tmp / "checked").exists()), (base, before, False))
 
+    def test_cos_land_calls_each_state_unknown_until_a_pass_fetches_the_remotes_main(self):
+        head, q = self.change("feat", state="active")
+        unknown = f"feat #{q} {head[:7]}: unknown until the next pass fetches main\n"
+        self.assertEqual(self.land().stdout, unknown, "no clone yet")
+        self.passed()
+        # Another session merges the head into main: a main tip the clone lacks, which holds the head.
+        self.git(self.work, "fetch", "-q", "origin")
+        self.git(self.work, "checkout", "-q", "-B", "main", "origin/main")
+        self.git(self.work, "merge", "-q", "--no-ff", "-m", "M", head)
+        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/main")
+        done = self.land()
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, unknown, ""))
+        self.passed()
+        self.assertEqual(self.land().stdout, f"feat #{q} {head[:7]}: landed {head}\n")
+
     def test_the_check_runs_in_a_fresh_checkout_of_l_in_its_own_group_without_tokens(self):
         self.enroll(check=script(self, "check.sh", f'pwd >"{self.tmp}/pwd"; env >"{self.tmp}/env"; '
                                                    f'echo "$$ $(ps -o pgid= -p $$)" >"{self.tmp}/group"; '

@@ -184,10 +184,7 @@ def fetch(clone, e, oid, ref, timeout=REMOTE_S):
 
 
 def in_main(clone, head, main):
-    """Whether commit head is in main, both by full OID, as clone holds them; None when clone lacks main; Stop when
-    git cannot say."""
-    if not has(clone, main):
-        return None
+    """Whether commit head is in main, both by full OID, main a commit clone holds; Stop when git cannot say."""
     if not has(clone, head):
         return False  # the clone holds all of main, so a head it lacks is no part of it
     done = git(clone, "merge-base", "--is-ancestor", head, main)
@@ -603,32 +600,33 @@ def run_pass(e):
 
 
 def status(e):
-    """Print each candidate's state as one git ls-remote and this machine's clone show it; 1 when the ledger or the
-    remote cannot be read."""
-    home = machine.land_dir(machine.LAND_KEY)
-    clone = clone_of(home)
+    """Print each candidate's state as one git ls-remote and this machine's clone show it, unknown while the clone
+    lacks the remote's default branch; 1 when the ledger, the remote or git cannot be read."""
+    clone = clone_of(machine.land_dir(machine.LAND_KEY))
     try:
         data = board(e)
         found = candidates(e, data["tasks"])
-        if not (clone / "HEAD").exists():
+        base = None
+        if (clone / "HEAD").exists():
+            head, tips = advertised(clone, e)
+            if head != f"refs/heads/{e['default']}":
+                print(f"cos land: a pass stops: the remote's HEAD is {head}, not refs/heads/{e['default']}")
+            base = tips.get(e["default"])
+        if base is None or not has(clone, base):
             for c in found:
-                print(f"{c['task']} #{c['q']} {c['head'][:7]}: no pass has run here yet")
+                print(f"{c['task']} #{c['q']} {c['head'][:7]}: unknown until the next pass fetches {e['default']}")
             return 0
-        head, tips = advertised(clone, e)
+        after = after_of(e, clone, data, tips, base)
+        tasks = {t["id"]: t for t in data["tasks"]}
+        for c in found:
+            kind, detail = assess(e, clone, c, tasks[c["task"]], tips, base, after.get(c["task"]))
+            what = {"done": detail, "landed": f"in {e['default']}: the next pass records it",
+                     "superseded": "superseded: the next pass records it", "wait": f"waits: {detail}",
+                     "ready": "lands at the next pass, unless GitHub shows a pull request for its branch"}[kind]
+            print(f"{c['task']} #{c['q']} {c['head'][:7]}: {shown(what)}")
     except Stop as exc:
         print(f"cos land: {shown(str(exc))}")
         return 1
-    base = tips.get(e["default"]) or ""
-    if head != f"refs/heads/{e['default']}":
-        print(f"cos land: a pass stops: the remote's HEAD is {head}, not refs/heads/{e['default']}")
-    after = after_of(e, clone, data, tips, base)
-    tasks = {t["id"]: t for t in data["tasks"]}
-    for c in found:
-        kind, detail = assess(e, clone, c, tasks[c["task"]], tips, base, after.get(c["task"]))
-        what = {"done": detail, "landed": f"in {e['default']}: the next pass records it",
-                 "superseded": "superseded: the next pass records it", "wait": f"waits: {detail}",
-                 "ready": "lands at the next pass, unless GitHub shows a pull request for its branch"}[kind]
-        print(f"{c['task']} #{c['q']} {c['head'][:7]}: {shown(what)}")
     return 0
 
 

@@ -921,8 +921,9 @@ HELP = (
         ("land", "[--pass | --retry <task>]", "land the human's approved changes on the cos repo's main, no PR",
          "w", ("land [--pass | --retry <task>]",), (
             "plain: touches <state root>/land/wake, which has `cos serve` on the orchestrator run a pass within "
-            "seconds, and prints each candidate's state, one line each: its outcome, why it waits, or that it lands "
-            "next; it builds, checks, pushes and writes nothing",
+            "seconds, and prints each candidate's state, one line each: its outcome, why it waits, that it lands "
+            "next, or that it is unknown until a pass fetches the default branch; it builds, checks, pushes and "
+            "writes nothing",
             "a candidate is the human's approval of a ready item at a full head H whose pr is the canonical compare "
             "key of an open task in machine.json's land_repos ledger, onto its default branch; each decision q gets "
             "its own land_<q> in the task, written with `ledger set --if` before the human's pop-up, and told_<q> "
