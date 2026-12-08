@@ -486,9 +486,12 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertIn("conversation cleared", result.stderr)
         self.assertIn(f"CLAUDE_CONFIG_DIR={shlex.quote(str(self.root / 'config'))} claude --resume cleared",
                       result.stderr)
-        self.assertEqual(self.recorded()["conv"], "cleared")
+        # The repair records the conversation the live chief left, which its hook may never record now.
+        self.assertEqual((self.recorded()["conv"], self.recorded()["cleared"]), ("cleared", "old-chief"))
         self.assertEqual(self.cli("chief", "--report", "--resume", "old-chief").returncode, 1)
         self.launched(self.cli("chief", "--report", "--resume", "cleared"))
+        self.assertEqual((len(self.recorded()["procs"]), self.recorded()["cleared"]), (2, "old-chief"),
+                         "a join keeps it")
 
     def test_a_lead_reaches_a_chief_after_clear_at_the_address_reason_still_keys_to_its_previous_conversation(self):
         # The hooks cos chief registers run this tree's cos and ledger.
@@ -503,8 +506,10 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(chief.stdout.readline(), "cleared\n")
         # The chief's SessionStart hook recorded the /clear; Reason keys the chief's address to the old conversation
         # until its next Reason tool call.
-        self.assertEqual((self.recorded()["conv"], self.recorded()["previous"]), ("new-conv", "old-conv"))
+        self.assertEqual([self.recorded()[k] for k in ("conv", "previous", "cleared")],
+                         ["new-conv", "old-conv", "old-conv"])
         lead = dict(self.env, LEDGER_AS="lead-a", CLAUDE_CODE_SESSION_ID="conv-lead")
+        waits = ", so cos watchdog --auto rings its chief again, each minute in cos serve, until one is reached\n"
 
         def tell(message):
             got = self.cli("tell", message, env=lead)
@@ -513,14 +518,26 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         sent = lambda: (self.root / "sent").read_text().splitlines() if (self.root / "sent").exists() else []
         self.assertEqual(tell("DONE: one"), "filed #1 in ledger; rang its chief\n")
         self.assertEqual(sent(), ["me/old-conv@mini lead-a: DONE: one (inbox #1)"])
-        # Once Reason rebinds it, the address of the new conversation takes the one send.
-        self.stub_reason(live_convs=["new-conv"])
+        # Once Reason rebinds it, the address of the new conversation takes the one send, the cleared one's live too.
+        self.stub_reason(live_convs=["new-conv", "old-conv"])
         self.assertEqual(tell("DONE: two"), "filed #3 in ledger; rang its chief\n")
         self.assertEqual(sent()[1:], ["me/new-conv@mini lead-a: DONE: two (inbox #3)"])
         # Neither conversation live: no send and no error, and the watchdog rings it later.
         self.stub_reason()
-        self.assertEqual(tell("DONE: three"), "filed #5 in ledger; no live chief reached, so cos serve's watchdog rings "
-                                              "its chief again each minute until one is reached\n")
+        self.assertEqual(tell("DONE: three"), "filed #5 in ledger; no live chief reached" + waits)
+        self.assertEqual(len(sent()), 2)
+        chief.communicate("\n", timeout=5)
+        # A new chief's previous is its exited predecessor's conversation, which may run elsewhere now: never rung.
+        chief = self.start("chief", "--fresh", "--hold", "--session-id", "next-conv")
+        self.assertEqual(chief.stdout.readline(), "ready\n", chief.stderr.read() if chief.poll() is not None else "")
+        self.assertEqual([self.recorded().get(k) for k in ("conv", "previous", "cleared")],
+                         ["next-conv", "new-conv", None])
+        self.stub_reason(live_convs=["new-conv"])
+        self.assertEqual(tell("DONE: four"), "filed #6 in ledger; no live chief reached" + waits)
+        # A cleared that is no conversation id (a --resume search term) is never looked up, and raises nothing.
+        (self.root / "ledger" / "chief.json").write_text(json.dumps(dict(self.recorded(), cleared="Billing review")))
+        self.stub_reason(live_convs=["Billing review"])
+        self.assertEqual(tell("DONE: five"), "filed #7 in ledger; no live chief reached" + waits)
         self.assertEqual(len(sent()), 2)
         chief.communicate("\n", timeout=5)
 

@@ -99,8 +99,8 @@ class TellTests(unittest.TestCase):
     def test_with_no_live_chief_the_items_ring_stays_pending_and_the_output_says_what_rings_it(self):
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos serve's watchdog rings its chief "
-                                     "again each minute until one is reached\n")
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
+                                     "again, each minute in cos serve, until one is reached\n")
         self.assertEqual([(i["text"], i["status"], i["ring"]) for i in self.items()],
                          [("lead-a: QUESTION: merge or hold?", "open", "pending")])
         self.assertEqual(self.sends(), [])
@@ -115,26 +115,38 @@ class TellTests(unittest.TestCase):
         (self.tmp / "queued").touch()
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos serve's watchdog rings its chief "
-                                     "again each minute until one is reached\n")
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
+                                     "again, each minute in cos serve, until one is reached\n")
         self.assertEqual(len(self.sends()), 1)
         self.assertEqual([i["ring"] for i in self.items()], ["pending"])
 
     def test_a_claude_chiefs_conversation_before_clear_is_rung_only_while_it_runs(self):
-        # Its registry names conv-new, which Reason has no address for yet; chief.json's previous, conv-old, has one.
+        # Its registry names conv-new, which Reason has no address for yet; chief.json's cleared, conv-old, has one.
         self.chief(conv="conv-new", address=None)
         rec = json.loads((self.ledger / "chief.json").read_text())
         (self.tmp / "who-conv-old").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "me/cos-x-1@m", "since": 1}]}))
         dead = [dict(p, start="Mon Jan  1 00:00:00 2001") for p in rec["procs"]]
-        for fields, reached in (({"harness": "codex"}, False), ({"procs": dead}, False), ({"previous": ""}, False),
+        # previous alone names an earlier chief's conversation, which may run elsewhere: never rung.
+        for fields, reached in (({"harness": "codex"}, False), ({"procs": dead}, False), ({"cleared": ""}, False),
+                                ({"cleared": None, "previous": "conv-old"}, False),
                                 ({"harness": "claude"}, True), ({}, True)):
             with self.subTest(fields):
-                (self.ledger / "chief.json").write_text(json.dumps({**rec, "previous": "conv-old", **fields}))
+                (self.ledger / "chief.json").write_text(json.dumps({**rec, "cleared": "conv-old", **fields}))
                 got = self.tell("DONE: x")
                 self.assertEqual(got.stdout.endswith("; rang its chief\n"), reached, got.stdout)
-        self.assertEqual(self.sends(), ["conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #6)",
-                                        "conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #8)"])
+        self.assertEqual(self.sends(), ["conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #7)",
+                                        "conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #9)"])
+
+    def test_a_deliver_lock_that_cannot_be_opened_exits_1_with_its_cause_and_files_nothing(self):
+        self.chief()
+        (self.ledger / "deliver.lock").mkdir()
+        before = (self.ledger / "events.jsonl").read_text()
+        got = self.tell("DONE: x")
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertTrue(got.stderr.startswith("cos tell: cos-x's deliver.lock: [Errno 21] Is a directory: "),
+                        got.stderr)
+        self.assertEqual(((self.ledger / "events.jsonl").read_text(), self.items(), self.sends()), (before, [], []))
 
     def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
         self.chief()

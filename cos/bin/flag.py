@@ -11,12 +11,14 @@ issue, or an evidence path that does not exist or, made absolute, holds a newlin
 The item (ledger ask - --to driver --as flag --ring) names the sender: its ledger, LEDGER_AS, conversation, repo,
 branch and commit (sender), then each evidence path, made absolute. Its key is --key, else
 flag:<hash of the ledger and the issue>, so the same issue flagged again, by anyone, finds the open item: that is not
-rung again. A new item rings the ledger's live chief (review_queue.ring_item); with none reached its ring stays
-pending, and cos serve's watchdog rings the chief with it each minute until one is reached, once.
-Exits 0 once the item is written or found, 1 when the ledger refuses it.
+rung again. A new item rings the ledger's live chief (review_queue.ring_held, under the ledger's deliver.lock, held
+from before the ledger ask); with none reached its ring stays pending, and cos watchdog --auto rings the chief with
+it, each minute in cos serve, until one is reached, once.
+Exits 0 once the item is written or found, 1 when the ledger refuses it or its deliver.lock cannot be opened.
 
 Runs under the system python3 (3.9); stdlib only."""
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -119,11 +121,14 @@ def normal(issue):
 
 def ring(ledger, n, text):
     """The line to print for new item #n, filed with --ring, once text is given to the ledger's live chief
-    (review_queue.ring_item): whether it was reached, and what happens when it was not. `cos tell` rings with it too."""
+    (review_queue.ring_held): whether it was reached, and what happens when it was not. The caller holds the ledger's
+    deliver.lock (effects.deliver_lock) from before its ledger ask, so this first ring comes before any watchdog's.
+    `cos tell` rings with it too."""
     import review_queue  # here, not at the top: only a new item rings, and review_queue imports most of cos/bin
-    state, how = review_queue.ring_item(ledger, n, text)
+    state, how = review_queue.ring_held(ledger, n, text)
     return f"filed #{n} in {Path(ledger).name}; {how}" + (
-        ", so cos serve's watchdog rings its chief again each minute until one is reached" if state == "waiting" else "")
+        ", so cos watchdog --auto rings its chief again, each minute in cos serve, until one is reached"
+        if state == "waiting" else "")
 
 
 def main(argv):
@@ -149,19 +154,25 @@ def main(argv):
     who, head = sender()
     text = f"FLAG {head}: {issue}" + (f"\nevidence: {' '.join(shlex.quote(p) for p in paths)}" if paths else "")
     key = a.key or "flag:" + hashlib.sha256("\n".join([name, normal(issue)]).encode()).hexdigest()[:16]
-    ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key", key,
-                               "--ring", env=dict(os.environ, LEDGER_DIR=ledger))
-    if not ok:
-        print(f"cos flag: ledger ask in {name} failed: {err.strip()}", file=sys.stderr)
-        return 1
-    item = json.loads(out)
-    if item.get("existing"):
-        print(f"#{item['seq']} already open in {name} (key {key}); not rung again")
-        return 0
-    n, line = item["seq"], issue.splitlines()[0]
-    line = line if len(line) <= 200 else line[:197] + "..."
-    print(ring(ledger, n, f"FLAG #{n} in {name} from {who}: {line}. Read it with `ledger show #{n}`; triage, then "
-                          f"`ledger answer {n} \"<what you did>\"`."))
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(effects.deliver_lock(ledger))
+        except OSError as exc:
+            print(f"cos flag: {name}'s deliver.lock: {exc}", file=sys.stderr)
+            return 1
+        ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key",
+                                   key, "--ring", env=dict(os.environ, LEDGER_DIR=ledger))
+        if not ok:
+            print(f"cos flag: ledger ask in {name} failed: {err.strip()}", file=sys.stderr)
+            return 1
+        item = json.loads(out)
+        if item.get("existing"):
+            print(f"#{item['seq']} already open in {name} (key {key}); not rung again")
+            return 0
+        n, line = item["seq"], issue.splitlines()[0]
+        line = line if len(line) <= 200 else line[:197] + "..."
+        print(ring(ledger, n, f"FLAG #{n} in {name} from {who}: {line}. Read it with `ledger show #{n}`; triage, "
+                              f"then `ledger answer {n} \"<what you did>\"`."))
     return 0
 
 

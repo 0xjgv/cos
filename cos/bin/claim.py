@@ -596,7 +596,9 @@ def ancestors():
 def record_chief(kind, native):
     """A chief's SessionStart names its conversation in <ledger>/chief.json, when this hook runs in the chief's own
     session (chiefs_own): the first one for a harness that takes no conversation id at launch (Codex, agy), and a
-    claude /clear or /resume's new one, so the record names the conversation `cos chief` resumes after a crash."""
+    claude /clear or /resume's new one, so the record names the conversation `cos chief` resumes after a crash. The
+    conversation it leaves is recorded as cleared, which Reason may still key the chief to
+    (review_queue.chief_conversations)."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return
@@ -612,7 +614,8 @@ def record_chief(kind, native):
                 or not chiefs_own(pids):
             return
         tmp = path.with_name("chief.json.tmp")
-        tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"))))
+        tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"),
+                                       cleared=rec.get("conv"))))
         tmp.replace(path)
 
 

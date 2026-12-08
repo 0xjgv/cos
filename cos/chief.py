@@ -260,7 +260,9 @@ def check(ledger, conv):
         return None
     live, native = current(rec, procs)
     if live != rec.get("conv") or procs != rec["procs"]:
-        write(ledger, dict(rec, conv=live, procs=procs))
+        # A /clear or /resume its hook has not recorded leaves its conversation cleared, as claim.record_chief would.
+        moved = {"cleared": rec.get("conv")} if live != rec.get("conv") else {}
+        write(ledger, dict(rec, conv=live, procs=procs, **moved))
     if native and conv == live:
         return "join"
     reopen, plain = reopening(ledger, rec)

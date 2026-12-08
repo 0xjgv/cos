@@ -21,10 +21,13 @@ A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-
 a chief in a linked worktree of a repo with no `origin` names `<COS_STATE>/memory/cos-<main checkout dir>`, the folder its leads read, not one named for its worktree.
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`, with its own flags as `args`;
 a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and `--fresh` starts anew once it exits;
-the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
+the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`, and the record then names it, with the one it left as `cleared`, which a joining process keeps;
 a held chief told `clear new-conv` rewrites its session record (with its pid, as Claude Code's) and runs the `SessionStart` hooks from the `--settings` cos chief passed with a `/clear` payload through stub `cos` and `ledger` commands on this tree,
-so `chief.json` names `new-conv` and `previous` `old-conv`;
-then `cos tell` from a lead reaches it at the address Reason (stubbed, logging each send) still keys to `old-conv`, one send to `new-conv`'s address once Reason lists only that one, and none, with no error and the watchdog's line, once Reason lists neither;
+so `chief.json` names `new-conv`,
+and `old-conv` as `previous` and `cleared`;
+then `cos tell` from a lead reaches it at the address Reason (stubbed, logging each send) still keys to `old-conv`, one send to `new-conv`'s address once Reason lists both, at different addresses, and none, with no error and the watchdog's line, once Reason lists neither;
+once it exits, a `cos chief --fresh` records `new-conv` as `previous` and no `cleared`, and a `cos tell` sends nothing to `new-conv` though Reason lists it live (an earlier chief's conversation may run elsewhere);
+a `cleared` of `Billing review` (a `--resume` search term) gets no Reason lookup, no send and no error;
 a program in an exited chief's old pane does not block, and the start names the `cos chief --resume` lines of its conversation and the previous one;
 `ps` failing warns and starts, leaving the record and without naming the override;
 a shell in another time zone still sees the chief live;

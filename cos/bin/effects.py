@@ -105,6 +105,15 @@ def root_lock(root):
         yield
 
 
+@contextmanager
+def deliver_lock(ledger, wait=True):
+    """Holds <ledger>/deliver.lock, which every send of an inbox item's text takes, so two runs never both send it;
+    with wait false, raises BlockingIOError while another run holds it."""
+    with open(Path(ledger) / "deliver.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
 def refresh_includes(t):
     """Reruns wt-impl for the lead's worktree, which recopies the root's updated include files."""
     f = t.get("fields") or {}

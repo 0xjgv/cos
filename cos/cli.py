@@ -712,10 +712,10 @@ HELP = (
             "files `ledger ask - --to driver --as flag --ring` there, an open inbox item naming you (ledger, LEDGER_AS, "
             "conversation, repo, branch, commit) and each evidence path, keyed by `--key`, else flag:<hash of the "
             "ledger and the issue>: the same issue flagged again, by anyone, finds the open item and rings no one",
-            "a new item rings the ledger's live chief at its current Reason address (review_queue.ring_item), never "
-            "a session name; with none reached, `cos serve`'s watchdog rings that chief with it each minute until one "
-            "is reached, once",
-            "exits 1 when the ledger refuses the write")),
+            "a new item rings the ledger's live chief at its current Reason address (review_queue.ring_held), never "
+            "a session name; with none reached, `cos watchdog --auto` rings that chief with it, each minute in "
+            "`cos serve`, until one is reached, once",
+            "exits 1 when the ledger refuses the write or its deliver.lock cannot be opened")),
         ("handoff", "<brief> | --where <name>", "hand a thread's brief to its repo's chief as a request and ring that "
          "chief", "w",
          ("handoff <brief> [--repo <dir>] [--evidence <path>]...", "handoff --where <name> [--repo <dir>]"), (
@@ -750,8 +750,10 @@ HELP = (
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
             "restarted under a new address still gets it, and Reason names the lead as the sender",
             "prints `no live chief reached` when no chief took it, a send Reason only queued for an offline chief "
-            "included; `cos serve`'s watchdog then rings the chief with it each minute until one is reached, once",
-            "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
+            "included, or that Reason could not be read; `cos watchdog --auto` then rings the chief with it, each "
+            "minute in `cos serve`, until one is reached, once",
+            "exits 1 when the ledger refuses the item or its deliver.lock cannot be opened, 2 with no message or no "
+            "LEDGER_DIR and LEDGER_AS")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
             "a Claude Code PostToolUse hook on Bash (Branch.subscribe), not a command to type: the README has the "

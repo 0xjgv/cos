@@ -109,7 +109,6 @@ Runs under the system python3 (3.9); stdlib only.
 """
 
 import argparse
-import fcntl
 import hashlib
 import hmac
 import json
@@ -118,7 +117,7 @@ import re
 import secrets
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from stat import S_ISREG
@@ -134,7 +133,7 @@ import prstate
 import restart
 import verify
 from effects import read_json, run
-from identities import HARNESSES, owner_hash
+from identities import HARNESSES, OWNER, owner_hash
 
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
 TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
@@ -192,9 +191,9 @@ def send(ledger, t, text, live):
 
 def chief_conversations(ledger):
     """The ledger's live chief's conversations: a Claude Code chief's from its session registry (which follows /clear),
-    then chief.json's previous, the one before its last /clear, where Reason still finds it until its next Reason tool
-    call; another harness's from chief.json, which its SessionStart hook writes at the human's first prompt: none
-    before."""
+    then chief.json's cleared, the one its live process ran before its latest /clear or /resume, where Reason still
+    finds it until its next Reason tool call; another harness's from chief.json, which its SessionStart hook writes at
+    the human's first prompt: none before."""
     found = [s["conv"] for s in restart.chief_sessions(ledger)]
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
@@ -208,58 +207,67 @@ def chief_conversations(ledger):
     if kind and live and isinstance(rec.get("conv"), str) and rec["conv"]:
         found.append(f"{kind}:{rec['conv']}")
     # shortcut: Reason 0.12.17 rebinds a session only at a tool call; remove when Reason rebinds on a conversation change
-    # Two /clears with no Reason call between leave Reason on a conversation older than previous: rung once it calls.
+    # Two /clears with no Reason call between leave Reason on a conversation older than cleared: rung once it calls.
+    # A cleared that is no conversation id (a --resume search term) is never looked up.
     claude = next(k for k, h in HARNESSES.items() if h["cli"] == "claude")
-    previous = f"{claude}:{rec['previous']}" if isinstance(rec.get("previous"), str) and rec["previous"] else None
-    if (rec.get("harness") or "claude") == "claude" and live and previous and previous not in found:
-        found.append(previous)
+    cleared = f"{claude}:{rec['cleared']}" if isinstance(rec.get("cleared"), str) else ""
+    if (rec.get("harness") or "claude") == "claude" and live and OWNER.fullmatch(cleared) and cleared not in found:
+        found.append(cleared)
     return found
 
 
 def send_chief(ledger, text):
     """(reached, how) of giving text to the ledger's live chief over Reason; a send Reason only queued, for a chief
-    gone offline, reaches no one."""
+    gone offline, reaches no one. Not reached, how is "Reason could not be read" when Reason could not say for one of
+    its conversations (effects.send's unknown), else ""."""
+    got = set()
     for conv in dict.fromkeys(chief_conversations(ledger)):
-        if effects.send(conv, text) == "delivered":
+        got.add(effects.send(conv, text))
+        if "delivered" in got:
             return True, "sent to its session"
-    return False, ""
+    return False, "Reason could not be read" if "unknown" in got else ""
 
 
-@contextmanager
-def deliver_lock(ledger):
-    """Holds <ledger>/deliver.lock, which every send of an inbox item's text takes, so two runs never both send it."""
-    with open(Path(ledger) / "deliver.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
-
-
-def ring_item(ledger, n, text):
+def ring_held(ledger, n, text):
     """(rung | waiting | skipped | failed, how) of ringing the ledger's live chief with text for inbox item #n, filed
-    with ledger ask --ring. Under the ledger's deliver.lock, and only while the item is open and its ring pending, so
-    two rings never both send it; once the chief is reached, ledger rung marks it so no later ring sends it again. A
-    chief not reached leaves it pending (waiting) for cos watchdog --auto's next pass."""
-    env, again = dict(os.environ, LEDGER_DIR=ledger), "so cos serve's watchdog rings it again"
+    with ledger ask --ring, by a caller that holds the ledger's deliver.lock (effects.deliver_lock). Only while the item
+    is open and its ring pending, so two rings never both send it; once the chief is reached, ledger rung marks it so
+    no later ring sends it again. A chief not reached, or Reason not read, leaves it pending (waiting) for cos watchdog
+    --auto's next pass."""
+    env, again = dict(os.environ, LEDGER_DIR=ledger), "so cos watchdog --auto rings it again"
 
     def cause(err):  # the ledger's last line on stderr: its one-line JSON refusal, under --json
         return (err.strip().splitlines() or ["no output"])[-1]
-    with deliver_lock(ledger):
-        ok, out, err = run("ledger", "show", f"#{n}", "--json", "--as", "cos", env=env)
-        try:
-            item = json.loads(out) if ok else None
-        except ValueError:
-            item = None
-        if not isinstance(item, dict):
-            return "failed", f"ledger show #{n} failed, {again}: {cause(err) if not ok else 'it printed no item'}"
-        if item.get("status") != "open" or item.get("ring") != "pending":
-            return "skipped", f"not rung: #{n} is {item.get('status')}" if item.get("status") != "open" else \
-                "its chief was rung with it already" if item.get("ring") == "rung" else "not rung: it has no ring"
-        if not send_chief(ledger, text)[0]:
-            return "waiting", "no live chief reached"
-        ok, _, err = run("ledger", "rung", str(n), "--as", "cos", "--json", env=env)
+    ok, out, err = run("ledger", "show", f"#{n}", "--json", "--as", "cos", env=env)
+    try:
+        item = json.loads(out) if ok else None
+    except ValueError:
+        item = None
+    if not isinstance(item, dict):
+        return "failed", f"ledger show #{n} failed, {again}: {cause(err) if not ok else 'it printed no item'}"
+    if item.get("status") != "open" or item.get("ring") != "pending":
+        return "skipped", f"not rung: #{n} is {item.get('status')}" if item.get("status") != "open" else \
+            "its chief was rung with it already" if item.get("ring") == "rung" else "not rung: it has no ring"
+    reached, unread = send_chief(ledger, text)
+    if not reached:
+        return "waiting", "Reason could not be read, so whether its chief is live is unknown" if unread else \
+            "no live chief reached"
+    ok, _, err = run("ledger", "rung", str(n), "--as", "cos", "--json", env=env)
     # Answered or marked since the read: no later ring sends it either.
     if not ok and not any(f'"error": "{code}"' in err for code in ("item_closed", "not_pending")):
         return "failed", f"rang its chief, but ledger rung {n} failed, {again}: {cause(err)}"
     return "rung", "rang its chief"
+
+
+def ring_item(ledger, n, text, wait=True):
+    """ring_held under the ledger's deliver.lock, taken here; with wait false, a lock another run holds is not waited
+    for: the item stays pending (waiting)."""
+    with ExitStack() as held:
+        try:
+            held.enter_context(effects.deliver_lock(ledger, wait))
+        except BlockingIOError:
+            return "waiting", "its ledger's deliver.lock is held"
+        return ring_held(ledger, n, text)
 
 
 def moot(t):
@@ -276,7 +284,7 @@ def deliver(ledger, n, t, text, live):
     never both send it. The item is closed once the text arrives, or when it can no longer help (moot); an asker
     not reached keeps it (waiting)."""
     env = dict(os.environ, LEDGER_DIR=ledger)
-    with deliver_lock(ledger):
+    with effects.deliver_lock(ledger):
         item = read_json(lambda d: isinstance(d, dict), "ledger", "show", f"#{n}", "--json", env=env)
         if item is None or item.get("status") != "open":
             return ("sent", f"item #{n} was closed already: {item.get('answer')}") if item else \

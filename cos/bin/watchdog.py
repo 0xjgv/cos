@@ -18,8 +18,9 @@ item is answered first; the task's record keeps the item rung, and goes once its
 Then each open inbox item whose ring is pending (filed with ledger ask --ring, as cos tell and cos flag file theirs,
 when no live chief took their ring) rings the ledger's chief with its text and (inbox #<n>), through
 review_queue.ring_item, until a ring reaches it (ledger rung) or the item closes; a ledger with none makes no call for
-it. Once one finds no chief, the ledger's others wait for the next pass. A pass that cannot read rex-agents follows no
-PR task but still rings, and exits 1.
+it. A ledger whose deliver.lock another run holds is not waited for. Once one is left waiting (no chief reached,
+Reason not read, or that lock held), the ledger's others wait for the next pass. A pass that cannot read rex-agents
+follows no PR task but still rings, and exits 1.
 <state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
 reads.
 """
@@ -138,8 +139,9 @@ def follow(ledger, tasks, live, recs, save, items, auto):
 def ring(ledger, items, auto):
     """Rings the ledger's chief again with each of items, its open inbox items, whose ring is pending (filed with
     ledger ask --ring, as cos tell and cos flag file theirs, and no live chief reached since), through
-    review_queue.ring_item; with auto off it says it would. A line each. Once one finds no chief, the rest wait for the
-    next pass: they would ask Reason for the same chief, under the lock cos tell waits on."""
+    review_queue.ring_item; with auto off it says it would. A line each. It never waits for the ledger's deliver.lock,
+    which a cos tell or cos flag holds while it files and rings. Once one is left waiting (no chief reached, Reason not
+    read, or that lock held), the rest wait for the next pass: they would meet the same chief, Reason and lock."""
     label = Path(ledger).name
     pending = [i for i in items if i.get("ring") == "pending" and isinstance(i.get("n"), int)]
     for k, i in enumerate(pending):
@@ -147,7 +149,7 @@ def ring(ledger, items, auto):
             print(f"{label}: inbox #{i['n']}: its ring is pending: would ring its chief")
             continue
         try:
-            state, how = review_queue.ring_item(ledger, i["n"], f"{i.get('text')} (inbox #{i['n']})")
+            state, how = review_queue.ring_item(ledger, i["n"], f"{i.get('text')} (inbox #{i['n']})", wait=False)
         except Exception as exc:  # the ledger's other items run
             print(f"{label}: inbox #{i['n']}: ring failed, rung again next pass: {type(exc).__name__}: {exc}")
             continue
@@ -155,7 +157,7 @@ def ring(ledger, items, auto):
         if state == "waiting":
             rest = [f"#{j['n']}" for j in pending[k + 1:]]
             if rest:
-                print(f"{label}: inbox {', '.join(rest)}: no live chief, so rung next pass")
+                print(f"{label}: inbox {', '.join(rest)}: rung next pass, as #{i['n']} is")
             return
 
 

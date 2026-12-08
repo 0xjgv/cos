@@ -645,7 +645,8 @@ def parser():
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
         A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"),
         A("--ring", action="store_true", help="its ring to the ledger's chief is pending until ledger rung: cos "
-                                              "watchdog --auto rings the chief with it each minute until one is reached"))
+                                              "watchdog --auto rings the chief with it, each minute in cos serve, "
+                                              "until one is reached"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
     add("rung", cmd_rung, "mark an open item's pending ring done, once its chief was reached (what cos tell, cos flag "
                           "and cos watchdog --auto write); else item_closed or not_pending",
