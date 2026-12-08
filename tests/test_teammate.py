@@ -1580,8 +1580,8 @@ class GlobalTest(StateTest):
         path = write_profile(self.tmp / "config/cos/teammates/g/PROFILE.md", "description: d\n")
         (self.tmp / "alias").symlink_to(self.tmp / "config")
         spellings = [path, self.tmp / "alias/cos/teammates/g/PROFILE.md"]
-        if Path(str(path).upper()).exists():  # a disk that ignores case
-            spellings.append(Path(str(path).upper()))
+        if (self.tmp / "config/cos/TEAMMATES").exists():  # a disk that ignores case
+            spellings.append(self.tmp / "config/cos/TEAMMATES/g/PROFILE.md")
         self.assertEqual([teammate.scope(p) for p in spellings], [None] * len(spellings))
         other = write_profile(self.tmp / "out/teammates/g/PROFILE.md", "description: d\n")
         self.assertEqual(teammate.scope(other), self.tmp / "out")
@@ -1747,8 +1747,8 @@ class AskTest(RepoTest):
     def test_a_name_logged_under_another_spelling_of_the_found_profile_answers_and_re_points(self):
         (self.tmp / "alias").symlink_to(self.repo)
         spellings = [self.tmp / "alias/teammates/echo/PROFILE.md"]
-        if Path(str(self.profile).upper()).exists():  # a disk that ignores case
-            spellings.append(Path(str(self.profile).upper()))
+        if (self.repo / "TEAMMATES").exists():  # a disk that ignores case
+            spellings.append(self.repo / "TEAMMATES/echo/PROFILE.md")
         (self.tmp / "state/teammates/echo").mkdir(parents=True)
         for spelling in spellings:
             (self.tmp / "state/teammates/echo/profile.json").write_text(json.dumps({"profile": str(spelling)}))

@@ -213,7 +213,8 @@ def same(a, b):
 def scope(profile):
     """The dir a teammate serves: <dir> for <dir>/teammates/<name>/PROFILE.md; None for a global one."""
     home = Path(profile).resolve().parent
-    return None if same(home.parent, global_root()) else home.parent.parent
+    root = global_root()
+    return None if home.parent == root or same(home.parent, root) else home.parent.parent
 
 
 def teammate_home(name, globally=False):
@@ -966,13 +967,16 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
         before = None
     # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
     # A recorded profile that is gone moved, so its log follows the one found now.
-    if before and before.is_file() and not same(before, path):
+    if before and before != path and before.is_file() and not same(before, path):
         print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
               file=sys.stderr)
         return 1
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
+    # Replaced whole, so asks that write it at once under two spellings leave one complete record.
+    written = folder / f"profile.json.{uuid.uuid4().hex}"
+    written.write_text(json.dumps({"profile": str(path)}) + "\n")
+    os.replace(written, folder / "profile.json")
     log = folder / "requests.jsonl"
     if question.startswith("lesson:"):
         record(log, {"from": asker, "outcome": "lesson", "lesson": question[len("lesson:"):].strip(), "about": thread_id,
