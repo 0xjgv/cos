@@ -624,11 +624,13 @@ def shown(path):
 
 def refuse_secrets(found):
     if found:
+        why = (", a git checkout's, whose config can hold a token and whose objects hold every older commit; take the "
+               "checkout out of the teammate's folder or its memory/, or run the teammate on claude"
+               if found[0].name.lower() == ".git" else
+               ", since git reads HEAD's files past any deny and agy ignores read_file deny globs; take it out of the "
+               "repo's HEAD and tracked files or the teammate's folder, or run the teammate on claude")
         raise profiles.Error(f"a codex or agy teammate would read {shown(found[0])}"
-                             + (f" and {len(found) - 1} more" if found[1:] else "")
-                             + ", since git reads HEAD's files past any deny and agy ignores read_file deny globs; "
-                               "take it out of the repo's HEAD and tracked files or the teammate's folder, or run the "
-                               "teammate on claude")
+                             + (f" and {len(found) - 1} more" if found[1:] else "") + why)
 
 
 def tracked(repo):

@@ -398,8 +398,9 @@ class OtherHarnessTest(RepoTest):
                     path = self.home / entry
                     make(path)
                     try:
-                        with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(path))}, "
-                                                                    f".*or the teammate's folder"):
+                        with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(path))}, a git "
+                                                                    f"checkout's, .* take the checkout out of the "
+                                                                    f"teammate's folder or its memory/"):
                             self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
                     finally:
                         shutil.rmtree(path) if path.is_dir() else path.unlink()
@@ -422,14 +423,14 @@ class OtherHarnessTest(RepoTest):
             (self.home / ".config/.git").write_text("gitdir: /elsewhere\n")
             with self.subTest(spec=spec, entry=".config/.git"), self.assertRaises(profiles.Error) as caught:
                 self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
-            self.assertIn(f"would read {self.home / '.config/.git'}, since", str(caught.exception))
+            self.assertIn(f"would read {self.home / '.config/.git'}, a git checkout's,", str(caught.exception))
             shutil.rmtree(self.home / ".config")
             # A path that is not printable is printed quoted and escaped, on one line.
             (self.home / "x\n\x1b[2J").mkdir()
             (self.home / "x\n\x1b[2J/.git").write_text("gitdir: /elsewhere\n")
             with self.subTest(spec=spec, entry="x\\n\\e[2J/.git"), self.assertRaises(profiles.Error) as caught:
                 self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
-            self.assertIn(f'would read "{self.home}/x\\n\\u001b[2J/.git", since', str(caught.exception))
+            self.assertIn(f'would read "{self.home}/x\\n\\u001b[2J/.git", a git checkout\'s,', str(caught.exception))
             shutil.rmtree(self.home / "x\n\x1b[2J")
 
     def test_a_dir_in_its_folder_that_cannot_be_listed_is_refused_before_the_harness_starts(self):
