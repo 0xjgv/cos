@@ -553,7 +553,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         # A retry derives the same facts again: it would hold the object's queue, subscribe and ack behind it.
         raise restate.TerminalError(f"PR.observe: {key}: {arg!r} is not {{facts, cycle}} with a change's facts "
                                     f"it derives a state from: {exc!r}") from None
-    if superseded(last, s):
+    if superseded(key, last, s):
         return
     # Beside the state, derived from the facts alone: when it was read, and the login that read it (states' viewer).
     ctx.set("last", dict(s, read_at=iso(now), **({"viewer": facts["viewer"]} if "viewer" in facts else {})))

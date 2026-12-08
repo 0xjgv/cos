@@ -242,7 +242,7 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
                 continue
             kept = raw_last(objects or {}, url)
             # Its object's merged read stays, an earlier build's lifecycle-only one (no sha) included, with its read_at.
-            prs[t["id"]] = task_read(kept, t, url, kept.get("read_at")) if prstate.superseded(kept, s) \
+            prs[t["id"]] = task_read(kept, t, url, kept.get("read_at")) if prstate.superseded(url, kept, s) \
                 else task_read(s, t, url, now)
         print("live: PRs from GitHub, read now")
     else:

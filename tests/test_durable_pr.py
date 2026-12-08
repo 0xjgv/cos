@@ -295,6 +295,14 @@ class PRWakeTests(Wakes, unittest.TestCase):
         st = self.state(198)
         self.assertEqual((st["last"]["state"], st["last"]["ready"], st["last"]["no_checks_since"]), ("OPEN", True, hour_ago))
 
+    def test_a_read_with_no_url_after_a_merged_one_is_not_stored_since_the_key_is_a_prs(self):
+        # The rule follows the object's key, a PR's, never the url the facts carry.
+        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        merged = dict(prstate.derive(pr_facts(297, state="MERGED", flags=()), {}, time.time() - 3600), read_at=hour_ago)
+        self.put(297, lambda st: st.update(last=merged))
+        self.observe(297, "c1", url="", flags=(), review="APPROVED")
+        self.assertEqual(self.state(297)["last"], merged)
+
     def test_a_derived_field_the_facts_carry_derives_nothing(self):
         # Only facts reach derive: an old no_checks_since on an open head with checks starts no wait, so the next read
         # with none waits its grace from that read; a flags_since with no flags is kept nowhere. Who read it is kept.

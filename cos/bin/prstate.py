@@ -172,13 +172,14 @@ def check_facts(facts):
     return {k: facts[k] for k in FACTS}
 
 
-def superseded(last, read):
-    """Whether last, a change object's stored last read (None for none), supersedes read, a later read's facts or
-    state: last found it merged, read does not, and read is a PR's (its url). A merged PR never reopens, so such a read
-    was taken before the merge and landed after it (a poll racing cos queue's read); PR.observe stores nothing for it,
-    and cos board --live shows last. A compare key names its branch's current tip, which can move on after a merge, so
-    its later read supersedes nothing."""
-    return (last or {}).get("state") == "MERGED" and read["state"] != "MERGED" and keys.is_pr(read["url"])
+def superseded(key, last, read):
+    """Whether last, the stored last read of the change object keyed key (None for none), supersedes read, a later
+    read's facts or state: last found it merged, read does not, and key, the one the caller holds, never read's url, is
+    no compare key. A merged PR never reopens, so such a read was taken before the merge and landed after it (a poll
+    racing cos queue's read); PR.observe stores nothing for it, and cos board --live shows last. A compare key names its
+    branch's current tip, which can move on after a merge, so its later read supersedes nothing."""
+    return (last or {}).get("state") == "MERGED" and read["state"] != "MERGED" \
+        and (keys.change_ref(key) or ("",))[0] != "compare"
 
 
 def prior(last=None, no_checks=None):

@@ -821,7 +821,7 @@ requested reviewers,
 unresolved threads,
 check rollup,
 the actionable flags and the next action.
-`PR.observe` keeps each read in the PR's `last`, but a PR's read that is not merged once `last` is: a merged PR never reopens, so that read was taken before the merge (`prstate.superseded`; a compare key's is kept, see Direct land).
+`PR.observe` keeps each read in the PR's `last`, but a PR's read that is not merged once `last` is: a merged PR never reopens, so that read was taken before the merge (`prstate.superseded`, by the object's key, never the read's `url`; a compare key's is kept, see Direct land).
 `cos/bin/change.py`'s `read` is the same read and the same `derive`,
 for `cos pr`,
 `cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives, and showing a merged `last` over a later PR read that is not merged),
