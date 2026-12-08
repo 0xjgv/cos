@@ -542,6 +542,20 @@ class Refusals(Land):
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, head])
 
+    def test_a_row_that_shows_a_same_repo_pr_refuses_the_change_whatever_the_other_rows_hold(self):
+        base, own = self.main(), {"number": 1, "isCrossRepository": False}
+        forks = [{"number": n, "isCrossRepository": True} for n in range(2000, 1001, -1)]
+        made = {}
+        for name, rows in (("malformed", [{"number": 2}, own, {"number": 3, "isCrossRepository": "true"}, "x"]),
+                           ("full", forks + [own])):
+            self.assertLessEqual(len(rows), 1000)
+            (self.tmp / f"prs-{name}.json").write_text(json.dumps(rows))
+            made[name] = self.change(name)
+        self.passed()
+        self.assertEqual(self.main(), base)
+        for name, (head, q) in made.items():
+            self.assertEqual(self.fields(name)[f"land_{q}"], f"refused:pr {head} #0", name)
+
     def test_a_failed_gh_read_waits_with_no_outcome(self):
         (self.tmp / "gh-fails").touch()
         base = self.main()

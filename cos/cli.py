@@ -946,7 +946,8 @@ HELP = (
             "the next, where any other merge failure stops the pass), "
             "failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it answers (#0 before any); "
             "held at H, after= not met, a task not in review, a missing branch, a failed fetch or gh read (or one that"
-            " cannot say: a row with no boolean isCrossRepository, or 1000 rows, its limit) and a check that cannot "
+            " cannot say: a row with no boolean isCrossRepository, or 1000 rows, its limit, and no row of a PR of the "
+            "repo itself, which refuses whatever the other rows hold) and a check that cannot "
             "start only wait; GitHub is asked again right before the push",
             "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, git's config defines a "
             "remote named by its url, or the remote's HEAD is not the entry's default branch, each read at its start "

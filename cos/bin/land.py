@@ -38,9 +38,9 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
      - no branch waits; a tip not H, read again then (the first read came before the decisions), is `superseded <H>`,
        and that read stops the pass when it shows the default branch moved from B;
      - held at H, an after= task not done, dropped or landed, or a task not in review waits;
-     - a failed gh read (gh pr list --head <branch> --limit PR_LIMIT through cos-gh), or one that cannot say (a row
-       with no boolean isCrossRepository, PR_LIMIT rows), waits, and a PR with that branch as its head is
-       `refused:pr <H>`; a failed fetch of H waits;
+     - a row of gh pr list --head <branch> --limit PR_LIMIT (through cos-gh) that shows a PR of the repo itself is
+       `refused:pr <H>`, whatever the other rows hold; else a failed read, or one that cannot say (a row with no
+       boolean isCrossRepository, PR_LIMIT rows), waits; a failed fetch of H waits;
      - L is commit-tree -p B -p H of merge-tree B H, the task's title as of q (its id once a set emptied it) and
        trailers, by `cos land` dated at q, its first parent checked to be B; a conflict merge-tree names its
        paths for is `failed:conflict:<paths> <H> <B>`, a head with no history in common with B (merge-base exits
@@ -396,8 +396,9 @@ def after_of(e, clone, data, tips, main):
 
 
 def pull_requests(branch):
-    """Whether GitHub shows a PR whose head is branch of the cos repo, any state; None when gh cannot say: a failed
-    read, a row with no boolean isCrossRepository, or PR_LIMIT rows, which may not be all."""
+    """Whether GitHub shows a PR whose head is branch of the cos repo, any state: True for a row with
+    isCrossRepository false, whatever the other rows hold or how many there are; else None when gh cannot say: a
+    failed read, a row with no boolean isCrossRepository, or PR_LIMIT rows, which may not be all."""
     url = f"https://github.com/{machine.LAND_KEY}"
     ok, out, err = effects.run(str(HERE / "cos-gh"), url, "pr", "list", "--repo", machine.LAND_KEY, "--head", branch,
                                "--state", "all", "--json", "number,isCrossRepository", "--limit", str(PR_LIMIT),
@@ -406,6 +407,8 @@ def pull_requests(branch):
         prs = json.loads(out) if ok else None
     except ValueError:
         prs = None
+    if isinstance(prs, list) and any(isinstance(p, dict) and p.get("isCrossRepository") is False for p in prs):
+        return True
     if not isinstance(prs, list) or not all(isinstance(p, dict) for p in prs):
         print(f"cos land: gh pr list --head {branch} failed: {shown((err.strip().splitlines() or ['no list'])[-1])}")
         return None
@@ -413,7 +416,7 @@ def pull_requests(branch):
         print(f"cos land: gh pr list --head {branch} cannot say: {len(prs)} rows, the limit {PR_LIMIT}, or a row with "
               f"no boolean isCrossRepository")
         return None
-    return any(p["isCrossRepository"] is False for p in prs)
+    return False
 
 
 def describe(e, c, value):

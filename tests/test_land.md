@@ -80,7 +80,8 @@ The guarantee table:
 - one transport per change: `test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not`,
   `test_a_failed_gh_read_waits_with_no_outcome`,
   `test_a_pr_of_the_branch_opened_during_the_check_refuses_the_change_at_the_final_read` (`refused:pr H #0`, nothing pushed),
-  and `test_a_pr_list_that_may_miss_a_pr_or_types_no_fork_flag_waits_with_no_outcome` (a row with no `isCrossRepository`, one holding the string `"false"`, and 1000 newer fork rows before the branch's own, which the stub cuts at the `--limit` asked for, each wait with no outcome; 999 fork rows land).
+  `test_a_pr_list_that_may_miss_a_pr_or_types_no_fork_flag_waits_with_no_outcome` (a row with no `isCrossRepository`, one holding the string `"false"`, and 1000 newer fork rows before the branch's own, which the stub cuts at the `--limit` asked for, each wait with no outcome; 999 fork rows land),
+  and `test_a_row_that_shows_a_same_repo_pr_refuses_the_change_whatever_the_other_rows_hold` (`isCrossRepository: false` beside rows with no flag, a string flag and a non-object, and as the last of 1000 rows: `refused:pr H #0` for each).
 - typed events, dropped: `test_a_land_field_another_session_writes_holds_that_decision_alone`.
 
 The review's 9 findings:
