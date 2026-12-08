@@ -50,7 +50,10 @@ def remove(tmp):
     except FileNotFoundError:
         pass
     except OSError as exc:
-        print(exc, file=sys.stderr)
+        try:
+            print(exc, file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass  # no stderr to say it on: the status or the signal still stands
 
 
 def append(path, text):
@@ -111,9 +114,11 @@ def main(argv):
     os.close(fd)
 
     def killed(sig, _frame):
-        remove(tmp)
-        signal.signal(sig, signal.SIG_DFL)
-        os.kill(os.getpid(), sig)
+        try:
+            remove(tmp)
+        finally:
+            signal.signal(sig, signal.SIG_DFL)
+            os.kill(os.getpid(), sig)
     for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         if signal.getsignal(sig) != signal.SIG_IGN:  # a signal the caller ignores (nohup) stays ignored
             signal.signal(sig, killed)
@@ -147,9 +152,9 @@ def main(argv):
             die(f"{tid}: cannot write {log}", exc)
         if not moved:
             die(f"{tid}: cannot write {log}")
+        print(f"exit {status} at {sha[:7]} in {wall}s: {log}", flush=True)
     finally:
         remove(tmp)
-    print(f"exit {status} at {sha[:7]} in {wall}s: {log}")
     return status
 
 
