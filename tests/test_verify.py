@@ -834,6 +834,36 @@ class RunAt(unittest.TestCase):
                 self.assertEqual((record["exit"], record["verdict"], record["why"]), (0, "fail", [why]))
                 self.assertFalse(self.work.exists())
 
+    def test_its_checkout_goes_only_once_its_group_reads_gone_and_stays_while_the_group_outlives_the_bound(self):
+        # In run_at's process, os.killpg answers signal 0 for the check's group as if it were alive, for `alive` polls,
+        # each noting whether the checkout is still there, then asks the OS; GONE_S is the bound.
+        t = self.tmp
+        stub = ("import os, verify\n"
+                "def fake(group, sig, real=os.killpg, exists=os.path.exists, polls=[]):\n"
+                "    if sig == 0 and len(polls) < %d:\n"
+                "        polls.append(exists(%r))\n"
+                "        open(%r, 'a').write(str(polls[-1]) + '\\n')\n"
+                "        return\n"
+                "    real(group, sig)\n"
+                "os.killpg = fake\n"
+                "verify.GONE_S = %s\n")
+        polls = t / "polls"
+        for alive, bound, left in ((3, 10, False), (10 ** 6, 0.5, True)):
+            with self.subTest(alive=alive):
+                polls.unlink(missing_ok=True)
+                done = self.run_at("exit 0", on_started=stub % (alive, str(self.work), str(polls), bound))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(json.loads(done.stdout)["verdict"], "pass")
+                self.assertEqual(self.work.exists(), left, "the checkout went while the group read alive")
+                group = json.loads((t / "work/leader.json").read_text())["group"]
+                said = f"cos verify: the check's group {group} outlived SIGKILL; {self.work} is left\n"
+                self.assertEqual(done.stderr, said if left else "")
+                seen = polls.read_text().splitlines() if polls.exists() else []
+                self.assertTrue(seen, "nothing asked whether the group was gone")
+                self.assertEqual(set(seen), {"True"}, "the checkout went while the group read alive")
+                if not left:
+                    self.assertEqual(len(seen), alive)
+
     def test_a_caller_that_dies_before_it_releases_the_check_runs_nothing(self):
         t = self.tmp
         done = self.run_at(f'touch "{t}/ran"', on_started="import os, signal; os.kill(os.getpid(), signal.SIGKILL)")

@@ -56,7 +56,9 @@ record, unless one was published right before the interrupt).
 run_at runs cos land's check at the commit it lands (cos/bin/land.py): in a checkout of its own, in a session of its own
 whose group it kills at a bound in minutes and once the check's leader exits, without the GitHub token or ssh agent
 variables, the leader held on a pipe until its caller records it; it writes the record a run writes, at that commit,
-failing a check that moves HEAD from it, changes tracked files or leaves a checkout git cannot read, as a run does.
+failing a check that moves HEAD from it, changes tracked files or leaves a checkout git cannot read, as a run does. It
+removes the checkout once killed reads the group gone, and leaves it, saying so, when the group outlives GONE_S seconds
+after its SIGKILL.
 
 read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py imports, and
 cos/cli.py's doctor, which reads wall_s. judge reads no record at a sha with no marker, which a run makes before it
@@ -97,6 +99,8 @@ OK = re.compile(r"^ok\s+[0-9.]+s (\S+)$", re.M)
 # with --list is another's.
 REFUSES_LIST = re.compile(r"\S+: error: unrecognized arguments: --list(?: |$)")
 PREDATES = "the base's runner predates --list"
+# How long a check's group may take to go once SIGKILLed before run_at leaves its checkout in place.
+GONE_S = 10
 # shortcut: python3.13 is the interpreter cos's Makefile runs scripts/test.py with, and a module an older python cannot
 # import lists as one unit, not its classes; read the base's own choice once another repo adopts the runner.
 PYTHON = shutil.which("python3.13") or sys.executable
@@ -343,14 +347,36 @@ def lstart(pid):
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+def killed(group, seconds):
+    """Whether process group group is gone within seconds of a SIGKILL to it: os.killpg(group, 0) raises
+    ProcessLookupError. A zombie in the group reads alive (macOS raises PermissionError while the group holds only
+    zombies their new parent has not reaped yet), so a caller reaps its own child in the group first."""
+    try:
+        os.killpg(group, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+
+
 def bounded(check, tree, log, minutes, started):
-    """The exit of check run in tree, None when it runs past minutes. Its leader, sh, waits on a pipe while
+    """(the exit of check run in tree, None when it runs past minutes; None once its group is gone, else the group,
+    which outlived GONE_S seconds after its SIGKILL). Its leader, sh, waits on a pipe while
     started({pid, start, group}) records it (start: lstart), then execs bash -o pipefail -c check with stdin /dev/null,
     so a caller that dies first closes the pipe and nothing runs. Refused, the leader killed unreleased and nothing
     run, when lstart cannot read its start, which no recovery could then tell from another process's. It runs in a
-    session of its own, whose group, the leader's pid, is killed (SIGKILL) at the bound and once the leader exits, so no
-    child it leaves outlives it; its environment is env() without GH_TOKEN, GITHUB_TOKEN, SSH_AUTH_SOCK and
-    GIT_ASKPASS; its output goes to log."""
+    session of its own; however it ends, its leader is killed if it still runs and is reaped, then its group, the
+    leader's pid, is SIGKILLed and waited for (killed), so no child it leaves outlives it unseen; its environment is
+    env() without GH_TOKEN, GITHUB_TOKEN, SSH_AUTH_SOCK and GIT_ASKPASS; its output goes to log."""
     bare = {k: v for k, v in env().items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS")}
     with open(log, "wb") as out:
         proc = subprocess.Popen(["sh", "-c", 'read _ || exit 1; exec bash -o pipefail -c "$0" </dev/null', check],
@@ -368,15 +394,14 @@ def bounded(check, tree, log, minutes, started):
             except BrokenPipeError:
                 pass
             try:
-                return proc.wait(minutes * 60)
+                code = proc.wait(minutes * 60)
             except subprocess.TimeoutExpired:
-                return None
+                code = None
         finally:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            proc.kill()
             proc.wait()
+            gone = killed(proc.pid, GONE_S)
+    return code, None if gone else proc.pid
 
 
 def altered(tree, commit):
@@ -395,11 +420,13 @@ def altered(tree, commit):
 
 def run_at(repo, sha, base, default, check, work, minutes, started):
     """(record, its path) of check run at commit sha of git repo repo, as bounded runs it, by minutes and started, in
-    a checkout of sha at work, git worktree add --detach, removed once the check's group is gone. It holds sha's marker
-    as run does and publishes the record run writes, with base (also the merge-base: sha's first parent) and default,
-    the branch sha lands on, units, skipped and load empty: exit null and why `the check ran past <minutes> min` at the
-    bound, then altered's whys, as run's, with exit the check's own. Refused, with no record, while another run holds
-    sha and when bounded refuses."""
+    a checkout of sha at work, git worktree add --detach, removed once the check's group is gone, and left, said on
+    stderr, when bounded names the group that outlived its SIGKILL. It holds sha's marker as run does and publishes the
+    record run writes, with base (also the merge-base: sha's first parent) and default, the branch sha lands on, units,
+    skipped and load empty: exit null and why `the check ran past <minutes> min` at the bound, then altered's whys, as
+    run's, with exit the check's own. Refused, with no record, while another run holds sha and when bounded refuses.
+    shortcut: a raise out of bounded (an interrupt while the check runs) removes the checkout even when the group
+    outlived its SIGKILL; carry the group out with the raise once such a group is seen."""
     root = records()
     root.mkdir(parents=True, exist_ok=True)
     held = claim(root / f"{sha}.running")
@@ -410,7 +437,10 @@ def run_at(repo, sha, base, default, check, work, minutes, started):
     try:
         check_out(repo, work, sha, added)
         start = time.monotonic()
-        code = bounded(check, work, log, minutes, started)
+        code, lingering = bounded(check, work, log, minutes, started)
+        if lingering:
+            added.remove(work)
+            print(f"cos verify: the check's group {lingering} outlived SIGKILL; {work} is left", file=sys.stderr)
         why = ([] if code == 0 else [f"the check ran past {minutes:g} min" if code is None else
                                      f"the check exited {code}"]) + altered(work, sha)
         return publish(root / f"{sha}.json", {

@@ -89,3 +89,5 @@ A check past its bound (`0.02` minutes) is killed with the child it started and 
 a child a check leaves behind dies once the check exits 0, which passes, or 4, which fails `the check exited 4`;
 on a second commit, a check that exits 0 fails, exit 0 and its checkout gone, when it checks out the commit's first parent (`the check moved HEAD from <sha7> to <parent7>`) or edits a tracked file (`the check changed tracked files`);
 a caller SIGKILLed while it records the leader leaves a leader that exits and a check that never runs.
+With `os.killpg` in `run_at`'s process answering signal 0 for the check's group as if it lived, the checkout stays while the group reads alive: alive for 3 polls, it is there at each and goes once the group reads gone, with nothing on stderr;
+alive past `GONE_S` (set to 0.5), the record is published all the same and the checkout stays, stderr `cos verify: the check's group <group> outlived SIGKILL; <checkout> is left`.
