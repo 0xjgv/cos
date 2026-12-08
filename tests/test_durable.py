@@ -254,7 +254,7 @@ class DurableTests(unittest.TestCase):
         self.assertEqual(self.h.state("Poller", "p")["keys"], [a, b])
         self.h.wait_completed(self.h.send("Poller", "p", "remove", {"key": b}))
         self.assertEqual(self.h.state("Poller", "p")["keys"], [a])
-        for bad in ("a", "https://github.com/P/r/pull/1/", "https://github.com/p/r/tree/", COMPARE, None):
+        for bad in ("a", "https://github.com/P/r/pull/1/", "https://github.com/p/r/tree/", COMPARE.split("#")[0], None):
             with self.assertRaises(ingress.Error):
                 self.h.call("Poller", "p", "add", {"key": bad})
         self.assertEqual(self.h.state("Poller", "p")["keys"], [a])
