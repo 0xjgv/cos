@@ -171,6 +171,22 @@ class RenderTests(Fixture):
     def test_the_digest_is_the_sha256_of_the_text_cut_to_16(self):
         self.assertEqual(terms.digest("abc"), "ba7816bf8f01cfea")
 
+    def test_no_terms_name_cos_land_for_a_repo_machine_json_does_not_enroll(self):
+        # Direct land is the human's opt-in for the cos repo alone: no prompt in cos/agents names it, so no terms cos
+        # renders do, here for a lead in a worktree of o/r with no machine.json, on each harness and in Code Mode.
+        repo, git = self.tmp / "repo", ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+        subprocess.run([*git, str(repo), "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+        subprocess.run([*git, str(repo), "remote", "add", "origin", "git@github.com:o/r.git"], check=True)
+        texts = {kind: terms.chief(kind) for kind in ("claude-code", "codex")}
+        texts.update({f"{harness} {codemode}": terms.lead("me/x", harness=harness, worktree=str(repo), codemode=codemode)
+                      for harness in ("claude:opus:medium", "codex:gpt-6.2-sol:high") for codemode in (False, True)})
+        texts.update({str(path): path.read_text() for path in AGENTS.rglob("*") if path.is_file()})
+        self.assertGreater(len(texts), 6)
+        for name, text in texts.items():
+            for word in ("cos land", "land_repos", "cos propose"):
+                self.assertNotIn(word, text, name)
+
 
 class CliTests(Fixture):
     def run_terms(self, *args):
