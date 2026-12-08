@@ -20,6 +20,10 @@ so the teammate's access (an MCP server's credentials, say) never has to leave i
 there by its launchd job, answers those questions one at a time. Without a `machine:` a teammate answers wherever
 it is asked, as before. The host also runs the orchestrator's deliver action on this machine's cos-actions session
 (cos/bin/deliver.py), in its own thread.
+
+A claude teammate whose PROFILE.md names an `account:` runs on that Claude Code account of the machine it answers
+on: `default` is Claude Code's own ~/.claude, any other name the ~/.claude-<name> that holds .claude.json. Without
+one it runs on the asker's, or on the host's environment's (on_account).
 """
 import ast
 import contextlib
@@ -28,6 +32,7 @@ import fnmatch
 import hashlib
 import io
 import json
+import locale
 import os
 import re
 import shutil
@@ -44,6 +49,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 from .bin import profiles, waiting
+from .bin.actions import ACCOUNT, account_dir, account_names
 from .bin.identities import SESSION_ENV
 
 CONTRACT = Path(__file__).resolve().parent / "agents" / "teammate.md"
@@ -113,8 +119,9 @@ def state(name):
 
 
 def role(path):
-    """PROFILE.md's description, terms and harness; a teammate needs a description, a harness within the human's
-    limits and, off claude, no Claude Code grants beside it."""
+    """PROFILE.md's description, terms and harness, with its `account:` as the harness's account (None without
+    one); a teammate needs a description, a harness within the human's limits and, off claude, no Claude Code grants
+    beside it and no account. Whether the account exists is the teammate's machine's to say (on_account)."""
     meta, body = profiles.parse(path)
     if not meta.get("description"):
         raise profiles.Error(f"no description in {path}")
@@ -131,7 +138,35 @@ def role(path):
     if grants and harness["kind"] != "claude":
         raise profiles.Error(f"{' and '.join(grants)}: only Claude Code honors these grants, so a {harness['harness']} "
                              f"teammate cannot keep them; remove them or run it on claude")
+    harness["account"] = meta.get("account")
+    if harness["account"] is not None and not re.fullmatch(ACCOUNT, harness["account"]):
+        raise account_error(path, harness["account"], f"is no account name, default or {ACCOUNT}")
+    if harness["account"] is not None and harness["kind"] != "claude":
+        raise account_error(path, harness["account"], f"is a Claude Code account, which a teammate on "
+                                                      f"{harness['kind']} cannot take")
     return meta["description"], body, harness
+
+
+def account_error(profile, account, why):
+    """The refusal of profile's `account: <account>` for why, naming this machine's accounts; a blank account
+    reads `account: ""`."""
+    value = shown(account) or '""'
+    return profiles.Error(f"account: {value} in {shown(profile)} {why}; accounts here: "
+                          f"{', '.join(account_names())}")
+
+
+def on_account(profile, account, env):
+    """env, a run's, set for profile's account: unchanged for None, without CLAUDE_CONFIG_DIR for default (Claude
+    Code's own ~/.claude), else with CLAUDE_CONFIG_DIR that account's dir (account_dir); refused when this
+    machine has none."""
+    if account == "default":
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    elif account:
+        found = account_dir(account)
+        if not found:
+            raise account_error(profile, account, "is no account on this machine")
+        env["CLAUDE_CONFIG_DIR"] = found
+    return env
 
 
 def parse_harness(spec):
@@ -178,10 +213,12 @@ def git_dirs(repo):
     Each path is a query of its own, since a dir's name may hold a newline."""
     one = lambda option: git(repo, "rev-parse", "--path-format=absolute", option).removesuffix("\n")
     common = one("--git-common-dir")
-    listed = git(repo, "count-objects", "-v").splitlines()
-    borrowed = [line[len("alternate: "):] for line in listed if line.startswith("alternate: ")]
-    # git C-quotes a path that holds a control char or a byte past ASCII, as a Python bytes literal reads it.
-    borrowed = [os.fsdecode(ast.literal_eval(f"b{alt}")) if alt.startswith('"') else alt for alt in borrowed]
+    listed = git(repo, "count-objects", "-v", raw=True).split(b"\n")
+    borrowed = [line[len(b"alternate: "):] for line in listed if line.startswith(b"alternate: ")]
+    # git C-quotes a path that holds a control char or a quote, and one with a byte past ASCII unless core.quotePath is
+    # false, which leaves that byte raw: with each such byte escaped, a Python bytes literal reads it.
+    borrowed = [os.fsdecode(ast.literal_eval("b" + "".join(chr(c) if c < 128 else f"\\x{c:02x}" for c in alt))
+                            if alt.startswith(b'"') else alt) for alt in borrowed]
     return list(dict.fromkeys(Path(d).resolve() for d in (one("--absolute-git-dir"), common, f"{common}/objects",
                                                            *borrowed)))
 
@@ -460,7 +497,7 @@ def codex_argv(home, run_dir, terms, harness, prompt, resume, copies):
     repos = list(map(Path, copies.values()))
     # A --separate-git-dir checkout lists its git dir as its main worktree, so each repo is named too.
     trees = [*repos, *(Path(field[len("worktree "):]) for repo in repos
-                       for field in git(repo, "worktree", "list", "--porcelain", "-z").split("\0")
+                       for field in names(repo, "worktree", "list", "--porcelain", "-z")
                        if field.startswith("worktree "))]
     closed = [*beside(Path.home(), reads), *(entry for tree in dict.fromkeys(trees)
                                              for entry in beside(tree, set(reads) - {home})),
@@ -547,7 +584,9 @@ def snapshots(home, run_dir, repos):
             snapshot = root / uuid.uuid4().hex[:12]
             made[snapshot] = repo
             # file://, since a clone of a path ignores --depth.
-            git(root, "clone", "-q", "--depth", "1", "--no-tags", "-o", "origin", repo.resolve().as_uri(), str(snapshot))
+            # raw: a failed checkout's stderr names the path as git stores it, which may be no text.
+            git(root, "clone", "-q", "--depth", "1", "--no-tags", "-o", "origin", repo.resolve().as_uri(), str(snapshot),
+                raw=True)
             if git(snapshot, "rev-parse", "HEAD").strip() != head:
                 raise profiles.Error(f"{repo}'s HEAD moved while its snapshot was made; ask again")
             git(snapshot, "remote", "remove", "origin")
@@ -569,14 +608,21 @@ def snapshots(home, run_dir, repos):
             shutil.rmtree(snapshot, ignore_errors=True)
 
 
-def git(repo, *args):
-    """git args in repo with its hooks off (a clone runs post-checkout) and no REPO_ENV: its output, else
-    RuntimeError."""
+def git(repo, *args, raw=False):
+    """git args in repo with its hooks off (a clone runs post-checkout) and no REPO_ENV: its output, bytes when raw,
+    else RuntimeError."""
     done = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", *args], capture_output=True,
-                          text=True, env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
+                          text=not raw, env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
     if done.returncode:
-        raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(done.stderr.split())[-200:]}")
+        err = done.stderr.decode(locale.getpreferredencoding(False), "replace") if raw else done.stderr
+        raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(err.split())[-200:]}")
     return done.stdout
+
+
+def names(repo, *args):
+    """The NUL-separated paths git args prints in repo, each as os.fsdecode reads the bytes git stores, so it joins a
+    Path to the file it names."""
+    return [os.fsdecode(name) for name in git(repo, *args, raw=True).split(b"\0")[:-1]]
 
 
 def plain(top, name):
@@ -655,10 +701,10 @@ def tracked(repo):
     except RuntimeError:
         raise profiles.Error(f"{repo} has no commits yet, and a codex or agy teammate reads a snapshot of its HEAD; "
                              f"commit first, or run the teammate on claude") from None
-    fields = git(repo, "diff-index", "HEAD", "--name-status", "-z", "--no-renames", "--ignore-submodules").split("\0")
+    fields = names(repo, "diff-index", "HEAD", "--name-status", "-z", "--no-renames", "--ignore-submodules")
     changed = list(zip(fields[::2], fields[1::2]))
-    names = git(repo, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0") + [name for _, name in changed]
-    refuse_secrets(list(dict.fromkeys(repo / name for name in names if name and secret(name, hooks=True))))
+    paths = names(repo, "ls-tree", "-r", "--name-only", "-z", "HEAD") + [name for _, name in changed]
+    refuse_secrets(list(dict.fromkeys(repo / name for name in paths if secret(name, hooks=True))))
     return head, changed
 
 
@@ -883,10 +929,15 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
     teammate overlap, reading its repo; a global teammate, which has none, reads asker_dirs. A harness that reads a
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
-    teammate's fence denies (git would exit 126)."""
+    teammate's fence denies (git would exit 126), on the account PROFILE.md names (on_account), which is resolved
+    before the run takes a slot and checked again once it holds one."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
+    # Before the slot: a refusal must not reach scratch's merge of memory/, which a run that never started has no
+    # edit to.
+    env = {**on_account(home / "PROFILE.md", harness.get("account"),
+                        without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV})), **env}
     with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
         told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
                        f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
@@ -897,12 +948,14 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         # refuse, and failed (measured on agy 1.5.24).
         told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
                  f"thread named before." if resume else "")
+        # Again once the slot is held: an account signed out while the run waited is refused, and the merge finds
+        # memory/'s copy as it was made.
+        on_account(home / "PROFILE.md", harness.get("account"), env)
         # The harness holds its slot's lock too (an flock belongs to the open file, which it shares), so a killed cos
         # leaves the slot and its dir to the harness until that ends.
         done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
                               stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S, pass_fds=(lock,),
-                              env={**without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV}),
-                                   **env})
+                              env=env)
     answer, cost, session, why = reply(done)
     if done.returncode != 0 or not answer:
         raise RuntimeError(f"{label} exit {done.returncode}: {str(why)[-300:]}")  # agy's error may be an object
@@ -1202,14 +1255,15 @@ def listing(everyone=False):
         if name in names:
             continue
         try:
-            description, _, _ = role(path)
+            description, _, harness = role(path)
         except (profiles.Error, OSError) as e:
             print(f"cos teammates: {name}: {e}", file=sys.stderr)
             rc = 1
             continue
         names.add(name)
         found.append({"name": name, "description": description, "profile": str(path),
-                      "scope": str(scope(path) or "global"), "machine": home_machine(path)})
+                      "scope": str(scope(path) or "global"), "machine": home_machine(path),
+                      "account": harness["account"]})
     return found, rc
 
 

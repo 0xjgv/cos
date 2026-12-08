@@ -1,7 +1,0 @@
-The install links each skill it ships (`teammates`, `handoff`) into `~/.agents/skills/<name>` too, the user-global skills dir Codex and agy read, under the rules it applies to a Claude Code config: a link into a cos install or a dangling one is renewed, your own directory or link is left alone.
-`cos update` runs the installer of the version it replaces, so the update that brings this change links nothing there: run `cos update` again, which links them on an up-to-date run.
-Once `~/.agents/skills/teammates/SKILL.md` is there, remove a copy you linked into `~/.codex/skills/` by hand, as the README said to, since Codex may list the skill twice.
-The lead terms no longer read as a closed list of three teammates: `cos teammates` is the list of who a lead can ask and what each answers, and the three packaged roles stay named for the rules that use them.
-The chief's terms tell it to ask a teammate before it guesses a fact outside its access, and when a listed one fits a design that is still open, and that `--thread <id>` continues an answer within a day.
-A Claude Code chief or lead takes the new terms at its next restart or compaction (README's Terms reload); a Codex lead, and a session launched before that hook, keeps the terms it started with.
-`cos teammates` ends its list with how to ask a teammate, follow up on its answer with `--thread <id>` and correct it with `lesson:`, so one line that names the command is enough for a session on any harness; `--all` and `--json` print the list only.

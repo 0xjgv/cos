@@ -260,7 +260,8 @@ class Harness:
                 self.start_endpoint()
                 return
             except Exited as e:
-                if "address already in use" not in str(e).lower():
+                # macOS and glibc say "Address already in use"; CI's musl restate-server says "Address in use".
+                if not any(s in str(e).lower() for s in ("address already in use", "address in use")):
                     raise
                 exits.append(str(e))
                 self.end()

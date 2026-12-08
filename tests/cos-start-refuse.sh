@@ -124,7 +124,7 @@ seed_ledgers
 
 # Two stalled PRs, as their PR objects last read them.
 jq -n 'def url: "https://github.com/o/r/pull/\(.)";
-  {tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review", fields: {pr: ($n | url)}}]}' \
+  {tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review", fields: {pr: ($n | url)}}], leads: 2}' \
   >"$tmp/board"
 jq -n 'def url: "https://github.com/o/r/pull/\(.)";
   {rows: [range(1; 3) as $n | {service_name: "PR", service_key: ($n | url), key: "last",
@@ -153,6 +153,93 @@ eval "set -- ${got##*then: }"
 COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
 rm "$tmp/query.json" "$tmp/board"
+
+# A start holds while COS_LEADS_MAX (5 by default) open tasks of this ledger have a lead, the board's leads, which the
+# promise's leads<N reads too; the queue is empty and the load 0 here, so only this cap can hold it.
+# led <task>...: the board with those tasks open, each led by a lead of its name, its own task a todo when it names a.
+led() { jq -n '[$ARGS.positional[] | {id: ., lead: ., state: (if . == "a" then "todo" else "active" end), fields: {}}] |
+  {tasks: ., leads: length}' --args "$@" >"$tmp/board.cos-chief"; }
+# crowded <open> <cap> <N> <the open leads> [COS_*=<cap>...] [<an argument after a's>]: the hold of a's start.
+# OTHERS=1: a's own task is open beside them, so the count names the others and the total.
+crowded() { local open=$1 cap=$2 n=$3 leads=$4 s pre=() counted="$1 leads are open in this ledger"; shift 4
+  [[ -z ${OTHERS-} ]] || counted="$open other leads are open in this ledger, $((open + 1)) with a's own task"
+  while [[ ${1-} == COS_*=* ]]; do pre+=("$1"); shift; done
+  s=$(printf '%q ' ${pre[@]+"${pre[@]}"} "$root/bin/cos-start" a "${ok_args[@]}" "$@")
+  printf '%s\n%s' "cos-start: $counted (COS_LEADS_MAX=$cap): $leads" \
+    "cos-start: hold a as a promise that fires when fewer than $n are open, and rerun its line then: ledger request --promise --when 'leads<$n' -- 'held: ${s% }'"; }
+# passes <label> [<env>...]: a dry run of a gets past the leads cap and says nothing of it.
+passes() { local label=$1; shift
+  env "$@" "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "$label: $(cat "$tmp/err")"
+  ! grep -qe 'leads are open' -e 'open leads' "$tmp/err" || fail "$label: stderr $(cat "$tmp/err")"
+}
+wts=$(worktrees)
+led l1 l2 l3 l4 l5
+rm -f "$tmp/argv"
+refuses "5 leads open" "$(crowded 5 5 5 'l1 l2 l3 l4 l5')" a "${ok_args[@]}"
+refuses "5 leads open, dry run" "$(crowded 5 5 5 'l1 l2 l3 l4 l5' --dry-run)" a "${ok_args[@]}" --dry-run
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == "$wts" && ! -e $tmp/argv ]] || fail "5 leads open: changed state"
+led l1 l2 l3 l4
+passes "4 leads open"
+COS_LEADS_MAX=4 refuses "4 leads open, a cap of 4" "$(crowded 4 4 4 'l1 l2 l3 l4' COS_LEADS_MAX=4)" a "${ok_args[@]}"
+# Each cap set for the start stays on its rerun line, in the order the caps are checked.
+COS_QUEUE_MAX=9 COS_LEADS_MAX=4 COS_LOAD_MAX=9 refuses "4 leads open, every cap set" \
+  "$(crowded 4 4 4 'l1 l2 l3 l4' COS_QUEUE_MAX=9 COS_LEADS_MAX=4 COS_LOAD_MAX=9)" a "${ok_args[@]}"
+passes "4 leads open, a cap of 5 set" COS_LEADS_MAX=5
+for bad in 0 x 05 -1; do
+  COS_LEADS_MAX=$bad refuses "bad leads cap $bad" "cos-start: COS_LEADS_MAX must be a whole number from 1: '$bad'" a "${ok_args[@]}"
+done
+# A rerun of a start that failed half way, its own todo task led by a among the 5, holds against the 4 others alone,
+# and its promise's N counts a's task, so one ending lifts both.
+echo todo >"$tmp/tasks/a"
+led a l1 l2 l3 l4
+passes "its own task among 5"
+led a l1 l2 l3 l4 l5
+refuses "its own task beside 5" "$(OTHERS=1 crowded 5 5 6 'l1 l2 l3 l4 l5')" a "${ok_args[@]}"
+led a l1 l2 l3 l4 l5 l6
+refuses "its own task beside 6" "$(OTHERS=1 crowded 6 5 6 'l1 l2 l3 l4 l5 l6')" a "${ok_args[@]}"
+rm "$tmp/tasks/a"
+# A count that cannot be read holds nothing and says why: the board fails, or prints no leads.
+led l1 l2 l3 l4 l5
+touch "$tmp/leads-down"
+"$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "leads unread: $(cat "$tmp/err")"
+[[ $(cat "$tmp/err") == '{"error": "corrupt", "message": "malformed line 3"}
+cos-start: the open leads cannot be counted, so the cap of 5 open leads is not checked: ledger board exited 1' ]] ||
+  fail "leads unread: stderr $(cat "$tmp/err")"
+rm "$tmp/leads-down"
+# A warning ledger prints on stderr beside a good board is not part of the board: the cap still holds.
+touch "$tmp/leads-warn"
+refuses "5 leads open, ledger warns" "$(printf '%s\n%s' 'warning: slow lock' "$(crowded 5 5 5 'l1 l2 l3 l4 l5' --dry-run)")" a "${ok_args[@]}" --dry-run
+rm "$tmp/leads-warn"
+jq 'del(.leads)' "$tmp/board.cos-chief" >"$tmp/board.new" && mv "$tmp/board.new" "$tmp/board.cos-chief"
+"$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "no leads count: $(cat "$tmp/err")"
+[[ $(cat "$tmp/err") == "cos-start: the open leads cannot be counted, so the cap of 5 open leads is not checked: ledger board printed no leads count" ]] ||
+  fail "no leads count: stderr $(cat "$tmp/err")"
+# The hold and the promise agree on one real ledger: its board refuses the start on leads<5, cos promises judges
+# leads<5 not to hold, and one lead ending lets both pass.
+real="$tmp/real/cos-chief"
+mkdir "$tmp/real"
+real_ledger() { PYTHONPATH="${root%/cos}" LEDGER_DIR="$real" LEDGER_AS=driver python3.13 -c 'import sys
+from cos.ledger.cli import main; sys.exit(main())' "$@"; }
+for n in 1 2 3 4 5; do
+  real_ledger new --lead "l$n" -- "l$n" "Lead $n" >/dev/null
+  real_ledger set "l$n" state=active >/dev/null
+done
+real_ledger request --promise --when 'leads<5' -- 'held: a request is no lead' >/dev/null
+# judged <term>: what cos promises judges term on the board the stub ledger shows cos start.
+judged() { python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import promises, when
+print(" ".join(str(promises.judge(t, sys.argv[2], json.load(open(sys.argv[3])), None)[0]) for t in when.parse(sys.argv[4])))' \
+  "$root/bin" "$real" "$tmp/board.cos-chief" "$1"; }
+real_ledger board --json >"$tmp/board.cos-chief"
+got=$("$root/bin/cos-start" a "${ok_args[@]}" --dry-run 2>&1 >/dev/null) && fail "real ledger at the cap: started"
+[[ $got == "$(crowded 5 5 5 'l1 l2 l3 l4 l5' --dry-run)" ]] || fail "real ledger at the cap: stderr $got"
+term=${got##*--when \'}
+term=${term%%\'*}
+[[ $(judged "$term") == False ]] || fail "real ledger at the cap: cos promises judges $term to hold"
+real_ledger set l1 state=done >/dev/null
+real_ledger board --json >"$tmp/board.cos-chief"
+passes "real ledger, one lead ended"
+[[ $(judged "$term") == True ]] || fail "real ledger, one lead ended: cos promises judges $term not to hold"
+rm "$tmp/board.cos-chief"
 
 # A start holds while the 1-minute load is at or over COS_LOAD_MAX (3 by default) a core, 12 on the stub's 4 cores,
 # with the promise whose load<N trigger fires below it; a dry run previews it whatever the load.
@@ -258,7 +345,7 @@ overlapping() { jq -n --arg r "$repo" --arg t "$tmp" --argjson add "${1:-null}" 
   {id: "oe", state: "done", fields: {repo: $r, brief: "\($t)/brief ob.md"}},
   {id: "of", state: "active", fields: {repo: $r, brief: "\($t)/brief of.md"}}]
   + if $add.o then [{id: "o", state: "todo", fields: {repo: $r}}] else [] end
-  | map(.fields += ($add[.id] // {})))}' >"$tmp/board.cos-chief"; }
+  | map(.fields += ($add[.id] // {}))), leads: 0}' >"$tmp/board.cos-chief"; }
 overlapping
 o_args=(o --repo "$repo" --branch feat-o --title T --brief "$tmp/brief o.md" --done D)
 hit_lines="ob: README.md (declared)
@@ -400,7 +487,7 @@ rm "$tmp/board-down.cos-chief"
 # A worktree no task names that git cannot read prints a warning and is left out.
 brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: unrelated.md' >"$tmp/brief u.md"
 u_args=(u --repo "$repo" --branch feat-u --title T --brief "$tmp/brief u.md" --done D --dry-run)
-echo '{"tasks": []}' >"$tmp/board.cos-chief"
+echo '{"tasks": [], "leads": 0}' >"$tmp/board.cos-chief"
 "$root/bin/cos-start" "${u_args[@]}" >/dev/null 2>"$tmp/err" || fail "other unread: $(cat "$tmp/err")"
 [[ $(wc -l <"$tmp/err") -eq 1 && $(cat "$tmp/err") == "cos-start: cannot read worktree $repo/.worktrees/feat-ou (feat-ou): git rev-parse "* ]] ||
   fail "other unread: stderr $(cat "$tmp/err")"
@@ -416,11 +503,11 @@ u_starts() {
 }
 jq -n --arg d "$tmp/plain dir" --arg t "$tmp" '{tasks: [{id: "og", state: "active", fields: {repo: $d, brief: "\($t)/brief ob.md"}},
   {id: "oi", state: "active", fields: {repo: "\($t)/nowhere", brief: "\($t)/brief ob.md"}},
-  {id: "oj", state: "active", fields: {brief: "\($t)/brief ob.md"}}]}' >"$tmp/board.cos-chief"
+  {id: "oj", state: "active", fields: {brief: "\($t)/brief ob.md"}}], leads: 0}' >"$tmp/board.cos-chief"
 "$root/bin/cos-start" "${u_args[@]}" >/dev/null 2>"$tmp/err" || fail "an open task of a folder outside git: $(cat "$tmp/err")"
 [[ $(wc -l <"$tmp/err") -eq 1 && $(cat "$tmp/err") == "cos-start: cannot read repo $tmp/plain dir of task og: git "* ]] ||
   fail "an open task of a folder outside git: stderr $(cat "$tmp/err")"
-jq -n --arg d "$tmp/plain dir" '{tasks: [{id: "oh", state: "done", fields: {repo: $d, branch: "wip-o"}}]}' >"$tmp/board.cos-chief"
+jq -n --arg d "$tmp/plain dir" '{tasks: [{id: "oh", state: "done", fields: {repo: $d, branch: "wip-o"}}], leads: 0}' >"$tmp/board.cos-chief"
 u_starts "a done task of a folder outside git on a worktree's branch"
 # As git worktree add --orphan would, on a git older than 2.42 too.
 git -C "$repo" worktree add -q --detach "$repo/.worktrees/orphan"
@@ -429,7 +516,7 @@ git -C "$repo/.worktrees/orphan" rm -rfq --ignore-unmatch .
 echo o >"$repo/.worktrees/orphan/orphan.md"
 git -C "$repo/.worktrees/orphan" add orphan.md
 git -C "$repo/.worktrees/orphan" -c user.name=t -c user.email=t@t commit -q -m orphan
-echo '{"tasks": []}' >"$tmp/board.cos-chief"
+echo '{"tasks": [], "leads": 0}' >"$tmp/board.cos-chief"
 u_starts "an orphan branch's worktree"
 rm "$tmp/board.cos-chief"
 

@@ -86,10 +86,13 @@ grep -qF -- "worktree=$repo/.worktrees/feat-b account=$tmp/work config brief=" "
 accounts
 spec 'Use an account.' >"$tmp/brief acct.md"
 acct_args=(acct --repo "$repo" --branch feat-acct --title "Lead acct" --brief "$tmp/brief acct.md" --done D)
+# The accounts it lists are those a name can pick: not ~/.claude-\u0131 (dotless i), which re.I takes for i.
+mkdir "$HOME/.claude-ı" && echo '{}' >"$HOME/.claude-ı/.claude.json"
 for bad in nope spare; do
   refuses "account $bad" "cos-start: no account '$bad': no $HOME/.claude-$bad/.claude.json; accounts: default, work" \
     "${acct_args[@]}" --account "$bad"
 done
+rm -r "$HOME/.claude-ı"
 refuses "account Work" "cos-start: --account takes default or an account name, [a-z0-9][a-z0-9_-]*: 'Work'" \
   "${acct_args[@]}" --account Work
 [[ ! -e $tmp/tasks/acct ]] && ! git -C "$repo" rev-parse -q --verify feat-acct >/dev/null || fail "account refusals: changed state"

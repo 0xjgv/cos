@@ -165,7 +165,12 @@ class HelpTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         stages = ["SET UP", "RUN", "OBSERVE", "STEER", "FINISH", "RECORDS"]
         self.assertEqual([line for line in got.stdout.splitlines() if line in stages], stages)
-        rows = [line.split() for line in got.stdout.splitlines() if line[:2] == "  " and line[2:3].strip()]
+        rows = []
+        for line in got.stdout.splitlines():
+            if line[:2] == "  " and line[2:3].strip():
+                rows.append(line.split())
+            elif rows and line.startswith("   "):
+                rows[-1] += line.split()
         self.assertEqual(sorted(row[0] for row in rows), sorted(cli.COMMANDS))
         for row in rows:
             self.assertEqual(len({"[read]", "[writes]"} & set(row)), 1, row)
@@ -173,6 +178,51 @@ class HelpTests(unittest.TestCase):
         self.assertLessEqual({"start", "close"}, tagged)
         self.assertFalse({"queue", "watch", "doctor", "chief"} & tagged)
         self.assertEqual(cos(["--help"]).stdout, got.stdout)
+
+    def test_the_index_fits_80_columns_and_keeps_every_summary_word(self):
+        got = cos(["help"]).stdout
+        self.assertLessEqual(max(map(len, got.splitlines())), 80)
+        rows = {}
+        for line in got.splitlines():
+            if line[:2] == "  " and line[2:3].strip():
+                name = line.split()[0]
+                rows[name] = line.split()
+            elif rows and line.startswith("   "):
+                rows[name] += line.split()
+        for name, _, summary, marks, *_ in cli.COMMANDS.values():
+            self.assertEqual(rows[name], [name, *cli.tags(marks)[:1], *summary.split(), *cli.tags(marks)[1:]], name)
+
+    def test_a_sole_help_flag_prints_the_commands_help_and_runs_nothing(self):
+        # req-3749: `cos tell --help` sent "--help" to the chief as a message; tell is in the loop like every other.
+        def ran(*args):
+            raise AssertionError(f"ran {args}")
+
+        def main(argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.main(argv)
+            return code, out.getvalue()
+
+        for name in set(cli.COMMANDS) - {"ledger"}:
+            want = main(["help", name])
+            self.assertEqual(want[0], 0, name)
+            for argv in ([name, "-h"], [name, "--help"], (name, "--help")):
+                with mock.patch.object(cli, "run", ran), mock.patch.dict(cli.HANDLERS, dict.fromkeys(cli.HANDLERS, ran)):
+                    self.assertEqual(main(argv), want, argv)
+
+    def test_a_help_flag_beside_other_arguments_or_to_ledger_reaches_the_command(self):
+        # `cos ledger -h` lists ledger's verbs, as its hint says.
+        calls = []
+
+        def run(*args):  # the real run replaces the process
+            calls.append(args)
+            raise SystemExit(0)
+        with mock.patch.object(cli, "run", run), mock.patch.dict(cli.HANDLERS, ledger=lambda rest: calls.append(rest)):
+            with self.assertRaises(SystemExit):
+                cli.main(["tell", "x", "--help"])
+            for argv in (["ledger", "-h"], ["ledger", "--help"]):
+                cli.main(argv)
+        self.assertEqual(calls, [("tell.py", ["x", "--help"], "cos tell"), ["-h"], ["--help"]])
 
     def test_every_dispatched_command_has_help_and_no_other(self):
         self.assertEqual(set(cli.COMMANDS),

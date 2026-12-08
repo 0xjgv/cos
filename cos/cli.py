@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 import uuid
 import webbrowser
@@ -360,6 +361,9 @@ HELP = (
             "refused before any change while COS_QUEUE_MAX PRs (5) wait on the human across every ledger "
             "(`cos queue`'s ready and stalled items): it names them and prints the rerun line; an unreadable queue "
             "only warns",
+            "refused before any change while COS_LEADS_MAX tasks with a lead (5) are open in its ledger, the leads "
+            "`ledger board --json` counts, less the lead's own task: it names them and prints the promise on "
+            "leads<N; an unreadable count only warns",
             "refused before any change while this machine's 1-minute load is at or over COS_LOAD_MAX (3) a core: it "
             "names the load and prints the promise on load<N, N the cap times the cores; an unreadable load only "
             "warns, and --dry-run reads none",
@@ -491,6 +495,11 @@ HELP = (
             "cursor (tidy.json)",
             "`machine: <name>` in PROFILE.md keeps a teammate on that Reason Network machine: `ask` from any other "
             "machine sends the question there and prints the reply, so its access never leaves its machine",
+            "`account: <name>|default` in PROFILE.md runs a claude teammate on that Claude Code account of the machine "
+            "that answers (~/.claude-<name> holding .claude.json; default is ~/.claude), whatever CLAUDE_CONFIG_DIR "
+            "the asker or `cos serve` has; without it, theirs. A name that is not [a-z0-9][a-z0-9_-]*, a blank one "
+            "or any on a codex or agy teammate is refused wherever the profile is read, and one the answering machine "
+            "lacks before its harness starts; each refusal lists the accounts of the machine that refuses it",
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
             "time, as each teammate whose PROFILE.md names this machine, and replies to each sender; `cos serve` "
             "runs it, and com.0xjgv.cos keeps that running with PATH and REX_SERVER",
@@ -516,7 +525,7 @@ HELP = (
          ("teammates [--json] [--all]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
             "each teammate `cos teammate ask` reaches: those in teammates/ at or above this repo (or dir), nearest "
             "first, then the global ones; a nearer one hides a farther one of the same name; name, description, "
-            "scope (global or its dir)",
+            "scope (global or its dir), and the machine it lives on and its account when its PROFILE.md names them",
             "after them, three lines on how to ask one, follow up on its answer (`--thread <id>`) and correct it "
             "(`lesson:`); none with no teammate in reach, `--all` or `--json`",
             "`--all` lists every teammate that has answered on this machine, with its scope",
@@ -1034,6 +1043,7 @@ ENV = """the environment cos reads
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
+  COS_LEADS_MAX           `cos start` refuses a new lead while this many tasks with a lead (5) are open in its ledger
   COS_LOAD_MAX            `cos start` refuses a new lead while the 1-minute load is at or over this much a core (3)
   COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
   COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
@@ -1048,20 +1058,26 @@ def usage(name):
     return "usage: cos " + "\n       cos ".join(COMMANDS[name][4])
 
 
+def wrapped(head, text):
+    """head, then text wrapped to 80 columns under it, each later line indented to head's width."""
+    return textwrap.wrap(text, 80, initial_indent=head, subsequent_indent=" " * len(head),
+                         break_long_words=False, break_on_hyphens=False)
+
+
 def index():
-    width = max(len(f"{name} {args}") for name, args, *_ in COMMANDS.values()) + 2
+    width = max(map(len, COMMANDS)) + 2
     lines = ["usage: cos <command> [args]",
              "       cos help <command>   its usage and hints",
              "       cos help env         the environment cos reads",
              "",
              "[read]        reports only, or refreshes its own snapshot",
              "[writes]      changes a ledger, a file, a session or GitHub",
-             "[LEDGER_DIR]  acts on the ledger $LEDGER_DIR names: run it in a chief's or a lead's shell"]
+             *wrapped("[LEDGER_DIR]  ", "acts on the ledger $LEDGER_DIR names: run it in a chief's or a lead's shell")]
     for stage, group in HELP:
         lines += ["", stage]
-        for name, args, summary, marks, _, _ in group:
+        for name, _, summary, marks, _, _ in group:
             access, *ledger = tags(marks)
-            lines.append("  ".join([f"  {f'{name} {args}'.rstrip():<{width}}{access:<8}", summary, *ledger]))
+            lines += wrapped(f"  {name:<{width}}{access:<10}", "  ".join([summary, *ledger]))
     return "\n".join(lines)
 
 
@@ -1105,9 +1121,6 @@ def memory(args):
 
 
 def launch_profile(args):
-    if args in (["-h"], ["--help"]):
-        print(usage("profile"))
-        return 0
     if args and (len(args) != 2 or args[0] != "--harness" or not args[1]):
         print(usage("profile"), file=sys.stderr)
         return 2
@@ -1194,6 +1207,8 @@ def teammates(args):
         print(f"  scope: {t['scope']}")
         if t["machine"]:
             print(f"  lives on: {t['machine']}")
+        if t["account"]:  # role() refuses an account that is no account name, so it prints as it is
+            print(f"  account: {t['account']}")
     if found and "--all" not in args:  # --all lists teammates this cwd may not reach
         print(f"\n{HOW_TO_ASK}")
     return rc
@@ -2301,6 +2316,8 @@ HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     command, rest = (args[0], args[1:]) if args else ("", [])
+    if command in COMMANDS and command != "ledger" and len(rest) == 1 and rest[0] in ("-h", "--help"):
+        return show_help([command])
     if command in SCRIPTS:
         run(SCRIPTS[command], rest, f"cos {command}")
     if command == "board":
