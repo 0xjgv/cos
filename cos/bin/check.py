@@ -101,8 +101,10 @@ def main(argv):
     os.close(fd)
 
     def killed(sig, _frame):
-        if os.path.exists(tmp):
+        try:
             os.unlink(tmp)
+        except OSError:
+            pass  # gone already, or its folder no longer writable: the signal still ends cos check
         signal.signal(sig, signal.SIG_DFL)
         os.kill(os.getpid(), sig)
     for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
@@ -117,27 +119,35 @@ def main(argv):
         with open(tmp, "ab") as out:
             # A shell's cd, which resolves the worktree's path as typed, and its report of a check a signal killed.
             try:
-                status = subprocess.Popen(["bash", "-c", '(cd "$1" && bash -o pipefail -c "$2")', "cos-check", wt, check],
-                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT).wait()
+                child = subprocess.Popen(["bash", "-c", '(cd "$1" && bash -o pipefail -c "$2")', "cos-check", wt, check],
+                                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
             except OSError as exc:  # logged, and the status a shell gives a command it cannot find or run
                 out.write(f"{exc}\n".encode())
                 status = 127 if isinstance(exc, FileNotFoundError) else 126
+            else:
+                status = child.wait()
         status = 128 - status if status < 0 else status  # killed by a signal, as bash's $? says it
         wall = int(time.time()) - start
         try:
-            published = finish(tid, wt, sha, tmp, log, status, wall)
+            status = finish(tid, wt, sha, tmp, status, wall)
         except OSError as exc:  # the check removed the temp file, or its folder
             die(f"{tid}: cannot write {log}", exc)
+        # mv, as the log was always moved: it asks on a terminal before it replaces a log it may not write, and a
+        # directory at the log's path takes the log inside it.
+        if subprocess.run(["mv", tmp, log]).returncode:
+            die(f"{tid}: cannot write {log}")
     finally:
-        if os.path.exists(tmp):
+        try:
             os.unlink(tmp)
-    print(f"exit {published} at {sha[:7]} in {wall}s: {log}")
-    return published
+        except OSError:
+            pass  # moved to the log, or its folder gone: the refusal or the result above stands
+    print(f"exit {status} at {sha[:7]} in {wall}s: {log}")
+    return status
 
 
-def finish(tid, wt, sha, tmp, log, status, wall):
-    """Foot the log at tmp with status, failed when the check moved HEAD or left wt dirty, and move it to log; the
-    status cos check exits with."""
+def finish(tid, wt, sha, tmp, status, wall):
+    """Foot the log at tmp with status, failed when the check moved HEAD or left wt dirty; the status cos check exits
+    with."""
     with open(tmp, "rb") as fh:
         fh.seek(0, os.SEEK_END)
         if fh.tell():
@@ -155,8 +165,6 @@ def finish(tid, wt, sha, tmp, log, status, wall):
         print(f"cos-check: {tid}: {why}", file=sys.stderr)
         status = status or 1
     append(tmp, f"# exit: {status} wall_seconds: {wall}\n")
-    # As mv does: a directory at the log's path takes the log inside it.
-    os.replace(tmp, os.path.join(log, os.path.basename(tmp)) if os.path.isdir(log) else log)
     return status
 
 

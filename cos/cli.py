@@ -1951,7 +1951,7 @@ def doctor(args):
     s1r = _output("s1r", "version")
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
-    names = set({**SCRIPTS, **OLD_SCRIPTS}.values())
+    names = {*SCRIPTS.values(), *OLD_SCRIPTS.values()}
     procs = _processes()
     for pid, _, argv in procs:
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)

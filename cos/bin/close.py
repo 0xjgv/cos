@@ -175,8 +175,8 @@ def main(argv):
     if left:
         die(f"{tid}: worker {lead} is still open after cleanup; its worktree stays")
     processes("stop", "; its worktree stays")
-    if os.path.isdir(wt):
-        top = os.path.dirname(repo) if repo else "."
+    if os.path.isdir(wt) and repo:  # a worktree that appeared since its checks names no checked repo: left alone
+        top = os.path.dirname(repo)
         if not quiet(["wt-impl", "rm", branch], cwd=top, env=dict(os.environ, PWD=top)):
             die(f"{tid}: wt-impl rm {branch} failed")
     if not quiet(["ledger", "set", tid, f"state={to}"]):

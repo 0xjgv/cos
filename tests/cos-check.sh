@@ -147,8 +147,8 @@ rm -rf "$wt/.cos"
 mkdir "$wt/.cos" && touch "$wt/.cos/check"
 run a
 [[ $status -eq 1 && -z $out ]] || fail "check dir a file: exited $status, stdout '$out'"
-[[ $err == "[Errno 17] File exists: '$logs'
-cos-check: a: cannot create $logs" ]] || fail "check dir a file: stderr '$err'"
+[[ $(sed -n 1p <<<"$err") == "[Errno 17] File exists: "* && $(sed -n 2p <<<"$err") == "cos-check: a: cannot create $logs" &&
+   $(wc -l <<<"$err") -eq 2 ]] || fail "check dir a file: stderr '$err'"
 task 'echo ran'
 refuses "unknown task" "cos-check: b: no open task" b
 jq '.state = "done"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
