@@ -83,7 +83,7 @@ the hook block and the skill links: first run `launchctl bootout gui/$(id -u)/co
 the same for `com.0xjgv.cos-doctor` (and `com.0xjgv.restate-server` on the orchestrator),
 and delete their files in `~/Library/LaunchAgents` (for LaunchDaemons an admin runs `sudo launchctl bootout system/<label>` and removes `/Library/LaunchDaemons/<label>.plist`),
 the `cos claim-hook` entries in each Claude Code config's `settings.json`,
-and each `skills/teammates` and `skills/handoff` link there that points into the cos install.
+and each `skills/teammates` and `skills/handoff` link there and in `~/.agents` that points into the cos install.
 Then run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept wheels.
 Releases are not signed: the checksums come from the same release as the wheel.
 
@@ -1791,7 +1791,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `scripts/test.py`, `Makefile` | The runner `make test` uses, one process per unit, and the `test`, `package`, `install` and `release` targets |
 | `.github/workflows/test.yml` | `make test` on Linux, on demand and nightly (Local check) |
 | `cos/shims/` | What a lead's `PATH` finds first: `gh` as the repo owner's account, and `git`, which refuses `git stash` |
-| `cos/skills/` | The `handoff` and `teammates` skills an install links into each Claude Code config |
+| `cos/skills/` | The `handoff` and `teammates` skills an install links into each Claude Code config and `~/.agents` |
 
 The state root is `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}`; the sections above say what each file holds.
 
