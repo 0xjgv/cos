@@ -18,7 +18,9 @@ item is answered first; the task's record keeps the item rung, and goes once its
 Then each open inbox item whose ring is pending (filed with ledger ask --ring, as cos tell and cos flag file theirs,
 when no live chief took their ring) rings the ledger's chief with its text and (inbox #<n>), through
 review_queue.ring_item, until a ring reaches it (ledger rung) or the item closes; a ledger with none makes no call for
-it. <state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
+it. Once one finds no chief, the ledger's others wait for the next pass. A pass that cannot read rex-agents follows no
+PR task but still rings, and exits 1.
+<state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
 reads.
 """
 import hashlib
@@ -136,21 +138,31 @@ def follow(ledger, tasks, live, recs, save, items, auto):
 def ring(ledger, items, auto):
     """Rings the ledger's chief again with each of items, its open inbox items, whose ring is pending (filed with
     ledger ask --ring, as cos tell and cos flag file theirs, and no live chief reached since), through
-    review_queue.ring_item; with auto off it says it would. A line each."""
+    review_queue.ring_item; with auto off it says it would. A line each. Once one finds no chief, the rest wait for the
+    next pass: they would ask Reason for the same chief, under the lock cos tell waits on."""
     label = Path(ledger).name
-    for i in items:
-        if i.get("ring") != "pending" or not isinstance(i.get("n"), int):
-            continue
+    pending = [i for i in items if i.get("ring") == "pending" and isinstance(i.get("n"), int)]
+    for k, i in enumerate(pending):
         if not auto:
             print(f"{label}: inbox #{i['n']}: its ring is pending: would ring its chief")
             continue
-        state, how = review_queue.ring_item(ledger, i["n"], f"{i.get('text')} (inbox #{i['n']})")
+        try:
+            state, how = review_queue.ring_item(ledger, i["n"], f"{i.get('text')} (inbox #{i['n']})")
+        except Exception as exc:  # the ledger's other items run
+            print(f"{label}: inbox #{i['n']}: ring failed, rung again next pass: {type(exc).__name__}: {exc}")
+            continue
         print(f"{label}: inbox #{i['n']}: {how}" + (", rung again next pass" if state == "waiting" else ""))
+        if state == "waiting":
+            rest = [f"#{j['n']}" for j in pending[k + 1:]]
+            if rest:
+                print(f"{label}: inbox {', '.join(rest)}: no live chief, so rung next pass")
+            return
 
 
 def watch(ledger, live, recs, save, auto):
-    """One pass over the ledger: the record of each task that ended or left it dropped, the follow-up of its PR tasks,
-    then the ring of each inbox item whose ring is pending, with auto acted on and recs kept, else printed."""
+    """One pass over the ledger: the record of each task that ended or left it dropped, the follow-up of its PR tasks
+    (none when live, rex-agents' panes, is None), then the ring of each inbox item whose ring is pending, with auto
+    acted on and recs kept, else printed."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) \
@@ -162,7 +174,8 @@ def watch(ledger, live, recs, save, auto):
     kept = {f"{label}/{t.get('id')}" for t in board["tasks"] if t.get("state") not in ("done", "dropped")}
     for key in [k for k in recs if k.partition("/")[0] == label and k not in kept]:
         del recs[key]
-    follow(ledger, board["tasks"], live, recs, save, items, auto)
+    if live is not None:  # the pending rings need nothing of rex-agents
+        follow(ledger, board["tasks"], live, recs, save, items, auto)
     ring(ledger, items, auto)
 
 
@@ -171,14 +184,13 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     live = effects.live_workers(timeout=effects.SUPERVISOR_S if argv else None)
-    if live is None:
+    if live is None:  # no PR follow-up this pass; the pending rings still run
         print("cos watchdog: rex-agents status --all failed", file=sys.stderr)
-        return 1
     if not argv:
         recs, ledgers = revive.peek(RECORD), effects.ledgers()[1]
         for ledger in ledgers:
             watch(ledger, live, recs, lambda: None, False)
-        return 0
+        return 0 if live is not None else 1
     with revive.records(RECORD) as (recs, save):
         ledgers = effects.ledgers()[1]
         labels = {Path(ledger).name for ledger in ledgers}
@@ -189,7 +201,7 @@ def main(argv):
                 watch(ledger, live, recs, save, True)
             except Exception as exc:  # the next ledgers run, and the record keeps what this pass told
                 print(f"{Path(ledger).name}: cos watchdog --auto failed: {type(exc).__name__}: {exc}")
-    return 0
+    return 0 if live is not None else 1
 
 
 if __name__ == "__main__":

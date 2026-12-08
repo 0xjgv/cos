@@ -208,6 +208,7 @@ def chief_conversations(ledger):
     if kind and live and isinstance(rec.get("conv"), str) and rec["conv"]:
         found.append(f"{kind}:{rec['conv']}")
     # shortcut: Reason 0.12.17 rebinds a session only at a tool call; remove when Reason rebinds on a conversation change
+    # Two /clears with no Reason call between leave Reason on a conversation older than previous: rung once it calls.
     claude = next(k for k, h in HARNESSES.items() if h["cli"] == "claude")
     previous = f"{claude}:{rec['previous']}" if isinstance(rec.get("previous"), str) and rec["previous"] else None
     if (rec.get("harness") or "claude") == "claude" and live and previous and previous not in found:
@@ -251,7 +252,7 @@ def ring_item(ledger, n, text):
             return "failed", f"ledger show #{n} failed, {again}: {cause(err) if not ok else 'it printed no item'}"
         if item.get("status") != "open" or item.get("ring") != "pending":
             return "skipped", f"not rung: #{n} is {item.get('status')}" if item.get("status") != "open" else \
-                f"not rung: its ring is {item.get('ring') or 'none'}"
+                "its chief was rung with it already" if item.get("ring") == "rung" else "not rung: it has no ring"
         if not send_chief(ledger, text)[0]:
             return "waiting", "no live chief reached"
         ok, _, err = run("ledger", "rung", str(n), "--as", "cos", "--json", env=env)

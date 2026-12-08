@@ -991,7 +991,7 @@ HELP = (
             "one it cannot read does not hold this pass",
             "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>), with `ledger "
             "fire`, which writes it only while the trigger is still due and unfired since it was set, then rings the "
-            "ledger's live chief as `cos tell` does; with none it waits in the inbox",
+            "ledger's live chief once; with none it waits in the inbox",
             "`--auto` runs in `cos serve` each minute on every machine unless `cos machine --write --auto-promises "
             "off` or COS_AUTO_PROMISES=0 in its environment")),
     )),

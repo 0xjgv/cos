@@ -25,6 +25,9 @@ two `ring_item` processes on one item at once, each send taking a second, send i
 a `ledger show` or `ledger rung` that fails prints its line with the cause (`show refused`, `rung refused`) and that the watchdog rings it again, and the next pass rings it again and marks it;
 an item answered between its send and its `ledger rung` (refused `item_closed`) counts as rung and is not rung again;
 a pass over open items with no ring pending (one rung, one filed with no ring, a pending one answered) calls `ledger` only for its board and inbox reads and Reason not at all;
-`cos watchdog` alone prints `cos-x: inbox #3: its ring is pending: would ring its chief` and sends nothing.
+`cos watchdog` alone prints `cos-x: inbox #3: its ring is pending: would ring its chief` and sends nothing;
+once one ring finds no chief, the ledger's next pending item prints `no live chief, so rung next pass` with one Reason `who` for the pass, and both ring once the chief is back, after which `ring_item` returns `its chief was rung with it already`;
+a `ring_item` that raises prints `ring failed, rung again next pass` with its cause, and the next item still rings;
+a pass whose `rex-agents status --all` fails still rings a pending item, prints `cos watchdog: rex-agents status --all failed` and exits 1.
 The record: a task that ended drops its `told` mark, a ledger that is gone drops its records, and a `watchdog.json` entry an older cos wrote for a quiet lead (`gen`, `nudged`, `incident`) loads, keeps its keys, takes the `told` mark, and its wake is rung once.
 Bad usage is refused.

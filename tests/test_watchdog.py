@@ -584,6 +584,48 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.tick(argv=()), "cos-x: inbox #3: its ring is pending: would ring its chief\n")
         self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending")]))
 
+    def test_once_one_ring_finds_no_chief_the_ledgers_other_pending_rings_wait_for_the_next_pass(self):
+        (self.tmp / "who-chief-1").unlink()
+        self.tell("DONE: x")
+        self.tell("QUESTION: y?")
+        (self.tmp / "reason.log").unlink()
+        self.assertEqual(self.tick(), "cos-x: inbox #3: no live chief reached, rung again next pass\n"
+                                      "cos-x: inbox #4: no live chief, so rung next pass\n")
+        self.assertEqual(self.calls("reason.log"), ["who"])
+        self.online("chief-1", CHIEF_AT)
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\ncos-x: inbox #4: rang its chief\n")
+        self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
+        self.assertEqual(watchdog.review_queue.ring_item(str(self.dir), 3, "a: DONE: x (inbox #3)"),
+                         ("skipped", "its chief was rung with it already"))
+
+    def test_a_ring_that_raises_costs_its_item_a_line_and_the_next_item_still_rings(self):
+        (self.tmp / "who-chief-1").unlink()
+        self.tell("DONE: x")
+        self.tell("QUESTION: y?")
+        self.online("chief-1", CHIEF_AT)
+        real = watchdog.review_queue.ring_item
+
+        def boom(ledger, n, text):
+            if n == 3:
+                raise OSError("no lock")
+            return real(ledger, n, text)
+        with mock.patch.object(watchdog.review_queue, "ring_item", boom), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watchdog.main(["--auto"]), 0)
+        self.assertEqual(out.getvalue(), "cos-x: inbox #3: ring failed, rung again next pass: OSError: no lock\n"
+                                         "cos-x: inbox #4: rang its chief\n")
+        self.assertEqual(self.rings(), [(3, "pending"), (4, "rung")])
+
+    def test_pending_rings_still_run_when_rex_agents_cannot_be_read(self):
+        (self.tmp / "who-chief-1").unlink()
+        self.tell("DONE: x")
+        self.online("chief-1", CHIEF_AT)
+        (self.tmp / "workers.json").unlink()  # the rex-agents stub's cat fails
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(watchdog.main(["--auto"]), 1)
+        self.assertEqual((out.getvalue(), err.getvalue().splitlines()[-1]),
+                         ("cos-x: inbox #3: rang its chief\n", "cos watchdog: rex-agents status --all failed"))
+        self.assertEqual(self.rings(), [(3, "rung")])
+
     # Its record: a told mark goes with its task or its ledger, and an older cos's entry loads.
 
     def missed(self):
