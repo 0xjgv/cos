@@ -237,8 +237,10 @@ cos-start: hold $lead as a promise that fires when one merges or closes, and rer
   fi
   # The board's leads is what the promise's leads<N reads (cos promises). This lead's own open task, left by a start
   # that failed half way, is in it, so it counts neither against the cap nor in N: one ending lifts both.
-  if ! board=$(ledger board --json 2>&1); then
-    leads_why=$(tail -n 1 <<<"$board")
+  # ledger's own error line goes to stderr above the warning; only its stdout is the board.
+  if board=$(ledger board --json); then rc=0; else rc=$?; fi
+  if (( rc )); then
+    leads_why="ledger board exited $rc"
   elif ! read -r open own others < <(jq -r --arg lead "$lead" 'select(.leads | type == "number") |
       [.tasks[] | select((.lead // "") != "")] as $led | ($led | map(select(.id == $lead)) | length) as $own |
       "\(.leads - $own) \($own) \($led | map(select(.id != $lead) | .id) | join(" "))"' <<<"$board" 2>/dev/null) ||
@@ -247,7 +249,7 @@ cos-start: hold $lead as a promise that fires when one merges or closes, and rer
   else
     leads_why=
     (( open < leads_max )) || die "$open leads are open in this ledger (COS_LEADS_MAX=$leads_max): $others
-cos-start: hold $lead as a promise that fires when one ends, and rerun its line then: ledger request --promise --when 'leads<$((leads_max + own))' -- $(sq "held: $(q "${rerun[@]}")")"
+cos-start: hold $lead as a promise that fires when fewer than $((leads_max + own)) are open, and rerun its line then: ledger request --promise --when 'leads<$((leads_max + own))' -- $(sq "held: $(q "${rerun[@]}")")"
   fi
   [[ -z $leads_why ]] ||
     echo "cos-start: the open leads cannot be counted, so the cap of $leads_max open leads is not checked: $leads_why" >&2

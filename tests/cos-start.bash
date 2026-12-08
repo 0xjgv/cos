@@ -96,7 +96,9 @@ case "$1" in
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s","lead":"%s"}\n' "$(cat "$STUB/tasks/$3")" "$3"; exit 0 ;;
   # STUB/leads-down fails the board cos start counts the open leads from (board --json, not overlap.py's --all).
-  board) [ -e "$STUB/leads-down" ] && [ "$2" = --json ] && { echo '{"error": "corrupt", "message": "malformed line 3"}' >&2; exit 1; }
+  # STUB/leads-warn adds a warning on stderr beside the board --json it prints.
+  board) [ -e "$STUB/leads-warn" ] && [ "$2" = --json ] && echo 'warning: slow lock' >&2
+         [ -e "$STUB/leads-down" ] && [ "$2" = --json ] && { echo '{"error": "corrupt", "message": "malformed line 3"}' >&2; exit 1; }
          [ -e "$STUB/board.${LEDGER_DIR##*/}" ] && { cat "$STUB/board.${LEDGER_DIR##*/}"; exit 0; }
          [ -e "$STUB/board-down.${LEDGER_DIR##*/}" ] && exit 1
          [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": [], "leads": 0}'; exit 0 ;;

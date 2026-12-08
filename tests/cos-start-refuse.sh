@@ -164,7 +164,7 @@ crowded() { local open=$1 cap=$2 n=$3 leads=$4 s pre=(); shift 4
   while [[ ${1-} == COS_*=* ]]; do pre+=("$1"); shift; done
   s=$(printf '%q ' ${pre[@]+"${pre[@]}"} "$root/bin/cos-start" a "${ok_args[@]}" "$@")
   printf '%s\n%s' "cos-start: $open leads are open in this ledger (COS_LEADS_MAX=$cap): $leads" \
-    "cos-start: hold a as a promise that fires when one ends, and rerun its line then: ledger request --promise --when 'leads<$n' -- 'held: ${s% }'"; }
+    "cos-start: hold a as a promise that fires when fewer than $n are open, and rerun its line then: ledger request --promise --when 'leads<$n' -- 'held: ${s% }'"; }
 # passes <label> [<env>...]: a dry run of a gets past the leads cap and says nothing of it.
 passes() { local label=$1; shift
   env "$@" "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "$label: $(cat "$tmp/err")"
@@ -198,9 +198,14 @@ rm "$tmp/tasks/a"
 led l1 l2 l3 l4 l5
 touch "$tmp/leads-down"
 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "leads unread: $(cat "$tmp/err")"
-[[ $(cat "$tmp/err") == 'cos-start: the open leads cannot be counted, so the cap of 5 open leads is not checked: {"error": "corrupt", "message": "malformed line 3"}' ]] ||
+[[ $(cat "$tmp/err") == '{"error": "corrupt", "message": "malformed line 3"}
+cos-start: the open leads cannot be counted, so the cap of 5 open leads is not checked: ledger board exited 1' ]] ||
   fail "leads unread: stderr $(cat "$tmp/err")"
 rm "$tmp/leads-down"
+# A warning ledger prints on stderr beside a good board is not part of the board: the cap still holds.
+touch "$tmp/leads-warn"
+refuses "5 leads open, ledger warns" "$(printf '%s\n%s' 'warning: slow lock' "$(crowded 5 5 5 'l1 l2 l3 l4 l5' --dry-run)")" a "${ok_args[@]}" --dry-run
+rm "$tmp/leads-warn"
 jq 'del(.leads)' "$tmp/board.cos-chief" >"$tmp/board.new" && mv "$tmp/board.new" "$tmp/board.cos-chief"
 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "no leads count: $(cat "$tmp/err")"
 [[ $(cat "$tmp/err") == "cos-start: the open leads cannot be counted, so the cap of 5 open leads is not checked: ledger board printed no leads count" ]] ||
