@@ -24,7 +24,7 @@ def git(wt, *args, quiet=False):
     """git's stdout in wt, its last newline cut, and whether it exited 0; its stderr discarded when quiet."""
     try:
         done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL if quiet else None, text=True)
+                              stderr=subprocess.DEVNULL if quiet else None, text=True, errors="surrogateescape")
     except OSError:
         return "", False
     return done.stdout.rstrip("\n"), done.returncode == 0
@@ -108,9 +108,13 @@ def main(argv):
                     f"# started: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
         start = int(time.time())
         with open(tmp, "ab") as out:
-            status = subprocess.Popen(["bash", "-o", "pipefail", "-c", check], cwd=wt, stdin=subprocess.DEVNULL,
-                                      stdout=out, stderr=subprocess.STDOUT,
-                                      env=dict(os.environ, PWD=os.path.abspath(wt))).wait()
+            try:
+                status = subprocess.Popen(["bash", "-o", "pipefail", "-c", check], cwd=wt, stdin=subprocess.DEVNULL,
+                                          stdout=out, stderr=subprocess.STDOUT,
+                                          env=dict(os.environ, PWD=os.path.abspath(wt))).wait()
+            except OSError as exc:  # no bash to run it: logged and 127, as a shell says a missing command
+                out.write(f"{exc}\n".encode())
+                status = 127
         status = 128 - status if status < 0 else status  # killed by a signal, as bash's $? says it
         wall = int(time.time()) - start
         with open(tmp, "rb") as fh:

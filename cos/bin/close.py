@@ -46,7 +46,8 @@ def worker_owners(lead):
 def git(wt, *args):
     """(ok, stdout) of git in wt."""
     try:
-        done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              text=True, errors="surrogateescape")
     except OSError:
         return False, ""
     return done.returncode == 0, done.stdout.rstrip("\n")
@@ -129,15 +130,22 @@ def main(argv):
         die(f"{tid}: {owner} has more than one live worker named {lead}")
 
     out, err = io.StringIO(), io.StringIO()
-    try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
             status = change.main(["read", pr])
-    except SystemExit as exc:  # argparse's usage error
-        status = exc.code
+        except SystemExit as exc:  # argparse's usage or help
+            status = exc.code or 0
+        except Exception:
+            traceback.print_exc()
+            status = 1
     if status != 0:
         why = err.getvalue().rstrip("\n").split("\n")[-1]
         die(f"{tid}: {why}")
-    pr_state = raw(json.loads(out.getvalue()).get("state"))
+    try:
+        read = json.loads(out.getvalue())
+    except ValueError:
+        read = None
+    pr_state = raw(read.get("state")) if isinstance(read, dict) else ""
     to = {"MERGED": "done", "CLOSED": "dropped"}.get(pr_state) or die(f"{tid}: PR {pr} is {pr_state}")
     repo = None
     if os.path.isdir(wt):

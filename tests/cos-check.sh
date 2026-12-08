@@ -141,6 +141,14 @@ jq -n '{id: "a", state: "active", fields: {check: "echo ran"}}' >"$tmp/task.json
 refuses "no worktree field" "cos-check: a: no worktree field" a
 jq -n --arg wt "$tmp/gone" '{id: "a", state: "active", fields: {check: "echo ran", worktree: $wt}}' >"$tmp/task.json"
 refuses "worktree gone" "cos-check: a: $tmp/gone is not a git worktree with a commit" a
+# A refusal an OSError causes names it on the line before.
+task 'echo ran'
+rm -rf "$wt/.cos"
+mkdir "$wt/.cos" && touch "$wt/.cos/check"
+run a
+[[ $status -eq 1 && -z $out ]] || fail "check dir a file: exited $status, stdout '$out'"
+[[ $err == "[Errno 17] File exists: '$logs'
+cos-check: a: cannot create $logs" ]] || fail "check dir a file: stderr '$err'"
 task 'echo ran'
 refuses "unknown task" "cos-check: b: no open task" b
 jq '.state = "done"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"

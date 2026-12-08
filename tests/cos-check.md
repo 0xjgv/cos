@@ -4,4 +4,5 @@ It exits with the check's exit (3 for `exit 3`, 1 for a failing pipeline, 143 fo
 The check reads no input: its stdin is closed.
 A check that edits a tracked file or moves `HEAD` keeps its log, footed `# exit: 1`, says why and exits 1.
 `cos check` killed mid-run leaves no log at the SHA and no temp file.
+A `.cos/check` that is a file refuses with `cannot create`, after the `OSError` that caused it.
 It refuses, writing no log, a dirty worktree (a changed or an untracked file, even under `status.showUntrackedFiles=no`), a task with no `check` or `worktree` field, a worktree that is gone, an unknown or done task, and no task or two.
