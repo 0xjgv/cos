@@ -945,9 +945,9 @@ HELP = (
             "held at H, after= not met, a task not in review, a missing branch, a failed fetch or gh read (or one that"
             " cannot say: a row with no boolean isCrossRepository, or 1000 rows, its limit) and a check that cannot "
             "start only wait; GitHub is asked again right before the push",
-            "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, or the remote's HEAD is "
-            "not the entry's default branch, both read at its start and again right before its push; plain `cos land` "
-            "and a compare key's read then show no state",
+            "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, git's config defines a "
+            "remote named by its url, or the remote's HEAD is not the entry's default branch, each read at its start "
+            "and again right before its push; plain `cos land` and a compare key's read then show no state",
             "`--retry <task>`, the human's alone, releases the task's newest failed landing as `retry <n> <H>`, n one "
             "past that failure's #<n>, only while land_<q> still holds that failure, and clears told_<q>, so its next "
             "outcome pops up",

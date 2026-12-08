@@ -89,6 +89,7 @@ The review's 9 findings:
    a's retry leaving b's fields as they were) and `test_a_retry_that_fails_the_same_way_pops_up_again_and_one_that_passes_lands`.
 5. Fetch and push to different repos: `test_an_insteadof_or_pushinsteadof_rule_matching_the_remote_stops_the_pass_and_others_do_not` (and `cos land` prints the reason and no state),
    `test_a_pushinsteadof_rule_added_during_the_check_stops_the_push` (a rule the check adds, sending the push to a second bare remote: the pass stops before the push, both remotes keep B, no outcome),
+   `test_a_remote_git_config_names_by_the_remotes_url_stops_the_pass_and_nothing_is_pushed_anywhere` (a remote named by the enrolled URL, its `pushurl` a second bare remote: the pass stops, both remotes keep B, no outcome or pop-up),
    and `test_a_remote_head_naming_another_branch_stops_the_pass`,
    where `cos land` and `change.py read` of the key then show no state and name why.
 6. An old head closing newer work: `test_an_after_waits_until_its_tasks_current_tip_is_in_main` (a task whose approved head landed but whose tip moved on does not end another's `after=`);

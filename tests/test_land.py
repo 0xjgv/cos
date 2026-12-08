@@ -636,6 +636,22 @@ class Refusals(Land):
         self.assertEqual((self.main(), self.git(other, "rev-parse", "refs/heads/main")), (base, base))
         self.assertNotIn(f"land_{q}", self.fields("feat"))
 
+    def test_a_remote_git_config_names_by_the_remotes_url_stops_the_pass_and_nothing_is_pushed_anywhere(self):
+        # git push <url> takes the url as the name of a remote its config defines, and pushes to that remote's pushurl.
+        base = self.main()
+        other = self.tmp / "other.git"
+        self.git(self.tmp, "clone", "-q", "--bare", str(self.remote), str(other))
+        head, q = self.change("feat")
+        before = self.events()
+        with open(self.tmp / "gitconfig", "a") as config:
+            config.write(f'[remote "{self.url}"]\n\tpushurl = file://{other}\n')
+        done = self.land("--pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(f"stopped: git config defines a remote named {self.url!r}: remote.{self.url}.pushurl\n",
+                      done.stdout)
+        self.assertEqual((self.main(), self.git(other, "rev-parse", "refs/heads/main"), self.events(), self.sent()),
+                         (base, base, before, []))
+
     def test_a_git_that_cannot_say_whether_a_head_is_in_main_or_held_stops_the_pass(self):
         base = self.main()
         head, q = self.change("feat")

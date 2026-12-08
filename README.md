@@ -1496,7 +1496,14 @@ A `COS_LAND_CHECK_MIN` that is no finite positive number stops the pass before i
 A check that exits 0 but moves HEAD from L, changes a tracked file or leaves a checkout git cannot read fails all the same, as under `cos verify`.
 It then reads the branch and GitHub again, and after them the task's board row (key, state, hold, `after=`, and `land_<q>` as the pass read it), the entry and the orchestrator.
 Then it pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
-A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote, or a remote HEAD naming another branch than the entry's default, stops the pass, read at its start and again right before its push, so the push goes to the repo the pass read;
+A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote,
+a remote that git's config,
+in any scope,
+names by the remote's URL (whose `url` or `pushurl` git would use in its place),
+or a remote HEAD naming another branch than the entry's default,
+stops the pass,
+read at its start and again right before its push,
+so the push goes to the repo the pass read;
 `cos land` and a compare key's read then show no state.
 So once the repo is enrolled, `main` moves by that pass besides a merged PR, a session's own push and `make release`, as today.
 The lander trusts the ledger's decision events and `machine.json` as written, as `cos decide` trusts the ledger and `main` takes every session's own `git push`.

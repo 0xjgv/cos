@@ -29,8 +29,9 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
      work/, by git worktree remove alone, and any other is left and named;
   3. pops up each outcome whose told_<q> differs, closed tasks included, while q is an approval of that task's change
      at the head the outcome names;
-  4. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, when one git ls-remote --symref of
-     HEAD and every branch fails or names another HEAD branch, or when its default branch cannot be fetched;
+  4. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, or git's config defines a remote
+     named by it, when one git ls-remote --symref of HEAD and every branch fails or names another HEAD branch, or
+     when its default branch cannot be fetched;
   5. for each candidate whose land_<q> is unset or `retry <n> <H>`:
      - H in the default branch is `landed <H>`, a done or dropped task's too; nothing else is ever done for a done or
        dropped task's candidate;
@@ -180,13 +181,17 @@ def ensure_clone(home):
 
 
 def pinned(clone, e):
-    """Stop when a url.*.insteadOf or url.*.pushInsteadOf value git reads in clone prefixes e's remote, which would
-    fetch from or push to another repo than the one the remote names."""
-    done = git(clone, "config", "-z", "--get-regexp", r"^url\..*\.(insteadof|pushinsteadof)$")
+    """Stop when the config git reads in clone, any scope, would fetch from or push to another repo than the one e's
+    remote names: a url.*.insteadOf or url.*.pushInsteadOf value prefixes it, or a remote is named by it, whose url or
+    pushurl git would use in its place."""
+    done = git(clone, "config", "-z", "--get-regexp", r"^(url\..*\.(insteadof|pushinsteadof)|remote\..*)$")
     if done.returncode not in (0, 1):
         raise Stop(f"git config cannot list url rewrites: {why(done)}")
-    found = (item.partition(b"\n")[2].decode(errors="surrogateescape") for item in done.stdout.split(b"\0") if item)
-    stopped = [v for v in found if e["remote"].startswith(v)]
+    found = [item.decode(errors="surrogateescape").partition("\n") for item in done.stdout.split(b"\0") if item]
+    named = [key for key, _, _ in found if key.startswith(f"remote.{e['remote']}.")]
+    if named:
+        raise Stop(f"git config defines a remote named {e['remote']!r}: {named[0]}")
+    stopped = [v for key, _, v in found if key.startswith("url.") and e["remote"].startswith(v)]
     if stopped:
         raise Stop(f"git rewrites the remote by url.*.insteadOf or pushInsteadOf {stopped[0]!r}")
 
