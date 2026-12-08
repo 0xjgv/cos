@@ -554,6 +554,7 @@ class Queue(unittest.TestCase):
         # r's PR 1 reads ready and is watched, but its ledger item is stalled: no cos verify record at its head.
         self.append(kind="set", task="r", fields={"check": "make test"})
         self.watch(watched(1), watched(7))
+        self.assertIn("cos-x:stalled:r", [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)])
         self.restate.seen.clear()
         self.assertIn("cos decide: watch:ready:o/r#1 is not in the queue",
                       self.decide("watch:ready:o/r#1", "approve", code=1))
@@ -571,6 +572,20 @@ class Queue(unittest.TestCase):
                       out)
         self.assertIn(f"{self.tmp / 'state/cos-y'}: ledger read failed", out)
         self.assertEqual((self.merges(), [path for path, _, _ in self.restate.seen if path != "/query"]), ([], []))
+
+    def test_the_asker_of_a_ledger_named_watch_asks_while_another_ledger_cannot_be_read(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        (self.tmp / "state/watch").mkdir()
+        ask = {"seq": 1, "v": 3, "at": iso(60), "actor": "driver", "kind": "ask", "task": None, "to": "human",
+               "text": "Ship it?", "options": []}
+        (self.tmp / "state/watch/events.jsonl").write_text(json.dumps(ask) + "\n")
+        (self.tmp / "state/cos-y/events.jsonl").write_text("not json\n")
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            objects = review_queue.restate()
+            self.assertEqual([i["id"] for i in review_queue.waiting(str(self.tmp / "state/watch"), objects)],
+                             ["watch:ask:#1"])
+            self.assertIsNone(review_queue.waiting(str(self.tmp / "state/cos-y"), objects))
 
     def test_a_queue_of_one_ledger_lists_only_its_items(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))

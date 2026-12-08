@@ -726,9 +726,11 @@ def askable(i):
 def waiting(ledger, objects):
     """The decisions ledger holds for the human that the asker asks (askable), as cos queue ranks them, read without
     Rex and by objects, the Restate objects restate() returned; with Restate down (None), its asks alone; None when
-    the ledger could not be read."""
+    the ledger could not be read. Another ledger that could not be read does not count, though a ledger named watch
+    reads them all."""
     items, problems, _, _ = queue(only=Path(ledger).name, read=(None, objects))
-    return None if any(p.endswith(UNREAD) for p in problems) else [i for i in items if askable(i)]
+    unread = {Path(p[:-len(UNREAD) - 2]).name for p in problems if p.endswith(f": {UNREAD}")}
+    return None if Path(ledger).name in unread else [i for i in items if askable(i)]
 
 
 def option_reason(options, i):
