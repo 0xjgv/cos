@@ -44,6 +44,7 @@ gh release download -R 0xjgv/cos -p install.sh -O - | COS_VERSION=v0.4.0 sh
 
 Once installed, `cos update` runs the installer bundled with the installed version for the latest release, and `cos update vX.Y.Z` installs that release.
 When that version is already installed, either only relinks the skills and prints `<bin dir>/cos is already up to date: <version>`.
+On a new machine, run `cos install-launchd` once, and add the Claude Code hook block ([Leads](#leads)) to each Claude Code config by hand: the installer writes neither.
 Every install then runs `cos install-launchd --refresh`: it stops this install's old heartbeat loops and retired commands (such as an old `cos teammate serve`),
 removes launchd jobs that run this cos but that it no longer ships (the distill, durable, teammate host and heartbeat jobs; a LaunchDaemon only once an admin runs the commands it prints),
 and,
@@ -77,7 +78,7 @@ Then run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept whe
 Releases are not signed: the checksums come from the same release as the wheel.
 
 `cos serve` runs its parts in threads: on the orchestrator the Restate endpoint on `127.0.0.1:19080`, `cos teammate host`, `cos doctor --alert` every 15 minutes, and `cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto` each minute;
-`--host-only`, which `com.0xjgv.cos` runs unless `machine.json` names this machine as the orchestrator, runs the same without the endpoint.
+`--host-only`, which `com.0xjgv.cos` runs unless `<state root>/machine.json` (`cos machine --write`) names this machine as the orchestrator, runs the same without the endpoint.
 Each loop stamps `<state root>/.sweeps/<name>` at start and after each pass, and `cos doctor` reports one late past its deadline (900 s; the doctor's 2700).
 It exits 1 when any part stops, so launchd starts it again, and `com.0xjgv.cos-doctor` runs `cos doctor --alert` every 15 minutes outside it, so a hung `cos serve` is seen.
 On the orchestrator `com.0xjgv.restate-server` keeps the restate-server on `PATH` running, its state in `<state root>/.restate`, RocksDB capped at 256 MiB, ingress `127.0.0.1:18080`, admin `:19070` and node `:15122`; with no restate-server on `PATH`, `cos install-launchd` skips that job and exits 1.
@@ -200,7 +201,7 @@ Every chief of a repo shares one memory folder, `<state root>/memory/<owner>-<re
 `cos memory migrate [--config <dir>]...`, run once in the repo by hand, copies each account's Claude Code memory of the repo into that folder, renames each copied dir `memory.pre-cos` and links its path to the folder;
 a file that differs from one there is kept beside it as `<name>.<config dir><ext>`, nothing is deleted, and a second run prints `nothing to migrate`.
 On `SessionStart`, a Claude Code chief or lead also runs `cos terms --hook || true` (see Terms reload), and the chief and supported leads run `ledger _hook session-start --channel-only || true` for channel context.
-a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
+A bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
 They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
 They drop briefs, the terms, memory notes, board and inbox listings, file contents and the output of any command the chief can run again, and end by naming plain `cos board` and `ledger inbox`.
@@ -1152,8 +1153,8 @@ A PR wake is the one event that resumes a session by itself (`deliver`'s resume)
 Anything else stays down until you or the chief run the command for it.
 A lead whose task is active, in review or blocked: `cos revive` (its ledger's `LEDGER_DIR`, or `--all`), or `cos start --recover <task>` once its conversation is lost.
 A lead killed before it wrote a transcript is a lost conversation too, since `rex-agents resume` reopens it and claude exits at once.
-When Rex restored its pane after a restart, that pane is a husk, a bare shell with no agent status records still labelled with the lead, and `cos start --recover` refuses a lead rex-agents still lists.
-So first run `LEDGER_DIR=<ledger> cos revive --dry-run`: for each lead whose own pane is a husk it prints `<ledger>/<task>: husk: rex --autostart=false block close -s <session> <block>`.
+When Rex restored its pane after a restart, that pane is a husk, a bare shell with no agent status records still labelled with the lead; `cos revive` closes it before it resumes the lead.
+`cos start --recover` refuses a lead rex-agents still lists, so for a lost conversation first run `LEDGER_DIR=<ledger> cos revive --dry-run`: for each lead whose own pane is a husk it prints `<ledger>/<task>: husk: rex --autostart=false block close -s <session> <block>`.
 Run that line, then `LEDGER_DIR=<ledger> cos start --recover <task>` from the chief that owns the task.
 A chief: `LEDGER_DIR=<the dead chief's ledger> cos chief` in a Rex pane, on the account the last chief ran on (`env -u CLAUDE_CONFIG_DIR` for the default account), which resumes its conversation and opens the asker beside it;
 on another account it starts a new chief there and prints the line that resumes the old one;
@@ -1658,7 +1659,7 @@ no why (an empty one reads `failed`),
 and no unit not run or dropped.
 `cos queue` takes the notes it shows from that same read, and ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it;
 the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
-Keyed by the SHA alone, a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`), and `cos queue` lists a ready PR at such a head as stalled, `not verified at <sha7>: <why>`, so the chief never asks it.
+Keyed by the SHA alone, a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`), and `cos queue` lists a ready PR at such a head as stalled, `not verified at <sha7>: <why>`, so it never reaches the merge question.
 `cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development; nothing reads that log as evidence.
 A passing record proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 Open risks: a head whose runner prints a fake `ok` line passes (the diff shows it);
@@ -1732,3 +1733,18 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `.github/workflows/test.yml` | `make test` on Linux, on demand and nightly (Local check) |
 | `cos/shims/` | What a lead's `PATH` finds first: `gh` as the repo owner's account, and `git`, which refuses `git stash` |
 | `cos/skills/` | The `handoff` and `teammates` skills an install links into each Claude Code config |
+
+The state root is `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}`; the sections above say what each file holds.
+
+| State file | Purpose |
+|---|---|
+| `cos-<repo dir>/` | A chief's ledger (`LEDGER_DIR`): `events.jsonl`, `chief.json`, `asker.json`, `asks/`, `board-cursor/`, `teammate-waits/`, `briefs/`, `wakes.jsonl` and its locks |
+| `machine.json` | This machine's name, Rex address, orchestrator, notify person and switches (`cos machine --write`) |
+| `memory/<owner>-<repo>/` | The repo's chiefs' shared memory |
+| `teammates/<name>/` | A teammate's runs, cursor and `requests.jsonl` |
+| `verify/` | `cos verify`'s records and logs |
+| `.sessions/` | The hooks' state: `hook.log`, `pushes`, `ended/`, `stops.jsonl`, `restarts.json`, `restart-me/`, `terms/`, `watchdog.json` |
+| `serve.lock`, `.sweeps/` | One `cos serve` per machine, and its loops' stamps |
+| `deliveries.json` | The host's replies to deliver requests, kept a week, so a repeated request acts once |
+| `.doctor-alerted.json` | The problems `cos doctor --alert` filed or popped up |
+| `.restate/`, `boot/` | restate-server's state on the orchestrator, and the LaunchDaemon files an admin installs |
