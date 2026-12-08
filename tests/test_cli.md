@@ -1,5 +1,6 @@
 `tests/test_cli.py`: the dispatcher,
-`cos help` (the index by stage with every dispatched command and its tags, `cos help <command>` with its usage and at least two hints, a script's usage line matching the script's own, `cos help env`),
+`cos help` (the index by stage with every dispatched command and its tags, no line over 80 columns and every word of each summary kept, `cos help <command>` with its usage and at least two hints, a script's usage line matching the script's own, `cos help env`),
+`cos <command> -h` and `--help` alone printing `cos help <command>` for every command but `ledger` and running no script or handler (`cos tell --help` sends nothing),
 an unknown command (`bogus` and the removed `distill`, `improve`, `cost` and `retro`) exiting 2 with the index,
 `cos` and `ledger` as the installed commands,
 `cos ledger` running ledger's `main`,

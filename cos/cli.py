@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 import uuid
 import webbrowser
@@ -1046,20 +1047,26 @@ def usage(name):
     return "usage: cos " + "\n       cos ".join(COMMANDS[name][4])
 
 
+def wrapped(head, text):
+    """head, then text wrapped to 80 columns under it, each later line indented to head's width."""
+    return textwrap.wrap(text, 80, initial_indent=head, subsequent_indent=" " * len(head),
+                         break_long_words=False, break_on_hyphens=False)
+
+
 def index():
-    width = max(len(f"{name} {args}") for name, args, *_ in COMMANDS.values()) + 2
+    width = max(map(len, COMMANDS)) + 2
     lines = ["usage: cos <command> [args]",
              "       cos help <command>   its usage and hints",
              "       cos help env         the environment cos reads",
              "",
              "[read]        reports only, or refreshes its own snapshot",
              "[writes]      changes a ledger, a file, a session or GitHub",
-             "[LEDGER_DIR]  acts on the ledger $LEDGER_DIR names: run it in a chief's or a lead's shell"]
+             *wrapped("[LEDGER_DIR]  ", "acts on the ledger $LEDGER_DIR names: run it in a chief's or a lead's shell")]
     for stage, group in HELP:
         lines += ["", stage]
-        for name, args, summary, marks, _, _ in group:
+        for name, _, summary, marks, _, _ in group:
             access, *ledger = tags(marks)
-            lines.append("  ".join([f"  {f'{name} {args}'.rstrip():<{width}}{access:<8}", summary, *ledger]))
+            lines += wrapped(f"  {name:<{width}}{access:<10}", "  ".join([summary, *ledger]))
     return "\n".join(lines)
 
 
@@ -1103,9 +1110,6 @@ def memory(args):
 
 
 def launch_profile(args):
-    if args in (["-h"], ["--help"]):
-        print(usage("profile"))
-        return 0
     if args and (len(args) != 2 or args[0] != "--harness" or not args[1]):
         print(usage("profile"), file=sys.stderr)
         return 2
@@ -2301,6 +2305,8 @@ HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     command, rest = (args[0], args[1:]) if args else ("", [])
+    if command in COMMANDS and command != "ledger" and rest in (["-h"], ["--help"]):
+        return show_help([command])
     if command in SCRIPTS:
         run(SCRIPTS[command], rest, f"cos {command}")
     if command == "board":

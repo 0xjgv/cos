@@ -165,7 +165,12 @@ class HelpTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         stages = ["SET UP", "RUN", "OBSERVE", "STEER", "FINISH", "RECORDS"]
         self.assertEqual([line for line in got.stdout.splitlines() if line in stages], stages)
-        rows = [line.split() for line in got.stdout.splitlines() if line[:2] == "  " and line[2:3].strip()]
+        rows = []
+        for line in got.stdout.splitlines():
+            if line[:2] == "  " and line[2:3].strip():
+                rows.append(line.split())
+            elif rows and line.startswith("   "):
+                rows[-1] += line.split()
         self.assertEqual(sorted(row[0] for row in rows), sorted(cli.COMMANDS))
         for row in rows:
             self.assertEqual(len({"[read]", "[writes]"} & set(row)), 1, row)
@@ -173,6 +178,31 @@ class HelpTests(unittest.TestCase):
         self.assertLessEqual({"start", "close"}, tagged)
         self.assertFalse({"queue", "watch", "doctor", "chief"} & tagged)
         self.assertEqual(cos(["--help"]).stdout, got.stdout)
+
+    def test_the_index_fits_80_columns_and_keeps_every_summary_word(self):
+        got = cos(["help"]).stdout
+        self.assertLessEqual(max(map(len, got.splitlines())), 80)
+        words = got.split()
+        for name, _, summary, *_ in cli.COMMANDS.values():
+            self.assertIn(name, words)
+            for word in summary.split():
+                self.assertIn(word, words, (name, word))
+
+    def test_a_sole_help_flag_prints_the_commands_help_and_runs_nothing(self):
+        # req-3749: `cos tell --help` sent "--help" to the chief as a message; tell is in the loop like every other.
+        # `cos ledger -h` stays ledger's own: its hint says so.
+        def ran(*args):
+            raise AssertionError(f"ran {args}")
+        for name in set(cli.COMMANDS) - {"ledger"}:
+            want = io.StringIO()
+            with contextlib.redirect_stdout(want):
+                self.assertEqual(cli.show_help([name]), 0)
+            for flag in ("-h", "--help"):
+                got = io.StringIO()
+                with mock.patch.object(cli, "run", ran), mock.patch.dict(cli.HANDLERS, dict.fromkeys(cli.HANDLERS, ran)), \
+                        contextlib.redirect_stdout(got):
+                    self.assertEqual(cli.main([name, flag]), 0, (name, flag))
+                self.assertEqual(got.getvalue(), want.getvalue(), (name, flag))
 
     def test_every_dispatched_command_has_help_and_no_other(self):
         self.assertEqual(set(cli.COMMANDS),
