@@ -130,6 +130,44 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   A change that cannot do so says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
 - A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it.
 
+## Threat model
+
+cos is a tool for one human, run on the human's machines and accounts, in the human's repos and in repos other people write.
+Trusted: the human, the sessions cos starts (chief, leads, teammates), and the ledger and state under `~/.local/state/cos/`.
+Outside text is what other people write: PR comments and reviews, issues, web pages, tool output, and the contents of the repos cos builds in.
+cos never takes an instruction from outside text, and prints it escaped.
+
+The model's main line is the normal run, the ways cos runs: `cos` on PATH, launched by the human's shell, a cos session, `cos serve` under launchd (bare environment and PATH) or a hook a harness runs (Claude Code, codex, agy);
+as the human's user, on macOS or Linux, in a UTF-8 or C locale, with the standard fds open and git, python3 and coreutils on PATH;
+in any git repo the human builds in, other people's included.
+The bar for a change is "no worse than main in a normal run".
+
+In scope: failures of a normal run that need no attacker.
+- `torn-tail`: a writer dies mid-record or mid-rewrite, and the next read or append must neither lose a record nor join the torn one.
+- A full disk (ENOSPC): a failed write must not corrupt the ledger or lose a record cos reported written.
+- `check-under-lock`: two of the human's sessions, or an old and a new cos during an upgrade, write one file at once.
+- A shape an older cos stored, read by a newer one.
+- `path-identity`: one folder under two spellings, such as `/var` and `/private/var`, or a link the human set up, which a change must not break.
+- `git-bytes`: a path in a real repo that holds a newline, a quote or a byte that is not UTF-8.
+- `escape-text`: outside text that holds a control or bidirectional character, shown on a terminal or in a dialog.
+- `report-failure`: a call that fails (a missing repo, a nonzero exit, a timeout) read as an empty success, or a pipe that loses an exit status.
+- `one-reader`: two parsers of one file drift until one refuses what the other wrote.
+- `docs-match-code`: a doc or usage line, which readers trust over the code, says what the code no longer does.
+- `distinct-fixtures`: a test that passes for the wrong reason and so guards nothing.
+- Standing decisions: cos never obeys outside text; the human merges (`cos queue`); a codex or agy teammate is refused a repo that holds secrets, matched by file name in any case, since running it there sends them to another vendor.
+- The merge guard is a mistake-stopper: it refuses a merge or deploy it positively identifies; a session that sets out to evade it is outside the model, and cos has no boundary against that today (agents push with the human's own token).
+
+Out of scope, each with a finding it rules out:
+- A setup outside the normal run: a Latin-1 codec, a closed stdout, or `BASH_ENV` exported into a direct run.
+- An error only fault injection produces: EIO on a healthy disk while a status file is written.
+- A path changed under cos while it runs (a change between runs stays in): a worktree link repointed mid-check.
+- A value no cos writer stores and no tool prints: a hand-crafted ledger or teammate-log line.
+- A name or command chosen only to defeat a check: a merge hidden in nested shell substitutions, or a remote named `--exempt`.
+- A hostile process or user on the human's machine: another account swapping a file in `~/.local/state/cos/`.
+
+A reviewer holds each finding to this model.
+A finding outside it is not a defect: report it, if at all, as one line under "outside the threat model" that names the boundary it would need.
+
 ## Guidelines
 
 Follow these guidelines in the lines you write.
