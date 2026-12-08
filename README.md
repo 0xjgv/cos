@@ -653,7 +653,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
 State lives in `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/teammates/<name>/`: `runs/<i>/` (one per slot, with its run's copy of `memory/`, its snapshots, codex's `tmp/` and agy's agent folder),
 `runs/<i>.lock` (held by the slot's run and its harness),
 `run.lock` (held while a run copies `memory/` and while it merges back),
-`profile.json` (the profile its latest ask or lesson used, links resolved, read, checked and written when it starts under a flock on this folder),
+`profile.json` (the profile its latest ask or lesson used, read, checked and written when it starts under a flock on this folder),
 `tidy.json` (the lessons `tidy` has handled),
 `tidy.lock` (held for a whole tidy) and `requests.jsonl` (one line per question: `time`,
 `from` (the asker's `LEDGER_AS`, else its cwd),

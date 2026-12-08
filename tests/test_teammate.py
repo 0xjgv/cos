@@ -1780,18 +1780,6 @@ class AskTest(RepoTest):
         self.assertIn(f"echo answers from {other} on this machine, not {self.profile}", got[0][2])
         self.assertEqual(teammate.profile_of("echo"), other)
 
-    def test_a_profile_found_through_a_link_is_recorded_as_its_target_so_dropping_the_link_keeps_the_name(self):
-        (self.tmp / "linked").mkdir()
-        (self.tmp / "linked/teammates").symlink_to(self.repo / "teammates")
-        os.chdir(self.tmp / "linked")
-        self.assertEqual(self.ask("q?")[0], 0)
-        self.assertEqual(teammate.profile_of("echo"), self.profile)
-        (self.tmp / "linked/teammates").unlink()
-        other = write_profile(self.tmp / "linked/teammates/echo/PROFILE.md", "description: o\n")
-        rc, out, err, claude = self.ask("q?")
-        self.assertEqual((rc, claude), (1, []))
-        self.assertIn(f"echo answers from {self.profile} on this machine, not {other}", err)
-
     def test_no_such_teammate_is_one_line_and_logs_nothing(self):
         with mock.patch("sys.stderr") as err:
             self.assertEqual(teammate.ask("nobody", "q?"), 1)
