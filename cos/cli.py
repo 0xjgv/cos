@@ -946,8 +946,9 @@ HELP = (
             "stops the pass, and a row changed since the pass read it (pr and land_<q>, and for one it may still "
             "build, state, hold and after=) writes nothing, so the next pass decides",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
-            "failed:conflict:<paths>, failed:conflict:git:<git's error> (no history in common with B; it goes on to "
-            "the next, where any other merge failure stops the pass), failed:check:<exit-N|timeout|altered>, each "
+            "failed:conflict:<paths>, failed:conflict:git:<git's message> (a conflict git names no path for, such as "
+            "a directory rename split, or no history in common with B; it goes on to the next, where any other merge "
+            "failure stops the pass), failed:check:<exit-N|timeout|altered>, each "
             "value ending in #<n>, the retry it answers (#0 before any); held at H, after= not met, a task not in "
             "review, a missing branch, a failed fetch or gh read (or one that cannot say: a row with no boolean "
             "isCrossRepository, or 1000 rows, its limit, and no row of a PR of the repo itself, which refuses "
