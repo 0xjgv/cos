@@ -56,12 +56,12 @@ record, unless one was published right before the interrupt).
 run_at runs cos land's check at the commit it lands (cos/bin/land.py): in a checkout of its own, in a session of its own
 whose group it kills at a bound in minutes and once the check's leader exits, without the GitHub token or ssh agent
 variables, the leader held on a pipe until its caller records it; it writes the record a run writes, at that commit,
-failing a check that moves HEAD from it, changes tracked files or leaves a checkout git cannot read, as a run does. It
-removes the checkout once killed reads the group gone, and leaves it, saying so, when the group outlives GONE_S seconds
-after its SIGKILL.
+in the store its caller names (cos land's own, which no PR gate reads), failing a check that moves HEAD from it, changes
+tracked files or leaves a checkout git cannot read, as a run does. It removes the checkout once killed reads the group
+gone, and leaves it, saying so, when the group outlives GONE_S seconds after its SIGKILL.
 
-read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py imports, and
-cos/cli.py's doctor, which reads wall_s. judge reads no record at a sha with no marker, which a run makes before it
+read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py imports,
+cos/cli.py's doctor, which reads wall_s, and cos land, which reads its own store's. judge reads no record at a sha with no marker, which a run makes before it
 writes one; else it reads the record once, holding a shared flock on the marker that no run can take
 meanwhile, and hands back the record a pass read, from which its notes (the units removed in diff and the tests
 skipped) and cos queue's verified_on (the base it was verified on) come.
@@ -136,10 +136,10 @@ def records():
     return profiles.state_root() / "verify"
 
 
-def read(sha):
-    """The record at sha, else None."""
+def read(sha, root=None):
+    """The record at sha in root, cos verify's store (records()) by default, else None."""
     try:
-        r = json.loads((records() / f"{sha}.json").read_text()) if SHA.fullmatch(sha) else None
+        r = json.loads(((root or records()) / f"{sha}.json").read_text()) if SHA.fullmatch(sha) else None
     except (OSError, ValueError):
         return None
     return r if isinstance(r, dict) else None
@@ -421,16 +421,16 @@ def altered(tree, commit):
         return [f"could not read the checkout after the check: {e}"]
 
 
-def run_at(repo, sha, base, default, check, work, minutes, started):
+def run_at(repo, sha, base, default, check, work, minutes, started, root):
     """(record, its path) of check run at commit sha of git repo repo, as bounded runs it, by minutes and started, in
     a checkout of sha at work, git worktree add --detach, removed once the check's group is gone, and left, said on
-    stderr, when bounded names the group that outlived its SIGKILL. It holds sha's marker as run does and publishes the
-    record run writes, with base (also the merge-base: sha's first parent) and default, the branch sha lands on, units,
-    skipped and load empty: exit null and why `the check ran past <minutes> min` at the bound, then altered's whys, as
-    run's, with exit the check's own. Refused, with no record, while another run holds sha and when bounded refuses.
+    stderr, when bounded names the group that outlived its SIGKILL. In root, a directory of records as records() is
+    cos verify's, it holds sha's marker as run does and publishes the record run writes, with base (also the
+    merge-base: sha's first parent) and default, the branch sha lands on, units, skipped and load empty: exit null
+    and why `the check ran past <minutes> min` at the bound, then altered's whys, as run's, with exit the check's own.
+    Refused, with no record, while another run holds sha and when bounded refuses.
     shortcut: a raise out of bounded (an interrupt while the check runs) removes the checkout even when the group
     outlived its SIGKILL; carry the group out with the raise once such a group is seen."""
-    root = records()
     root.mkdir(parents=True, exist_ok=True)
     held = claim(root / f"{sha}.running")
     if held is None:
@@ -452,7 +452,7 @@ def run_at(repo, sha, base, default, check, work, minutes, started):
             "units": None, "skipped": skipped(log.read_text(errors="replace")),
             "wall_s": round(time.monotonic() - start), "load": [], "log": str(log)})
     except BaseException:
-        if (read(sha) or {}).get("log") != str(log):
+        if (read(sha, root) or {}).get("log") != str(log):
             log.unlink(missing_ok=True)
         raise
     finally:

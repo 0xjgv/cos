@@ -748,7 +748,7 @@ def started(leader):
     Path(sys.argv[4]).parent.joinpath("leader.json").write_text(json.dumps(leader))
     exec(sys.argv[6])
 record, path = verify.run_at(sys.argv[1], sys.argv[2], sys.argv[2], "main", sys.argv[3], Path(sys.argv[4]),
-                             float(sys.argv[5]), started)
+                             float(sys.argv[5]), started, verify.records())
 print(json.dumps(record))
 """ % str(ROOT / "cos/bin")
 

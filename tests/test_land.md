@@ -24,7 +24,7 @@ Done criteria:
 - An approved head lands as the pass says: `test_an_approved_head_lands_as_l_onto_b_checked_then_recorded_then_popped_up` reads main (L),
   L's parents (B, H),
   the remote's post-receive log (the check's record there and no `land_` field yet as the push lands),
-  the record (L, B, a pass of the entry's check),
+  the record in the lander's store (`checks/0/<L>.json`: L, B, a pass of the entry's check),
   the task's `land_<q>` (`landed H B L`),
   the pop-up stub's view of the ledger (its last event the `land_<q>` write) and `told_<q>` (the value told),
   and L's author,
@@ -45,6 +45,7 @@ Done criteria:
 - The lander checks L itself: `test_the_check_runs_in_a_fresh_checkout_of_l_in_its_own_group_without_tokens` (a checkout under `work/` at L, removed after, its own group, stdin at EOF, no `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`),
   `test_a_check_that_fails_or_runs_past_its_bound_is_failed_check_and_lands_nothing` (`exit 3`, and `sleep 30` past `COS_LAND_CHECK_MIN=0.02`),
   `test_a_check_that_exits_0_but_leaves_l_altered_is_failed_check_altered_and_lands_nothing` (a check that checks out L's first parent, and one that edits a tracked file, each exiting 0: `failed:check:altered H B L #0`, its pop-up, main at B),
+  `test_a_failed_check_whose_outcome_write_failed_is_written_by_the_next_pass_with_no_rerun` (a red check whose outcome's `ledger set` fails once is recorded `failed:check:exit-1 H B L #0` by the next pass, the check run once, and `cos verify`'s store never made),
   `test_a_check_bound_that_is_no_finite_positive_number_stops_the_pass_before_any_decision` (`nan`, `inf`, `1e400`, `1e307`, whose seconds overflow, `0`, `-1` and `soon` stop the pass with one line before any check, write or pop-up),
   and the killed-check case above,
   where the test takes the land lock while the orphaned check runs;
@@ -74,7 +75,7 @@ The guarantee table:
 - withdrawal: `test_a_hold_during_the_check_stops_the_push_and_once_lifted_it_lands_on_the_recorded_pass` (held at the final read; once lifted it lands on the recorded pass at L, the check not run again);
   a `land_<q>` written during the check stops the push, with no pop-up: `test_a_land_field_written_during_the_check_stops_the_push`;
   the task's row is read after GitHub's answer, so a hold set while the gate waits on `gh` stops the push: `test_the_final_read_of_the_task_comes_after_githubs_so_a_hold_set_meanwhile_stops_the_push`;
-  a pass recorded at L whose `merged` is another commit, as `cos verify` records a run at L, is never reused: `test_a_pass_recorded_at_l_that_checked_another_commit_is_never_reused` (the check runs again at L before the push).
+  a pass at L in `cos verify`'s store, as a `cos verify` run at L leaves it, is never taken: `test_a_pass_in_cos_verifys_store_at_l_is_never_taken_and_l_is_checked_itself` (the check runs again at L before the push).
 - head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;
   a push completing between the final read and the push is the table's one weaker case and has no test;
   a read of the branch that shows main moved from B writes no outcome,

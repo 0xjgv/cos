@@ -49,10 +49,12 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
        common with B (merge-base exits 1) `failed:conflict:git:<git's error, quoted> <H> <B>`, and any other
        merge-tree failure (a B git cannot read, a full disk) stops the pass;
      - the check, the entry's, runs in verify.run_at in a checkout under work/, bounded by COS_LAND_CHECK_MIN minutes,
-       attempt.json recording its leader, unless a pass of it that checked L itself (its record's merged L) is
-       recorded at L; a fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>` (altered: it exited 0 but left
-       L's checkout at another HEAD or with a tracked file changed, verify.altered); a check that cannot start
-       (another run at L, a leader whose start ps cannot read, never released) waits;
+       attempt.json recording its leader, its record kept in checks/<n>/<L>.json, n the retry land_<q> answers
+       (attempt), never in cos verify's store, so no PR gate reads it; a record of the entry's check there already is
+       taken whatever its verdict, so a failure whose outcome a ledger write lost is written by the next pass with no
+       rerun, and only a --retry runs a fresh check; a fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>`
+       (altered: it exited 0 but left L's checkout at another HEAD or with a tracked file changed, verify.altered); a
+       check that cannot start (another run at L, a leader whose start ps cannot read, never released) waits;
      - the final gate reads the remote and GitHub's PRs of the branch again, then one board row of the task (its key,
        state, hold, after= and land_<q>, which must still hold what the pass read), machine.json and, last, the url
        rewrites, all before it answers: a default branch moved from B, a changed entry or orchestrator, a rewrite
@@ -551,12 +553,13 @@ def recover(home):
     path.unlink()
 
 
-def check(e, home, clone, c, base, sha):
-    """The record of the entry's check at L sha: a pass recorded at sha already whose run checked sha itself (merged:
-    a cos verify run at sha checks its merge onto a base), else a new run's."""
-    unchecked, passed = verify.judge(sha, e["check"])
-    if unchecked is None and passed.get("merged") == sha:
-        return passed
+def check(e, home, clone, c, base, sha, n):
+    """The record of the entry's check at L sha for retry n, in the lander's own store, <home>/checks/<n>/, which no PR
+    gate reads: the one recorded there already, whatever its verdict, else a new run's."""
+    root = home / "checks" / str(n)
+    recorded = verify.read(sha, root)
+    if recorded and recorded.get("sha") == sha and recorded.get("command") == e["check"]:
+        return recorded
     work = home / "work" / f"{sha[:12]}-{os.getpid()}"
     attempt = {"task": c["task"], "q": c["q"], "sha": sha, "checkout": str(work)}
     write_attempt(home, attempt)
@@ -566,7 +569,7 @@ def check(e, home, clone, c, base, sha):
         if os.environ.get("COS_LAND_KILL_AT") == "check":
             threading.Timer(0.5, kill_at, ("check",)).start()
     try:
-        return verify.run_at(clone, sha, base, e["default"], e["check"], work, minutes(), started)[0]
+        return verify.run_at(clone, sha, base, e["default"], e["check"], work, minutes(), started, root)[0]
     finally:
         (home / "attempt.json").unlink(missing_ok=True)
 
@@ -646,7 +649,7 @@ def land_one(e, home, clone, c, expected, base):
         raise Stop(f"L {sha} has first parent {parent}, not {base}")
     kill_at("built")
     try:
-        r = check(e, home, clone, c, base, sha)
+        r = check(e, home, clone, c, base, sha, attempt(expected))
     except verify.Refused as exc:
         print(f"cos land: {c['task']}: the check at {sha[:7]} cannot run: {exc}")
         return None

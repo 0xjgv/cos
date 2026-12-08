@@ -169,7 +169,8 @@ class Land(unittest.TestCase):
         return done.stdout
 
     def record(self, sha):
-        return json.loads((self.tmp / "state/verify" / f"{sha}.json").read_text())
+        """The lander's record of its check at L sha, before any retry."""
+        return json.loads((self.home() / "checks/0" / f"{sha}.json").read_text())
 
     def home(self):
         return self.tmp / "state/land/0xjgv-cos"
@@ -197,7 +198,7 @@ class Landing(Land):
         # The remote logs, as each push lands, whether the check's record is there and how many land_ fields the
         # ledger holds; the pop-up stub logs the ledger's last event as the pop-up goes.
         hook = self.remote / "hooks/post-receive"
-        hook.write_text(f'#!/bin/sh\nread old new ref\necho "$ref record=$(test -e "{self.tmp}/state/verify/$new.json"'
+        hook.write_text(f'#!/bin/sh\nread old new ref\necho "$ref record=$(test -e "{self.home()}/checks/0/$new.json"'
                         f' && echo yes || echo no) lands=$(grep -c land_ "{self.ledger_dir}/events.jsonl")" '
                         f'>>"{self.tmp}/pushes"\n')
         hook.chmod(0o755)
@@ -334,6 +335,23 @@ class Landing(Land):
                 self.assertEqual((outcome, h, b, tried, self.main()), ("failed:check:altered", head, base, "#0", base))
                 self.assertTrue(self.sent()[-1].endswith(f"not landed: the check failed at {built[:7]} (altered); "
                                                          f"`cos land --retry {name}` runs it again"), self.sent())
+
+    def test_a_failed_check_whose_outcome_write_failed_is_written_by_the_next_pass_with_no_rerun(self):
+        base = self.main()
+        self.enroll(check=f'echo ran >>"{self.tmp}/checks"; exit 1')
+        head, q = self.change("feat")
+        # The pass's first ledger set, the outcome's, fails once.
+        shutil.copy(self.tmp / "bin/ledger", self.tmp / "ledger.real")
+        stub(self.tmp / "bin", "ledger", f'[ "$1" = set ] && rm "{self.tmp}/set-fails" 2>/dev/null && '
+                                         f'{{ echo "ledger: down" >&2; exit 1; }}; exec "{self.tmp}/ledger.real" "$@"')
+        (self.tmp / "set-fails").touch()
+        self.assertIn(f"cos land: feat: land_{q} not written: ledger: down\n", self.passed())
+        self.assertNotIn(f"land_{q}", self.fields("feat"))
+        self.passed()
+        outcome, h, b, built, tried = self.fields("feat")[f"land_{q}"].split()
+        self.assertEqual((outcome, h, b, tried, self.main()), ("failed:check:exit-1", head, base, "#0", base))
+        self.assertEqual((self.tmp / "checks").read_text(), "ran\n", "the check ran once")
+        self.assertFalse((self.tmp / "state/verify").exists(), "cos verify's store holds nothing the lander wrote")
 
     def test_a_check_bound_that_is_no_finite_positive_number_stops_the_pass_before_any_decision(self):
         base = self.main()
@@ -814,7 +832,7 @@ class FinalRead(Land):
         self.assertEqual(self.parents(self.main()), [base, head])
         self.assertEqual((self.tmp / "checks").read_text(), "ran\n", "the pass recorded at L stands")
 
-    def test_a_pass_recorded_at_l_that_checked_another_commit_is_never_reused(self):
+    def test_a_pass_in_cos_verifys_store_at_l_is_never_taken_and_l_is_checked_itself(self):
         base = self.main()
         head = self.branch("feat", {"f.txt": "f\n"})
         self.enroll(check=f'echo ran >>"{self.tmp}/checks"; [ -e "{self.tmp}/once" ] || {{ touch "{self.tmp}/once"; '
@@ -822,10 +840,11 @@ class FinalRead(Land):
         self.task("feat")
         self.approve("feat", head)
         self.assertIn(f"feat: not pushed: held at {head[:7]}", self.passed())
-        # As cos verify records a run at L: the merge it checked, M, is another commit than L.
-        built = next((self.tmp / "state/verify").glob("*.json"))
-        r = json.loads(built.read_text())
-        built.write_text(json.dumps(dict(r, merged=base)))
+        # The pass at L moves to cos verify's store, its marker beside it, as a cos verify run at L leaves it.
+        built, records = next(self.home().glob("checks/0/*.json")), self.tmp / "state/verify"
+        records.mkdir(parents=True)
+        built.rename(records / built.name)
+        (records / f"{built.stem}.running").touch()
         self.ledger("set", "feat", "held=")
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, head])
@@ -1120,7 +1139,7 @@ class Killed(Land):
                               rf"check's leader {leader} started\n")
         self.assertFalse(alive(leader) or (self.tmp / "checked").exists())
         self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
-        self.assertEqual([*(self.home() / "work").iterdir(), *(self.tmp / "state/verify").glob("*.json")], [])
+        self.assertEqual([*(self.home() / "work").iterdir(), *self.home().glob("checks/*/*.json")], [])
         self.assertFalse((self.home() / "attempt.json").exists())
         (self.tmp / "bin/ps").unlink()
         self.passed()

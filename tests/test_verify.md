@@ -92,7 +92,7 @@ without `GH_TOKEN`,
 `GITHUB_TOKEN`,
 `SSH_AUTH_SOCK` or `GIT_ASKPASS` and with the caller's other variables;
 the leader its caller records (pid, group, start) is the check's own pid;
-its record at the commit names it as `sha`, `base` and `merged`, `main`, the command, exit 0, a pass and its log, and `judge` reads that record as a pass.
+its record at the commit, in the store it is given (here `cos verify`'s own), names it as `sha`, `base` and `merged`, `main`, the command, exit 0, a pass and its log, and `judge` reads that record as a pass.
 A check past its bound (`0.02` minutes) is killed with the child it started and fails `the check ran past 0.02 min` with exit null;
 a child a check leaves behind dies once the check exits 0, which passes, or 4, which fails `the check exited 4`;
 on a second commit, a check that exits 0 fails, exit 0 and its checkout gone, when it checks out the commit's first parent (`the check moved HEAD from <sha7> to <parent7>`) or edits a tracked file (`the check changed tracked files`);

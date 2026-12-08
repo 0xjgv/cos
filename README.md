@@ -1494,6 +1494,8 @@ A pass takes the approvals in decision order, once `machine.json`, read again un
 For each, it builds L, `main`'s tip B merged with H (B its first parent), and runs the entry's check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes.
 A `COS_LAND_CHECK_MIN` that is no positive number whose seconds are finite (`1e307` minutes overflow) stops the pass before it touches any approval.
 A check that exits 0 but moves HEAD from L, changes a tracked file or leaves a checkout git cannot read fails all the same, as under `cos verify`.
+Its record goes in the lander's own store, `<state root>/land/0xjgv-cos/checks/<n>/<L>.json`, n the retry the approval's `land_<q>` answers, never in `cos verify`'s, so no PR gate reads it.
+A pass takes the record there for that L and n whatever its verdict, so a failure whose outcome a ledger write lost is recorded by the next pass with no rerun, and only `cos land --retry` runs the check at L again.
 It then reads the branch and GitHub again, and after them the task's board row (key, state, hold, `after=`, and `land_<q>` as the pass read it), the entry and the orchestrator.
 A change in any of them writes no outcome and pushes nothing, so a `superseded` or `refused:pr` from that read lands only on an approval the pass may still act on.
 Then it pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
