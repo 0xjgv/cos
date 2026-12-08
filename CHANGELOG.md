@@ -57,7 +57,7 @@
   `cos board --live` shows a PR's merged `last` over a later read that is not merged, as `PR.observe` keeps it, no longer that read.
   A change's key has one parser, `cos/bin/keys.py`'s `change_key` and `change_ref`, which also takes a change's compare key, `https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>`;
   the ledger and `when.py` load it by its path, so a malformed `COS_NO_CHECKS_S`, `COS_SETTLE_MAX_MIN` or `COS_POLL_S` stops no `ledger` verb.
-  `ledger set pr=` and `ledger decide --pr` take a compare key besides a PR URL exactly as GitHub writes one, each stored as given; as before, they take owner and repo in capitals and refuse any other spelling, an owner with a dot, PR 0 and a number over 10 digits.
+  `ledger set pr=` and `ledger decide --pr` take a compare key besides a PR URL exactly as GitHub writes one, each stored as given; as before, a PR URL may spell owner and repo in capitals, and they refuse any other spelling of it, an owner with a dot, PR 0 and a number over 10 digits; a compare key is taken in its canonical form alone, owner and repo lowercase.
   `cos evidence` matches the evidence's `pr` to the task's PR or GitHub's URL by key, so another spelling of the task's PR passes; `python3 cos/bin/change.py key <url>` prints a URL's key.
   `cos pr <url>` takes the task that recorded the URL as given, else the one task whose PR has its key.
   `cos pr`, `cos watch`, `cos unwatch` and `cos ack` read a target whole: one with a scheme as given, one that starts with `github.com/` or `www.github.com/` with `https://` before it, and no other;
