@@ -15,6 +15,7 @@ Once the test repo has an origin, the terms' repo memory is its `<owner>-<repo>`
 a task recorded under any profile (`humanlayer`, `tester`, `poteto`, `poteto-auto`, `lead`) recovers as the poteto lead, its dry run the same as a task's with none, and a real recover of a `humanlayer` task launches with the lead's harness, `bypassPermissions`, settings and terms;
 and refuses `--code-mode`, `--requires`, `--check`, `--harness`, `--why` and `--account`.
 `cos terms --hook` renders the same terms for a recovered lead in Code Mode.
+`COS_LEADS_MAX` holds no `--recover`: not with the ledger's open leads at the cap counting the task's own, nor with 5 others beside it.
 It relaunches on the recorded model ID and effort over the harness's alias, a task with none recorded (one started before cos recorded them) relaunching on its harness, and records them again.
 It relaunches on the task's `account` whatever `COS_LEAD_CONFIG` its caller has (`default` with no `CLAUDE_CONFIG_DIR` in its flags or rex-agents' environment), and on the caller's for a task with none.
 A conversation the worker's record holds (under the task's owner, else the caller) is refreshed and resumed.

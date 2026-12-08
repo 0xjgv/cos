@@ -1,7 +1,7 @@
 # Sourced by each tests/cos-start-*.sh: the stubs, temp dirs and helpers they share. Each part sourcing it gets its own
 # temp dir, stub ingress and repo.
 set -euo pipefail
-unset LEDGER_DIR LEDGER_AS COS_LOAD_MAX COS_QUEUE_MAX
+unset LEDGER_DIR LEDGER_AS COS_LOAD_MAX COS_LEADS_MAX COS_QUEUE_MAX
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -95,9 +95,11 @@ case "$1" in
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s","lead":"%s"}\n' "$(cat "$STUB/tasks/$3")" "$3"; exit 0 ;;
-  board) [ -e "$STUB/board.${LEDGER_DIR##*/}" ] && { cat "$STUB/board.${LEDGER_DIR##*/}"; exit 0; }
+  # STUB/leads-down fails the board cos start counts the open leads from (board --json, not overlap.py's --all).
+  board) [ -e "$STUB/leads-down" ] && [ "$2" = --json ] && { echo '{"error": "corrupt", "message": "malformed line 3"}' >&2; exit 1; }
+         [ -e "$STUB/board.${LEDGER_DIR##*/}" ] && { cat "$STUB/board.${LEDGER_DIR##*/}"; exit 0; }
          [ -e "$STUB/board-down.${LEDGER_DIR##*/}" ] && exit 1
-         [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
+         [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": [], "leads": 0}'; exit 0 ;;
   inbox) echo '[]'; exit 0 ;;
 esac
 echo "ledger $*" >>"$STUB/log"
