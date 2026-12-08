@@ -311,10 +311,12 @@ opened 'fatal: unexpected line: interrupted\\u2028suffix' "$tmp/wt" env PATH="$r
 printf ' \n' >"$tmp/head-err"
 opened "git gave no HEAD" "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
 rm "$tmp/head-err"
-# SIGINT to the check alone, while git reads HEAD, says so in one line and runs gh.
+# SIGINT to the check alone, while git reads HEAD, says so in one line and runs gh. gh starts with SIGINT at its
+# default, as at a terminal, since a test run in the background inherits it ignored.
 touch "$tmp/head-hang"
 (for _ in {1..100}; do [[ -s $tmp/head-waiting ]] && exec kill -INT "$(cat "$tmp/head-waiting")"; sleep 0.1; done) &
-opened "interrupted" "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
+opened "interrupted" "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" python3 -I -S -c \
+  'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp("gh", sys.argv[1:])' gh pr create
 wait "$!" || fail "the check got no SIGINT"
 rm "$tmp/head-hang" "$tmp/head-waiting"
 opened "invalid literal for int* with base 10: 'x'" "$tmp/wt" env COS_HUNG_MIN=x gh pr create
