@@ -18,8 +18,8 @@ usage: cos land [--pass | --retry <task>]
 
 A candidate is a decision q in the entry's ledger (LEDGER_DIR set to it for the ledger CLI, which it reads with ledger
 board --all --json and ledger show --json): by the human, not standing, on a ready item, approve, at a full head H,
-its own pr the canonical compare key of an open task whose pr names the entry's repo, the entry's default branch as
-its base, the ledger's directory and the task itself. Candidates go in q's order. A pass, under an exclusive flock on
+its own pr the canonical compare key of a task whose pr names the entry's repo, the entry's default branch as its
+base, the ledger's directory and the task itself. Candidates go in q's order. A pass, under an exclusive flock on
 <state root>/land/0xjgv-cos/land.lock (a second pass leaves at once), in its own bare clone there (repo.git):
   1. stops, touching nothing, when COS_LAND_CHECK_MIN is set to no finite positive number; kills a check a killed
      pass left running when attempt.json's leader is alive with its recorded start time, by its group, then removes
@@ -27,13 +27,12 @@ its base, the ledger's directory and the task itself. Candidates go in q's order
   2. pops up each outcome whose told_<q> differs, closed tasks included;
   3. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, when one git ls-remote --symref of
      HEAD and every branch fails or names another HEAD branch, or when its default branch cannot be fetched;
-  4. for each candidate whose land_<q> is unset or `retry <n> <H>`: H in the default branch is `landed <H>`; no branch
-     waits; a tip not H is `superseded <H>`; held at H, an after= task not done, dropped or landed, or a task not in
+  4. for each candidate whose land_<q> is unset or `retry <n> <H>`: H in the default branch is `landed <H>`, a done or
+     dropped task's included, and nothing else is ever done for a done or dropped task's candidate; no branch waits; a tip not H is `superseded <H>`; held at H, an after= task not done, dropped or landed, or a task not in
      review waits; a failed gh read (gh pr list --head <branch> through cos-gh) waits, and a PR with that branch as its
      head is `refused:pr <H>`; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
      title as of q (its id once a set emptied it) and trailers, by `cos land` dated at q, its first parent checked to
-     be B; a conflict is
-     `failed:conflict:<paths> <H> <B>`; the check (the entry's, verify.run_at in a checkout under work/, bounded by
+     be B; a conflict is `failed:conflict:<paths> <H> <B>`; the check (the entry's, verify.run_at in a checkout under work/, bounded by
      COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass at L is recorded already, and a
      fail is `failed:check:<exit-N|timeout> <H> <B> <L>`; a check that cannot start (another run at L, a leader
      whose start ps cannot read, never released) waits; then the task, the branch tip and the entry read again: a
@@ -42,7 +41,8 @@ its base, the ledger's directory and the task itself. Candidates go in q's order
      from B to L, `landed <H> <B> <L>`, and B is L for the next candidate; a refused push ends the pass.
 Each outcome is written with ledger set land_<q>=<outcome> --if land_<q>=<what it read> before its pop-up
 (deliver.popup), then told_<q>=<outcome>; every outcome ends in #<n>, the retry it answers (#0 before any), so a
---retry, bound to the failure it read, never releases a later one. Every git call takes full OIDs and verify.env(), every remote call a bound.
+--retry, bound to the failure it read, never releases a later one. Every git call takes full OIDs and verify.env(),
+every remote call a bound.
 
 It prints each outcome, each wait and each reason a pass stops, any text from outside on one line, quoted and escaped
 when it holds a character not printable. It exits 0; 1 when a pass stops, a read fails or a retry finds no failed
@@ -276,11 +276,15 @@ def approvals(e, t):
 
 
 def candidates(e, tasks):
-    """[{task, q, head, key, branch, at, title}] of each approval that names an open task's change, in q's order."""
+    """[{task, q, head, key, branch, at, title, open}] of each approval that names a task's change, done and dropped
+    tasks' included (open False), in q's order."""
     found = []
+    # shortcut: one ledger show per land task each pass, closed ones included; bound the closed ones (by when each was
+    # last updated, say) once they number in the hundreds.
     for t in tasks:
-        full = show(e, t["id"]) if keyed(e, t) and t.get("state") not in ("done", "dropped") else None
-        found += approvals(e, full).values() if full else []
+        full = show(e, t["id"]) if keyed(e, t) else None
+        found += [dict(c, open=full.get("state") not in ("done", "dropped")) for c in approvals(e, full).values()] \
+            if full else []
     return sorted(found, key=lambda c: c["q"])
 
 
@@ -603,6 +607,8 @@ def run_pass(e):
             for c in candidates(e, data["tasks"]):
                 t = tasks[c["task"]]
                 kind, detail = assess(clone, c, t, tips, base, after.get(c["task"]))
+                if not c["open"] and kind != "landed":
+                    continue
                 expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
                 if kind in ("landed", "superseded"):
                     record(e, c, expected, f"{kind} {c['head']}")
@@ -637,12 +643,15 @@ def status(e):
             base = tips.get(e["default"])
         if base is None or not has(clone, base):
             for c in found:
-                print(f"{c['task']} #{c['q']} {c['head'][:7]}: unknown until the next pass fetches {e['default']}")
+                if c["open"]:
+                    print(f"{c['task']} #{c['q']} {c['head'][:7]}: unknown until the next pass fetches {e['default']}")
             return 0
         after = after_of(e, clone, data, tips, base)
         tasks = {t["id"]: t for t in data["tasks"]}
         for c in found:
             kind, detail = assess(clone, c, tasks[c["task"]], tips, base, after.get(c["task"]))
+            if not c["open"] and kind != "landed":
+                continue
             what = {"done": detail, "landed": f"in {e['default']}: the next pass records it",
                      "superseded": "superseded: the next pass records it", "wait": f"waits: {detail}",
                      "ready": "lands at the next pass, unless GitHub shows a pull request for its branch"}[kind]

@@ -1497,6 +1497,7 @@ So once the repo is enrolled, `main` moves by that pass besides a merged PR, a s
 The lander trusts the ledger's decision events and `machine.json` as written, as `cos decide` trusts the ledger and `main` takes every session's own `git push`.
 No hook in cos is a security boundary, since every session runs as your OS user with your credentials, so a session that writes either file directly can land a change or switch the check: no more than it can do today by pushing `main`.
 Each approval q gets its outcome in the task's `land_<q>`, written before you are popped up, and `told_<q>` once you were.
+An approval of a done or dropped task is only ever recorded `landed`, once its head is in `main` with no outcome yet (a pass killed after its push, say); nothing is built, checked or pushed for it.
 An outcome is `landed`, `superseded` (its branch moved past H, so its new head needs your approval), `refused:pr` (a pull request has its branch), `failed:conflict:<paths>` or `failed:check:<exit-N|timeout>`.
 Its value is the outcome, H, then B and L where they apply, and ends in `#<n>`, the retry it answers (`#0` before any).
 A head held at H, an unmet `after=`, a task not in review, a missing branch, a failed fetch or `gh` read and a check that cannot start (a leader whose start `ps` cannot read is never released) only wait.

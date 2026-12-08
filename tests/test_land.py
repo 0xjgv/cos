@@ -698,6 +698,20 @@ class Killed(Land):
         self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (landed, f"landed {head} #0"))
         self.assertEqual(len(self.sent()), 1)
 
+    def test_a_pass_killed_after_its_push_records_landed_at_the_next_once_the_task_is_closed_too(self):
+        self.enroll(check=f'echo ran >>"{self.tmp}/checks"')
+        head, q = self.change("feat")
+        self.killed("pushed")
+        landed = self.main()
+        self.ledger("set", "feat", "state=done")
+        gone, qg = self.change("gone")
+        self.ledger("set", "gone", "state=dropped")
+        self.passed()
+        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (landed, f"landed {head} #0"))
+        self.assertEqual(self.sent(), [f"cos land: {LEDGER}/feat, your approval #{q} of {head[:7]}: landed on main"])
+        self.assertNotIn(f"land_{qg}", self.fields("gone"))
+        self.assertEqual((self.tmp / "checks").read_text(), "ran\n", "a dropped task's approval is never checked")
+
     def test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_task_is_closed_too(self):
         head, q = self.change("feat")
         self.killed("recorded")
