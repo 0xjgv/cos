@@ -822,8 +822,8 @@ check rollup,
 the actionable flags and the next action.
 `PR.observe` keeps each read in the PR's `last`, but a read that is not merged once `last` is: a merged PR never reopens, so that read was taken before the merge (`prstate.superseded`).
 `cos/bin/change.py`'s `read` is the same read and the same `derive`,
-for `cos pr`,
-`cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives, and showing a merged `last` over a later read that is not merged),
+for `cos pr` (from its PR object's `last`, `no_checks` and `acks`, read by `PR.get`),
+`cos board --live` (from each PR's `last`, `no_checks` and `acks`, as `PR.observe` derives, through `prstate.object_prior`, and showing a merged `last` over a later read that is not merged),
 `cos evidence`,
 `cos close`,
 `cos start --recover` and the resume checks' `effects.pr_state`;
@@ -1026,7 +1026,7 @@ The ack also answers the PR comments and review bodies its wake named, at that h
 Every state derived after it leaves them out of `pr-comments`: the `PR` object's, which `cos board`, `cos queue` and `cos doctor` read, and the fresh reads of `cos board --live` and `cos pr`, which take the object's acks.
 So a PR flagged by them alone reads ready once its other gates pass (review, checks, mergeable), `cos queue` lists it then, and `cos pr` shows `comments acked: <reason>`.
 It answers nothing else: a comment or review that comes after it, the same comments at a new head, and every other flag still count.
-A wake with other flags beside `pr-comments` comes once more with those alone, since its state changed, unless that state already woke the session at this head.
+A wake with other flags beside `pr-comments` comes once more with those alone, since its state changed, unless a wake of that state was already delivered on this PR.
 The ack moves the Poller's next read up to `COS_POLL_HOT_S` from now, and the stored state changes on the next read that succeeds.
 Only an ack row of the head, with `pr-comments` in its key's flags, that names a comment answers it, so a row trimmed past the last 20 answers nothing and the flag returns.
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.

@@ -715,7 +715,7 @@ HELP = (
             "it answers the PR comments and review bodies the wake named, at that head: they set no `pr-comments` "
             "flag, so a PR flagged by them alone reads ready once review, checks and mergeable allow; a later "
             "comment, a new head or any other flag still counts, and a wake with other flags beside them comes once "
-            "more with those alone, unless that state already woke the session at this head",
+            "more with those alone, unless a wake of that state was already delivered on this PR",
             "`--ask` also pops your human up once with the reason as its question and the session's resume line",
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer, and outside an "
             "agent session, where it sends nothing (README's Answering without a push)")),
@@ -1242,7 +1242,7 @@ def pr(args):
         return 2
     try:
         o = ingress.call("PR", keys.change_key(url), "get", timeout=5) if keys.is_pr(url) else {}
-        why = None if isinstance(o, dict) else f"PR.get answered {str(o)[:100]}"
+        why = None if isinstance(o, dict) else f"PR.get answered a {type(o).__name__}, not an object"
     except ingress.Error as exc:
         why = str(exc)
     if why:

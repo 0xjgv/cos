@@ -505,17 +505,19 @@ def token(c):
 
 def answered(acks, sha):
     """{token: reason} for each comment an ack answered at head sha: an ack (PR.ack's row, as stored, with a reason)
-    answers the comments its wake's key names after its threads, when the key starts with sha and its flags hold
-    pr-comments, and nothing else."""
+    answers the comments its wake's key names, when the key starts with sha, its flags hold pr-comments and all it
+    holds after its threads (and a conflict's base) is comment tokens, as wake_key writes it; nothing else."""
     found = {}
     for row in acks:
         ok = isinstance(row, dict) and isinstance(row.get("key"), str) and isinstance(row.get("reason"), str) \
             and row["reason"].strip()
         parts = row["key"].split("/") if ok else []
-        if len(parts) >= 3 and parts[0] == sha and "pr-comments" in parts[1].split("+"):
-            for part in parts[3:]:
-                if part[:2] in ("c:", "r:"):
-                    found.setdefault(part, row["reason"])
+        flags = parts[1].split("+") if len(parts) >= 3 else []
+        tokens = parts[3 + ("conflict" in flags):]
+        if parts[:1] == [sha] and "pr-comments" in flags and tokens \
+                and all(t[:2] in ("c:", "r:") and len(t) > 2 for t in tokens):
+            for t in tokens:
+                found.setdefault(t, row["reason"])
     return found
 
 

@@ -174,13 +174,13 @@ the human's ready pop-up sent and `review_queue.watch_items` listing it;
 a comment after the ack flagging it again and waking the session with that comment alone;
 the same comments at a new head flagged again;
 each other flag, alone or beside `pr-comments`, kept after an ack, the PR not ready;
-a mixed `ci-failed+pr-comments` wake coming once more as `ci-failed`, and its ack answering the rest, but not when `ci-failed` alone already woke the session at that head;
+a mixed `ci-failed+pr-comments` wake coming once more as `ci-failed`, and its ack answering the rest, but not when a `ci-failed` wake was already delivered at that head;
 an ack `PR.ack` refuses answering nothing;
 and `cos doctor`'s `_stuck` on #280's shape, both flagged an hour, filing only the PR not acked.
 `prstate`'s rule (`AckRuleTests`) runs without `restate-server`: an ack row answers only the comments its key names at its head,
 rows that are no row,
 carry no reason,
-are no wake key (a token among its threads, or no `pr-comments` in its flags),
+are no wake key (a token among its threads or in a conflict's base place, a part after the threads that is no token, or no `pr-comments` in its flags),
 name no comment or were trimmed answer nothing,
 a conflict's base segment is skipped,
 rows at the head answer the union of what they name,

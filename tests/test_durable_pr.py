@@ -1921,6 +1921,9 @@ class AckRuleTests(unittest.TestCase):
                             both),  # no wake key: a token in its threads, a token with no pr-comments flag
                            ([self.row("aaaaaaa1/ci-failed//")], both),  # a wake that named no comment
                            ([self.row("aaaaaaa1/conflict+pr-comments//" + "b" * 40 + "/r:R1")], [COMMENT]),
+                           ([self.row("aaaaaaa1/conflict+pr-comments//r:R1")], both),  # R1 in the base's place
+                           ([self.row("aaaaaaa1/pr-comments//r:R1/x"), self.row("aaaaaaa1/pr-comments//c:")],
+                            both),  # not a token after the threads
                            ([self.row("aaaaaaa1/pr-comments//r:R1"), self.row("aaaaaaa1/pr-comments//c:C1")], []),
                            ([self.row("aaaaaaa1/pr-comments//c:C1/r:R1")] + [self.row("aaaaaaa1/x//")] * 20, []),
                            ([self.row("aaaaaaa1/x//")] * 20, both)):  # PR.ack keeps the last 20: one trimmed is gone
