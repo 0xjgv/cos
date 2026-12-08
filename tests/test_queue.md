@@ -1,5 +1,6 @@
 `tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its `PR` object's `last` from a stub admin `/query`;
 a ready PR held by its after field alone listed last of the ready PRs with its `after`, which takes no approve (`cos decide` and `--next`'s `a` refused before any `y`, telling the human to approve it once that PR has merged), and after nothing once that task's PR reads merged;
+still after a task whose `pr` is a compare key that Restate reads `MERGED`, while that task is open, with no approve and no merge (`test_a_compare_keys_merged_read_never_ends_an_after_while_its_task_is_open`);
 an alert an earlier build asked the driver and the chief's items left out;
 a decision event with `standing` true at a ready PR's head, with `standing-waits:` and `standing-lapsed:` notes on it, deciding no head: the PR listed as a plain ready item at its rank, and the human's reject taking it out;
 an after= PR, which merges only once its after's PR has, left out of the asker's questions while `cos queue` lists it;

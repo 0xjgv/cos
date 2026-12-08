@@ -1854,6 +1854,7 @@ ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=
 
 `--if key=value` (repeatable; key is `state`, `lead`, `title` or a field; an empty value means unset) makes `ledger set` refuse with `condition_failed` unless every condition holds when it takes the lock, so a wait the lead changed first is never overwritten.
 `after=<task>` only keeps a PR from merging now until that task's PR reads merged, or the task is done or dropped: `cos queue` lists it, offering no merge until then ([The asker](#the-asker)); it does not park a lead.
+A task whose `pr` is a compare key ends an `after=` in `cos queue` and the board only once it is done or dropped, whatever its stored read says; `cos land` alone counts its branch's tip in `main`.
 A task without a PR must be marked done by its owner after verifying the result.
 
 ## Files

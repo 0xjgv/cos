@@ -2,7 +2,7 @@
 `refresh_includes` through a stub `wt-impl` on temp repos: from the root for a resume (a stale include copy replaced, a newer one and the lead's edits kept), a failed run one stderr line and a rootless one nothing, neither raising;
 `lead_panes` (none for a task with no lead, the chief's own, not a pane named after its id),
 `open_rows` (each wait state: none, waiting, ready, and invalid for a dropped, missing, self, cyclic or chained-invalid dependency or a task not blocked;
-`after` only while its task is open and its PR does not read merged, an open or closed read keeping it, and a name no task has, `-` among them, kept as it is;
+`after` only while its task is open and its PR does not read merged, an open or closed read keeping it, and a name no task has, `-` among them, kept as it is (a compare key's read is `test_queue`'s);
 None for no after, which no task's name can be) and `ci_round` (a shared failed check on a new head counts, the same head once, another check, a new owner or only `checks failed` starts over, a wake with no `ci-failed` none);
 and `prstate.derive`'s flags (a ready PR none,
 an approval's body none,

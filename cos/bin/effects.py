@@ -220,10 +220,12 @@ def open_rows(board, prs=None):
     """[task, after, wait_for, wait state] for each open task on board. after, what the task's PR waits on to merge,
     resolved here alone for every caller: its after field while that names an open task whose PR has not merged, or a
     name no task has (- among them), else None, which no task's name can be; prs, board.reads' last read of each
-    task's PR, ends an after= on a task whose PR reads merged, before cos closes that task."""
+    task's PR, ends an after= on a task whose PR reads merged, before cos closes that task, and never on one whose pr
+    is a compare key, which only its task's end ends (cos land's after_of reads git for it)."""
     tasks = board["tasks"]
     is_open = lambda t: t.get("state") not in ("done", "dropped")
-    merged = lambda t: ((prs or {}).get(t.get("id")) or {}).get("state") == "MERGED"
+    merged = lambda t: (keys.change_ref((t.get("fields") or {}).get("pr")) or ("",))[0] != "compare" \
+        and ((prs or {}).get(t.get("id")) or {}).get("state") == "MERGED"
 
     def wait_state(t, seen):
         w = (t.get("fields") or {}).get("wait_for") or ""

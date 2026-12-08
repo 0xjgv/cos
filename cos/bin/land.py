@@ -418,11 +418,10 @@ def guard(e, clone, c, base, seen):
 
 
 def after_of(e, clone, data, tips, main):
-    """{task: what its PR waits on} for each open task, by effects.open_rows' rule, a change whose branch tip is in main
-    counting as a merged PR."""
-    landed = {t["id"]: {"state": "MERGED"} for t in data["tasks"]
-              if (k := keyed(e, t)) and tips.get(k[1]) and in_main(clone, tips[k[1]], main)}
-    return {t["id"]: after for t, after, *_ in effects.open_rows(data, landed)}
+    """{task: what its PR waits on} for each open task, by effects.open_rows' rule, then met by a change whose branch
+    tip is in main."""
+    landed = {t["id"] for t in data["tasks"] if (k := keyed(e, t)) and tips.get(k[1]) and in_main(clone, tips[k[1]], main)}
+    return {t["id"]: None if after in landed else after for t, after, *_ in effects.open_rows(data)}
 
 
 def pull_requests(branch):

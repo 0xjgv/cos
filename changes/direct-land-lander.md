@@ -18,6 +18,7 @@ Its record goes in the lander's own store, `<state root>/land/0xjgv-cos/checks/<
 `python3 cos/bin/change.py read <compare key>` now reads a land change's state, from git and the land ledger with no GitHub call, on the machine that enrolls the repo, and gives none elsewhere.
 It reads `MERGED` only once the branch's current tip is in `main`, `CLOSED` for a dropped task whose tip is not, flags `conflict` and `ci-failed` alone, and never reads ready to merge; a later read after its merge is stored, not set aside as a merged PR's is.
 `cos evidence`, `cos start --recover` and `cos board --live` read it there too, `Poller.add` takes a compare key, and the Poller reads compare keys in a step of their own, after it sends the PRs' observations, so a land read never spends, fails or delays a PR read.
+A compare key's stored read never ends another task's `after=` in `cos queue` or the board, as on `main`: only its task's end does, while `cos land` counts its branch's tip in `main`.
 `cos close` still refuses a compare key, now before it reads one: `<key> is a compare key; cos close closes a PR's task alone`.
 One case is weaker than a PR merge: a branch push that completes between the lander's final read and its push lets the approved head land, where `cos decide`'s `--match-head-commit` refuses that merge today.
 Only the approved content lands, and the new head needs its own approval.

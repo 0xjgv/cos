@@ -1183,6 +1183,18 @@ class Queue(unittest.TestCase):
         h = [i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:h"]
         self.assertEqual([i["after"] for i in h], [None])
 
+    def test_a_compare_keys_merged_read_never_ends_an_after_while_its_task_is_open(self):
+        # r's change goes by a compare key now, which Restate's Poller reads merged.
+        key = "https://github.com/o/r/compare/main...rb#cos-x/r"
+        self.append(kind="set", task="r", fields={"pr": key})
+        self.prs["rc"] = dict(pr(9, True, 3600, 4 * 3600), url=key, task_url=key, state="MERGED")
+        self.sync()
+        item = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:h")
+        self.assertEqual((item["after"], item["ask"]), ("r", "merge #4 PR 4 (review APPROVED, checks SUCCESS) after r"))
+        self.assertIn("cos decide: cos-x:ready:h waits for r's PR to merge (after=)",
+                      self.decide("cos-x:ready:h", "approve", code=1))
+        self.assertEqual((self.merges(), [e for e in self.log() if e["kind"] == "decision"]), ([], []))
+
     def test_a_prs_decisions_are_keyed_by_its_url_as_github_matches_it(self):
         def rows():
             return [(i["id"], i["pr"]) for i in json.loads(self.cos("queue", "--json").stdout)
