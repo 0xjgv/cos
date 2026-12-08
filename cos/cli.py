@@ -936,7 +936,8 @@ HELP = (
             "minutes (a pass stops when that is no finite positive number), reads the task, the branch and the entry again, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
-            "failed:conflict:<paths>, failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it answers "
+            "failed:conflict:<paths>, failed:conflict:git:<git's error> (it goes on to the next), "
+            "failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it answers "
             "(#0 before any); held at H, after= not met, a task not in "
             "review, a missing branch, a failed fetch or gh read and a check that cannot start only wait",
             "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, or the remote's HEAD is "

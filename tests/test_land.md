@@ -87,5 +87,7 @@ The review's 9 findings:
 8. One missing branch stranding the rest: `test_one_missing_branch_waits_while_the_others_land`.
 9. A checkout removed under a live check: `test_a_pass_killed_during_its_check_leaves_it_running_and_the_next_kills_it_by_its_group` and `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed`.
 
-Also: `test_a_head_that_conflicts_with_main_is_failed_conflict_naming_its_paths` (`failed:conflict:a.txt,b%20c.txt H B`, a path's space escaped).
+Also: `test_a_head_that_conflicts_with_main_is_failed_conflict_naming_its_paths` (`failed:conflict:a.txt,b%20c.txt H B #0`, a path's space escaped).
+One unmergeable approval never stops the pass: `test_a_head_git_cannot_merge_onto_main_is_its_own_failed_conflict_and_the_next_approval_lands` (an orphan branch approved first is `failed:conflict:git:<git's error, quoted> H B #0`, its pop-up names git's error, and the next approval lands);
+a merge-tree failure while main itself cannot be read still stops it, with no outcome: `test_a_merge_tree_failure_with_main_unreadable_stops_the_pass_with_no_outcome`.
 A git that cannot say whether a head is in main (`merge-base --is-ancestor` exiting 128) or whether the clone holds a commit (`cat-file` exiting 128) stops the pass with git's error, no outcome written and nothing pushed: `test_a_git_that_cannot_say_whether_a_head_is_in_main_or_held_stops_the_pass`.

@@ -34,7 +34,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
      review waits; a failed gh read (gh pr list --head <branch> through cos-gh) waits, and a PR with that branch as its
      head is `refused:pr <H>`; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
      title as of q (its id once a set emptied it) and trailers, by `cos land` dated at q, its first parent checked to
-     be B; a conflict is `failed:conflict:<paths> <H> <B>`; the check (the entry's, verify.run_at in a checkout under work/, bounded by
+     be B; a conflict is `failed:conflict:<paths> <H> <B>`, and a head git cannot merge onto B (unrelated
+     histories, say) `failed:conflict:git:<git's error, quoted> <H> <B>`, while a B git cannot read stops the pass; the check (the entry's, verify.run_at in a checkout under work/, bounded by
      COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass of it that checked L itself (its
      record's merged L) is recorded at L already, and a
      fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>` (altered: it exited 0 but left L's checkout at another
@@ -66,7 +67,7 @@ import threading
 import time
 from calendar import timegm
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import deliver
 import effects
@@ -361,12 +362,15 @@ def describe(e, c, value):
     """The pop-up for outcome value of candidate c."""
     words = value.split()
     head, kind = c["head"][:7], outcome(value)
+    detail = words[0][len(kind) + 1:]
+    conflict = f"git cannot merge it onto {e['default']}: {unquote(detail[len('git:'):])}" \
+        if detail.startswith("git:") else f"it conflicts with {e['default']} on {detail}"
     what = {"landed": f"landed on {e['default']}" + (f" as {words[3][:7]}" if len(words) > 3 else ""),
             "superseded": "not landed: its branch moved past it, so its new head needs your approval",
             "refused:pr": "not landed: a pull request has its branch, so it goes by the pull request",
-            "failed:conflict": f"not landed: it conflicts with {e['default']} on {words[0][len('failed:conflict:'):]}",
+            "failed:conflict": f"not landed: {conflict}",
             "failed:check": f"not landed: the check failed at {words[3][:7] if len(words) > 3 else '?'} "
-                            f"({words[0][len('failed:check:'):]}); `cos land --retry {c['task']}` runs it again"}
+                            f"({detail}); `cos land --retry {c['task']}` runs it again"}
     return shown(f"cos land: {Path(e['ledger']).name}/{c['task']}, your approval #{c['q']} of {head}: {what[kind]}")
 
 
@@ -505,8 +509,15 @@ def check(e, home, clone, c, base, sha):
 
 
 def build(e, clone, c, base):
-    """(L, None), else (None, the conflict's outcome token)."""
-    tree, paths = verify.merge_tree(str(clone), base, c["head"])
+    """(L, None), else (None, the conflict's outcome token): failed:conflict:<paths> for a conflict, and
+    failed:conflict:git:<git's error, quoted> when git cannot merge this head onto base (unrelated histories, say);
+    Stop when base itself cannot be read, which fails every candidate."""
+    try:
+        tree, paths = verify.merge_tree(str(clone), base, c["head"])
+    except verify.Refused as exc:
+        if not has(clone, base):
+            raise Stop(f"{e['default']} {base[:7]} cannot be read: {exc}") from None
+        return None, f"failed:conflict:git:{quote(str(exc), safe='')}"
     if tree is None:
         named = ",".join(quote(p, safe="/") for p in paths[:5]) + (f",+{len(paths) - 5}" if len(paths) > 5 else "")
         return None, f"failed:conflict:{named}"

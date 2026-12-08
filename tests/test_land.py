@@ -361,6 +361,37 @@ class Order(Land):
         self.assertEqual(self.fields("b")[f"land_{qb}"], f"landed {b} {base} {first} #0")
         self.assertEqual(self.fields("a")[f"land_{qa}"], f"landed {a} {first} {last} #0")
 
+    def test_a_head_git_cannot_merge_onto_main_is_its_own_failed_conflict_and_the_next_approval_lands(self):
+        base = self.main()
+        self.git(self.work, "checkout", "-q", "--orphan", "orphan")
+        self.git(self.work, "rm", "-q", "-rf", ".")
+        orphan = self.commit({"o.txt": "o\n"}, "orphan")
+        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/orphan")
+        self.task("orphan")
+        qo = self.approve("orphan", orphan)
+        b, qb = self.change("b")
+        self.passed()
+        why = "git merge-tree failed: fatal: refusing to merge unrelated histories"
+        self.assertEqual(self.fields("orphan")[f"land_{qo}"],
+                         f"failed:conflict:git:{why.replace(' ', '%20').replace(':', '%3A')} {orphan} {base} #0")
+        self.assertEqual(self.sent()[0], f"cos land: {LEDGER}/orphan, your approval #{qo} of {orphan[:7]}: not landed: "
+                                         f"git cannot merge it onto main: {why}")
+        self.assertEqual(self.parents(self.main()), [base, b])
+        self.assertTrue(self.fields("b")[f"land_{qb}"].startswith(f"landed {b} "))
+
+    def test_a_merge_tree_failure_with_main_unreadable_stops_the_pass_with_no_outcome(self):
+        base = self.main()
+        head, q = self.change("feat")
+        # merge-tree fails, and from then on git cannot read the clone, so main itself is what fails.
+        stub(self.tmp / "bin", "git", f'for a; do case $a in merge-tree) touch "{self.tmp}/broken"; '
+                                      f'echo "fatal: bad tree" >&2; exit 128 ;; cat-file) [ -e "{self.tmp}/broken" ] && '
+                                      f'{{ echo "fatal: bad object" >&2; exit 128; }} ;; esac; done; '
+                                      f'exec {shutil.which("git")} "$@"')
+        done = self.land("--pass")
+        self.assertEqual((done.returncode, done.stdout),
+                         (1, f"cos land: stopped: git cannot read {self.home() / 'repo.git'}: fatal: bad object\n"))
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
+
     def test_a_held_head_waits_while_a_later_approval_lands_then_lands_once_unheld(self):
         a, qa = self.change("a")
         b, qb = self.change("b")
