@@ -196,7 +196,7 @@ class Landing(Land):
         r = self.record(landed)
         self.assertEqual((r["sha"], r["base"], r["verdict"], r["command"]), (landed, base, "pass", "true"))
         f = self.fields("feat")
-        self.assertEqual(f[f"land_{q}"], f"landed {head} {base} {landed}")
+        self.assertEqual(f[f"land_{q}"], f"landed {head} {base} {landed} #0")
         last = json.loads((self.tmp / "sent-after").read_text())
         self.assertEqual(last["fields"], {f"land_{q}": f[f"land_{q}"]}, "the outcome is written before its pop-up")
         self.assertEqual(f[f"told_{q}"], f[f"land_{q}"])
@@ -275,7 +275,7 @@ class Landing(Land):
         done = self.land()
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, unknown, ""))
         self.passed()
-        self.assertEqual(self.land().stdout, f"feat #{q} {head[:7]}: landed {head}\n")
+        self.assertEqual(self.land().stdout, f"feat #{q} {head[:7]}: landed {head} #0\n")
 
     def test_the_check_runs_in_a_fresh_checkout_of_l_in_its_own_group_without_tokens(self):
         self.enroll(check=script(self, "check.sh", f'pwd >"{self.tmp}/pwd"; env >"{self.tmp}/env"; '
@@ -304,9 +304,9 @@ class Landing(Land):
                 head, q = self.change(name)
                 self.passed(COS_LAND_CHECK_MIN=minutes)
                 value = self.fields(name)[f"land_{q}"]
-                outcome, h, b, built = value.split()
-                self.assertEqual((outcome, h, b, self.parents(built, self.home() / "repo.git")),
-                                 (f"failed:check:{token}", head, base, [base, head]))
+                outcome, h, b, built, tried = value.split()
+                self.assertEqual((outcome, h, b, self.parents(built, self.home() / "repo.git"), tried),
+                                 (f"failed:check:{token}", head, base, [base, head], "#0"))
                 self.assertEqual(self.main(), base)
                 self.assertTrue(self.sent()[-1].endswith(f"not landed: the check failed at {built[:7]} ({token}); "
                                                          f"`cos land --retry {name}` runs it again"), self.sent())
@@ -330,7 +330,7 @@ class Landing(Land):
         self.task("feat")
         q = self.approve("feat", head)
         self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], f"failed:conflict:a.txt,b%20c.txt {head} {base}")
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"failed:conflict:a.txt,b%20c.txt {head} {base} #0")
         self.assertEqual(self.main(), base)
 
 
@@ -346,8 +346,8 @@ class Order(Land):
         last = self.main()
         first = self.parents(last)[0]
         self.assertEqual((self.parents(first), self.parents(last)), ([base, b], [first, a]))
-        self.assertEqual(self.fields("b")[f"land_{qb}"], f"landed {b} {base} {first}")
-        self.assertEqual(self.fields("a")[f"land_{qa}"], f"landed {a} {first} {last}")
+        self.assertEqual(self.fields("b")[f"land_{qb}"], f"landed {b} {base} {first} #0")
+        self.assertEqual(self.fields("a")[f"land_{qa}"], f"landed {a} {first} {last} #0")
 
     def test_a_held_head_waits_while_a_later_approval_lands_then_lands_once_unheld(self):
         a, qa = self.change("a")
@@ -398,14 +398,35 @@ class Order(Land):
         failed = self.fields("feat")[f"land_{q}"]
         self.assertEqual(self.land("--retry", "feat").returncode, 0)
         self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], failed, "the same L fails the same way")
+        self.assertEqual(self.fields("feat")[f"land_{q}"], failed.replace(" #0", " #1"), "the same L fails the same way, at retry 1")
         self.assertEqual(len(self.sent()), 2, "and the human hears it again")
         (self.tmp / "flaky").unlink()
         self.assertEqual(self.land("--retry", "feat").returncode, 0)
         self.assertEqual(self.fields("feat")[f"land_{q}"], f"retry 2 {head}")
         self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} {failed.split()[2]} {failed.split()[3]}")
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} {failed.split()[2]} {failed.split()[3]} #2")
         self.assertEqual(self.main(), failed.split()[3])
+
+
+    def test_a_retry_that_read_an_earlier_failure_never_releases_a_later_one(self):
+        self.enroll(check="exit 1")
+        head, q = self.change("feat")
+        self.passed()
+        stale = self.ledger("show", "feat", "--json").stdout
+        self.assertEqual(self.land("--retry", "feat").returncode, 0)
+        self.passed()
+        later = self.fields("feat")[f"land_{q}"]
+        # A retry that read the task before the first one and writes only now: its show is that earlier read.
+        shutil.copy(self.tmp / "bin/ledger", self.tmp / "ledger.real")
+        (self.tmp / "stale").write_text(stale)
+        stub(self.tmp / "bin", "ledger", f'[ "$1" = show ] && {{ cat "{self.tmp}/stale"; exit 0; }}; '
+                                         f'exec "{self.tmp}/ledger.real" "$@"')
+        done = self.land("--retry", "feat")
+        shutil.copy(self.tmp / "ledger.real", self.tmp / "bin/ledger")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn(f"feat: land_{q} not released:", done.stderr)
+        self.assertEqual(self.fields("feat")[f"land_{q}"], later)
+        self.assertEqual((json.loads(stale)["fields"][f"land_{q}"].split()[-1], later.split()[-1]), ("#0", "#1"))
 
 
 class Refusals(Land):
@@ -415,7 +436,7 @@ class Refusals(Land):
         base = self.main()
         head, q = self.change("feat")
         self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], f"refused:pr {head}")
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"refused:pr {head} #0")
         self.assertEqual(self.main(), base)
         self.assertIn("pr list --repo 0xjgv/cos --head feat --state all", (self.tmp / "gh.log").read_text())
         fork, qf = self.change("fork")
@@ -454,12 +475,12 @@ class Refusals(Land):
         newer = self.commit({"g.txt": "g\n"})
         self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
         self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], f"superseded {head}")
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"superseded {head} #0")
         self.assertIn("its branch moved past it", self.sent()[0])
         self.git(self.work, "push", "-q", "-f", "origin", f"{head}:refs/heads/feat")
         self.passed()
         self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"], len(self.sent())),
-                         (base, f"superseded {head}", 1))
+                         (base, f"superseded {head} #0", 1))
         self.assertNotEqual(newer, head)
         self.assertFalse((self.tmp / "checked").exists(), "a superseded head is never checked")
 
@@ -469,7 +490,7 @@ class Refusals(Land):
                           f'git -C "{self.work}" push -q origin HEAD:refs/heads/feat')
         head, q = self.change("feat")
         self.passed()
-        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (base, f"superseded {head}"))
+        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (base, f"superseded {head} #0"))
 
     def test_an_insteadof_or_pushinsteadof_rule_matching_the_remote_stops_the_pass_and_others_do_not(self):
         base = self.main()
@@ -674,7 +695,7 @@ class Killed(Land):
         self.assertEqual((self.parents(landed), self.fields("feat").get(f"land_{q}"), self.sent()),
                          ([base, head], None, []))
         self.passed()
-        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (landed, f"landed {head}"))
+        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (landed, f"landed {head} #0"))
         self.assertEqual(len(self.sent()), 1)
 
     def test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_task_is_closed_too(self):
@@ -744,7 +765,7 @@ class Isolation(Land):
         (self.tmp / "prs-feat.json").write_text('[{"number": 5, "isCrossRepository": false}]')
         head, q = self.change("feat")
         self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], f"refused:pr {head}")
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"refused:pr {head} #0")
 
 
 class Carried(Land):
@@ -760,7 +781,7 @@ class Carried(Land):
         self.assertEqual(self.parents(landed), [base, b])
         qa = self.approve("a", a)
         self.passed()
-        self.assertEqual((self.main(), self.fields("a")[f"land_{qa}"]), (landed, f"landed {a}"))
+        self.assertEqual((self.main(), self.fields("a")[f"land_{qa}"]), (landed, f"landed {a} #0"))
 
     def test_a_land_field_another_session_writes_holds_that_decision_alone(self):
         base = self.main()

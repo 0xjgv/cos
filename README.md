@@ -1498,9 +1498,11 @@ The lander trusts the ledger's decision events and `machine.json` as written, as
 No hook in cos is a security boundary, since every session runs as your OS user with your credentials, so a session that writes either file directly can land a change or switch the check: no more than it can do today by pushing `main`.
 Each approval q gets its outcome in the task's `land_<q>`, written before you are popped up, and `told_<q>` once you were.
 An outcome is `landed`, `superseded` (its branch moved past H, so its new head needs your approval), `refused:pr` (a pull request has its branch), `failed:conflict:<paths>` or `failed:check:<exit-N|timeout>`.
+Its value is the outcome, H, then B and L where they apply, and ends in `#<n>`, the retry it answers (`#0` before any).
 A head held at H, an unmet `after=`, a task not in review, a missing branch, a failed fetch or `gh` read and a check that cannot start (a leader whose start `ps` cannot read is never released) only wait.
 `cos land` prints each approval's state and wakes the loop; it builds, checks, pushes and writes nothing.
-`cos land --retry <task>`, yours alone, releases the task's newest failed landing (a flaky check, a conflict fixed since) for the next pass, whose outcome pops you up again.
+`cos land --retry <task>`, yours alone, releases the task's newest failed landing (a flaky check, a conflict fixed since) for the next pass as `retry <n> <H>`, n one past that failure's `#<n>`, whose outcome pops you up again.
+It writes only while `land_<q>` still holds the failure it read, so a retry that read an earlier failure never releases a later one.
 A land change reads through the one reader, from git and the land ledger and never from GitHub, on the machine that enrolls the repo: `python3 cos/bin/change.py read <compare key>`, `cos board --live`, and the Poller, whose `Poller.add` takes a compare key.
 It reads `MERGED` only once its branch's current tip is in `main`, so an older approved head in `main` never closes newer work, and `CLOSED` once its task is dropped with its tip not in `main`.
 Its durable observation ends at its first `MERGED`, as a PR's does, so new work after a change lands goes on a new task and branch, not on the landed branch.

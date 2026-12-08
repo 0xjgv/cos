@@ -41,7 +41,8 @@ Done criteria:
   `test_verify.RunAt` holds the leader that leaves a child.
 - `cos land` only wakes and prints: `test_cos_land_wakes_the_loop_and_prints_each_candidates_state_and_does_nothing_else` (one line per candidate, `wake` touched, no check, main and the ledger unchanged);
   it calls each state unknown until a pass fetches the remote's main, with no clone and with a main tip the clone lacks that holds the head, then the outcome the next pass records: `test_cos_land_calls_each_state_unknown_until_a_pass_fetches_the_remotes_main`;
-  `--retry` is the human's and releases exactly its failure: `test_one_decisions_failure_and_retry_never_touch_anothers`;
+  `--retry` is the human's and releases exactly its failure: `test_one_decisions_failure_and_retry_never_touch_anothers`,
+  and `test_a_retry_that_read_an_earlier_failure_never_releases_a_later_one` (a retry whose `ledger show` is the read from before an earlier retry, whose failure since came back as `#1`, is refused and leaves that failure);
   `test_serve` holds the loop.
 - Each refusal refuses only what it identifies: a fork's PR with the same branch name does not refuse (`test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not`),
   and url rules that do not prefix the remote do not stop the pass (`test_an_insteadof_or_pushinsteadof_rule_matching_the_remote_stops_the_pass_and_others_do_not`).

@@ -934,12 +934,13 @@ HELP = (
             "minutes (a pass stops when that is no finite positive number), reads the task, the branch and the entry again, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
-            "failed:conflict:<paths>, failed:check:<exit-N|timeout>; held at H, after= not met, a task not in "
+            "failed:conflict:<paths>, failed:check:<exit-N|timeout>, each value ending in #<n>, the retry it answers "
+            "(#0 before any); held at H, after= not met, a task not in "
             "review, a missing branch, a failed fetch or gh read and a check that cannot start only wait",
             "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, or the remote's HEAD is "
             "not the entry's default branch",
-            "`--retry <task>`, the human's alone, releases the task's newest failed landing as `retry <n> <H>`, "
-            "only while land_<q> still holds that failure, and clears told_<q>, so its next outcome pops up",
+            "`--retry <task>`, the human's alone, releases the task's newest failed landing as `retry <n> <H>`, n one "
+            "past that failure's #<n>, only while land_<q> still holds that failure, and clears told_<q>, so its next outcome pops up",
             "a killed pass's check whose leader is alive with its recorded start time is killed by its group at the "
             "next pass; any other is left alone with its checkout and named")),
         ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",

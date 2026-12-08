@@ -12,8 +12,9 @@ usage: cos land [--pass | --retry <task>]
   cos land --pass          one pass, as cos serve runs it on the orchestrator each minute and on a wake; it refuses
                            on another machine and with no valid land_repos entry
   cos land --retry <task>  the human's alone: release the task's newest failed landing (failed:check or
-                           failed:conflict) as `retry <n> <head>`, written only while land_<q> still holds that failure,
-                           and clear told_<q>, so its next outcome pops up even when it is the same
+                           failed:conflict) as `retry <n> <head>`, n one past the #<n> that failure ends in, written
+                           only while land_<q> still holds that failure, and clear told_<q>, so its next outcome pops
+                           up
 
 A candidate is a decision q in the entry's ledger (LEDGER_DIR set to it for the ledger CLI, which it reads with ledger
 board --all --json and ledger show --json): by the human, not standing, on a ready item, approve, at a full head H,
@@ -40,7 +41,8 @@ its base, the ledger's directory and the task itself. Candidates go in q's order
      --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>, a compare-and-swap of the branch
      from B to L, `landed <H> <B> <L>`, and B is L for the next candidate; a refused push ends the pass.
 Each outcome is written with ledger set land_<q>=<outcome> --if land_<q>=<what it read> before its pop-up
-(deliver.popup), then told_<q>=<outcome>. Every git call takes full OIDs and verify.env(), every remote call a bound.
+(deliver.popup), then told_<q>=<outcome>; every outcome ends in #<n>, the retry it answers (#0 before any), so a
+--retry, bound to the failure it read, never releases a later one. Every git call takes full OIDs and verify.env(), every remote call a bound.
 
 It prints each outcome, each wait and each reason a pass stops, any text from outside on one line, quoted and escaped
 when it holds a character not printable. It exits 0; 1 when a pass stops, a read fails or a retry finds no failed
@@ -80,6 +82,8 @@ REMOTE_S, GH_S, LEDGER_S, GONE_S = 300, 30, 60, 10
 OUTCOMES = ("landed", "superseded", "refused:pr", "failed:conflict", "failed:check")
 FAILED = ("failed:conflict", "failed:check")
 FIELD = re.compile(r"land_([0-9]+)")
+RETRY = re.compile(r"retry ([0-9]+) [0-9a-f]+")
+TRIED = re.compile(r".* #([0-9]+)")
 FULL = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # The author and committer of every L, dated at its decision: the same decision on the same base makes the same L.
 LANDER = {"GIT_AUTHOR_NAME": "cos land", "GIT_AUTHOR_EMAIL": "cos-land@localhost",
@@ -284,6 +288,13 @@ def outcome(value):
     return kind if kind in OUTCOMES else None
 
 
+def attempt(value):
+    """The number of the retry land_<q>'s value answers: n of `retry <n> <H>` or of an outcome's trailing #<n>; 0 for
+    none."""
+    found = RETRY.fullmatch(value or "") or TRIED.fullmatch(value or "")
+    return int(found[1]) if found else 0
+
+
 def waits(t, c, after):
     """Why candidate c of task t waits on the human or the chief, else None."""
     f = t.get("fields") or {}
@@ -300,7 +311,7 @@ def assess(clone, c, t, tips, main, after):
     """(what candidate c is now, detail): ("done", land_<q>) for a value that is no retry; ("landed", None) once its
     head is in main; ("wait", why); ("superseded", None); ("ready", None) to build."""
     value = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
-    if value and not value.startswith("retry "):
+    if value and not RETRY.fullmatch(value):
         return "done", value
     if in_main(clone, c["head"], main):
         return "landed", None
@@ -361,7 +372,9 @@ def tell(e, c, value):
 
 
 def record(e, c, expected, value):
-    """Write outcome value in c's land_<q> while it holds expected, then pop it up; whether it was written."""
+    """Write outcome value in c's land_<q>, ending in #<n>, the retry expected releases (#0 for none), while it holds
+    expected, then pop it up; whether it was written."""
+    value = f"{value} #{attempt(expected)}"
     ok, _, err = ledger(e, "set", c["task"], "--if", f"land_{c['q']}={expected}", f"land_{c['q']}={value}")
     if not ok:
         print(f"cos land: {c['task']}: land_{c['q']} not written: {err}")
@@ -646,9 +659,7 @@ def retry(e, task):
         print(f"cos land: {task} has no failed landing to retry", file=sys.stderr)
         return 1
     q, value = failed[-1]
-    head = value.split()[1]
-    n = 1 + sum(1 for ev in t.get("history") or [] if ev.get("kind") == "set"
-                and str((ev.get("fields") or {}).get(f"land_{q}") or "").startswith("retry "))
+    head, n = value.split()[1], attempt(value) + 1
     ok, _, err = ledger(e, "set", task, "--if", f"land_{q}={value}", f"land_{q}=retry {n} {head}", f"told_{q}=",
                         actor="human")
     if not ok:
@@ -771,11 +782,11 @@ def change_facts(e, clone, url, ref, tips, base, into, timeout):
 
 
 def landed_at(t, tip):
-    """When task t's history wrote the land_<q> that holds `landed <tip> <B> <L>`, cos land's push of tip; None for
-    none."""
+    """When task t's history wrote the land_<q> that holds `landed <tip> <B> <L> #<n>`, cos land's push of tip; None
+    for none."""
     fields = t.get("fields") or {}
     held = {name: value for name, value in fields.items() if FIELD.fullmatch(name) and isinstance(value, str)
-            and len(value.split()) == 4 and value.split()[:2] == ["landed", tip]}
+            and len(value.split()) == 5 and value.split()[:2] == ["landed", tip]}
     return next((ev.get("at") for ev in reversed(t.get("history") or []) if ev.get("kind") == "set"
                  and any((ev.get("fields") or {}).get(name) == value for name, value in held.items())), None)
 

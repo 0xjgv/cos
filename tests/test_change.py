@@ -484,7 +484,7 @@ class LandRead(test_land.Land):
         other, q = self.change("other")
         self.git(self.work, "push", "-q", "origin", f"{other}:refs/heads/main")
         self.passed()
-        self.assertEqual(self.fields("other")[f"land_{q}"], f"landed {other}")
+        self.assertEqual(self.fields("other")[f"land_{q}"], f"landed {other} #0")
         s = self.state(self.key("other"))
         self.assertEqual((s["state"], s["merged_at"], s["merged_by"]), ("MERGED", "", ""))
         gone, _ = self.change("gone")
