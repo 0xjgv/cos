@@ -7,6 +7,7 @@ jobs as LaunchAgents, or staged as LaunchDaemons for an admin, and the retired j
 import ast
 import concurrent.futures
 import contextlib
+import fcntl
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,6 +18,7 @@ import plistlib
 import pwd
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -204,6 +206,141 @@ class HelpTests(unittest.TestCase):
             source = (cli.PKG / "bin" / script).read_text()
             first = cli.usage(name).splitlines()[0]
             self.assertIn(first, source, name)
+
+
+class LandOptInTests(unittest.TestCase):
+    """cos machine --write --land on a temp state root: the human's terminal (the fixture ps, no agent marker), a stub
+    reason-network naming the machine, and git stubbed for ls-remote alone, which logs it and names main as HEAD."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="cos land opt-in "))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.dir)])
+        bin_ = self.dir / "bin"
+        bin_.mkdir()
+        stub(bin_, "git", f'[ "$1" = ls-remote ] || exec {shutil.which("git")} "$@"\necho "$*" >>"{self.dir}/git.log"\n'
+                          f'[ -e "{self.dir}/ls-fails" ] && {{ echo "fatal: could not read from remote" >&2; exit 128; }}\n'
+                          "printf 'ref: refs/heads/main\\tHEAD\\n%s\\tHEAD\\n' " + "1" * 40)
+        stub(bin_, "rex", "exit 1")
+        reason = stub(bin_, "reason-network", '[ "$1" = who ] && echo \'{"machine": "mini", "person": "p"}\'')
+        self.state = self.dir / "state"
+        (self.state / "cos-cos").mkdir(parents=True)
+        (self.dir / "elsewhere").mkdir()
+        self.seed({"reason": "mini", "person": "p", "orchestrator": "p", "notify": "phone"})
+        self.env = {k: v for k, v in os.environ.items() if k not in (
+            "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")}
+        self.env.update(PATH=f"{bin_}:{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", COS_STATE=str(self.state),
+                        REASON_NETWORK=str(reason), HOME=str(self.dir / "home"))
+
+    def seed(self, m):
+        (self.state / "machine.json").write_text(json.dumps(m) + "\n")
+
+    def written(self):
+        return json.loads((self.state / "machine.json").read_text())
+
+    def machine(self, *args, **env):
+        return subprocess.run([str(ROOT / "cos/bin/machine.py"), *args], env=dict(self.env, **env),
+                              capture_output=True, text=True, timeout=60)
+
+    def land(self, remote="git@github.com:0xjgv/cos.git", ledger=None, key="0xjgv/cos", **env):
+        return self.machine("--write", "--land", key, "--remote", remote, "--check", "make test",
+                            "--ledger", str(ledger or self.state / "cos-cos"), **env)
+
+    def test_the_human_enrolls_the_cos_repo_with_the_remotes_head_branch_from_each_github_remote_form(self):
+        for remote in ("git@github.com:0xjgv/cos.git", "git@github.com:0xjgv/cos", "ssh://git@github.com/0xjgv/cos.git",
+                       "ssh://git@github.com:22/0xjgv/cos", "https://github.com/0xjgv/cos.git",
+                       "https://github.com/0xjgv/cos", "https://github.com/0xJGV/Cos.git"):
+            with self.subTest(remote=remote):
+                got = self.land(remote)
+                self.assertEqual((got.returncode, got.stderr), (0, ""))
+                entry = {"remote": remote, "default": "main", "check": "make test",
+                         "ledger": str(self.state / "cos-cos")}
+                self.assertEqual(self.written(), {"reason": "mini", "person": "p", "rex": None, "orchestrator": "p",
+                                                  "notify": "phone", "stop_gate": None, "auto_restart": None,
+                                                  "auto_watchdog": None, "auto_promises": None,
+                                                  "land_repos": {"0xjgv/cos": entry}})
+                self.assertEqual((self.dir / "git.log").read_text().splitlines()[-1], f"ls-remote --symref {remote} HEAD")
+                self.assertEqual(json.loads(self.machine().stdout)["land_repos"], {"0xjgv/cos": entry})
+
+    def test_an_agent_another_repo_another_host_or_path_a_ledger_outside_the_state_root_or_no_head_is_refused(self):
+        seeded = (self.state / "machine.json").read_text()
+        (self.state / "link").symlink_to(self.dir / "elsewhere")
+        (self.state / "cos-cos/nested").mkdir()
+        cases = [({"LEDGER_AS": "lead"}, {}, "only the human enrolls a repo in cos land, and LEDGER_AS is set"),
+                 ({"CLAUDECODE": "1"}, {}, "only the human enrolls a repo in cos land, and CLAUDECODE is set"),
+                 ({"FAKE_PS_AGENT": "claude"}, {}, "only the human enrolls a repo in cos land, and claude (pid"),
+                 ({"FAKE_PS_TTY": "??"}, {}, "only the human enrolls a repo in cos land, and it has no terminal"),
+                 ({}, {"key": "0xjgv/other"}, "cos land lands on 0xjgv/cos alone, not 0xjgv/other"),
+                 ({}, {"key": "o/r", "remote": "git@github.com:o/r.git"}, "cos land lands on 0xjgv/cos alone, not o/r")]
+        for remote in ("git@github.com.example:0xjgv/cos.git", "https://github.com.evil/0xjgv/cos",
+                       "https://gitlab.com/0xjgv/cos", "git@github.com:0xjgv/cos2", "git@github.com:0xjgv/cos/x",
+                       "git@github.com:0xjgv/other.git", "file:///tmp/0xjgv/cos", "https://github.com/0xjgv/cos/",
+                       "ssh://git@github.com:2222/0xjgv/cos", "http://github.com/0xjgv/cos",
+                       "https://user@github.com/0xjgv/cos"):
+            cases.append(({}, {"remote": remote}, f"{remote} is not 0xjgv/cos on github.com"))
+        for ledger in (self.dir / "elsewhere", self.state / "missing", self.state / "cos-cos/nested",
+                       self.state / "link", self.state / "machine.json"):
+            cases.append(({}, {"ledger": ledger}, f"{ledger} is not a ledger directory in {self.state}"))
+        for env, args, why in cases:
+            with self.subTest(why=why, args=args):
+                got = self.land(**args, **env)
+                self.assertEqual(got.returncode, 1, got.stderr)
+                self.assertIn(f"cos machine: {why}", got.stderr)
+                self.assertEqual((self.state / "machine.json").read_text(), seeded, "a refusal writes nothing")
+        self.assertFalse((self.dir / "git.log").exists(), "no refusal above reaches the remote")
+        (self.dir / "ls-fails").touch()
+        got = self.land()
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("cannot read git@github.com:0xjgv/cos.git's HEAD branch: fatal: could not read from remote",
+                      got.stderr)
+        self.assertEqual((self.state / "machine.json").read_text(), seeded)
+
+    def test_every_other_write_keeps_land_repos_as_the_file_holds_it_valid_or_not(self):
+        entry = {"remote": "file:///r", "default": "main", "check": "true", "ledger": str(self.state / "cos-cos")}
+        for repos in ({"0xjgv/cos": entry}, "junk", {"o/r": 1}, {"0xjgv/cos": dict(entry, extra=1)}, None):
+            with self.subTest(repos=repos):
+                self.seed({"reason": "mini", "person": "p", "land_repos": repos})
+                for args, env in ((["--write", "--notify", "tablet"], {}), (["--write", "--stop-gate", "block"], {}),
+                                  (["--write"], {"REASON_NETWORK": "/nonexistent/reason-network"})):
+                    got = self.machine(*args, **env)
+                    self.assertEqual(got.returncode, 0, got.stderr)
+                    self.assertEqual(self.written()["land_repos"], repos, args)
+                shown = json.loads(self.machine().stdout)
+                self.assertEqual(shown.get("land_repos"), repos if repos == {"0xjgv/cos": entry} else None)
+        self.seed({"reason": "mini", "person": "p"})
+        self.assertEqual(self.machine("--write", "--notify", "tablet").returncode, 0)
+        self.assertNotIn("land_repos", self.written(), "a file with none gets none")
+
+    def test_off_removes_land_repos_under_the_land_lock_and_is_refused_while_a_pass_holds_it(self):
+        self.assertEqual(self.land().returncode, 0)
+        enrolled = (self.state / "machine.json").read_text()
+        lock = self.state / "land/0xjgv-cos/land.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        with open(lock, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            got = self.machine("--write", "--land", "0xjgv/cos", "--off")
+            self.assertEqual(got.returncode, 1)
+            self.assertIn(f"a land pass holds {lock}; nothing written", got.stderr)
+            self.assertEqual((self.state / "machine.json").read_text(), enrolled)
+        for env, args in (({"LEDGER_AS": "lead"}, ["0xjgv/cos"]), ({}, ["o/r"])):
+            self.assertEqual(self.machine("--write", "--land", *args, "--off", **env).returncode, 1)
+        self.assertEqual((self.state / "machine.json").read_text(), enrolled)
+        got = self.machine("--write", "--land", "0xjgv/cos", "--off")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        written = self.written()
+        self.assertNotIn("land_repos", written)
+        self.assertEqual((written["orchestrator"], written["notify"]), ("p", "phone"))
+
+    def test_bad_land_usage_and_the_usage_line_cos_help_prints(self):
+        for args in (["--write", "--land", "0xjgv/cos"], ["--write", "--land", "0xjgv/cos", "--remote", "x"],
+                     ["--write", "--land", "0xjgv/cos", "--remote", "r", "--check", "c", "--ledger", "l", "--off"],
+                     ["--write", "--land", "0xjgv/cos", "--remote", "r", "--remote", "r", "--ledger", "l"],
+                     ["--write", "--land", "0xjgv/cos", "--remote", "", "--check", "c", "--ledger", "l"],
+                     ["--write", "--notify", "x", "--land", "0xjgv/cos", "--off"], ["--land", "0xjgv/cos", "--off"]):
+            got = self.machine(*args)
+            self.assertEqual((got.returncode, got.stderr), (2, cli.usage("machine") + "\n"), args)
+        land = subprocess.run([str(ROOT / "cos/bin/land.py"), "--bogus"], capture_output=True, text=True,
+                              env=self.env)
+        self.assertEqual((land.returncode, land.stderr), (2, cli.usage("land") + "\n"))
 
 
 class PromptTests(unittest.TestCase):
