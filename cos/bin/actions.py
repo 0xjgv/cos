@@ -23,7 +23,9 @@ def accounts():
 def account_dir(name):
     """The config dir of the account name, ~/.claude-<name> as typed while it holds .claude.json (the filesystem
     resolving its case, as `cos start --account` does), else None."""
-    d = os.path.abspath(os.path.expanduser(f"~/.claude-{name}"))  # a harness runs in another cwd
+    d = os.path.expanduser(f"~/.claude-{name}")
+    # A harness runs in another cwd, so a relative HOME is anchored here; never normalized, as link/.. is not ..
+    d = d if os.path.isabs(d) else os.path.join(os.getcwd(), d)
     return d if os.path.isfile(os.path.join(d, ".claude.json")) else None
 
 

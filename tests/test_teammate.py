@@ -1925,12 +1925,18 @@ class AccountTest(RepoTest):
         self.assertIn("account: late in", err)
         self.assertFalse((teammate.state("echo") / "runs").exists())
 
-    def test_a_relative_home_gives_the_harness_an_absolute_config_dir(self):
-        os.environ["HOME"] = os.path.relpath(self.home)
-        rc, err, envs = self.ask("account: work\n")
-        config = envs[0]["CLAUDE_CONFIG_DIR"]
-        self.assertEqual((rc, err, os.path.isabs(config), os.path.samefile(config, self.home / ".claude-work")),
-                         (0, "", True, True))
+    def test_a_relative_home_or_one_through_a_link_and_dot_dot_gives_the_harness_that_account(self):
+        # outer/link/.. is the parent of the link's target, home, not outer: there a decoy account waits.
+        (self.tmp / "outer/.claude-work").mkdir(parents=True)
+        (self.tmp / "outer/.claude-work/.claude.json").write_text("{}")
+        (self.home / "child").mkdir()
+        (self.tmp / "outer/link").symlink_to(self.home / "child")
+        for home in (os.path.relpath(self.home), str(self.tmp / "outer/link/..")):
+            os.environ["HOME"] = home
+            rc, err, envs = self.ask("account: work\n")
+            config = envs[0]["CLAUDE_CONFIG_DIR"]
+            self.assertEqual((rc, err, os.path.isabs(config), os.path.samefile(config, self.home / ".claude-work")),
+                             (0, "", True, True), home)
 
     def test_a_bad_blank_unknown_or_non_claude_account_is_refused_before_any_harness_runs(self):
         # The profile's read (locate) refuses a bad or blank name or a harness off claude; the run, an account it
