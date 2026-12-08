@@ -601,13 +601,9 @@ def secret_files(top):
     secret. Refused when a dir there cannot be listed; a missing one holds nothing."""
     def unlisted(e):
         if not isinstance(e, FileNotFoundError):
-            name = str(e.filename)
-            if not name.isprintable():  # quoted, each character not printable, quote and backslash escaped
-                name = '"' + "".join(c if c.isprintable() and c not in '"\\' else json.dumps(c)[1:-1]
-                                     for c in name) + '"'
-            raise profiles.Error(f"a codex or agy teammate may read {name}, which cannot be listed to check it "
-                                 f"for a secret or a .git ({e.strerror}); make it readable, or run the teammate on "
-                                 f"claude")
+            raise profiles.Error(f"a codex or agy teammate may read {shown(e.filename)}, which cannot be listed to "
+                                 f"check it for a secret or a .git ({e.strerror}); make it readable, or run the "
+                                 f"teammate on claude")
     found = []
     for folder, subdirs, names in os.walk(top, onerror=unlisted):
         found += [Path(folder, n) for n in sorted(subdirs) if n.lower() == ".git"]
@@ -617,9 +613,18 @@ def secret_files(top):
     return found
 
 
+def shown(path):
+    """path as typed when each character is printable, else quoted with each character not printable, quote and
+    backslash escaped, so it prints on one line."""
+    name = str(path)
+    if name.isprintable():
+        return name
+    return '"' + "".join(c if c.isprintable() and c not in '"\\' else json.dumps(c)[1:-1] for c in name) + '"'
+
+
 def refuse_secrets(found):
     if found:
-        raise profiles.Error(f"a codex or agy teammate would read {found[0]}"
+        raise profiles.Error(f"a codex or agy teammate would read {shown(found[0])}"
                              + (f" and {len(found) - 1} more" if found[1:] else "")
                              + ", since git reads HEAD's files past any deny and agy ignores read_file deny globs; "
                                "take it out of the repo's HEAD and tracked files or the teammate's folder, or run the "

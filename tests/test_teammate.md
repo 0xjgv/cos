@@ -53,6 +53,7 @@ An untracked `.env` and a tracked `.env.example` do not count.
 A credential in the teammate's folder or in its run's copy of `memory/` (taken out of `memory/` after the copy), a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone are refused too, and through `ask` each is one line, an `error` entry and no run.
 A `.git` in the teammate's folder (its top included) or in its run's copy of `memory/`, a checkout's dir, a linked worktree's file or `.GIT`, is refused before codex or agy starts, naming the path; with it gone, the run goes on.
 A dir there that cannot be listed (mode 0300) is refused too, naming it, and a `.git` file a SECRETS path also matches (`.config/.git`) is named once.
+A refused path holding a character that is not printable (a newline, an escape, a zero-width space) is printed quoted and escaped on one line, printable non-ASCII (`é`) kept.
 Asks to one teammate run at once, each on its own copy of `memory/` in its slot's `runs/<i>` of its state folder, emptied when it ends.
 Two runs that save notes at once keep both notes and both index lines, merged by `git merge-file --union`.
 A note a run removes goes while `memory/` holds what the run was given, and stays when another run changed it meanwhile.

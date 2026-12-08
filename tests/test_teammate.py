@@ -424,6 +424,13 @@ class OtherHarnessTest(RepoTest):
                 self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
             self.assertIn(f"would read {self.home / '.config/.git'}, since", str(caught.exception))
             shutil.rmtree(self.home / ".config")
+            # A path that is not printable is printed quoted and escaped, on one line.
+            (self.home / "x\n\x1b[2J").mkdir()
+            (self.home / "x\n\x1b[2J/.git").write_text("gitdir: /elsewhere\n")
+            with self.subTest(spec=spec, entry="x\\n\\e[2J/.git"), self.assertRaises(profiles.Error) as caught:
+                self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.assertIn(f'would read "{self.home}/x\\n\\u001b[2J/.git", since', str(caught.exception))
+            shutil.rmtree(self.home / "x\n\x1b[2J")
 
     def test_a_dir_in_its_folder_that_cannot_be_listed_is_refused_before_the_harness_starts(self):
         # A dir that refuses its listing could hide a .git or a secret from the scan.
