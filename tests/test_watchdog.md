@@ -1,4 +1,5 @@
-`tests/test_watchdog.py`: `cos watchdog` (`cos/bin/watchdog.py`) with the package's `ledger` behind a stub that logs each call and fails `show` or `rung` on demand,
+`tests/test_watchdog.py`: `cos watchdog` (`cos/bin/watchdog.py`) with the package's `ledger` behind a stub that logs each call and fails `show` on demand,
+or `rung` a given number of times,
 stub `rex`,
 `rex-agents` and `reason-network` (which logs each verb),
 `gh` and `claude` stubs that log each call and fail,
@@ -23,19 +24,26 @@ A `PR.get` that fails prints one line for its task and the next task's wake is s
 Pending rings, with `cos tell` run from lead `a`'s shell: a tell no chief took is rung by the first pass that reaches the chief, `cos-x: inbox #3: rang its chief`, once, after a pass that prints `no live chief reached, rung again next pass`, and its ring reads `rung`;
 a tell rung at once, or answered before a chief is reached, is never rung again, and `review_queue.ring_item` on an answered item returns `skipped` with no send;
 two `ring_item` processes on one item at once, each send taking a second, send it once (`rung` and `skipped`);
-a `ledger show` or `ledger rung` that fails prints its line with the cause (`show refused`, `rung refused`) and that the watchdog rings it again, and the next pass rings it again and marks it;
+a `ledger show` that fails, or a `ledger rung` that fails and fails again when run once more, prints its line with the cause (`show refused`, `rung refused`) and that the watchdog rings it again, and the next pass rings it again and marks it;
+a `ledger rung` that fails once runs again, and the item reads `rung` after one send and two `rung` calls, with no failure line;
 an item answered between its send and its `ledger rung` (refused `item_closed`) counts as rung and is not rung again;
+an answer `cos decide` left undelivered (`ledger ask --key decision:r --ring`, from `human`) is never rung by the watchdog, though its chief is live;
 a pass over open items with no ring pending (one rung, one filed with no ring, a pending one answered) calls `ledger` only for its board and inbox reads, and Reason, `gh` and `claude` not at all;
 `cos watchdog` alone prints `cos-x: inbox #3: its ring is pending: would ring its chief` and sends nothing;
-once one ring finds no chief, the ledger's next pending item prints `rung next pass, as #3 is` with one Reason `who` for the pass, and both ring once the chief is back, after which `ring_item` returns `its chief was rung with it already`;
+a ring that finds no chief holds up no other: the ledger's next pending item is rung in the same pass, with a Reason `who` each, and both ring once the chief is back, after which `ring_item` returns `its chief was rung with it already`;
 while another open file holds cos-x's `deliver.lock`,
 a pass prints `its ledger's deliver.lock is held, rung again next pass` for its first pending item and `rung next pass, as #3 is` for the next,
 sends nothing for cos-x,
-rings cos-y's pending item in the same pass,
+rings cos-y's pending item in the same pass at cos-y's own chief's address,
 and ends long before the lock's 15 s release,
-and the next pass rings both;
-a tell whose chief's Reason `who` fails prints `Reason could not be read, so whether its chief is live is unknown` with the retry line, a pass prints it with `rung again next pass` and sends nothing, and the pass after Reason answers rings it;
+and the next pass rings both at cos-x's chief's;
+a tell whose chief's Reason `who` fails prints `Reason failed, so whether its chief got it is unknown` with the retry line, a pass prints it with `rung again next pass` and sends nothing, and the pass after Reason answers rings it;
 a `ring_item` that raises prints `ring failed, rung again next pass` with its cause, and the next item still rings;
-a pass whose `rex-agents status --all` fails still rings a pending item, prints `cos watchdog: rex-agents status --all failed` and exits 1.
+a pass whose `rex-agents status --all` fails prints `cos watchdog: rex-agents status --all failed` and exits 1,
+`cos watchdog` alone printing that it would ring a pending item and `--auto` ringing it,
+each reading the ledger's inbox alone (no board read) and leaving `watchdog.json`,
+which holds an entry a full pass would prune,
+as it was;
+in such a pass a ledger whose inbox read raises prints `cos watchdog's rings failed` with its cause, and the next ledger's pending item still rings.
 The record: a task that ended drops its `told` mark, a ledger that is gone drops its records, and a `watchdog.json` entry an older cos wrote for a quiet lead (`gen`, `nudged`, `incident`) loads, keeps its keys, takes the `told` mark, and its wake is rung once.
 Bad usage is refused.

@@ -869,7 +869,7 @@ Each held start's rerun line keeps a `COS_LOAD_MAX` or `COS_QUEUE_MAX` set for t
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
 Two things supervise a lead.
-`cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes and brings its chief a wake no session takes.
+`cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes, brings its chief a wake no session takes, and rings its chief again with each `cos tell` item no chief took (The inbox).
 Auto-close closes it once its PR ends.
 Nothing nudges a quiet lead with no PR: the chief reads `cos board`, which marks a pane with no Rex status update for `COS_HUNG_MIN` minutes hung.
 Past that, cos does not chase a quiet lead, and `cos queue` lists a ready PR whether or not `cos evidence` passed.
@@ -1387,10 +1387,11 @@ The new conversation has the terms, the shared memory folder and the ledger (`co
 **PR tasks.** `cos watchdog --auto` keeps each lead with a PR on its PR's wakes and brings the chief a wake no live session takes.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.
 Each pass then rings the chief again with each inbox item whose ring is pending (The inbox); a ledger with none makes no call for it.
-It never waits for a ledger's `deliver.lock`: while a `cos tell` or `cos flag` holds it, the pass prints `its ledger's deliver.lock is held, rung again next pass` and goes on to the next ledger.
-Once one is left waiting (no chief reached, Reason not read, or that lock held), the ledger's other pending items wait for the next pass; a ring that raises costs its item a line, and the next item still rings.
+It never waits for a ledger's `deliver.lock`: while a `cos tell` or `cos flag` holds it, the pass prints `its ledger's deliver.lock is held, rung again next pass`, and the ledger's other pending items wait for the next pass, while the next ledger rings.
+An item whose chief was not reached, whose Reason failed or whose `ledger` call failed, or whose ring raised, gets its line and is rung again next pass, and the ledger's next item still rings.
+An answer `cos decide` left undelivered (its `decision:` item) is never rung here, whatever its ring.
 `cos watchdog` alone prints the subscribe or item each PR task would get, and each pending ring as `would ring its chief`; it writes and sends nothing.
-A pass that cannot read `rex-agents status --all` subscribes and files nothing, but still rings each pending item: it prints `cos watchdog: rex-agents status --all failed` and exits 1.
+A pass that cannot read `rex-agents status --all` prints `cos watchdog: rex-agents status --all failed`, reads each ledger's inbox alone and rings each pending item, with no board read, no PR task subscribed or filed and `watchdog.json` left as it was, and exits 1.
 Each pass reads each open PR task's `PR` object through the ingress (`PR.get` on `COS_RESTATE_INGRESS`), so it runs on every machine, not only the orchestrator whose admin API binds `127.0.0.1`; a task whose read fails gets one line and the pass goes on to the next.
 It covers each open task whose PR its `PR` object has not read merged or closed; one never read counts, so a PR that merged unseen is subscribed, then told of its end and reaped.
 When that object lists no entry for the task's lead conversation, in any status, it subscribes the lead (`PR.subscribe`, `via: ledger`, after any session there), as `cos watch` would: its Reason address, worktree, this machine's person, its pane and its real cwd.
@@ -1405,7 +1406,13 @@ The text names the PR, its flags or that it is ready to merge, the wake key, the
 A ring Reason fails goes again next pass, until Reason delivers it or finds none of the chief's conversations live, and the task's record keeps the item rung; an item answered first ends it too, read from `ledger show` since `ledger inbox` lists open items only.
 A new wake key is told again.
 A ring counts as delivered only when a chief conversation has a live Reason address and `reason-network send` exits 0 without `queued:` in its output (a send to an offline session is only queued);
-the chief is each conversation `cos queue` sends a chief its answers at, a Claude Code chief's from its registry, then `chief.json`'s `cleared` while it runs (The inbox says why), and a Codex or agy chief's from `chief.json`, and it is unreachable only when each of them is.
+the chief is each conversation `cos queue` sends a chief its answers at,
+a Claude Code chief's from its registry and a Codex or agy chief's from `chief.json`,
+tried in turn,
+then `chief.json`'s `cleared` while it runs (The inbox says why),
+only when each of the others was unreachable: it is unreachable only when each of them is,
+and unknown when Reason failed for one,
+after which `cleared` gets no copy.
 `<state root>/.sessions/watchdog.json` holds, per task, the last orphan item whose ring went out (an entry an older cos wrote may hold other keys, which nothing reads); a task that ended, or whose ledger is gone, drops its record.
 
 **Promise triggers.** A promise the chief makes, such as "start X after Y merges", "release when the PRs are in", "rerun when load drops" or "check back at 15:00", is a request with a `when`, so cos keeps it with its trigger and the chief does not keep it in its context.
@@ -1501,16 +1508,20 @@ A task the chief owns itself (`ledger new` with no `--lead`) has no lead: `cos b
 the same issue again, by `--key` or else a hash of the ledger and the issue, finds the open item and rings no one.
 Both file their item with `--ring`: its ring is `pending` until one reaches the ledger's chief, which `ledger rung` records as `rung`.
 When none does,
-they print `no live chief reached, so cos watchdog --auto rings its chief again, each minute in cos serve, until one is reached`,
+they print `no live chief reached, so cos watchdog --auto rings its chief again until one is reached`,
 or,
-when Reason could not be read,
-`Reason could not be read, so whether its chief is live is unknown` before the same retry,
-and each pass of `cos watchdog --auto` rings the chief with each open item whose ring is pending,
+when Reason failed,
+`Reason failed, so whether its chief got it is unknown` before the same retry,
+and each pass of `cos watchdog --auto`,
+which `cos serve` runs each minute unless switched off (PR tasks),
+rings the chief with each open item whose ring is pending,
 its text and `(inbox #<n>)`,
 until a ring reaches it or the item closes,
 so a chief that comes back gets it once.
-`cos tell` and `cos flag` hold the ledger's `deliver.lock` from before their `ledger ask` until their ring returns, so theirs is the item's first ring; when it cannot be opened they file nothing, print `cos tell: <ledger>'s deliver.lock: <cause>` (`cos flag: ...`) and exit 1.
-A watchdog's ring holds it from its read of the item to its `ledger rung`, so two at once send it once; one whose `ledger rung` fails after the send says so, and the next pass sends it again, unless the item closed meanwhile.
+`cleared` is tried only when each of the chief's own conversations was unreachable, never after Reason failed for one, so a session that resumed it elsewhere gets no copy meant for a chief Reason could not read.
+`cos tell` and `cos flag` hold the ledger's `deliver.lock` from before their `ledger ask` until their ring returns, so theirs is the item's first ring;
+when it cannot be opened they print `cos tell: <ledger>'s deliver.lock: <cause>; filing and ringing without it` (`cos flag: ...`) on stderr, then file and ring as before.
+A watchdog's ring holds it from its read of the item to its `ledger rung`, so two at once send it once; a `ledger rung` that fails after the send runs once more, and one that fails again says so, and the next pass sends it again, unless the item closed meanwhile.
 A `cos tell` or `cos flag` item with no `--ring`, one filed before it existed, is never rung again;
 an answer `cos decide` could not deliver (its `decision:` item) still goes again at your next `cos decide` or `cos queue --next` or `--serve`, and an orphan PR wake through the watchdog's own retry (PR tasks).
 When no live chief is reached, the lead also sends the message to you with `notify: true`.

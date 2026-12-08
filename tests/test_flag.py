@@ -126,7 +126,7 @@ class FlagTests(unittest.TestCase):
         got = self.flag("cos-x", "x breaks")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout, "filed #1 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
-                                     "again, each minute in cos serve, until one is reached\n")
+                                     "again until one is reached\n")
         self.assertEqual([(i["status"], i["ring"]) for i in self.items(self.cos_x)], [("open", "pending")])
         self.assertEqual(self.sends(), [])
         # Flagged again, the open item rings no one, and its ring stays pending for the watchdog.
@@ -163,7 +163,7 @@ class FlagTests(unittest.TestCase):
             with self.subTest(target):
                 got = self.flag(target, f"issue {n}")
                 self.assertEqual((got.returncode, got.stderr, got.stdout), (0, "", f"filed #{n} in cos-x; no live chief "
-                                 "reached, so cos watchdog --auto rings its chief again, each minute in cos serve, "
+                                 "reached, so cos watchdog --auto rings its chief again "
                                  "until one is reached\n"))
         self.assertEqual(len(self.items(self.cos_x)), len(targets))
         self.assertEqual(self.items(self.me), [])
@@ -236,15 +236,15 @@ class FlagTests(unittest.TestCase):
         self.assertIn("Bad key", got.stderr)
         self.assertEqual(self.items(self.cos_x), [])
 
-    def test_a_deliver_lock_that_cannot_be_opened_exits_1_with_its_cause_and_files_nothing(self):
+    def test_a_deliver_lock_that_cannot_be_opened_costs_a_line_and_the_item_is_still_filed_and_rung(self):
         self.chief(self.cos_x)
         (self.cos_x / "deliver.lock").mkdir()
-        before = self.events()
         got = self.flag("x", "x breaks")
-        self.assertEqual((got.returncode, got.stdout), (1, ""))
-        self.assertTrue(got.stderr.startswith("cos flag: cos-x's deliver.lock: [Errno 21] Is a directory: "),
-                        got.stderr)
-        self.assertEqual((self.events(), self.sends()), (before, []))
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #1 in cos-x; rang its chief\n"))
+        self.assertRegex(got.stderr, r"\Acos flag: cos-x's deliver\.lock: \[Errno 21\] Is a directory: .*; filing and "
+                                     r"ringing without it\n\Z")
+        self.assertEqual(([(i["status"], i["ring"]) for i in self.items(self.cos_x)], len(self.sends())),
+                         ([("open", "rung")], 1))
 
 
 if __name__ == "__main__":

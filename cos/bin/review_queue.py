@@ -133,7 +133,7 @@ import prstate
 import restart
 import verify
 from effects import read_json, run
-from identities import HARNESSES, OWNER, owner_hash
+from identities import HARNESSES, owner_hash
 
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
 TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
@@ -191,16 +191,23 @@ def send(ledger, t, text, live):
 
 def chief_conversations(ledger):
     """The ledger's live chief's conversations: a Claude Code chief's from its session registry (which follows /clear),
-    then chief.json's cleared, the one its live process ran before its latest /clear or /resume, where Reason still
-    finds it until its next Reason tool call; another harness's from chief.json, which its SessionStart hook writes at
-    the human's first prompt: none before."""
+    then chief.json's cleared (cleared_conversation); another harness's from chief.json, which its SessionStart hook
+    writes at the human's first prompt: none before."""
+    found, cleared = chief_reach(ledger)
+    return found + [cleared] if cleared else found
+
+
+def chief_reach(ledger):
+    """(the live chief's own conversations, its cleared fallback or None): a Claude Code chief's from its session
+    registry, another harness's from chief.json; then the conversation its live process ran before its latest /clear
+    or /resume (chief.json's cleared), where Reason still finds it until its next Reason tool call."""
     found = [s["conv"] for s in restart.chief_sessions(ledger)]
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
     except (OSError, ValueError):
-        return found
+        return found, None
     if not isinstance(rec, dict):
-        return found
+        return found, None
     kind = next((k for k, h in HARNESSES.items() if h["cli"] == rec.get("harness") and not h["preset_id"]), None)
     live = any(isinstance(p, dict) and isinstance(p.get("pid"), int) and restart.alive(p["pid"], str(p.get("start")))
                for p in rec.get("procs") or [])
@@ -208,32 +215,40 @@ def chief_conversations(ledger):
         found.append(f"{kind}:{rec['conv']}")
     # shortcut: Reason 0.12.17 rebinds a session only at a tool call; remove when Reason rebinds on a conversation change
     # Two /clears with no Reason call between leave Reason on a conversation older than cleared: rung once it calls.
-    # A cleared that is no conversation id (a --resume search term) is never looked up.
+    # A cleared that is no Claude Code conversation id (a --resume search term) is never looked up.
+    cleared = rec.get("cleared") if isinstance(rec.get("cleared"), str) else ""
     claude = next(k for k, h in HARNESSES.items() if h["cli"] == "claude")
-    cleared = f"{claude}:{rec['cleared']}" if isinstance(rec.get("cleared"), str) else ""
-    if (rec.get("harness") or "claude") == "claude" and live and OWNER.fullmatch(cleared) and cleared not in found:
-        found.append(cleared)
-    return found
+    if (rec.get("harness") or "claude") == "claude" and live and f"{claude}:{cleared}" not in found \
+            and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", cleared):
+        return found, f"{claude}:{cleared}"
+    return found, None
 
 
 def send_chief(ledger, text):
     """(reached, how) of giving text to the ledger's live chief over Reason; a send Reason only queued, for a chief
-    gone offline, reaches no one. Not reached, how is "Reason could not be read" when Reason could not say for one of
-    its conversations (effects.send's unknown), else ""."""
+    gone offline, reaches no one. Each of its own conversations is tried in turn; its cleared fallback only when each
+    of them was unreachable, never after an unknown one (Reason's who failed, or its send failed and may have arrived),
+    so no session that resumed the cleared conversation elsewhere takes a copy meant for a chief Reason could not read.
+    Not reached, how is "Reason failed" when one was unknown, else ""."""
+    found, cleared = chief_reach(ledger)
     got = set()
-    for conv in dict.fromkeys(chief_conversations(ledger)):
+    for conv in dict.fromkeys(found):
         got.add(effects.send(conv, text))
         if "delivered" in got:
             return True, "sent to its session"
-    return False, "Reason could not be read" if "unknown" in got else ""
+    if cleared and "unknown" not in got:
+        got.add(effects.send(cleared, text))
+        if "delivered" in got:
+            return True, "sent to its session"
+    return False, "Reason failed" if "unknown" in got else ""
 
 
 def ring_held(ledger, n, text):
     """(rung | waiting | skipped | failed, how) of ringing the ledger's live chief with text for inbox item #n, filed
     with ledger ask --ring, by a caller that holds the ledger's deliver.lock (effects.deliver_lock). Only while the item
     is open and its ring pending, so two rings never both send it; once the chief is reached, ledger rung marks it so
-    no later ring sends it again. A chief not reached, or Reason not read, leaves it pending (waiting) for cos watchdog
-    --auto's next pass."""
+    no later ring sends it again, run a second time when it fails. A chief not reached, or a Reason that failed, leaves
+    it pending (waiting) for cos watchdog --auto's next pass."""
     env, again = dict(os.environ, LEDGER_DIR=ledger), "so cos watchdog --auto rings it again"
 
     def cause(err):  # the ledger's last line on stderr: its one-line JSON refusal, under --json
@@ -248,25 +263,25 @@ def ring_held(ledger, n, text):
     if item.get("status") != "open" or item.get("ring") != "pending":
         return "skipped", f"not rung: #{n} is {item.get('status')}" if item.get("status") != "open" else \
             "its chief was rung with it already" if item.get("ring") == "rung" else "not rung: it has no ring"
-    reached, unread = send_chief(ledger, text)
+    reached, failed = send_chief(ledger, text)
     if not reached:
-        return "waiting", "Reason could not be read, so whether its chief is live is unknown" if unread else \
-            "no live chief reached"
-    ok, _, err = run("ledger", "rung", str(n), "--as", "cos", "--json", env=env)
-    # Answered or marked since the read: no later ring sends it either.
-    if not ok and not any(f'"error": "{code}"' in err for code in ("item_closed", "not_pending")):
-        return "failed", f"rang its chief, but ledger rung {n} failed, {again}: {cause(err)}"
-    return "rung", "rang its chief"
+        return "waiting", "Reason failed, so whether its chief got it is unknown" if failed else "no live chief reached"
+    for _ in range(2):
+        ok, _, err = run("ledger", "rung", str(n), "--as", "cos", "--json", env=env)
+        # Answered or marked since the read: no later ring sends it either.
+        if ok or any(f'"error": "{code}"' in err for code in ("item_closed", "not_pending")):
+            return "rung", "rang its chief"
+    return "failed", f"rang its chief, but ledger rung {n} failed, {again}: {cause(err)}"
 
 
 def ring_item(ledger, n, text, wait=True):
     """ring_held under the ledger's deliver.lock, taken here; with wait false, a lock another run holds is not waited
-    for: the item stays pending (waiting)."""
+    for: the item stays pending (busy)."""
     with ExitStack() as held:
         try:
             held.enter_context(effects.deliver_lock(ledger, wait))
         except BlockingIOError:
-            return "waiting", "its ledger's deliver.lock is held"
+            return "busy", "its ledger's deliver.lock is held"
         return ring_held(ledger, n, text)
 
 

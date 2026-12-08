@@ -12,9 +12,9 @@ The item (ledger ask - --to driver --as flag --ring) names the sender: its ledge
 branch and commit (sender), then each evidence path, made absolute. Its key is --key, else
 flag:<hash of the ledger and the issue>, so the same issue flagged again, by anyone, finds the open item: that is not
 rung again. A new item rings the ledger's live chief (review_queue.ring_held, under the ledger's deliver.lock, held
-from before the ledger ask); with none reached its ring stays pending, and cos watchdog --auto rings the chief with
-it, each minute in cos serve, until one is reached, once.
-Exits 0 once the item is written or found, 1 when the ledger refuses it or its deliver.lock cannot be opened.
+from before the ledger ask; a lock it cannot open costs a line on stderr, and it files and rings without it); with
+none reached its ring stays pending, and cos watchdog --auto rings the chief with it until one is reached, once.
+Exits 0 once the item is written or found, 1 when the ledger refuses it.
 
 Runs under the system python3 (3.9); stdlib only."""
 import argparse
@@ -127,7 +127,7 @@ def ring(ledger, n, text):
     import review_queue  # here, not at the top: only a new item rings, and review_queue imports most of cos/bin
     state, how = review_queue.ring_held(ledger, n, text)
     return f"filed #{n} in {Path(ledger).name}; {how}" + (
-        ", so cos watchdog --auto rings its chief again, each minute in cos serve, until one is reached"
+        ", so cos watchdog --auto rings its chief again until one is reached"
         if state == "waiting" else "")
 
 
@@ -156,10 +156,10 @@ def main(argv):
     key = a.key or "flag:" + hashlib.sha256("\n".join([name, normal(issue)]).encode()).hexdigest()[:16]
     with contextlib.ExitStack() as held:
         try:
+            Path(ledger).mkdir(parents=True, exist_ok=True)  # the lock's folder: ledger ask makes a new one only later
             held.enter_context(effects.deliver_lock(ledger))
         except OSError as exc:
-            print(f"cos flag: {name}'s deliver.lock: {exc}", file=sys.stderr)
-            return 1
+            print(f"cos flag: {name}'s deliver.lock: {exc}; filing and ringing without it", file=sys.stderr)
         ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key",
                                    key, "--ring", env=dict(os.environ, LEDGER_DIR=ledger))
         if not ok:

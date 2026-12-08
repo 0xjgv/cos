@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CLEARED = "0c1ea4ed-1111-4222-8333-444444444444"  # a Claude Code conversation id, as chief.json's cleared holds
 
 
 def stub(folder, name, body):
@@ -28,11 +29,12 @@ class TellTests(unittest.TestCase):
         bin_.mkdir()
         stub(bin_, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
-        # A send records the session it ran in: Reason names that session as its sender. With a file queued, Reason
-        # only queues it, as for a session gone offline since `who`.
+        # A send records the session it ran in: Reason names that session as its sender. It fails for an address
+        # listed in send-fails. With a file queued, Reason only queues it, as for a session gone offline since `who`.
         stub(bin_, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) shift; echo "$CLAUDE_CODE_SESSION_ID $*" >>{shlex.quote(str(t))}/sent; '
+                                     f'grep -qxF "$1" {shlex.quote(str(t))}/send-fails 2>/dev/null && exit 1; '
                                      f'[ ! -e {shlex.quote(str(t))}/queued ] || echo "→ $1: queued: last seen 5s ago" '
                                      f';; esac')
         self.ledger = t / "state" / "cos-x"
@@ -100,7 +102,7 @@ class TellTests(unittest.TestCase):
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
-                                     "again, each minute in cos serve, until one is reached\n")
+                                     "again until one is reached\n")
         self.assertEqual([(i["text"], i["status"], i["ring"]) for i in self.items()],
                          [("lead-a: QUESTION: merge or hold?", "open", "pending")])
         self.assertEqual(self.sends(), [])
@@ -116,37 +118,63 @@ class TellTests(unittest.TestCase):
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
-                                     "again, each minute in cos serve, until one is reached\n")
+                                     "again until one is reached\n")
         self.assertEqual(len(self.sends()), 1)
         self.assertEqual([i["ring"] for i in self.items()], ["pending"])
 
-    def test_a_claude_chiefs_conversation_before_clear_is_rung_only_while_it_runs(self):
-        # Its registry names conv-new, which Reason has no address for yet; chief.json's cleared, conv-old, has one.
-        self.chief(conv="conv-new", address=None)
+    def cleared(self, address="me/cos-x-1@m"):
+        """chief.json's cleared, the conversation the chief ran before its /clear, at a live Reason address."""
         rec = json.loads((self.ledger / "chief.json").read_text())
-        (self.tmp / "who-conv-old").write_text(json.dumps({"person": "me", "sessions": [
-            {"is_me": True, "status": "online", "address": "me/cos-x-1@m", "since": 1}]}))
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, cleared=CLEARED)))
+        (self.tmp / f"who-{CLEARED}").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": address, "since": 1}]}))
+
+    def test_a_claude_chiefs_conversation_before_clear_is_rung_only_while_it_runs(self):
+        # Its registry names conv-new, which Reason has no address for yet; chief.json's cleared has one.
+        self.chief(conv="conv-new", address=None)
+        self.cleared()
+        rec = json.loads((self.ledger / "chief.json").read_text())
         dead = [dict(p, start="Mon Jan  1 00:00:00 2001") for p in rec["procs"]]
         # previous alone names an earlier chief's conversation, which may run elsewhere: never rung.
         for fields, reached in (({"harness": "codex"}, False), ({"procs": dead}, False), ({"cleared": ""}, False),
-                                ({"cleared": None, "previous": "conv-old"}, False),
+                                ({"cleared": None, "previous": CLEARED}, False),
                                 ({"harness": "claude"}, True), ({}, True)):
             with self.subTest(fields):
-                (self.ledger / "chief.json").write_text(json.dumps({**rec, "cleared": "conv-old", **fields}))
+                (self.ledger / "chief.json").write_text(json.dumps({**rec, **fields}))
                 got = self.tell("DONE: x")
                 self.assertEqual(got.stdout.endswith("; rang its chief\n"), reached, got.stdout)
         self.assertEqual(self.sends(), ["conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #7)",
                                         "conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #9)"])
 
-    def test_a_deliver_lock_that_cannot_be_opened_exits_1_with_its_cause_and_files_nothing(self):
+    def test_a_send_reason_fails_is_never_sent_again_to_the_conversation_before_clear(self):
+        # Reason fails the send to conv-new's address, so it may have arrived: cleared, live too, gets no second copy.
+        self.chief(conv="conv-new")
+        self.cleared()
+        (self.tmp / "send-fails").write_text("me/cos-x-2@m\n")
+        got = self.tell("DONE: x")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed #3 in cos-x; Reason failed, so whether its chief got it is unknown, so cos "
+                                     "watchdog --auto rings its chief again until one is reached\n")
+        self.assertEqual(self.sends(), ["conv-lead me/cos-x-2@m lead-a: DONE: x (inbox #3)"])
+        self.assertEqual([i["ring"] for i in self.items()], ["pending"])
+
+    def test_a_deliver_lock_that_cannot_be_opened_costs_a_line_and_the_item_is_still_filed_and_rung(self):
         self.chief()
         (self.ledger / "deliver.lock").mkdir()
-        before = (self.ledger / "events.jsonl").read_text()
         got = self.tell("DONE: x")
-        self.assertEqual((got.returncode, got.stdout), (1, ""))
-        self.assertTrue(got.stderr.startswith("cos tell: cos-x's deliver.lock: [Errno 21] Is a directory: "),
-                        got.stderr)
-        self.assertEqual(((self.ledger / "events.jsonl").read_text(), self.items(), self.sends()), (before, [], []))
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; rang its chief\n"))
+        self.assertRegex(got.stderr, r"\Acos tell: cos-x's deliver\.lock: \[Errno 21\] Is a directory: .*; filing and "
+                                     r"ringing without it\n\Z")
+        self.assertEqual(([(i["status"], i["ring"]) for i in self.items()], len(self.sends())),
+                         ([("open", "rung")], 1))
+
+    def test_a_ledger_with_no_folder_yet_gets_it_and_its_deliver_lock(self):
+        fresh = self.tmp / "state" / "cos-new"
+        got = self.tell("DONE: x", env=dict(self.env, LEDGER_DIR=str(fresh)))
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed #1 in cos-new; no live chief reached, so cos watchdog --auto rings its "
+                                     "chief again until one is reached\n")
+        self.assertTrue((fresh / "deliver.lock").is_file())
 
     def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
         self.chief()
