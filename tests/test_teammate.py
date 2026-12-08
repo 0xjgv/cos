@@ -9,6 +9,7 @@ one), `cos teammate new` (`--global` and the packaged roles included), and `cos 
 and report."""
 
 from datetime import datetime, timedelta, timezone
+import fcntl
 import hashlib
 import io
 import json
@@ -1756,13 +1757,15 @@ class AskTest(RepoTest):
             self.assertEqual((rc, err, len(claude)), (0, "", 1), spelling)
             self.assertEqual(teammate.profile_of("echo"), self.profile)
 
-    def test_an_ask_reads_and_writes_profile_json_only_while_it_holds_the_names_lock(self):
+    def test_an_ask_reads_and_writes_profile_json_only_while_it_holds_its_state_folders_lock(self):
         (self.tmp / "alias").symlink_to(self.repo)
         folder = self.tmp / "state/teammates/echo"
         folder.mkdir(parents=True)
         (folder / "profile.json").write_text(json.dumps({"profile": str(self.tmp / "alias/teammates/echo/PROFILE.md")}))
         got = []
-        with teammate.locked(folder / "profile.lock"):
+        held = os.open(folder, os.O_RDONLY)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
             asking = threading.Thread(target=lambda: got.append(self.ask("q?")))
             asking.start()
             asking.join(0.5)
@@ -1770,6 +1773,8 @@ class AskTest(RepoTest):
             # Another ask of a different live profile claims the name while the first one waits.
             other = write_profile(self.tmp / "other/teammates/echo/PROFILE.md", "description: o\n")
             (folder / "profile.json").write_text(json.dumps({"profile": str(other)}))
+        finally:
+            os.close(held)
         asking.join(10)
         self.assertEqual((got[0][0], got[0][3]), (1, []))
         self.assertIn(f"echo answers from {other} on this machine, not {self.profile}", got[0][2])
