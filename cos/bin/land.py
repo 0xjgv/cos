@@ -420,7 +420,8 @@ def guard(e, clone, c, base, seen):
 def after_of(e, clone, data, tips, main):
     """{task: what its PR waits on} for each open task, by effects.open_rows' rule, then met by a change whose branch
     tip is in main."""
-    landed = {t["id"] for t in data["tasks"] if (k := keyed(e, t)) and tips.get(k[1]) and in_main(clone, tips[k[1]], main)}
+    landed = {t["id"] for t in data["tasks"]
+              if (k := keyed(e, t)) and tips.get(k[1]) and in_main(clone, tips[k[1]], main)}
     return {t["id"]: None if after in landed else after for t, after, *_ in effects.open_rows(data)}
 
 
@@ -560,7 +561,8 @@ def recover(home):
     if not isinstance(pid, int):
         stays = remove_checkout(home, checkout)
         if stays:
-            print(shown(f"cos land: {checkout}, the checkout of a check a killed pass never released, is left: {stays}"))
+            print(shown(f"cos land: {checkout}, the checkout of a check a killed pass never released, is left: "
+                        f"{stays}"))
     elif group != pid:
         print(shown(f"cos land: the check a killed pass left names group {group}, not its leader {pid}'s; its group "
                     f"and its checkout {checkout} are left as they are"))
@@ -818,18 +820,18 @@ def facts(urls, timeout=REMOTE_S):
     """{url: its change's prstate.FACTS, else None} for compare keys, read with no gh call: one git ls-remote, the
     branch's tip and the default branch fetched into this machine's clone under refs of this read's own, deleted after,
     so no pass's fetch meets them, the task's ledger show, and the record of the task's check at the tip (verify.judge).
-    A url is read while machine.json enrolls the repo, it names a change of this repo onto the entry's default branch
-    in the entry's ledger, and the task ledger show returns for it holds it as its own pr (keyed()). state is MERGED once the tip, the branch's current head, is in the
-    default branch, CLOSED for a dropped task's tip that is not, else OPEN; mergeable is merge-tree's of the tip onto
-    the default branch (UNKNOWN when git fails); checks are SUCCESS for a pass, EXPECTED for no record or a run at the
-    tip, so the no-checks grace never makes it green, and FAILURE for any other record; review is REVIEW_REQUIRED, so
-    derive never reads it ready; merged_at and merged_by are when cos land wrote that it pushed the tip (land_<q>
-    `landed <tip> <B> <L> #<n>`, q an approval of the task's change at the tip) and `cos land`, else "" for a tip in
-    the default branch another way. None, which stderr
-    names, for a repo not enrolled, a url keyed() refuses, a task whose pr is another change, a remote remote()
-    refuses (a url rewrite, a HEAD naming another branch), an unreadable remote or ledger, a missing branch and a failed
-    fetch or git read; for every url while this machine has no clone and a pass holds the land lock, which a read takes
-    to install one. Each git call to the remote may take timeout seconds, as gh may for a PR."""
+    A url is read while machine.json enrolls the repo, it names a change of this repo onto the entry's default branch in
+    the entry's ledger, and the task ledger show returns for it holds it as its own pr (keyed()). state is MERGED once
+    the tip, the branch's current head, is in the default branch, CLOSED for a dropped task's tip that is not, else
+    OPEN; mergeable is merge-tree's of the tip onto the default branch (UNKNOWN when git fails); checks are SUCCESS for
+    a pass, EXPECTED for no record or a run at the tip, so the no-checks grace never makes it green, and FAILURE for any
+    other record; review is REVIEW_REQUIRED, so derive never reads it ready; merged_at and merged_by are when cos land
+    wrote that it pushed the tip (land_<q> `landed <tip> <B> <L> #<n>`, q an approval of the task's change at the tip)
+    and `cos land`, else "" for a tip in the default branch another way. None, which stderr names, for a repo not
+    enrolled, a url keyed() refuses, a task whose pr is another change, a remote remote() refuses (a url rewrite, a HEAD
+    naming another branch), an unreadable remote or ledger, a missing branch and a failed fetch or git read; for every
+    url while this machine has no clone and a pass holds the land lock, which a read takes to install one. Each git call
+    to the remote may take timeout seconds, as gh may for a PR."""
     found, asked, e = dict.fromkeys(urls), {}, entry()
 
     def unread(url, why):

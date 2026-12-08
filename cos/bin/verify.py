@@ -61,10 +61,10 @@ tracked files or leaves a checkout git cannot read, as a run does. It removes th
 gone, and leaves it, saying so, when the group outlives GONE_S seconds after its SIGKILL.
 
 read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py imports,
-cos/cli.py's doctor, which reads wall_s, and cos land, which reads its own store's. judge reads no record at a sha with no marker, which a run makes before it
-writes one; else it reads the record once, holding a shared flock on the marker that no run can take
-meanwhile, and hands back the record a pass read, from which its notes (the units removed in diff and the tests
-skipped) and cos queue's verified_on (the base it was verified on) come.
+cos/cli.py's doctor, which reads wall_s, and cos land, which reads its own store's. judge reads no record at a sha with
+no marker, which a run makes before it writes one; else it reads the record once, holding a shared flock on the marker
+that no run can take meanwhile, and hands back the record a pass read, from which its notes (the units removed in diff
+and the tests skipped) and cos queue's verified_on (the base it was verified on) come.
 --judge exits 0 printing the record's path and its notes when no run holds the marker's lock at sha and the record at
 exactly sha is a pass of command throughout (verdict pass, exit 0, no why, and no unit not run or dropped), else 1
 printing why: running (a run holds the lock, whatever the record says), no record, for another head, for another
