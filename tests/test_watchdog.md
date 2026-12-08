@@ -1,7 +1,7 @@
 `tests/test_watchdog.py`: `cos watchdog` (`cos/bin/watchdog.py`) with the package's `ledger` behind a stub that logs each call and fails `show` on demand,
 or `rung` a given number of times,
 stub `rex`,
-`rex-agents` and `reason-network` (which logs each verb),
+`rex-agents` and `reason-network` (which logs each verb, and fails or only queues a send whose address or text a file lists),
 `gh` and `claude` stubs that log each call and fail,
 the lead's transcript in a temp config,
 a Codex chief in `chief.json` naming the test's own process,
@@ -16,6 +16,7 @@ While the lead's `cos teammate ask` is in flight, its missed wake files and ring
 A task with no lead (the chief's own, task `a`) is never silenced by the ask of lead `a` (of task `login`): `cos watchdog` prints the item it would file for `a`, and `a`'s missed wake is filed and rung.
 A ring Reason fails is tried again each pass while its item is open, until one goes through, and not after the item is answered.
 A chief with two conversations, one whose Reason address cannot be read and one whose send is only queued, is unknown, not unreachable: the item is filed once and its ring left untold, and the next pass's delivered ring marks it told with no second item.
+A chief whose one conversation's send Reason only queues is unreachable (`its chief not reached`): its ring is told and not sent again.
 A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
 A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) gets no subscribe (not even for a former lead's conversation rex-agents still records under its id), and its ready PR is no orphan;
 its missed wake is filed and rung with no word of a lead: `Take the PR: cos watch <PR> --take.` With no admin API, a missed wake read through the ingress is filed and rung.
@@ -41,8 +42,12 @@ sends nothing for cos-x,
 rings cos-y's pending item in the same pass at cos-y's own chief's address,
 and ends long before the lock's 15 s release,
 and the next pass rings both at cos-x's chief's;
-a tell whose chief's Reason `who` fails prints `Reason failed, so whether its chief got it is unknown` with the retry line, a pass prints it with `rung again next pass` and sends nothing, and the pass after Reason answers rings it;
-a Reason failure of one item's send alone (`effects.send` patched to say `unknown` for it) prints its line with `rung again next pass`, and the next item still rings in that pass;
+a tell whose chief's Reason `who` fails prints `Reason could not be read, so its chief was not reached` with the retry line,
+and with three such items a pass costs one `who`,
+prints that line with `rung again next pass` for the first and `rung next pass, as #3 is` for the other two,
+sends nothing,
+and the pass after Reason answers rings all three;
+a send of one item alone that Reason fails (exits nonzero) or only queues prints `Reason failed, so whether its chief got it is unknown` or `its chief went offline as it was rung (queued)` with `rung again next pass`, the next item still rings in that pass, and the next pass rings the first;
 a `ring_item` that raises prints `ring failed, rung again next pass` with its cause, and the next item still rings;
 a pass whose `rex-agents status --all` fails prints `cos watchdog: rex-agents status --all failed` and exits 1,
 `cos watchdog` alone printing that it would ring a pending item and `--auto` ringing it,

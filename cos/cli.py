@@ -751,9 +751,9 @@ HELP = (
             "\"$LEDGER_AS: <message>\" --to driver --ring`, which stays open after the lead's task ends",
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
             "restarted under a new address still gets it, and Reason names the lead as the sender",
-            "prints `no live chief reached` when no chief took it, a send Reason only queued for an offline chief "
-            "included, or that Reason failed; `cos watchdog --auto` then rings the chief with it until one is "
-            "reached, once",
+            "prints `no live chief reached` when no chief took it, `went offline as it was rung` for a send Reason "
+            "only queued for an offline chief, or that Reason could not be read or failed; `cos watchdog --auto` "
+            "then rings the chief with it until one is reached, once",
             "with the ledger's `deliver.lock` it cannot open, it files the item, rings no one and prints `not rung: "
             "its deliver.lock: <cause>`; `cos watchdog --auto` rings it once it can take the lock",
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),

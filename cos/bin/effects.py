@@ -491,16 +491,16 @@ def conversation_address(conv, timeout=60):
 
 
 def send(conv, text):
-    """delivered when Reason took text for conv's live address; unreachable with no live address, or queued for one
-    offline (Reason's `queued:` receipt: the session went offline since `who`); unknown when Reason cannot be read or
-    its send fails."""
+    """delivered when Reason took text for conv's live address; absent when its `who` lists no live address for conv;
+    queued when Reason only queued it (its `queued:` receipt: the session went offline since `who`); unread when its
+    `who` failed, so no send ran; unknown when the send ran and exited nonzero, so text may have arrived."""
     address = conversation_address(conv)
     if address is READ_FAILED:
-        return "unknown"
+        return "unread"
     if not isinstance(address, str) or not address:
-        return "unreachable"
+        return "absent"
     ok, out, _ = run(REASON, "send", address, text, timeout=60)
-    return "unknown" if not ok else "unreachable" if "queued:" in out else "delivered"
+    return "unknown" if not ok else "queued" if "queued:" in out else "delivered"
 
 
 def packet(s, ci=None):

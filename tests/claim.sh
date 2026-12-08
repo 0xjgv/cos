@@ -670,7 +670,7 @@ chief $$
 LEDGER_DIR=$tmp/agy-ledger COS_ROLE=lead session "agy SessionStart, not a chief" "$(agy SessionStart g-1 /w)" ""
 [[ $(jq -r .conv "$tmp/agy-ledger/chief.json") == null ]] || fail "agy SessionStart outside a chief named the conversation"
 LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, the chief" "$(agy SessionStart g-1 /w)" ""
-jq -e '.conv == "g-1" and .previous == "old" and .procs[0].pid > 1' "$tmp/agy-ledger/chief.json" >/dev/null ||
+jq -e '.conv == "g-1" and .previous == "old" and .procs[0].pid > 1 and .cleared == null' "$tmp/agy-ledger/chief.json" >/dev/null ||
   fail "agy SessionStart: chief.json $(cat "$tmp/agy-ledger/chief.json")"
 jq '.conv = "g-0"' "$tmp/agy-ledger/chief.json" >"$tmp/agy-ledger/c.tmp" && mv "$tmp/agy-ledger/c.tmp" "$tmp/agy-ledger/chief.json"
 LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, a new conversation" "$(agy SessionStart g-2 /w)" ""
@@ -687,17 +687,19 @@ jq -nc --argjson pid $$ '{procs: [{pid: $pid, start: "x"}], conv: "c-1", previou
                           cwd: "/w", config: null}' >"$tmp/claude-ledger/chief.json"
 LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after /clear" \
   '{"hook_event_name": "SessionStart", "session_id": "c-2", "source": "clear", "cwd": "/w"}' ""
-jq -e '.conv == "c-2" and .previous == "c-1" and .cleared == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
+jq -e --argjson pid $$ '.conv == "c-2" and .previous == "c-1" and .cleared == {conv: "c-1", pid: $pid, start: "x"}' \
+  "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart after /clear: chief.json $(cat "$tmp/claude-ledger/chief.json")"
 [[ ! -s $log ]] || fail "claude SessionStart after /clear sent $(cat "$log")"
-# A joined record's (two processes) cleared conversation may have been the other's: none recorded.
-jq '.procs += [{pid: 1, start: "y"}] | .cleared = "c-0"' "$tmp/claude-ledger/chief.json" \
+# A record of two processes: cleared is owned by the one this hook runs under, listed second, never the other.
+jq '.procs = [{pid: 1, start: "y"}] + .procs' "$tmp/claude-ledger/chief.json" \
   >"$tmp/c.tmp" && mv "$tmp/c.tmp" "$tmp/claude-ledger/chief.json"
 LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after /clear, a joined record" \
   '{"hook_event_name": "SessionStart", "session_id": "c-2b", "source": "clear", "cwd": "/w"}' ""
-jq -e '.conv == "c-2b" and .previous == "c-2" and .cleared == null' "$tmp/claude-ledger/chief.json" >/dev/null ||
+jq -e --argjson pid $$ '.conv == "c-2b" and .previous == "c-2" and .cleared == {conv: "c-2", pid: $pid, start: "x"}' \
+  "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart after /clear, a joined record: chief.json $(cat "$tmp/claude-ledger/chief.json")"
-jq '.procs = [.procs[0]] | .conv = "c-2" | .previous = "c-1"' "$tmp/claude-ledger/chief.json" >"$tmp/c.tmp" &&
+jq '.procs = [.procs[1]] | .conv = "c-2" | .previous = "c-1"' "$tmp/claude-ledger/chief.json" >"$tmp/c.tmp" &&
   mv "$tmp/c.tmp" "$tmp/claude-ledger/chief.json"
 # A session the chief starts from its shell (`claude -p`, `claude --resume <other>`) runs its hooks under the chief's
 # process too, but under its own claude first: not the chief's. Fake agents are bash under a link named claude; the

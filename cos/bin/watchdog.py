@@ -19,9 +19,9 @@ Then each open inbox item whose ring is pending (filed with ledger ask --ring, a
 when no live chief took their ring) rings the ledger's chief with its text and (inbox #<n>), through
 review_queue.ring_item, until a ring reaches it (ledger rung) or the item closes; a ledger with none makes no call for
 it, and an answer cos decide left undelivered (a decision: item) is never rung here. A ledger whose deliver.lock
-another run holds is not waited for, and one whose chief has no live address is asked of Reason once: its items left
-wait for the next pass. An item whose Reason or ledger failed is rung again next pass, and the ledger's next item
-still rings.
+another run holds is not waited for, and one whose chief has no live address, or whose Reason who fails, is asked of
+Reason once per conversation of its chief: its items left wait for the next pass. An item whose send Reason only
+queued or failed, or whose ledger failed, is rung again next pass, and the ledger's next item still rings.
 A pass that cannot read rex-agents reads each ledger's inbox alone and rings its pending items, with no board read, no
 PR task followed and the record left as it was, and exits 1.
 <state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
@@ -50,9 +50,9 @@ SAID = {"delivered": "told its {}", "unreachable": "its {} not reached",
 
 def tell(rung, ledger, conv, text):
     """Sends text to ledger's chief (rung "chief"; conv is unused) with review_queue.send_chief: delivered, unreachable
-    only when each of its conversations is, else unknown."""
-    reached, failed = review_queue.send_chief(ledger, text)
-    return "delivered" if reached else "unknown" if failed else "unreachable"
+    only when each of its conversations was absent or queued, else unknown (Reason's who or send failed)."""
+    reached, how = review_queue.send_chief(ledger, text)
+    return "delivered" if reached else "unreachable" if how in ("", "queued") else "unknown"
 
 
 def subscribe(t, url, conv, live):
@@ -141,8 +141,9 @@ def ring(ledger, items, auto):
     review_queue.ring_item; with auto off it says it would. A line each. An answer cos decide left undelivered (its
     decision: item, review_queue.undelivered) is never rung here: cos decide and cos queue deliver it. It never waits
     for the ledger's deliver.lock, which a cos tell or cos flag holds while it files and rings: once that lock is held
-    (busy), or none of the chief's conversations has a live address (absent), the rest wait for the next pass, which
-    would meet it too; a Reason failure, which may be one message's, holds up no other."""
+    (busy), or none of the chief's conversations has a live address or Reason's who failed (absent), the rest wait for
+    the next pass, which would meet it too; a send Reason only queued or failed, which may be one message's, holds up
+    no other."""
     label = Path(ledger).name
     pending = [i for i in items if i.get("ring") == "pending" and isinstance(i.get("n"), int)
                and not review_queue.undelivered(i)]

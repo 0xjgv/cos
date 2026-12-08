@@ -248,6 +248,16 @@ class FlagTests(unittest.TestCase):
         key = self.items(self.cos_x)[0]["key"]
         self.assertEqual(self.flag("x", "x breaks").stdout, f"#1 already open in cos-x (key {key}); not rung again\n")
 
+    def test_a_relative_ledger_path_is_refused_by_the_ledger_and_leaves_no_lock(self):
+        # A relative state root, from the folder above it, names the ledger state/cos-x.
+        self.chief(self.cos_x)
+        env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
+        got = self.flag("cos-x", "x breaks", cwd=self.tmp, env=dict(env, COS_STATE="state"))
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertIn("LEDGER_DIR must be an absolute path whose parent exists", got.stderr)
+        self.assertEqual((os.path.exists(self.cos_x / "deliver.lock"), self.items(self.cos_x), self.sends()),
+                         (False, [], []))
+
 
 if __name__ == "__main__":
     unittest.main()

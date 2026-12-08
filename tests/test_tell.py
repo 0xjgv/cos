@@ -30,16 +30,19 @@ class TellTests(unittest.TestCase):
         bin_.mkdir()
         stub(bin_, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
-        # `who` answers from who-<conversation>, its name matched in its case on any disk. A send records the session it
-        # ran in: Reason names that session as its sender. It fails for an address listed in send-fails. With a file
-        # queued, Reason only queues it, as for a session gone offline since `who`.
+        # `who` answers from who-<conversation>, its name matched in its case on any disk, and fails for a conversation
+        # listed in who-fails. A send records the session it ran in: Reason names that session as its sender. It fails
+        # for an address listed in send-fails, and Reason only queues it for one listed in queued, as for a session gone
+        # offline since `who`.
         stub(bin_, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
+                                     f'grep -qxF "$CLAUDE_CODE_SESSION_ID" {shlex.quote(str(t))}/who-fails '
+                                     f'2>/dev/null && exit 1; '
                                      f'ls {shlex.quote(str(t))} | grep -qxF "who-$CLAUDE_CODE_SESSION_ID" && cat "$f" '
                                      f'|| echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) shift; echo "$CLAUDE_CODE_SESSION_ID $*" >>{shlex.quote(str(t))}/sent; '
                                      f'grep -qxF "$1" {shlex.quote(str(t))}/send-fails 2>/dev/null && exit 1; '
-                                     f'[ ! -e {shlex.quote(str(t))}/queued ] || echo "→ $1: queued: last seen 5s ago" '
-                                     f';; esac')
+                                     f'if grep -qxF "$1" {shlex.quote(str(t))}/queued 2>/dev/null; then '
+                                     f'echo "→ $1: queued: last seen 5s ago"; fi ;; esac')
         self.ledger = t / "state" / "cos-x"
         self.ledger.mkdir(parents=True)
         (self.ledger / "events.jsonl").write_text("")
@@ -117,52 +120,82 @@ class TellTests(unittest.TestCase):
 
     def test_a_send_reason_only_queues_for_a_chief_gone_offline_reaches_no_one(self):
         self.chief()
-        (self.tmp / "queued").touch()
+        (self.tmp / "queued").write_text("me/cos-x-2@m\n")
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
-                                     "again until one is reached\n")
+        self.assertEqual(got.stdout, "filed #3 in cos-x; its chief went offline as it was rung (queued), so cos watchdog "
+                                     "--auto rings its chief again until one is reached\n")
         self.assertEqual(len(self.sends()), 1)
         self.assertEqual([i["ring"] for i in self.items()], ["pending"])
 
     def cleared(self, address="me/cos-x-1@m", conv=CLEARED):
-        """chief.json's cleared, the conversation the chief ran before its /clear, at a live Reason address."""
+        """chief.json's cleared, the conversation the chief's process ran before its /clear, owned by that process (the
+        record's first), at a live Reason address."""
         rec = json.loads((self.ledger / "chief.json").read_text())
-        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, cleared=conv)))
+        owner = rec["procs"][0]
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, cleared={
+            "conv": conv, "pid": owner["pid"], "start": owner["start"]})))
         (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
-    def test_a_claude_chiefs_conversation_before_clear_is_rung_only_while_it_runs_alone(self):
+    def test_a_claude_chiefs_conversation_before_clear_is_rung_only_while_the_process_that_left_it_runs(self):
         # Its registry names conv-new, which Reason has no address for yet; chief.json's cleared has one.
         self.chief(conv="conv-new", address=None)
         self.cleared(address="me/cos-x-3@m", conv=UPPER)  # looked up as recorded, at an address of its own
         self.cleared()
         rec = json.loads((self.ledger / "chief.json").read_text())
-        dead = [dict(p, start="Mon Jan  1 00:00:00 2001") for p in rec["procs"]]
-        # previous alone names an earlier chief's conversation, which may run elsewhere: never rung. Nor is a joined
-        # record's cleared (COS_CHIEF_FORCE, a resume), both its processes live: it may be the other one's.
-        for fields, reached in (({"harness": "codex"}, False), ({"procs": dead}, False), ({"cleared": ""}, False),
-                                ({"cleared": None, "previous": CLEARED}, False), ({"procs": rec["procs"] * 2}, False),
-                                ({"harness": "claude"}, True), ({}, True), ({"cleared": UPPER}, True)):
+        own, cleared = rec["procs"][0], rec["cleared"]
+        old = "Mon Jan  1 00:00:00 2001"
+        # Another live process, this test's parent, with its own pid and start.
+        other = {"pid": os.getppid(), "start": subprocess.run(
+            ["ps", "-o", "lstart=", "-p", str(os.getppid())], capture_output=True, text=True,
+            env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()}
+        self.assertNotEqual((other["pid"], other["start"]), (own["pid"], own["start"]))
+        # previous alone names an earlier chief's conversation, which may run elsewhere: never rung. Nor is a cleared
+        # whose owner exited (its pid listed with another start), one whose owner the record does not list though it
+        # runs, nor a string, which names no owner. Another process listed, live or dead, does not matter.
+        for fields, to in (({"harness": "codex"}, None), ({"procs": [dict(own, start=old)]}, None),
+                           ({"cleared": dict(cleared, start=old)}, None),
+                           ({"cleared": dict(cleared, **other)}, None), ({"procs": [own, other]}, "me/cos-x-1@m"),
+                           ({"cleared": dict(cleared, conv="")}, None), ({"cleared": CLEARED}, None),
+                           ({"cleared": None, "previous": CLEARED}, None),
+                           ({"procs": [dict(other, start=old), own]}, "me/cos-x-1@m"),
+                           ({"harness": "claude"}, "me/cos-x-1@m"), ({}, "me/cos-x-1@m"),
+                           ({"cleared": dict(cleared, conv=UPPER)}, "me/cos-x-3@m")):
             with self.subTest(fields):
                 (self.ledger / "chief.json").write_text(json.dumps({**rec, **fields}))
+                before = self.sends()
                 got = self.tell("DONE: x")
-                self.assertEqual(got.stdout.endswith("; rang its chief\n"), reached, got.stdout)
-        self.assertEqual(self.sends(), ["conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #8)",
-                                        "conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #10)",
-                                        "conv-lead me/cos-x-3@m lead-a: DONE: x (inbox #12)"])
+                self.assertEqual(got.stdout.endswith("; rang its chief\n"), to is not None, got.stdout)
+                self.assertEqual([s.split()[1] for s in self.sends()[len(before):]], [to] if to else [])
 
-    def test_a_send_reason_fails_is_never_sent_again_to_the_conversation_before_clear(self):
-        # Reason fails the send to conv-new's address, so it may have arrived: cleared, live too, gets no second copy.
+    def test_a_send_reason_fails_or_cannot_read_is_never_sent_again_to_the_conversation_before_clear(self):
+        # Reason fails the send to conv-new's address, so it may have arrived, or cannot read conv-new's address:
+        # cleared, live too, gets no copy.
         self.chief(conv="conv-new")
         self.cleared()
-        (self.tmp / "send-fails").write_text("me/cos-x-2@m\n")
+        for n, (fails, line, sent) in enumerate((
+                ("send-fails", "Reason failed, so whether its chief got it is unknown", ["me/cos-x-2@m"]),
+                ("who-fails", "Reason could not be read, so its chief was not reached", []))):
+            with self.subTest(fails):
+                (self.tmp / fails).write_text({"send-fails": "me/cos-x-2@m", "who-fails": "conv-new"}[fails] + "\n")
+                before = self.sends()
+                got = self.tell("DONE: x")
+                (self.tmp / fails).unlink()
+                self.assertEqual((got.returncode, got.stderr), (0, ""))
+                self.assertEqual(got.stdout, f"filed #{3 + n} in cos-x; {line}, so cos watchdog --auto rings its chief "
+                                             "again until one is reached\n")
+                self.assertEqual([s.split()[1] for s in self.sends()[len(before):]], sent)
+        self.assertEqual([i["ring"] for i in self.items()], ["pending", "pending"])
+
+    def test_a_send_reason_only_queues_lets_the_conversation_before_clear_be_rung(self):
+        # The chief went offline at conv-new's address as it was rung; Reason keys its process to cleared still.
+        self.chief(conv="conv-new")
+        self.cleared()
+        (self.tmp / "queued").write_text("me/cos-x-2@m\n")
         got = self.tell("DONE: x")
-        self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; Reason failed, so whether its chief got it is unknown, so cos "
-                                     "watchdog --auto rings its chief again until one is reached\n")
-        self.assertEqual(self.sends(), ["conv-lead me/cos-x-2@m lead-a: DONE: x (inbox #3)"])
-        self.assertEqual([i["ring"] for i in self.items()], ["pending"])
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; rang its chief\n"))
+        self.assertEqual([s.split()[1] for s in self.sends()], ["me/cos-x-2@m", "me/cos-x-1@m"])
 
     def test_a_deliver_lock_that_cannot_be_opened_files_the_item_and_rings_no_one(self):
         self.chief()
@@ -180,6 +213,27 @@ class TellTests(unittest.TestCase):
         self.assertIn("cos tell: ledger ask failed", got.stderr)
         self.assertIn("LEDGER_DIR must be an absolute path whose parent exists", got.stderr)
         self.assertEqual((os.path.exists(self.tmp / "nowhere"), self.sends()), (False, []))
+
+    def test_a_relative_ledger_dir_is_refused_by_the_ledger_and_leaves_no_folder_or_lock(self):
+        # Run in the folder above the ledger: state/cos-x names it, cos-y a folder not made.
+        self.chief()
+        for ledger in ("state/cos-x", "cos-y"):
+            with self.subTest(ledger):
+                got = self.tell("DONE: x", env=dict(self.env, LEDGER_DIR=ledger))
+                self.assertEqual((got.returncode, got.stdout), (1, ""))
+                self.assertIn("LEDGER_DIR must be an absolute path whose parent exists", got.stderr)
+        self.assertEqual((os.path.exists(self.ledger / "deliver.lock"), os.path.exists(self.tmp / "cos-y")),
+                         (False, False))
+        self.assertEqual((self.items(), self.sends()), ([], []))
+
+    def test_a_ledger_dir_not_made_yet_under_a_folder_is_made_and_its_item_filed_and_rung_at_once(self):
+        new = self.tmp / "state" / "cos-new"
+        got = self.tell("DONE: x", env=dict(self.env, LEDGER_DIR=str(new)))
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        # Rung, not left unrung for want of its deliver.lock: the new ledger has no chief to reach.
+        self.assertEqual(got.stdout, "filed #1 in cos-new; no live chief reached, so cos watchdog --auto rings its "
+                                     "chief again until one is reached\n")
+        self.assertTrue((new / "deliver.lock").is_file())
 
     def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
         self.chief()

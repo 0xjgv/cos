@@ -33,8 +33,8 @@ LEAD = f"claude-code:{SID}"
 LEAD_AT, CHIEF_AT = "me/lead-a@m", "me/chief@m"
 MIN = 60
 # Reason: each call's verb is logged to reason.log; who answers per conversation (who-<native id>) and fails for a native
-# id listed in who-fails; send logs "<to>\t<text>", takes a second while slow exists, fails for an address listed in
-# send-fails, and says queued for one listed in queued, else accepted.
+# id listed in who-fails; send logs "<to>\t<text>", takes a second while slow exists, fails for an address or text
+# listed in send-fails, and says queued for one listed in queued, else accepted.
 REASON = r"""#!/bin/sh
 echo "$1" >>{t}/reason.log
 case "$1" in
@@ -43,8 +43,8 @@ case "$1" in
        if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "the-human", "sessions": []}}'; fi ;;
   send) [ ! -e {t}/slow ] || sleep 1
         printf '%s\t%s\n' "$2" "$3" >>{t}/sent
-        grep -qxF "$2" {t}/send-fails 2>/dev/null && exit 1
-        if grep -qxF "$2" {t}/queued 2>/dev/null; then
+        grep -qxF -e "$2" -e "$3" {t}/send-fails 2>/dev/null && exit 1
+        if grep -qxF -e "$2" -e "$3" {t}/queued 2>/dev/null; then
           echo "→ $2: queued: last seen 5s ago; unread mail is dropped after about 23h if it stays offline"
         else
           echo "→ $2: accepted by the delivery adapter; waiting for its handoff acknowledgment"
@@ -665,34 +665,52 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\ncos-x: inbox #4: rang its chief\n")
         self.assertEqual(self.to(), ["me/chief-y@m", CHIEF_AT, CHIEF_AT])
 
-    def test_a_ring_whose_reason_fails_says_so_and_the_next_pass_rings_it(self):
+    def test_a_chief_reason_cannot_read_costs_one_lookup_per_pass_and_its_ledgers_other_items_wait(self):
         (self.tmp / "who-fails").write_text("chief-1\n")
-        self.assertEqual(self.tell("DONE: x"), "filed #3 in cos-x; Reason failed, so whether its chief got it is "
-                                               "unknown, so cos watchdog --auto rings its chief again until one is "
+        self.assertEqual(self.tell("DONE: x"), "filed #3 in cos-x; Reason could not be read, so its chief was not "
+                                               "reached, so cos watchdog --auto rings its chief again until one is "
                                                "reached\n")
-        with redirect_stdout(io.StringIO()) as out:  # not tick, which refuses any line that says failed
-            self.assertEqual(watchdog.main(["--auto"]), 0)
-        self.assertEqual(out.getvalue(), "cos-x: inbox #3: Reason failed, so whether its chief got it is unknown, rung "
-                                         "again next pass\n")
-        self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending")]))
+        self.tell("QUESTION: y?")
+        self.tell("DONE: z")
+        (self.tmp / "reason.log").unlink()
+        self.assertEqual(self.tick(), "cos-x: inbox #3: Reason could not be read, so its chief was not reached, rung "
+                                      "again next pass\ncos-x: inbox #4, #5: rung next pass, as #3 is\n")
+        self.assertEqual(self.calls("reason.log"), ["who"])
+        self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending"), (4, "pending"), (5, "pending")]))
         (self.tmp / "who-fails").unlink()
-        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
-        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\ncos-x: inbox #4: rang its chief\n"
+                                         "cos-x: inbox #5: rang its chief\n")
+        self.assertEqual(self.to(), [CHIEF_AT] * 3)
 
-    def test_a_reason_failure_of_one_item_holds_up_no_other(self):
+    def one_send_misses(self, fails, line):
+        """Reason's send of #3 alone fails (send-fails) or is only queued (queued): it prints line, and #4 still rings
+        in that pass."""
         (self.tmp / "who-chief-1").unlink()
         self.tell("DONE: x")
         self.tell("QUESTION: y?")
         self.online("chief-1", CHIEF_AT)
-        real = effects.send
-
-        def send(conv, text):  # Reason fails #3's send alone
-            return "unknown" if text.endswith("(inbox #3)") else real(conv, text)
-        with mock.patch.object(effects, "send", send), redirect_stdout(io.StringIO()) as out:
+        (self.tmp / fails).write_text("a: DONE: x (inbox #3)\n")
+        with redirect_stdout(io.StringIO()) as out:  # not tick, which refuses any line that says failed
             self.assertEqual(watchdog.main(["--auto"]), 0)
-        self.assertEqual(out.getvalue(), "cos-x: inbox #3: Reason failed, so whether its chief got it is unknown, rung "
-                                         "again next pass\ncos-x: inbox #4: rang its chief\n")
-        self.assertEqual((self.to(), self.rings()), ([CHIEF_AT], [(3, "pending"), (4, "rung")]))
+        self.assertEqual(out.getvalue(), f"cos-x: inbox #3: {line}, rung again next pass\n"
+                                         "cos-x: inbox #4: rang its chief\n")
+        self.assertEqual((self.to(), self.rings()), ([CHIEF_AT] * 2, [(3, "pending"), (4, "rung")]))
+        (self.tmp / fails).unlink()
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
+
+    def test_a_send_reason_fails_for_one_item_holds_up_no_other(self):
+        self.one_send_misses("send-fails", "Reason failed, so whether its chief got it is unknown")
+
+    def test_a_send_reason_only_queues_for_one_item_holds_up_no_other(self):
+        self.one_send_misses("queued", "its chief went offline as it was rung (queued)")
+
+    def test_an_orphan_ring_reason_only_queued_is_unreachable_and_not_rung_again(self):
+        (self.tmp / "queued").write_text(CHIEF_AT + "\n")
+        wake = self.missed()
+        self.assertIn("its chief not reached", self.tick())
+        self.assertEqual(self.record()["cos-x/a"], {"told": self.orphan(wake)})
+        (self.tmp / "queued").unlink()
+        self.assertEqual((self.tick(MIN), self.to()), ("", [CHIEF_AT]))
 
     def test_a_ring_that_raises_costs_its_item_a_line_and_the_next_item_still_rings(self):
         (self.tmp / "who-chief-1").unlink()

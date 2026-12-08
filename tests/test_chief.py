@@ -486,48 +486,136 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertIn("conversation cleared", result.stderr)
         self.assertIn(f"CLAUDE_CONFIG_DIR={shlex.quote(str(self.root / 'config'))} claude --resume cleared",
                       result.stderr)
-        # The repair records the conversation the live chief left, which its hook may never record now.
-        self.assertEqual((self.recorded()["conv"], self.recorded()["cleared"]), ("cleared", "old-chief"))
+        # The repair records the conversation the live chief left, owned by its process, which its hook may never
+        # record now.
+        mine = {"pid": os.getpid(), "start": self.ps_start(os.getpid())}
+        self.assertEqual((self.recorded()["conv"], self.recorded()["cleared"]), ("cleared", dict(conv="old-chief", **mine)))
         self.assertEqual(self.cli("chief", "--report", "--resume", "old-chief").returncode, 1)
         self.launched(self.cli("chief", "--report", "--resume", "cleared"))
-        self.assertEqual((len(self.recorded()["procs"]), self.recorded()["cleared"]), (2, "old-chief"),
+        self.assertEqual((len(self.recorded()["procs"]), self.recorded()["cleared"]), (2, dict(conv="old-chief", **mine)),
                          "a join keeps it")
+
+    def other_process(self):
+        """Another live process, this test's parent, as a chief.json process: its pid and start."""
+        return {"pid": os.getppid(), "start": self.ps_start(os.getppid())}
 
     def test_a_repair_once_a_recorded_process_exited_records_no_cleared(self):
         # Two processes of the chief: the one that ran old-chief exited, and the other's registry names another
         # conversation, which it did not clear from old-chief.
-        self.record(procs=[{"pid": os.getpid(), "start": "Mon Jan  1 00:00:00 2001"},
+        self.record(procs=[dict(self.other_process(), start="Mon Jan  1 00:00:00 2001"),
                            {"pid": os.getpid(), "start": self.ps_start(os.getpid())}])
         self.session_record("other")
         self.assertEqual(self.cli("chief", "--report").returncode, 1)
         self.assertEqual((self.recorded()["conv"], len(self.recorded()["procs"])), ("other", 1))
-        self.assertNotIn("cleared", self.recorded())
+        self.assertIsNone(self.recorded().get("cleared"))
 
-    def test_a_repair_of_a_chief_of_two_live_processes_records_no_cleared(self):
-        # A joined record: old-chief may have been the other process's, so neither cleared it.
-        self.record(procs=[{"pid": os.getpid(), "start": self.ps_start(os.getpid())}] * 2)
-        self.session_record("other")
-        self.assertEqual(self.cli("chief", "--report").returncode, 1)
-        self.assertEqual((self.recorded()["conv"], len(self.recorded()["procs"])), ("other", 2))
-        self.assertNotIn("cleared", self.recorded())
+    def test_a_repair_of_a_chief_of_two_live_processes_gives_cleared_to_the_one_whose_registry_moved(self):
+        # The second process's registry names the new conversation; the first's names none, then the same one, when
+        # which of them left old-chief cannot be told.
+        mine = {"pid": os.getpid(), "start": self.ps_start(os.getpid())}
+        for other_names, cleared in ((None, dict(conv="old-chief", **mine)), ("other", None)):
+            with self.subTest(other_names):
+                self.record(procs=[self.other_process(), mine])
+                self.session_record("other")
+                if other_names:
+                    self.session_record(other_names, pid=os.getppid())
+                self.assertEqual(self.cli("chief", "--report").returncode, 1)
+                self.assertEqual((self.recorded()["conv"], len(self.recorded()["procs"]), self.recorded()["cleared"]),
+                                 ("other", 2, cleared))
 
-    def test_a_lead_reaches_a_chief_after_clear_at_the_address_reason_still_keys_to_its_previous_conversation(self):
-        # The hooks cos chief registers run this tree's cos and ledger.
+    def test_a_repair_drops_cleared_once_its_owner_exits_and_keeps_it_while_it_runs(self):
+        # Two processes of the chief, the second exited: the repair prunes it.
+        mine, gone = {"pid": os.getpid(), "start": self.ps_start(os.getpid())}, \
+            dict(self.other_process(), start="Mon Jan  1 00:00:00 2001")
+        for owner, kept in ((mine, True), (gone, False)):
+            with self.subTest(kept=kept):
+                cleared = dict(conv="0c1ea4ed-1111-4222-8333-000000000001", **owner)
+                self.record(procs=[mine, gone], cleared=cleared)
+                self.session_record("old-chief")
+                self.assertEqual(self.cli("chief", "--report").returncode, 1)
+                self.assertEqual((self.recorded()["procs"], self.recorded()["cleared"]),
+                                 ([mine], cleared if kept else None))
+
+    def hooked(self):
+        """The hooks cos chief registers run this tree's cos and ledger; returns a lead's environment."""
         self.script("cos", f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -m cos.cli \"$@\"\n")
         self.script("ledger", f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -c "
                               f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"\n")
+        return dict(self.env, LEDGER_AS="lead-a", CLAUDE_CODE_SESSION_ID="conv-lead")
+
+    def held(self, *args):
+        """A held stub claude that `cos chief <args>` started, once it is ready."""
+        (self.root / "ledger" / "ready").unlink(missing_ok=True)
+        proc = self.start("chief", "--hold", *args)
+        self.assertEqual(proc.stdout.readline(), "ready\n", proc.stderr.read() if proc.poll() is not None else "")
+        return proc
+
+    def clear(self, proc, conv):
+        """/clear in held proc onto conv, its SessionStart hooks run."""
+        proc.stdin.write(f"clear {conv}\n")
+        proc.stdin.flush()
+        self.assertEqual(proc.stdout.readline(), "cleared\n")
+
+    def test_a_cleared_conversation_is_not_rung_once_the_process_that_left_it_exits(self):
+        lead = self.hooked()
+        a, b = "0c1ea4ed-1111-4222-8333-00000000000a", "0c1ea4ed-1111-4222-8333-00000000000b"
+        p = self.held("--session-id", a)
+        self.clear(p, b)
+        owner = self.recorded()["procs"][0]
+        self.assertEqual((owner["pid"], self.recorded()["cleared"]), (p.pid, {"conv": a, "pid": p.pid,
+                                                                             "start": owner["start"]}))
+        time.sleep(1.1)  # a start of its own, as ps prints starts to the second
+        q = self.held("--resume", b)
+        self.assertEqual([x["pid"] for x in self.recorded()["procs"]], [p.pid, q.pid], "a join")
+        self.assertNotEqual(*(x["start"] for x in self.recorded()["procs"]))
+        self.assertEqual(self.recorded()["cleared"]["pid"], p.pid, "a join keeps it")
+        p.communicate("\n", timeout=5)
+        # The next cos chief, refused while q runs, prunes p and its cleared.
+        self.assertEqual(self.cli("chief", "--report").returncode, 1)
+        self.assertEqual(([x["pid"] for x in self.recorded()["procs"]], self.recorded()["conv"],
+                          self.recorded()["cleared"]), ([q.pid], b, None))
+        # a may run elsewhere now: live at its own address, it gets nothing.
+        self.stub_reason(live_convs=[a])
+        got = self.cli("tell", "DONE: x", env=lead)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed #1 in ledger; no live chief reached, so cos watchdog --auto rings its "
+                                     "chief again until one is reached\n")
+        self.assertFalse((self.root / "sent").exists())
+        q.communicate("\n", timeout=5)
+
+    def test_a_process_of_a_joined_chief_that_clears_owns_its_cleared_and_is_rung_there(self):
+        lead = self.hooked()
+        a, b = "0c1ea4ed-1111-4222-8333-00000000000a", "0c1ea4ed-1111-4222-8333-00000000000b"
+        p = self.held("--session-id", a)
+        time.sleep(1.1)  # a start of its own, as ps prints starts to the second
+        q = self.held("--resume", a)
+        procs = self.recorded()["procs"]
+        self.assertEqual([x["pid"] for x in procs], [p.pid, q.pid], "a join")
+        self.assertNotEqual(procs[0]["start"], procs[1]["start"])
+        q.communicate("\n", timeout=5)  # it exits, still listed
+        self.clear(p, b)
+        self.assertEqual((len(self.recorded()["procs"]), self.recorded()["conv"], self.recorded()["cleared"]),
+                         (2, b, {"conv": a, "pid": p.pid, "start": procs[0]["start"]}))
+        # Reason keys p to a until its next Reason tool call.
+        self.stub_reason(live_convs=[a])
+        got = self.cli("tell", "DONE: x", env=lead)
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #1 in ledger; rang its chief\n"))
+        self.assertEqual((self.root / "sent").read_text(), f"me/{a}@mini lead-a: DONE: x (inbox #1)\n")
+        p.communicate("\n", timeout=5)
+
+    def test_a_lead_reaches_a_chief_after_clear_at_the_address_reason_still_keys_to_its_previous_conversation(self):
+        lead = self.hooked()
         # Claude Code conversation ids, as only one is rung at cleared.
         old, new = "0c1ea4ed-1111-4222-8333-000000000001", "0c1ea4ed-1111-4222-8333-000000000002"
         self.stub_reason(live_convs=[old])
-        chief = self.start("chief", "--hold", "--session-id", old)
-        self.assertEqual(chief.stdout.readline(), "ready\n", chief.stderr.read() if chief.poll() is not None else "")
-        chief.stdin.write(f"clear {new}\n")
-        chief.stdin.flush()
-        self.assertEqual(chief.stdout.readline(), "cleared\n")
-        # The chief's SessionStart hook recorded the /clear; Reason keys the chief's address to the old conversation
-        # until its next Reason tool call.
-        self.assertEqual([self.recorded()[k] for k in ("conv", "previous", "cleared")], [new, old, old])
-        lead = dict(self.env, LEDGER_AS="lead-a", CLAUDE_CODE_SESSION_ID="conv-lead")
+        chief = self.held("--session-id", old)
+        self.clear(chief, new)
+        # The chief's SessionStart hook recorded the /clear, owned by the stub claude cos chief became; Reason keys
+        # the chief's address to the old conversation until its next Reason tool call.
+        proc = self.recorded()["procs"][0]
+        self.assertEqual([self.recorded()[k] for k in ("conv", "previous", "cleared")],
+                         [new, old, {"conv": old, "pid": chief.pid, "start": proc["start"]}])
+        self.assertEqual(proc["pid"], chief.pid)
         waits = ", so cos watchdog --auto rings its chief again until one is reached\n"
 
         def tell(message):
@@ -547,15 +635,16 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(len(sent()), 2)
         chief.communicate("\n", timeout=5)
         # A new chief's previous is its exited predecessor's conversation, which may run elsewhere now: never rung.
-        chief = self.start("chief", "--fresh", "--hold", "--session-id", "next-conv")
-        self.assertEqual(chief.stdout.readline(), "ready\n", chief.stderr.read() if chief.poll() is not None else "")
+        chief = self.held("--fresh", "--session-id", "next-conv")
         self.assertEqual([self.recorded().get(k) for k in ("conv", "previous", "cleared")], ["next-conv", new, None])
         self.stub_reason(live_convs=[new])
         self.assertEqual(tell("DONE: four"), "filed #6 in ledger; no live chief reached" + waits)
         # A cleared that is no conversation id (a --resume search term, of one word or more) is never looked up, and
-        # raises nothing.
+        # raises nothing, though the process it names runs.
+        proc = self.recorded()["procs"][0]
         for n, term in ((7, "Billing"), (8, "Billing review")):
-            (self.root / "ledger" / "chief.json").write_text(json.dumps(dict(self.recorded(), cleared=term)))
+            (self.root / "ledger" / "chief.json").write_text(json.dumps(dict(self.recorded(), cleared={
+                "conv": term, "pid": proc["pid"], "start": proc["start"]})))
             self.stub_reason(live_convs=[term])
             self.assertEqual(tell(f"DONE: {term}"), f"filed #{n} in ledger; no live chief reached" + waits)
         self.assertEqual(len(sent()), 2)

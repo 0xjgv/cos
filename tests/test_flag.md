@@ -9,3 +9,4 @@ An evidence path holding a newline, given whole or relative inside a folder whos
 A repo with two ledgers is refused naming both, and its ledgers stay reachable by name; a target with no ledger here, an empty issue or a missing evidence path is refused with exit 2 and writes nothing; a key the ledger refuses exits 1 with its reason.
 A directory at the target ledger's `deliver.lock` files the item with its ring `pending`, sends nothing, prints `filed #1 in cos-x; not rung: its deliver.lock: `, the cause and `, so cos watchdog --auto rings its chief once it can take the lock` and exits 0 with nothing on stderr;
 flagged again, it prints the open item's line, `not rung again`.
+A relative state root (`COS_STATE=state`, run from the folder above it), which names the ledger `state/cos-x`, exits 1 with the ledger's refusal and leaves no `deliver.lock` there, no item and no send.

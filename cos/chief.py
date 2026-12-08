@@ -83,17 +83,21 @@ def alive(rec):
 
 
 def current(rec, procs):
-    """(the live chief's conversation, whether Claude Code's own record of its pid named it): that record follows
-    /clear; without it, the recorded conversation, which may be a --resume search term."""
+    """(the live chief's conversation, each of procs whose Claude Code record of its pid names it): the first such
+    record's, which follows /clear; without one, the recorded conversation, which may be a --resume search term, and
+    none."""
+    named = []
     for p in procs if harness(rec) == "claude" else ():
         config = Path(p.get("config") or rec.get("config") or Path.home() / ".claude")
         try:
             mine = json.loads((config / "sessions" / f"{p['pid']}.json").read_text())
             if isinstance(mine.get("sessionId"), str) and mine["sessionId"]:
-                return mine["sessionId"], True
+                named.append((mine["sessionId"], p))
         except (OSError, ValueError, AttributeError):
             continue
-    return rec.get("conv"), False
+    if not named:
+        return rec.get("conv"), []
+    return named[0][0], [p for conv, p in named if conv == named[0][0]]
 
 
 def reason_address(conv, cli):
@@ -258,15 +262,20 @@ def check(ledger, conv):
                   f"{reopens(ledger, rec, (rec.get('conv'), rec.get('previous')))}. Starting a new chief.",
                   file=sys.stderr)
         return None
-    live, native = current(rec, procs)
+    live, owners = current(rec, procs)
     if live != rec.get("conv") or procs != rec["procs"]:
-        # A /clear or /resume its hook has not recorded leaves its conversation cleared, as claim.record_chief would,
-        # only for a chief of one recorded process, still running: of more, or once one exited, the recorded
-        # conversation may have been another's.
-        moved = {"cleared": rec.get("conv")} if live != rec.get("conv") and len(procs) == 1 and procs == rec["procs"] \
-            else {}
-        write(ledger, dict(rec, conv=live, procs=procs, **moved))
-    if native and conv == live:
+        cleared = rec.get("cleared")
+        if live != rec.get("conv"):
+            # A /clear or /resume its hook has not recorded leaves the conversation cleared, as claim.record_chief
+            # records it, owned by the one process whose registry names the new one; none when no one process does,
+            # or when a process exited since the record, as the recorded conversation may have been that one's.
+            cleared = {"conv": rec["conv"], "pid": owners[0]["pid"], "start": owners[0]["start"]} \
+                if len(owners) == 1 and procs == rec["procs"] and isinstance(rec.get("conv"), str) else None
+        elif not (isinstance(cleared, dict) and any(
+                (p["pid"], p["start"]) == (cleared.get("pid"), cleared.get("start")) for p in procs)):
+            cleared = None  # its owner exited: the conversation it left may run elsewhere
+        write(ledger, dict(rec, conv=live, procs=procs, cleared=cleared))
+    if owners and conv == live:
         return "join"
     reopen, plain = reopening(ledger, rec)
     first = where_runs(rec, procs)
