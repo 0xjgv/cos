@@ -226,9 +226,12 @@ class LeadRuleTests(Fixture):
     def test_a_lead_merges_the_base_in_and_never_rebases_or_force_pushes(self):
         rule = self.never("rebase, or force-push.")
         self.assertIn("Merge the base in instead.", rule)
-        self.assertIn("`git merge -s ours <squash-sha>`, then `git merge origin/main`", rule)
-        self.assertIn("check `git diff <squash-sha> <final-head>` is empty", rule)
-        self.assertIn("check `git diff --stat origin/main HEAD` shows only your change", rule)
+        steps = ("merge its final head", "check `git diff <squash-sha> <final-head>` is empty",
+                 "`git merge -s ours <squash-sha>`", "then `git merge origin/main`",
+                 "check `git diff --stat origin/main HEAD` shows only your change")
+        at = [rule.find(step) for step in steps]
+        self.assertNotIn(-1, at, rule)
+        self.assertEqual(at, sorted(at), f"the squash-merge steps out of order: {rule}")
         self.assertIn("never `git merge -s ours origin/main`, which discards every later commit", rule)
 
     def test_a_lead_runs_cos_verify_before_every_push(self):
@@ -239,8 +242,8 @@ class LeadRuleTests(Fixture):
         self.assertIn("writes `.cos/brief-check/<head>.md`", self.text)
 
     def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head(self):
-        self.assertIn("ask a `reviewer` teammate of another model family than yours", self.text)
-        self.assertIn("to review the PR diff at your head", self.text)
+        self.assertIn("have the answer of a `reviewer` teammate of another model family than yours", self.text)
+        self.assertIn("on the PR diff at your head before the PR opens", self.text)
         self.assertIn("and not your verdict", self.text)
 
     def test_the_evidence_file_and_its_keys(self):
@@ -248,15 +251,20 @@ class LeadRuleTests(Fixture):
         example = self.text.partition("before `DONE:`:\n  `")[2].partition("`")[0]
         self.assertEqual(sorted(json.loads(example)), ["assumptions", "consults", "criteria", "open_risks", "pr",
                                                        "review", "rules", "sha"])
-        self.assertEqual(sorted(json.loads(example)["criteria"][0]),
-                         ["command", "criterion", "exit_code", "output_tail", "pass"])
+        shape = json.loads(example)
+        self.assertEqual({k: sorted(v[0]) for k, v in shape.items() if isinstance(v, list) and v},
+                         {"criteria": ["command", "criterion", "exit_code", "output_tail", "pass"],
+                          "review": ["where", "why"], "consults": ["outcome", "question", "teammate", "thread"],
+                          "rules": ["decision", "id", "rule"]})
+        self.assertIs(shape["criteria"][0]["pass"], True)
+        self.assertIsInstance(shape["criteria"][0]["exit_code"], int)
         self.assertIn("`pass` saying whether the output meets the criterion", self.text)
 
     def test_the_reviewers_question_holds_no_credential_file(self):
         self.assertIn("with the diff (no credential file, generated file or lockfile)", self.text)
 
     def test_review_runs_in_rounds_and_stops_at_no_worse_than_main_asking_no_one(self):
-        for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` before each `DONE:`",
+        for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head",
                        "a review or verify subagent of yours gets the fix delta too, resumed rather than started anew",
                        'The bar is "no worse than main": stop once no finding is a regression against main',
                        "list the rest under `open_risks`, and ask no one."):

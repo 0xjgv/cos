@@ -24,13 +24,14 @@ merging a squash-merged PR's final head,
 checking `git diff <squash-sha> <final-head>` is empty,
 then `git merge -s ours <squash-sha>` and `git merge origin/main`,
 checking `git diff --stat origin/main HEAD` after,
+in that order,
 never `git merge -s ours origin/main`;
 it runs `cos verify` before every push;
 a fresh-context subagent writes `.cos/brief-check/<head>.md`;
-a `reviewer` of another model family reviews the PR diff at the head, given no verdict;
-the lead writes `.cos/evidence.json`, whose example parses as JSON with its keys, `pass` meaning the output meets the criterion;
+a `reviewer` of another model family answers on the PR diff at the head before the PR opens, given no verdict;
+the lead writes `.cos/evidence.json`, whose example parses as JSON with its nested keys and a Boolean `pass`, `pass` meaning the output meets the criterion;
 the reviewer's question holds no credential file, generated file or lockfile;
-and review runs one full-diff round before the PR opens, then a fix-delta round on the same `--thread` before each `DONE:` with a review or verify subagent resumed, and stops at "no worse than main" without asking anyone.
+and review runs one full-diff round before the PR opens, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head with a review or verify subagent resumed, and stops at "no worse than main" without asking anyone.
 A chief's terms are its harness preface, then `cos.md`, for each harness; the digest is the text's SHA-256 cut to 16 hex digits.
 `terms.py lead` prints the same terms, on Claude Code and on Codex; a usage error (`--profile` among them) exits 2 with the usage, and a harness that does not resolve exits 1 naming it.
 The hook, run as Claude Code runs it with a stub `ledger` on PATH: a chief on the terms it launched with prints nothing and writes nothing;
