@@ -107,7 +107,6 @@ its minute loops and the land loop (`cos land --pass` each minute and on `cos la
   The exception is local and spends no model turn: the asker's `cos asker --wait` stats its ledger's `events.jsonl` every 2 s and reads its queue again when it changes, and restate-server at most once a minute, with no `gh` call and no model turn while it waits.
 - `main` moves by a merged PR, a session's own push and `make release` (`scripts/release.sh` pushes it with the tag), and in the cos repo alone, once the human enrolls it (`cos machine --write --land 0xjgv/cos ...`, from the human's own terminal; not done yet), by `cos land --pass`.
   `cos serve` runs that pass on the orchestrator alone, never under `--host-only`, each minute and on `cos land`'s wake; it lands only a head the human approved, as a merge onto `main`'s tip that its check passed at, by a push that moves `main` from that tip or not at all.
-  No test pushes anything but a bare remote in a temp dir.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.
   A new test file gets a `tests/<stem>.md` that says what it covers, kept current as the test changes.
