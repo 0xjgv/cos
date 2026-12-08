@@ -32,7 +32,9 @@ Done criteria:
   `test_a_pass_killed_after_its_push_records_landed_at_the_next`,
   `test_a_pass_killed_after_its_push_records_landed_at_the_next_once_the_task_is_closed_too` (the task done before the next pass: `landed H #0` and its pop-up, while a dropped task's approval at a head not in main is neither checked nor recorded),
   `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_task_is_closed_too` (`COS_LAND_KILL_AT` at `built`, `check`, `pushed` and `recorded`: one L on main, one outcome, one pop-up),
-  and `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed` (a live process with another start time and a dead pid left alone with their checkouts and named; a record with no leader has its checkout removed).
+  `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed` (a live process with another start time and a dead pid left alone with their checkouts and named; a record with no leader has its checkout, a worktree of the clone in `work/`, removed),
+  and `test_recovery_deletes_only_a_checkout_it_made_and_signals_only_a_group_its_leader_heads` (a record with no leader naming the ledger's own directory, an unregistered directory in `work/` and a symlink there to the ledger are each left and named;
+  a live leader with its recorded start whose recorded group is another live process's is signalled not at all, and its checkout stays).
 - The lander checks L itself: `test_the_check_runs_in_a_fresh_checkout_of_l_in_its_own_group_without_tokens` (a checkout under `work/` at L, removed after, its own group, stdin at EOF, no `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`),
   `test_a_check_that_fails_or_runs_past_its_bound_is_failed_check_and_lands_nothing` (`exit 3`, and `sleep 30` past `COS_LAND_CHECK_MIN=0.02`),
   `test_a_check_that_exits_0_but_leaves_l_altered_is_failed_check_altered_and_lands_nothing` (a check that checks out L's first parent, and one that edits a tracked file, each exiting 0: `failed:check:altered H B L #0`, its pop-up, main at B),

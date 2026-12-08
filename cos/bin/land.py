@@ -22,8 +22,10 @@ its own pr the canonical compare key of a task whose pr names the entry's repo, 
 base, the ledger's directory and the task itself. Candidates go in q's order. A pass, under an exclusive flock on
 <state root>/land/0xjgv-cos/land.lock (a second pass leaves at once), in its own bare clone there (repo.git):
   1. stops, touching nothing, when COS_LAND_CHECK_MIN is set to no finite positive number; kills a check a killed
-     pass left running when attempt.json's leader is alive with its recorded start time, by its group, then removes
-     its checkout; any other leader is left alone with its checkout and named;
+     pass left running when attempt.json's leader is alive with its recorded start time and its recorded group is
+     the leader's pid, by its group (verify.killed), then removes its checkout; any other leader is left alone with
+     its checkout and named; a checkout goes only while it is a worktree of the clone directly in work/, by git
+     worktree remove alone, and any other is left and named;
   2. pops up each outcome whose told_<q> differs, closed tasks included;
   3. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, when one git ls-remote --symref of
      HEAD and every branch fails or names another HEAD branch, or when its default branch cannot be fetched;
@@ -57,7 +59,6 @@ import json
 import math
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -80,7 +81,7 @@ HERE = Path(__file__).resolve().parent
 USAGE = "usage: cos land [--pass | --retry <task>]"
 # Twice make test's wall time on the orchestrator (345 s on 2026-12-08), rounded up.
 CHECK_MIN = 12
-REMOTE_S, GH_S, LEDGER_S, GONE_S = 300, 30, 60, 10
+REMOTE_S, GH_S, LEDGER_S = 300, 30, 60
 OUTCOMES = ("landed", "superseded", "refused:pr", "failed:conflict", "failed:check")
 FAILED = ("failed:conflict", "failed:check")
 FIELD = re.compile(r"land_([0-9]+)")
@@ -418,18 +419,38 @@ def write_attempt(home, attempt):
     os.replace(tmp, path)
 
 
-def remove_checkout(clone, checkout):
-    if git(clone, "worktree", "remove", "--force", checkout).returncode and os.path.isdir(checkout):
-        shutil.rmtree(checkout, ignore_errors=True)
+def owned(home, clone, checkout):
+    """Whether checkout is one this lander made: directly in <home>/work and a worktree git lists in clone, each
+    compared by the file it names."""
+    done = git(clone, "worktree", "list", "--porcelain", "-z")
+    listed = [field[len(b"worktree "):] for field in done.stdout.split(b"\0") if field.startswith(b"worktree ")] \
+        if done.returncode == 0 else []
+    try:
+        return os.path.samefile(os.path.dirname(os.path.realpath(checkout)), home / "work") \
+            and any(os.path.exists(tree) and os.path.samefile(tree, checkout) for tree in listed)
+    except OSError:
+        return False
+
+
+def remove_checkout(home, checkout):
+    """Remove checkout, a path attempt.json names, while owned() takes it: None once it is gone (or was), else why it
+    stays. Nothing but git worktree remove deletes it."""
+    clone = clone_of(home)
+    if checkout is None or not os.path.lexists(checkout):
+        git(clone, "worktree", "prune")
+        return None
+    if not owned(home, clone, checkout):
+        return f"it is no checkout of {clone} in {home / 'work'}"
+    done = git(clone, "worktree", "remove", "--force", checkout)
     git(clone, "worktree", "prune")
-    if os.path.lexists(checkout):
-        print(f"cos land: {checkout} could not be removed")
+    return f"git worktree remove failed: {why(done)}" if os.path.lexists(checkout) else None
 
 
 def recover(home):
     """End what a killed pass left of its check, from attempt.json: a checkout whose leader was never released goes;
-    a leader alive with its recorded start is killed by its group, and its checkout goes once the group is gone; any
-    other is left alone, with its checkout, and named."""
+    a leader alive with its recorded start, whose group is its own pid, is killed by its group, and its checkout goes
+    once the group is gone; any other is left alone, with its checkout, and named. A checkout goes only while owned()
+    takes it."""
     path = home / "attempt.json"
     try:
         a = json.loads(path.read_text())
@@ -439,33 +460,27 @@ def recover(home):
         print(f"cos land: {path} cannot be read ({exc}); its check and checkout, if any, are left alone")
         path.unlink(missing_ok=True)
         return
-    checkout, pid, group = a.get("checkout"), a.get("pid"), a.get("group")
+    a = a if isinstance(a, dict) else {}
+    checkout = a.get("checkout") if isinstance(a.get("checkout"), str) else None
+    pid, group = a.get("pid"), a.get("group")
     if not isinstance(pid, int):
-        if isinstance(checkout, str):
-            remove_checkout(clone_of(home), checkout)
-    elif a.get("start") and verify.lstart(pid) == a["start"] and isinstance(group, int):
-        try:
-            os.killpg(group, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-        end = time.monotonic() + GONE_S
-        while time.monotonic() < end:
-            try:
-                os.killpg(group, 0)
-            except ProcessLookupError:
-                break
-            except PermissionError:  # macOS: the group holds only zombies its new parent has not reaped yet
-                pass
-            time.sleep(0.1)
-        else:
-            print(f"cos land: the check group {group} a killed pass left outlived SIGKILL; {checkout} is left")
+        stays = remove_checkout(home, checkout)
+        if stays:
+            print(shown(f"cos land: {checkout}, the checkout of a check a killed pass never released, is left: {stays}"))
+    elif group != pid:
+        print(shown(f"cos land: the check a killed pass left names group {group}, not its leader {pid}'s; its group "
+                    f"and its checkout {checkout} are left as they are"))
+    elif a.get("start") and verify.lstart(pid) == a["start"]:
+        if not verify.killed(group, verify.GONE_S):
+            print(shown(f"cos land: the check group {group} a killed pass left outlived SIGKILL; {checkout} is left"))
             path.unlink()
             return
-        print(f"cos land: killed the check a killed pass left running (group {group}); removed {checkout}")
-        remove_checkout(clone_of(home), checkout)
+        stays = remove_checkout(home, checkout)
+        print(shown(f"cos land: killed the check a killed pass left running (group {group}); " +
+                    (f"left {checkout}: {stays}" if stays else f"removed {checkout}")))
     else:
-        print(f"cos land: the check a killed pass left, leader {pid}, is gone or is another process now; its group "
-              f"and its checkout {checkout} are left as they are")
+        print(shown(f"cos land: the check a killed pass left, leader {pid}, is gone or is another process now; its "
+                    f"group and its checkout {checkout} are left as they are"))
     path.unlink()
 
 

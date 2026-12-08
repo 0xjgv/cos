@@ -769,10 +769,40 @@ class Killed(Land):
                 self.assertFalse((self.home() / "attempt.json").exists())
         self.assertIsNone(stranger.poll())
         unreleased = self.home() / "work" / "unreleased"
-        unreleased.mkdir()
+        self.git(self.home() / "repo.git", "worktree", "add", "-q", "--detach", str(unreleased), "refs/land/main")
         (self.home() / "attempt.json").write_text(json.dumps({"checkout": str(unreleased)}))
         self.passed()
         self.assertFalse(unreleased.exists())
+
+    def test_recovery_deletes_only_a_checkout_it_made_and_signals_only_a_group_its_leader_heads(self):
+        self.ledger("new", "kept", "A task, so the ledger holds its events.jsonl")
+        self.passed()  # the clone
+        clone, work = self.home() / "repo.git", self.home() / "work"
+        stray = work / "stray"
+        stray.mkdir(parents=True)
+        (stray / "kept").write_text("x\n")
+        (work / "link").symlink_to(self.ledger_dir)
+        for checkout in (self.ledger_dir, stray, work / "link"):
+            with self.subTest(checkout=checkout):
+                (self.home() / "attempt.json").write_text(json.dumps({"checkout": str(checkout)}))
+                out = self.passed()
+                self.assertIn(f"cos land: {checkout}, the checkout of a check a killed pass never released, is left: "
+                              f"it is no checkout of {clone} in {work}\n", out)
+                self.assertTrue((self.ledger_dir / "events.jsonl").exists() and (stray / "kept").exists())
+        leader, other = (subprocess.Popen(["sleep", "60"], start_new_session=True) for _ in range(2))
+        for proc in (leader, other):
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(leader.pid)], capture_output=True, text=True,
+                               check=True).stdout.strip()
+        checkout = work / "grouped"
+        self.git(clone, "worktree", "add", "-q", "--detach", str(checkout), "refs/land/main")
+        (self.home() / "attempt.json").write_text(json.dumps({"pid": leader.pid, "start": start, "group": other.pid,
+                                                              "checkout": str(checkout)}))
+        out = self.passed()
+        self.assertIn(f"cos land: the check a killed pass left names group {other.pid}, not its leader {leader.pid}'s; "
+                      f"its group and its checkout {checkout} are left as they are\n", out)
+        self.assertEqual((leader.poll(), other.poll(), checkout.is_dir()), (None, None, True))
 
     def test_a_check_whose_leaders_start_ps_cannot_read_never_runs_and_waits_with_no_outcome(self):
         base = self.main()

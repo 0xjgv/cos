@@ -943,8 +943,10 @@ HELP = (
             "not the entry's default branch",
             "`--retry <task>`, the human's alone, releases the task's newest failed landing as `retry <n> <H>`, n one "
             "past that failure's #<n>, only while land_<q> still holds that failure, and clears told_<q>, so its next outcome pops up",
-            "a killed pass's check whose leader is alive with its recorded start time is killed by its group at the "
-            "next pass; any other is left alone with its checkout and named")),
+            "a killed pass's check whose leader is alive with its recorded start time, and whose recorded group is "
+            "that leader's own, is killed by its group at the next pass; any other is left alone with its checkout "
+            "and named; a checkout goes only while it is a worktree of the lander's clone directly in its work/ "
+            "dir, by git worktree remove alone")),
         ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]",), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger but the solo one",
