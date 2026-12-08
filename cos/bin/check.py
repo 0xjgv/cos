@@ -43,6 +43,16 @@ def dirty(wt):
     return bool(git(wt, "status", "--porcelain", "--untracked-files=all")[0])
 
 
+def remove(tmp):
+    """Remove the temp log, saying why when it stays; one moved to the log is gone already."""
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+
+
 def append(path, text):
     with open(path, "a") as fh:
         fh.write(text)
@@ -101,10 +111,7 @@ def main(argv):
     os.close(fd)
 
     def killed(sig, _frame):
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass  # gone already, or its folder no longer writable: the signal still ends cos check
+        remove(tmp)
         signal.signal(sig, signal.SIG_DFL)
         os.kill(os.getpid(), sig)
     for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
@@ -134,13 +141,14 @@ def main(argv):
             die(f"{tid}: cannot write {log}", exc)
         # mv, as the log was always moved: it asks on a terminal before it replaces a log it may not write, and a
         # directory at the log's path takes the log inside it.
-        if subprocess.run(["mv", tmp, log]).returncode:
+        try:
+            moved = subprocess.run(["mv", tmp, log]).returncode == 0
+        except OSError as exc:
+            die(f"{tid}: cannot write {log}", exc)
+        if not moved:
             die(f"{tid}: cannot write {log}")
     finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass  # moved to the log, or its folder gone: the refusal or the result above stands
+        remove(tmp)
     print(f"exit {status} at {sha[:7]} in {wall}s: {log}")
     return status
 
