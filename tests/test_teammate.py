@@ -379,6 +379,41 @@ class OtherHarnessTest(RepoTest):
                 self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
             self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [], spec)
 
+    def test_a_git_entry_in_its_folder_or_its_runs_copy_of_memory_is_refused_before_the_harness_starts(self):
+        # A checkout's .git/config can hold a token in a remote URL and its objects every older commit; a linked
+        # worktree's or submodule's .git file points at such a store. Neither name nor content is a secret but here.
+        def checkout(git):
+            (git / "objects").mkdir(parents=True)
+            (git / "config").write_text('[remote "origin"]\n\turl = https://x:TOKEN@host/o/r.git\n')
+
+        def worktree_file(git):
+            git.parent.mkdir(parents=True, exist_ok=True)
+            git.write_text("gitdir: /elsewhere/.git/worktrees/w\n")
+
+        for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+            kind = spec.split(":")[0]
+            for entry, make in ((".git", checkout), ("sub/.git", checkout), ("sub/.git", worktree_file),
+                                ("sub/.GIT", checkout), ("memory/notes/.git", worktree_file)):
+                with self.subTest(spec=spec, entry=entry, make=make.__name__):
+                    path = self.home / entry
+                    make(path)
+                    try:
+                        with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(path))}, "
+                                                                    f".*or the teammate's folder"):
+                            self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+                    finally:
+                        shutil.rmtree(path) if path.is_dir() else path.unlink()
+                    self.assertEqual(self.run_answer(spec, result)[0][0], "ANSWER: 7")
+
+            def late(home, run_dir, repos):  # memory/ is copied before the check, without what is under a .git
+                checkout(run_dir / "memory/notes/.git")
+                return teammate.snapshots(home, run_dir, repos)
+            with self.subTest(spec=spec, entry="runs/<i>/memory/notes/.git"), \
+                    mock.patch.dict(teammate.RUNNERS, {kind: (*teammate.RUNNERS[kind][:5], late)}), \
+                    self.assertRaisesRegex(profiles.Error, r"would read \S+/runs/\d+/memory/notes/\.git, "):
+                self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [], spec)
+
     def test_a_codex_teammate_is_denied_the_git_dir_of_a_separate_git_dir_checkout_or_a_submodule_wherever_it_lies(self):
         # It holds each commit, a .env HEAD dropped included, and git reads it wherever it lies: in the teammate's own
         # folder, which reads, too.
