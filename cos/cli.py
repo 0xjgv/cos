@@ -930,9 +930,11 @@ HELP = (
             "nothing",
             "a candidate is the human's approval of a ready item at a full head H whose pr is a canonical compare "
             "key naming its task in machine.json's land_repos ledger, onto its default branch; each decision q gets "
-            "its own land_<q> in the task, written with `ledger set --if` before the human's pop-up, and told_<q> "
-            "after it; one whose task is done or dropped, or whose pr is another change now, is recorded landed once "
-            "its head is in the default branch with no outcome, and nothing else is done for it",
+            "its own land_<q> in the task, written with `ledger set --if` on each field of the task's row the pass "
+            "read (pr and land_<q>, and for one it may still build, state, held and after) before the human's "
+            "pop-up, so a row changed since writes nothing and the next pass decides, and told_<q> after it; one "
+            "whose task is done or dropped, or whose pr is another change now, is recorded landed once its head is "
+            "in the default branch with no outcome, and nothing else is done for it",
             "`--pass` (what `cos serve` runs, on the orchestrator alone): in its own bare clone under <state "
             "root>/land/0xjgv-cos/, under a flock there, it builds L, B's merge of H dated at q, runs the entry's "
             "check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) minutes (a pass"
@@ -943,8 +945,7 @@ HELP = (
             "the ledger is read before the remote; every outcome a pass observes (landed by ancestry, superseded, "
             "refused:pr) and the push go through one guard: it reads the remote, the task's board row, the entry "
             "and the orchestrator again; main moved from the B the pass assessed, a changed entry or orchestrator "
-            "stops the pass, and a row changed since the pass read it (pr and land_<q>, and for one it may still "
-            "build, state, hold and after=) writes nothing, so the next pass decides",
+            "stops the pass, and a row changed since the pass read it writes nothing",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:conflict:git:<git's message> (a conflict git names no path for, such as "
             "a directory rename split, or no history in common with B; it goes on to the next, where any other merge "

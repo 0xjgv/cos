@@ -10,7 +10,11 @@ The opt-in is the human's, and it is not done yet, so nothing lands until the hu
 it refuses every other repo and any agent session, and `cos machine --write --land 0xjgv/cos --off` takes the repo out.
 A candidate is the human's approval (`ledger decide ... --pr <compare key>`) of a ready item at a full head of a task, under a compare key that names that task;
 it is built, checked and pushed only while the task is open and its `pr` is that key, and otherwise, once its head is in `main` with no outcome, it is recorded `landed`, from the key, task and head the decision recorded, and nothing else is done for it.
-Each approval q gets its outcome in the task's `land_<q>`, ending in `#<n>`, the retry it answers, written before the human's pop-up, and `told_<q>` after it.
+Each approval q gets its outcome in the task's `land_<q>`,
+ending in `#<n>`,
+the retry it answers,
+written before the human's pop-up with `ledger set --if` on each field of the task's row the pass read (its `pr` and `land_<q>`, and for one it may still build, its state, `held` and `after`),
+and `told_<q>` after it.
 `cos land` prints each approval's state and wakes the loop; `cos land --retry <task>`, the human's alone, releases a failed landing for the next pass, and only the failure it read.
 `verify.run_at` runs that check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes, without `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`;
 it fails a check that moves HEAD from L or changes a tracked file, as `cos verify` does, and removes the checkout only once the check's group is gone.

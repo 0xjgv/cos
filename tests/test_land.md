@@ -75,6 +75,11 @@ The guarantee table:
 - an answer per approval: the first landing case (outcome before pop-up), `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_tasks_pr_changed_and_it_closed`, `test_a_retry_that_fails_the_same_way_pops_up_again_and_one_that_passes_lands`, and the `cos land` case for waiting reasons.
 - withdrawal: `test_a_hold_during_the_check_stops_the_push_and_once_lifted_it_lands_on_the_recorded_pass` (held at the final read; once lifted it lands on the recorded pass at L, the check not run again);
   a `land_<q>` written during the check stops the push, with no pop-up: `test_a_land_field_written_during_the_check_stops_the_push`;
+  every outcome is written with `ledger set --if` on each field of the task's row the pass read,
+  so a hold set or the task dropped before the outcome write leaves `land_<q>` unset: `test_a_hold_or_a_drop_during_a_failing_check_writes_no_outcome_and_the_next_pass_decides` (a failing check that holds one change's head and drops the other's task: no outcome or pop-up,
+  then the held one waits,
+  and once unheld the next pass records `failed:check:exit-1 H B L #0` from the recorded fail,
+  the check not run again);
   the task's row is read after GitHub's answer, so a hold set while the gate waits on `gh` stops the push: `test_the_final_read_of_the_task_comes_after_githubs_so_a_hold_set_meanwhile_stops_the_push`;
   a pass at L in `cos verify`'s store, as a `cos verify` run at L leaves it, is never taken: `test_a_pass_in_cos_verifys_store_at_l_is_never_taken_and_l_is_checked_itself` (the check runs again at L before the push).
 - head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;

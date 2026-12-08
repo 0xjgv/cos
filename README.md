@@ -1500,7 +1500,7 @@ A pass takes the record there for that L and n whatever its verdict, so a failur
 Every outcome the pass observes rather than builds (`landed` because H is in `main`, `superseded`, `refused:pr`) goes through one guard, and so does the push.
 The guard reads the remote again, then the task's board row, the entry and the orchestrator.
 `main` moved from the B the pass assessed, a changed entry or orchestrator stops the pass with no outcome, so a head another session landed meanwhile is recorded `landed` by the next pass, not `superseded` or `refused:pr`.
-A row changed since the pass read it (its `pr` and `land_<q>`, and for an approval it may still build, the task's state, hold and what its `after=` waits on) writes nothing, and the next pass decides.
+Every outcome is written with `ledger set --if` on each field of the task's row as the pass read it (its `pr` and `land_<q>`, and for an approval it may still build, its state, `held` and `after`), so a row changed since writes nothing, and the next pass decides.
 Right before the push the pass asks GitHub again, then goes through the guard, then pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
 A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote,
 a remote that git's config,

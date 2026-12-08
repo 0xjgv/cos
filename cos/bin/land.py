@@ -45,8 +45,7 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
      - each of those three outcomes is written only through the guard, which reads again one advertisement of the
        remote, then the task's board row, machine.json and the url rewrites: a default branch moved from B, a changed
        entry or orchestrator, a rewrite or another remote HEAD stops the pass, and a row changed since the pass read
-       it (its pr and land_<q>, and while the candidate is live its state, hold and what its after= waits on) writes
-       nothing; the next pass decides either;
+       it writes nothing; the next pass decides either;
      - L is commit-tree -p B -p H of merge-tree B H, the task's title as of q (its id once a set emptied it) and
        trailers, by `cos land` dated at q, its first parent checked to be B; a conflict merge-tree names its
        paths for is `failed:conflict:<paths> <H> <B>`, one it names no path for (exit 1 with a tree: a directory
@@ -66,10 +65,11 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
      - then git push --no-follow-tags --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>,
        a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
        refused push ends the pass.
-Each outcome is written with ledger set land_<q>=<outcome> --if land_<q>=<what it read> before its pop-up
-(deliver.popup), then told_<q>=<outcome>; every outcome ends in #<n>, the retry it answers (#0 before any), so a
---retry, bound to the failure it read, never releases a later one. Every git call takes full OIDs and verify.env(),
-every remote call a bound.
+Each outcome is written with ledger set land_<q>=<outcome> and an --if on each field of the task's row as the pass read
+it (row(): its pr and land_<q>, and while the candidate is live its state, held and after), so a field changed since
+writes nothing and the next pass decides, before its pop-up (deliver.popup), then told_<q>=<outcome>; every outcome ends
+in #<n>, the retry it answers (#0 before any), so a --retry, bound to the failure it read, never releases a later one.
+Every git call takes full OIDs and verify.env(), every remote call a bound.
 
 It prints each outcome, each wait and each reason a pass stops, any text from outside on one line, quoted and escaped
 when it holds a character not printable. It exits 0; 1 when a pass stops, a read fails or a retry finds no failed
@@ -387,14 +387,14 @@ def assess(clone, c, t, tips, main, after):
     return ("wait", waiting) if waiting else ("ready", None)
 
 
-def row(c, t, after):
-    """What of candidate c's task t, after what it waits on (after_of), must hold still from the pass's read to an
-    outcome it observes: t's pr and land_<q>, and while c is live its state and hold and after; None for no t."""
+def row(c, t):
+    """The fields of candidate c's task t that every outcome of c is written on (ledger set --if), as read: its pr and
+    land_<q>, and while c is live its state, held and after, "" for one absent; None for no t."""
     if t is None:
         return None
     f = t.get("fields") or {}
-    seen = {"pr": f.get("pr"), f"land_{c['q']}": f.get(f"land_{c['q']}") or ""}
-    return dict(seen, state=t.get("state"), held=f.get("held") or "", after=after) if c["live"] else seen
+    seen = {"pr": f.get("pr") or "", f"land_{c['q']}": f.get(f"land_{c['q']}") or ""}
+    return dict(seen, state=t.get("state"), held=f.get("held") or "", after=f.get("after") or "") if c["live"] else seen
 
 
 def guard(e, clone, c, base, seen):
@@ -410,10 +410,11 @@ def guard(e, clone, c, base, seen):
     pinned(clone, e)
     if tips.get(e["default"]) != base:
         raise Stop(f"{e['default']} moved from {base[:7]} during the pass")
-    now = row(c, t, after_of(e, clone, data, tips, base).get(c["task"]) if c["live"] and t else None)
+    now = row(c, t)
     if now != seen:
         changed = ", ".join(k for k in seen if (now or {}).get(k) != seen[k])
-        return None, (c["live"] and t and waits(t, c, now["after"])) or f"{changed} changed during the pass"
+        after = after_of(e, clone, data, tips, base).get(c["task"]) if c["live"] and t else None
+        return None, (c["live"] and t and waits(t, c, after)) or f"{changed} changed during the pass"
     return tips, None
 
 
@@ -476,15 +477,17 @@ def tell(e, c, value):
     return ok
 
 
-def record(e, c, expected, value):
-    """Write outcome value in c's land_<q>, ending in #<n>, the retry expected releases (#0 for none), while it holds
-    expected, then pop it up; whether it was written."""
-    value = f"{value} #{attempt(expected)}"
-    ok, _, err = ledger(e, "set", c["task"], "--if", f"land_{c['q']}={expected}", f"land_{c['q']}={value}")
+def record(e, c, seen, value):
+    """Write outcome value in c's land_<q>, ending in #<n>, the retry its land_<q> in seen releases (#0 for none), while
+    each field of c's task's row seen (row()) holds as the pass read it, then pop it up; whether it was written."""
+    field = f"land_{c['q']}"
+    value = f"{value} #{attempt(seen[field])}"
+    ok, _, err = ledger(e, "set", c["task"], *(arg for k, v in seen.items() for arg in ("--if", f"{k}={v}")),
+                        f"{field}={value}")
     if not ok:
-        print(f"cos land: {c['task']}: land_{c['q']} not written: {err}")
+        print(f"cos land: {c['task']}: {field} not written: {err}")
         return False
-    print(f"cos land: {c['task']}: land_{c['q']}={value}")
+    print(f"cos land: {c['task']}: {field}={value}")
     kill_at("recorded")
     tell(e, c, value)
     return True
@@ -656,33 +659,31 @@ def final(e, c, clone, base, seen):
 def land_one(e, home, clone, c, base, seen):
     """Build, check and push candidate c, its task's row seen (row()), onto base; the new base when it landed, else
     None. Stop when the push is refused, since base is stale."""
-    expected = seen[f"land_{c['q']}"]
     sha, conflict = build(e, clone, c, base)
     if conflict:
-        record(e, c, expected, f"{conflict} {c['head']} {base}")
+        record(e, c, seen, f"{conflict} {c['head']} {base}")
         return None
     parent = git(clone, "rev-parse", "--verify", f"{sha}^1").stdout.decode().strip()
     if parent != base:
         raise Stop(f"L {sha} has first parent {parent}, not {base}")
     kill_at("built")
     try:
-        r = check(e, home, clone, c, base, sha, attempt(expected))
+        r = check(e, home, clone, c, base, sha, attempt(seen[f"land_{c['q']}"]))
     except verify.Refused as exc:
         print(f"cos land: {c['task']}: the check at {sha[:7]} cannot run: {exc}")
         return None
     if r.get("verdict") != "pass":
         token = "timeout" if r.get("exit") is None else f"exit-{r['exit']}" if r["exit"] else "altered"
-        record(e, c, expected, f"failed:check:{token} {c['head']} {base} {sha}")
+        record(e, c, seen, f"failed:check:{token} {c['head']} {base} {sha}")
         return None
     return push(e, clone, c, base, sha, seen)
 
 
 def push(e, clone, c, base, sha, seen):
     """Push L sha onto base after the final read; L once it landed, else None."""
-    expected = seen[f"land_{c['q']}"]
     kind, waiting = final(e, c, clone, base, seen)
     if kind:
-        record(e, c, expected, f"{kind} {c['head']}")
+        record(e, c, seen, f"{kind} {c['head']}")
         return None
     if waiting:
         print(f"cos land: {c['task']}: not pushed: {shown(waiting)}")
@@ -692,7 +693,7 @@ def push(e, clone, c, base, sha, seen):
     if done.returncode:
         raise Stop(f"the push of {sha[:7]} onto {e['default']}@{base[:7]} was refused: {why(done)}")
     kill_at("pushed")
-    record(e, c, expected, f"landed {c['head']} {base} {sha}")
+    record(e, c, seen, f"landed {c['head']} {base} {sha}")
     return sha
 
 
@@ -734,7 +735,7 @@ def run_pass(e):
                 kind, detail = assess(clone, c, t, tips, base, after.get(c["task"]))
                 if not c["live"] and kind != "landed":
                     continue
-                seen = row(c, t, after.get(c["task"]))
+                seen = row(c, t)
                 if kind == "wait":
                     print(f"cos land: {c['task']} #{c['q']}: waits: {shown(detail)}")
                 elif kind == "ready":
@@ -749,7 +750,7 @@ def run_pass(e):
                     if waiting:
                         print(f"cos land: {c['task']} #{c['q']}: not recorded: {shown(waiting)}")
                     else:
-                        record(e, c, seen[f"land_{c['q']}"], f"{kind} {c['head']}")
+                        record(e, c, seen, f"{kind} {c['head']}")
         except (Stop, verify.Refused, OSError) as exc:
             print(f"cos land: stopped: {shown(str(exc))}")
             return 1

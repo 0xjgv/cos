@@ -876,6 +876,26 @@ class FinalRead(Land):
         self.assertEqual(self.parents(self.main()), [base, head])
         self.assertEqual((self.tmp / "checks").read_text(), "ran\n", "the pass recorded at L stands")
 
+    def test_a_hold_or_a_drop_during_a_failing_check_writes_no_outcome_and_the_next_pass_decides(self):
+        # The check holds one change's head and drops the other's task, then fails: neither outcome is written.
+        base = self.main()
+        (head, q), (_, qd) = self.change("holds"), self.change("drops")
+        self.enroll(check=f'echo ran >>"{self.tmp}/runs"; export LEDGER_DIR="{self.ledger_dir}"; '
+                          f'ledger set holds held={head[:7]} --as chief >/dev/null; '
+                          f'ledger set drops state=dropped --as chief >/dev/null; exit 1')
+        out = self.passed()
+        for name, n in (("holds", q), ("drops", qd)):
+            self.assertIn(f"cos land: {name}: land_{n} not written: ", out)
+        self.assertEqual((self.main(), self.fields("holds").get(f"land_{q}"), self.fields("drops").get(f"land_{qd}"),
+                          self.sent()), (base, None, None, []))
+        self.assertIn(f"holds #{q}: waits: held at {head[:7]}", self.passed())
+        self.ledger("set", "holds", "held=")
+        self.passed()
+        outcome, *_, tried = self.fields("holds")[f"land_{q}"].split()
+        self.assertEqual((outcome, tried, self.fields("drops").get(f"land_{qd}"), self.main()),
+                         ("failed:check:exit-1", "#0", None, base))
+        self.assertEqual((self.tmp / "runs").read_text(), "ran\nran\n", "the next pass takes the recorded fail")
+
     def test_a_pass_in_cos_verifys_store_at_l_is_never_taken_and_l_is_checked_itself(self):
         base = self.main()
         head = self.branch("feat", {"f.txt": "f\n"})
