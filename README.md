@@ -212,7 +212,7 @@ a `--model` or `--effort` the caller gives replaces the recorded one, and a reop
 `--continue`, the picker, `--fresh` and `--session-id` keep none.
 Every launch argument is per session: a chief writes nothing under `~/.claude`.
 `cos chief --harness` is refused, whatever its value; a `chief.json` that an earlier cos's Codex or agy chief wrote (`harness: codex` or `agy`) is never resumed, and its ledger stays that chief's ([Two chiefs for one repo](#two-chiefs-for-one-repo)).
-`cos decide` hands the answer to a task-less ask to the ledger's live chief: its conversation comes from its session registry, then `chief.json`'s `cleared` (see The inbox), or, for such a Codex or agy chief, from `chief.json`, which names none (`conv: null`) until that chief's first prompt;
+`cos decide` hands the answer to a task-less ask to the ledger's live chief: its conversation comes from its session registry, or, for such a Codex or agy chief, from `chief.json`, which names none (`conv: null`) until that chief's first prompt;
 until then `cos decide` leaves the answer in the chief's inbox, where a later run delivers it, never to the conversation before it (`previous`).
 The chief gets `cos/agents/cos.md`, and a lead `cos/agents/lead.md`, after its harness's preface, `cos/agents/harness/<kind>.md`: the terms name capabilities (run in the background, a fresh-context subagent, your conversation, your agent config) and the preface names the harness's tool for each.
 A launch drops every conversation id it inherited, so the session's own is the one its tool shells see.
@@ -1405,7 +1405,7 @@ The new conversation has the terms, the shared memory folder and the ledger (`co
 Each pass then rings the chief again with each inbox item whose ring is pending (The inbox); a ledger with none makes no call for it.
 It never waits for a ledger's `deliver.lock`: while a `cos tell` or `cos flag` holds it, the pass prints `its ledger's deliver.lock is held, rung again next pass`, and the ledger's other pending items wait for the next pass, while the next ledger rings.
 An item none of whose chief's conversations has a live Reason address prints `no live chief reached, rung again next pass`, and one whose Reason `who` failed prints `Reason could not be read, so its chief was not reached, rung again next pass`;
-either way the ledger's other pending items wait for the next pass with `rung next pass, as #<n> is`, so an offline chief costs one Reason lookup per conversation it has (its own and `cleared`) per ledger per pass.
+either way the ledger's other pending items wait for the next pass with `rung next pass, as #<n> is`, so an offline chief costs one Reason lookup per conversation it has per ledger per pass.
 An item whose send Reason only queued or failed (which may be that message's alone) or whose `ledger` call failed, or whose ring raised, gets its line and is rung again next pass, and the ledger's next item still rings.
 An answer `cos decide` left undelivered (its `decision:` item) is never rung here, whatever its ring.
 `cos watchdog` alone prints the subscribe or item each PR task would get, and each pending ring as `would ring its chief`; it writes and sends nothing.
@@ -1426,9 +1426,7 @@ A new wake key is told again.
 A ring counts as delivered only when a chief conversation has a live Reason address and `reason-network send` exits 0 without `queued:` in its output (a send to an offline session is only queued);
 the chief is each conversation `cos queue` sends a chief its answers at,
 a Claude Code chief's from its registry and a Codex or agy chief's from `chief.json`,
-tried in turn,
-then `chief.json`'s `cleared` while the process that left it runs and is the record's one process (The inbox says why),
-only when none of the others has a live Reason address: it is unreachable only when each of them has none or Reason only queued its send,
+tried in turn: it is unreachable only when each of them has no live Reason address or Reason only queued its send,
 and unknown when Reason could not be read or failed for one.
 `<state root>/.sessions/watchdog.json` holds, per task, the last orphan item whose ring went out (an entry an older cos wrote may hold other keys, which nothing reads); a task that ended, or whose ledger is gone, drops its record.
 
@@ -1537,32 +1535,22 @@ rings the chief with each open item whose ring is pending,
 its text and `(inbox #<n>)`,
 until a ring reaches it or the item closes,
 so a chief that comes back gets it once.
+`cos doctor` lists each such item while it waits, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`.
 The watchdog reads the ledgers under the state root alone, so for a ledger elsewhere each line of theirs that names its retry, the `not rung` one below included, ends `; it waits in the inbox for its chief's next start` instead.
-`cleared` is tried only when none of the chief's own conversations has a live Reason address: never after a send Reason only queued (Reason moved the chief's address to that conversation) or after Reason could not be read or failed for one.
-Once Reason gives its address, `chief.json` is read again just before the send, which goes only while the chief's own conversations are unchanged and `cleared`, with the process it names (its pid and start), is unchanged too and that process still runs as the record's one process;
-else the item waits for the next ring.
-So a session that resumed `cleared` elsewhere gets no copy once the chief's process exited,
-or another joined or replaced it,
-but it can while that process runs: once Reason rebinds the chief's session to its new conversation and that address goes offline,
-the ring goes to `cleared`'s live address,
-wherever it runs,
-since Reason's `who` names no process.
 `cos tell` and `cos flag` hold the ledger's `deliver.lock` from before their `ledger ask` until their ring returns, so theirs is the item's first ring;
 when it cannot be opened they file the item, ring no one, since no send runs without that lock, print `filed #<n> in <ledger>; not rung: its deliver.lock: <cause>, so cos watchdog --auto rings its chief once it can take the lock` and exit 0.
-A ledger folder not made yet has no `deliver.lock` to open, so its item is filed without it, in the folder their `ledger ask` makes, then rung under the lock there, unless another run holds it (`not rung: its deliver.lock: another run holds it`).
+A ledger folder not made yet has no `deliver.lock` to open either, so its item is filed, in the folder their `ledger ask` makes, and not rung.
 A watchdog's ring holds it from its read of the item to its `ledger rung`, so two at once send it once; a `ledger rung` that fails after the send runs once more, and one that fails again says so, and the next pass sends it again, unless the item closed meanwhile.
 A `cos tell` or `cos flag` item with no `--ring`, one filed before it existed, is never rung again;
 an answer `cos decide` could not deliver (its `decision:` item) still goes again at your next `cos decide` or `cos queue --next` or `--serve`, and an orphan PR wake through the watchdog's own retry (PR tasks).
 When no live chief is reached, the lead also sends the message to you with `notify: true`.
-A Claude Code chief is rung at the conversation its registry names,
-then at `chief.json`'s `cleared`,
-the one the chief's process ran before its latest `/clear` or `/resume`,
-while that process runs and is the record's one process (a new chief's record has none;
-it is recorded only when that process itself named the conversation it left, as `chief.json`'s `conv_by` records: the `cos chief` that started it, its hook or its registry, so a process left alone once another exited records none until it names its own conversation;
-a second `cos chief` process that joins it, as `cos chief --resume` of its conversation does while it runs, empties it, since a record of two cannot say which of them left it;
-and once that process exits the conversation may run elsewhere, so it is never rung): Reason keys a session to the conversation it saw at its last Reason tool call,
-so until the chief makes one its address is the old conversation's,
-which delivers to the new one.
+A Claude Code chief is rung at the conversation its session registry names, never at the one before its `/clear` or `/resume` (`previous`), which may run elsewhere now.
+Reason Network 0.12.17 keys a session to the conversation it saw at its last Reason tool call,
+so a chief idle after `/clear` has no address for its new conversation until it makes such a call or restarts: until then a `cos tell` or `cos flag` ring stays pending and a `cos decide` answer waits as its `decision:` item,
+and the next watchdog pass,
+or your next `cos decide`,
+`cos queue --next` or `--serve`,
+delivers it.
 Reason is the doorbell; the ledger is the mailbox.
 
 **Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR url>` from its own shell: it becomes a subscriber of the PR's Restate object, with its conversation, Reason address and directory, and `cos durable serve` wakes it as Who gets a WAKE says.

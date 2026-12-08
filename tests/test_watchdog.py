@@ -31,11 +31,8 @@ CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"  # the task's owner, 
 SID = "1ead1ead-2222-4333-8444-555555555555"
 LEAD = f"claude-code:{SID}"
 LEAD_AT, CHIEF_AT = "me/lead-a@m", "me/chief@m"
-# A Claude Code chief's conversation (claude_chief), and the one it ran before its /clear, at an address of its own.
-NATIVE, CLEARED = "c41ef000-2222-4333-8444-555555555555", "0c1ea4ed-2222-4333-8444-555555555555"
-CLEARED_AT = "me/chief-cleared@m"
-# A chief that replaced it, at an address of its own; a second process's conversation, which Reason cannot read.
-REPLACED, REPLACED_AT, OTHER = "4e91ace0-2222-4333-8444-555555555555", "me/chief-new@m", "07be4000-2222-4333-8444-555555555555"
+# A Claude Code chief's two processes' conversations (two_conversation_chief): the second's Reason cannot read.
+NATIVE, OTHER = "c41ef000-2222-4333-8444-555555555555", "07be4000-2222-4333-8444-555555555555"
 MIN = 60
 # Reason: each call's verb is logged to reason.log; who answers per conversation (who-<native id>) and fails for a native
 # id listed in who-fails; send logs "<to>\t<text>", takes a second while slow exists, fails for an address or text
@@ -513,17 +510,40 @@ class Watchdog(unittest.TestCase):
         f = self.tmp / name
         return f.read_text().splitlines() if f.exists() else []
 
-    def test_a_tell_no_chief_took_is_rung_once_by_the_first_pass_that_reaches_one(self):
+    def waits_while_its_chief_has_no_address(self, file_item):
+        """Runs file_item, a cos tell or cos flag that files #3 in cos-x while cos-x's chief (chief-1) has no Reason
+        address, its previous conversation and cos-y's chief live at addresses of their own: no pass marks it rung or
+        sends anything. Then cos-x's chief restarts on chief-2 at an address of its own, chief-1 running elsewhere at
+        the old one, and the next pass sends it once, to chief-2's; its text."""
+        other = self.tmp / "state/cos-y"
+        other.mkdir()
+        (other / "events.jsonl").write_text("")
+        rec = dict(json.loads((self.dir / "chief.json").read_text()), previous="chief-0")
+        (other / "chief.json").write_text(json.dumps(dict(rec, conv="chief-y", previous=None)))
+        (self.dir / "chief.json").write_text(json.dumps(rec))
+        self.online("chief-0", "me/chief-0@m")
+        self.online("chief-y", "me/chief-y@m")
         (self.tmp / "who-chief-1").unlink()
-        self.assertEqual(self.tell("DONE: x"), "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings "
-                                               "its chief again until one is reached\n")
-        self.assertEqual(self.tick(), "cos-x: inbox #3: no live chief reached, rung again next pass\n")
-        self.assertEqual(self.sent(), [])
+        self.assertEqual(file_item(), "filed #3 in cos-x; no live chief reached, so cos watchdog --auto rings its chief "
+                                      "again until one is reached\n")
+        for _ in range(2):
+            self.assertEqual(self.tick(MIN), "cos-x: inbox #3: no live chief reached, rung again next pass\n")
+        self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending")]))
+        (self.dir / "chief.json").write_text(json.dumps(dict(rec, conv="chief-2", previous="chief-1")))
         self.online("chief-1", CHIEF_AT)
+        self.online("chief-2", "me/chief-2@m")
         self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
         self.assertEqual(self.tick(MIN), "")
-        self.assertEqual(self.sent(), [(CHIEF_AT, "a: DONE: x (inbox #3)")])
-        self.assertEqual(self.rings(), [(3, "rung")])
+        self.assertEqual((self.to(), self.rings()), (["me/chief-2@m"], [(3, "rung")]))
+        return self.sent()[0][1]
+
+    def test_a_tell_is_never_rung_or_sent_while_its_chief_has_no_address_and_is_rung_once_at_its_new_one(self):
+        self.assertEqual(self.waits_while_its_chief_has_no_address(lambda: self.tell("DONE: x")),
+                         "a: DONE: x (inbox #3)")
+
+    def test_a_flag_is_never_rung_or_sent_while_its_chief_has_no_address_and_is_rung_once_at_its_new_one(self):
+        text = self.waits_while_its_chief_has_no_address(lambda: self.cos("flag", "cos-x", "x breaks"))
+        self.assertTrue(text.startswith("FLAG from ") and text.endswith(": x breaks (inbox #3)"), text)
 
     def test_an_item_rung_at_tell_time_or_answered_before_a_chief_is_reached_is_never_rung_again(self):
         self.assertEqual(self.tell("DONE: x"), "filed #3 in cos-x; rang its chief\n")
@@ -709,116 +729,10 @@ class Watchdog(unittest.TestCase):
     def test_a_send_reason_only_queues_for_one_item_holds_up_no_other(self):
         self.one_send_misses("queued", "its chief went offline as it was rung (queued)")
 
-    def claude_chief(self):
-        """The ledger's chief as a Claude Code one in this test's own process: its registry names NATIVE, and
-        chief.json's cleared names CLEARED, the conversation that process left, owned by it; neither online yet."""
-        rec = json.loads((self.dir / "chief.json").read_text())
-        (self.tmp / "claude/sessions").mkdir(parents=True)
-        (self.tmp / f"claude/sessions/{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(),
-                                                                                  "sessionId": NATIVE}))
-        (self.dir / "chief.json").write_text(json.dumps(dict(rec, harness="claude", conv=NATIVE,
-                                                             cleared={"conv": CLEARED, **rec["procs"][0]})))
-
-    def test_a_send_reason_only_queued_sends_nothing_to_cleared_and_the_next_item_rings(self):
-        self.claude_chief()
-        self.tell("DONE: x")
-        self.tell("QUESTION: y?")
-        # Reason has the chief at its conversation now and queues #3 for it, gone offline as it is rung: the
-        # conversation it cleared, live at its own address, is stale and gets no copy.
-        self.online(NATIVE, CHIEF_AT)
-        self.online(CLEARED, CLEARED_AT)
-        (self.tmp / "queued").write_text("a: DONE: x (inbox #3)\n")
-        self.assertEqual(self.tick(), "cos-x: inbox #3: its chief went offline as it was rung (queued), rung again "
-                                      "next pass\ncos-x: inbox #4: rang its chief\n")
-        self.assertEqual((self.to(), self.rings()), ([CHIEF_AT] * 2, [(3, "pending"), (4, "rung")]))
-
-    def test_cleared_gets_no_copy_once_its_process_exits_during_the_sends_before_it(self):
-        self.claude_chief()
-        self.tell("DONE: x")
-        self.tell("QUESTION: y?")
-        self.online(CLEARED, CLEARED_AT)
-        ring = watchdog.review_queue.ring_item
-        # Its own conversation has no address: while its process runs, the ring goes to cleared.
-        self.assertEqual(ring(str(self.dir), 3, "a: DONE: x (inbox #3)"), ("rung", "rang its chief"))
-        self.assertEqual(self.to(), [CLEARED_AT])
-        # It exits as Reason answers for its own conversation: cleared may run elsewhere now.
-        real_send, real_alive, gone = effects.send, watchdog.review_queue.restart.alive, []
-
-        def send(conv, text):
-            gone.append(conv)
-            return real_send(conv, text)
-        with mock.patch.object(effects, "send", send), mock.patch.object(
-                watchdog.review_queue.restart, "alive", lambda pid, start: not gone and real_alive(pid, start)):
-            self.assertEqual(ring(str(self.dir), 4, "a: QUESTION: y? (inbox #4)"), ("absent", "no live chief reached"))
-        self.assertEqual((gone, self.to(), self.rings()), ([f"claude-code:{NATIVE}"], [CLEARED_AT],
-                                                           [(3, "rung"), (4, "pending")]))
-
-    def test_cleared_gets_no_copy_once_its_process_exits_during_its_own_lookup(self):
-        self.claude_chief()
-        self.tell("DONE: x")
-        self.online(CLEARED, CLEARED_AT)
-        real_lookup, real_alive, gone = effects.conversation_address, watchdog.review_queue.restart.alive, []
-
-        def lookup(conv, timeout=60):  # it exits as Reason answers for cleared
-            address = real_lookup(conv, timeout)
-            gone.extend([conv] if conv == f"claude-code:{CLEARED}" else [])
-            return address
-        with mock.patch.object(effects, "conversation_address", lookup), mock.patch.object(
-                watchdog.review_queue.restart, "alive", lambda pid, start: not gone and real_alive(pid, start)):
-            self.assertEqual(watchdog.review_queue.ring_item(str(self.dir), 3, "a: DONE: x (inbox #3)"),
-                             ("absent", "no live chief reached"))
-        self.assertEqual((gone, self.to(), self.rings()), ([f"claude-code:{CLEARED}"], [], [(3, "pending")]))
-
     def proc(self, pid):
         """pid as a chief.json process: its pid and the start ps gives it."""
         return {"pid": pid, "start": subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True,
                                                     text=True, env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()}
-
-    def replaced(self, cleared):
-        """The ledger's chief replaced by one in this test's parent process, whose registry names REPLACED, online at
-        REPLACED_AT; with cleared, its own cleared names CLEARED too, owned by it."""
-        proc = self.proc(os.getppid())
-        (self.tmp / f"claude/sessions/{proc['pid']}.json").write_text(json.dumps({"pid": proc["pid"],
-                                                                                  "sessionId": REPLACED}))
-        self.online(REPLACED, REPLACED_AT)
-        rec = json.loads((self.dir / "chief.json").read_text())
-        (self.dir / "chief.json").write_text(json.dumps(dict(rec, procs=[proc], conv=REPLACED,
-                                                             cleared=dict(proc, conv=CLEARED) if cleared else None)))
-
-    def replaced_during_the_own_lookup(self, cleared):
-        """A patch of effects.send under which the chief is replaced (replaced) as Reason answers for its own
-        conversation, once."""
-        real_send, done = effects.send, []
-
-        def send(conv, text):
-            if not done:
-                done.append(conv)
-                self.replaced(cleared)
-            return real_send(conv, text)
-        return mock.patch.object(effects, "send", send)
-
-    def test_a_chief_replaced_during_the_own_lookup_gets_no_copy_at_cleared_and_its_item_stays_pending(self):
-        self.claude_chief()
-        self.tell("DONE: x")
-        self.online(CLEARED, CLEARED_AT)
-        # The replacement left CLEARED too, in a process of its own: chief.json's cleared is the same conversation,
-        # owned by another process, and the replacement is reachable at its own.
-        with self.replaced_during_the_own_lookup(cleared=True):
-            self.assertEqual(watchdog.review_queue.ring_item(str(self.dir), 3, "a: DONE: x (inbox #3)"),
-                             ("absent", "no live chief reached"))
-        self.assertEqual((self.to(), self.rings()), ([], [(3, "pending")]))
-        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
-        self.assertEqual(self.to(), [REPLACED_AT])
-
-    def test_an_orphan_wake_whose_chief_is_replaced_during_the_own_lookup_is_told_again_next_pass(self):
-        self.claude_chief()
-        self.online(CLEARED, CLEARED_AT)
-        wake = self.missed()
-        with self.replaced_during_the_own_lookup(cleared=False):
-            self.assertIn("its chief unknown, tried again next pass", self.tick())
-        self.assertEqual((self.to(), self.record().get("cos-x/a")), ([], None))
-        self.assertIn("told its chief", self.tick(MIN))
-        self.assertEqual((self.to(), self.record()["cos-x/a"]), ([REPLACED_AT], {"told": self.orphan(wake)}))
 
     def two_conversation_chief(self):
         """The ledger's chief as a Claude Code one of two processes: this test's own, whose registry names NATIVE, then

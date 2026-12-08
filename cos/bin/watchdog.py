@@ -51,7 +51,7 @@ SAID = {"delivered": "told its {}", "unreachable": "its {} not reached",
 def tell(rung, ledger, conv, text):
     """Sends text to ledger's chief (rung "chief"; conv is unused) with review_queue.chief_send: delivered; unreachable
     only when each of its conversations was absent or queued, none at all included; else unknown, told again next
-    pass: Reason's who or send failed for one, or the chief's conversations changed before its cleared send."""
+    pass: Reason's who or send failed for one."""
     got = review_queue.chief_send(ledger, text)
     return "delivered" if "delivered" in got else "unreachable" if got <= {"absent", "queued"} else "unknown"
 

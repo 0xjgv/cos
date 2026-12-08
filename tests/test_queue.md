@@ -65,6 +65,12 @@ with a read GitHub answers malformed (a list for `data`) or no ingress to send i
 a merge GitHub refuses (the stub `gh pr merge` exiting 1 while `merge-fails` exists) recording nothing, keeping its item and sending no read, the PR open to the next read (`cos pr`), since the stub answers the read after a merge only once a merge of that PR exited 0 (`merged-<owner>+<repo>+<n>`);
 the delivery item filed in the decide write closed once sent,
 one left by a crash between the record and the send delivered once by the next run,
+an answer to the chief's task-less ask while its conversation has no Reason address,
+chief.json's conversation before its `/clear` live at an address of its own,
+left open with nothing sent by `cos decide` and by the `cos queue --next` after it,
+then sent once,
+to the address its conversation gets,
+by the next run and closed `delivered: sent to its session`,
 and an earlier build's heartbeat `decision:` item left alone,
 a ready PR approved with its URL and never merged,
 a reject reaching a live lead over Reason or a gone lead in its resume text,

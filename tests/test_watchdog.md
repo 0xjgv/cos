@@ -18,17 +18,20 @@ A task with no lead (the chief's own, task `a`) is never silenced by the ask of 
 A ring Reason fails is tried again each pass while its item is open, until one goes through, and not after the item is answered.
 A chief with two conversations, one whose Reason address cannot be read and one whose send is only queued, is unknown, not unreachable: the item is filed once and its ring left untold, and the next pass's delivered ring marks it told with no second item.
 A chief whose one conversation's send Reason only queues is unreachable (`its chief not reached`): its ring is told and not sent again.
-A Claude Code chief replaced during its own conversation's lookup,
-by one with no `cleared` in the test's parent process at an address of its own,
-is unknown (`its chief unknown, tried again next pass`): nothing is sent to the old `cleared`,
-the ring is left untold,
-and the next pass tells the replacement and marks it told.
 A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
 A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) gets no subscribe (not even for a former lead's conversation rex-agents still records under its id), and its ready PR is no orphan;
 its missed wake is filed and rung with no word of a lead: `Take the PR: cos watch <PR> --take.` With no admin API, a missed wake read through the ingress is filed and rung.
 A `PR.get` that fails prints one line for its task and the next task's wake is still filed; a Restate that does not answer prints one line per PR task, and a task with no PR gets nothing.
 `cos watchdog` alone prints, for a PR task, the subscribe or the item for the chief it would send, and writes and sends nothing.
-Pending rings, with `cos tell` run from lead `a`'s shell: a tell no chief took is rung by the first pass that reaches the chief, `cos-x: inbox #3: rang its chief`, once, after a pass that prints `no live chief reached, rung again next pass`, and its ring reads `rung`;
+Pending rings,
+with `cos tell` run from lead `a`'s shell: a tell,
+or a `cos flag`,
+filed while cos-x's chief (`chief-1`) has no Reason address,
+its previous conversation (`chief-0`) and cos-y's chief live at addresses of their own,
+prints `no live chief reached` with the retry line,
+and two passes print `no live chief reached, rung again next pass`,
+send nothing and leave its ring `pending`;
+once the chief restarts on `chief-2` at an address of its own, `chief-1` live elsewhere at the old one, the next pass prints `cos-x: inbox #3: rang its chief`, sends it once, to `chief-2`'s address, with its text and `(inbox #3)`, and its ring reads `rung`, and the pass after prints nothing;
 a tell rung at once, or answered before a chief is reached, is never rung again, and `review_queue.ring_item` on an answered item returns `skipped` with no send;
 two `ring_item` processes on one item at once, each send taking a second, send it once (`rung` and `skipped`);
 a `ledger show` that fails, or a `ledger rung` that fails and fails again when run once more, prints its line with the cause (`show refused`, `rung refused`) and `rung again next pass`, and the next pass rings it again and marks it;
@@ -54,23 +57,6 @@ prints that line with `rung again next pass` for the first and `rung next pass, 
 sends nothing,
 and the pass after Reason answers rings all three;
 a send of one item alone that Reason fails (exits nonzero) or only queues prints `Reason failed, so whether its chief got it is unknown` or `its chief went offline as it was rung (queued)` with `rung again next pass`, the next item still rings in that pass, and the next pass rings the first;
-for a Claude Code chief in the test's own process,
-its registry's conversation online and `chief.json`'s `cleared` live at an address of its own,
-a send Reason only queues at the registry's conversation sends nothing to `cleared`,
-its item stays pending with the queued line,
-and the next item rings in that pass;
-with the registry's conversation offline,
-`ring_item` rings `cleared` while its process runs,
-but once that process reads exited after the send to its own conversation (`restart.alive` patched),
-or as Reason answers `cleared`'s own lookup,
-it sends nothing to `cleared` and returns `no live chief reached`,
-the item pending;
-a chief replaced during its own conversation's lookup,
-by one in the test's parent process at an address of its own whose `cleared` names the same conversation,
-owned by that process,
-gets nothing at `cleared` and `ring_item` returns `no live chief reached`,
-the item pending,
-and the next pass rings the replacement;
 a chief of two processes, one conversation's send of the first item only queued and the other's `who` failing, prints the queued line for that item, and the next item still rings in that pass;
 a `ledger show` or `ledger rung` that hangs (the bound on a ring's ledger calls cut to half a second) is cut off and prints its failed line with the timeout as its cause, the item pending, and the next pass rings it;
 a `ring_item` that raises prints `ring failed, rung again next pass` with its cause, and the next item still rings;

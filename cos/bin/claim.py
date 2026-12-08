@@ -596,11 +596,7 @@ def ancestors():
 def record_chief(kind, native):
     """A chief's SessionStart names its conversation in <ledger>/chief.json, when this hook runs in the chief's own
     session (chiefs_own): the first one for a harness that takes no conversation id at launch (Codex, agy), and a
-    claude /clear or /resume's new one, so the record names the conversation `cos chief` resumes after a crash, and
-    that the process this hook runs under named it (conv_by: its pid and start). The conversation it leaves is
-    recorded as cleared, owned by that process, which Reason may still key to it (review_queue.chief_reach), only when
-    it is the record's one process and named that conversation itself: a record of two processes cannot say which of
-    them ran it, nor can one whose conversation a process that exited named, so its cleared is none."""
+    claude /clear or /resume's new one, so the record names the conversation `cos chief` resumes after a crash."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return
@@ -612,22 +608,16 @@ def record_chief(kind, native):
             pids = {p.get("pid") for p in rec["procs"]}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return
-        if rec.get("harness", "claude") != HARNESSES[kind]["cli"] or rec.get("conv") == native:
+        if rec.get("harness", "claude") != HARNESSES[kind]["cli"] or rec.get("conv") == native \
+                or not chiefs_own(pids):
             return
-        owner = chiefs_own(pids)
-        if not owner:
-            return
-        by = {"pid": owner, "start": next(p for p in rec["procs"] if p.get("pid") == owner).get("start")}
-        cleared = dict(by, conv=rec["conv"]) \
-            if len(rec["procs"]) == 1 and rec.get("conv_by") == by and isinstance(rec.get("conv"), str) else None
         tmp = path.with_name("chief.json.tmp")
-        tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"),
-                                       cleared=cleared, conv_by=by)))
+        tmp.write_text(json.dumps(dict(rec, conv=native, previous=rec.get("conv") or rec.get("previous"))))
         tmp.replace(path)
 
 
 def chiefs_own(pids, rows=None):
-    """The one of pids whose session this hook runs in, the chief's or asker's, else None: a session it starts from
+    """Whether this hook runs in the session of the chief or asker that runs as one of pids: a session it starts from
     its shell (`claude -p`, `claude --resume`) runs its hooks under its process too, but under its own agent process
     first. A process of pids not named as an agent (an npm install's node) may wrap its harness's own process, so for
     it any agent between counts as its own. rows: a process table already read (human.table), else one is read."""
@@ -636,14 +626,14 @@ def chiefs_own(pids, rows=None):
         try:
             rows = human.table()
         except (OSError, subprocess.TimeoutExpired):
-            return None
+            return False
     chain, _ = human.lineage(rows or {}, os.getpid())
     between = False
     for p in chain[1:]:
         if p in pids:
-            return None if between and rows[p][2] in human.AGENTS else p
+            return not (between and rows[p][2] in human.AGENTS)
         between = between or rows[p][2] in human.AGENTS
-    return None
+    return False
 
 
 def stopped(conv, decision="block"):

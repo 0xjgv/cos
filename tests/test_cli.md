@@ -53,6 +53,13 @@ whether `cos serve` runs `cos restart-stale --auto`,
 `cos watchdog --auto` and `cos promises --auto`,
 and why (on by default, off from `machine.json`'s `auto_watchdog` or `auto_promises`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_WATCHDOG=1` ignored),
 never a problem;
+each open inbox item whose ring is pending,
+in the ledgers under the state root,
+as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`,
+none for one filed with no ring,
+rung or answered,
+and a ledger whose inbox the ledger refuses (a log that is no ledger's) as `ledger inbox failed`,
+none of them a problem;
 this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` and `com.0xjgv.cos-doctor` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
 a still-loaded retired job (distill, cos-durable, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,

@@ -517,13 +517,6 @@ def send(conv, text):
         return "unread"
     if not isinstance(address, str) or not address:
         return "absent"
-    return send_to(address, text)
-
-
-def send_to(address, text):
-    """delivered when Reason took text for address, a live one its `who` gave; queued when Reason only queued it (its
-    `queued:` receipt: the session went offline since `who`); unknown when the send exited nonzero, so text may have
-    arrived."""
     ok, out, _ = run(REASON, "send", address, text, timeout=60)
     return "unknown" if not ok else "queued" if "queued:" in out else "delivered"
 

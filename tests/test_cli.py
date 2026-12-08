@@ -953,6 +953,25 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos promises --auto: off (machine.json auto_promises)\n", got.stdout)
         self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
 
+    def test_doctor_lists_each_inbox_item_whose_ring_is_pending_and_a_ledger_it_cannot_read(self):
+        self.real_ledger()
+
+        def event(n, at, kind="ask", **more):
+            return json.dumps({"seq": n, "v": 3, "at": iso(at), "actor": "lead-a", "kind": kind, **(
+                {"task": None, "to": "driver", "text": f"lead-a: DONE: {n}", "options": []} if kind == "ask" else {}),
+                **more}) + "\n"
+        # cos-a: #1 pending; #2 filed with no ring; #3 rung; #4 answered while pending. cos-c's log is no ledger's.
+        (self.state / "cos-a/events.jsonl").write_text(
+            event(1, 3 * 3600, ring=True) + event(2, 600) + event(3, 600, ring=True) + event(4, 600, ring=True)
+            + event(5, 60, "rung", item=3) + event(6, 60, "answer", item=4, text="seen"))
+        (self.state / "cos-b/events.jsonl").write_text(event(1, 5 * 60, ring=True))
+        (self.state / "cos-c").mkdir()
+        (self.state / "cos-c/events.jsonl").write_text("not json\n")
+        got = self.doctor()
+        self.assertEqual([line for line in got.stdout.splitlines() if re.match(r"(PROBLEM )?cos-[abc]: ", line)], [
+            "cos-a: inbox #1 not rung yet (filed 3h ago)", "cos-b: inbox #1 not rung yet (filed 5m ago)",
+            "cos-c: ledger inbox failed, so its rings not made yet are not listed"], got.stdout)
+
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
         hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],
                            "ghe.example": [{"login": "alice", "state": "success"}]}}

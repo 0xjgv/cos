@@ -191,80 +191,38 @@ def send(ledger, t, text, live):
 
 def chief_conversations(ledger):
     """The ledger's live chief's conversations: a Claude Code chief's from its session registry (which follows /clear),
-    then chief.json's cleared (chief_reach); another harness's from chief.json, which its SessionStart hook
-    writes at the human's first prompt: none before."""
-    found, cleared = chief_reach(ledger)
-    return found + [cleared[0]] if cleared else found
-
-
-def chief_reach(ledger):
-    """(the live chief's own conversations, its cleared fallback as (conversation, pid, start) or None): a Claude Code
-    chief's from its session registry, another harness's from chief.json; then the conversation the chief's process
-    ran before its latest /clear or /resume (chief.json's cleared: {conv, pid, start}), where Reason still finds it
-    until its next Reason tool call, only while that process is the record's one process and runs: once it exits the
-    conversation may run elsewhere, and a record of two cannot say which of them ran it. A cleared string, an earlier
-    build's of this branch, names no process and is never rung."""
+    another harness's from chief.json, which its SessionStart hook writes at the human's first prompt: none before."""
     found = [s["conv"] for s in restart.chief_sessions(ledger)]
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
     except (OSError, ValueError):
-        return found, None
+        return found
     if not isinstance(rec, dict):
-        return found, None
+        return found
     kind = next((k for k, h in HARNESSES.items() if h["cli"] == rec.get("harness") and not h["preset_id"]), None)
-    running = restart.running(rec)
-    if kind and running and isinstance(rec.get("conv"), str) and rec["conv"]:
+    live = any(isinstance(p, dict) and isinstance(p.get("pid"), int) and restart.alive(p["pid"], str(p.get("start")))
+               for p in rec.get("procs") or [])
+    if kind and live and isinstance(rec.get("conv"), str) and rec["conv"]:
         found.append(f"{kind}:{rec['conv']}")
-    # shortcut: Reason 0.12.17 rebinds a session only at a tool call, and its who names no process, so once it rebinds
-    # the chief to its new conversation and that address goes offline, a session that resumed cleared elsewhere takes
-    # the ring while the chief's process runs; remove when Reason rebinds on a conversation change.
-    # Two /clears with no Reason call between leave Reason on a conversation older than cleared: rung once it calls.
-    # A cleared that is no Claude Code conversation id (a --resume search term) is never looked up.
-    cleared = rec.get("cleared") if isinstance(rec.get("cleared"), dict) else {}
-    conv = cleared.get("conv") if isinstance(cleared.get("conv"), str) else ""
-    claude = next(k for k, h in HARNESSES.items() if h["cli"] == "claude")
-    procs = rec.get("procs") if isinstance(rec.get("procs"), list) else []
-    owned = len(procs) == 1 and procs[0] in running \
-        and (procs[0]["pid"], procs[0].get("start")) == (cleared.get("pid"), cleared.get("start"))
-    if (rec.get("harness") or "claude") == "claude" and owned and f"{claude}:{conv}" not in found \
-            and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", conv, re.IGNORECASE):
-        return found, (f"{claude}:{conv}", procs[0]["pid"], procs[0].get("start"))
-    return found, None
+    return found
 
 
 def chief_send(ledger, text):
-    """The set of outcomes of giving text to the ledger's live chief over Reason, effects.send's for each conversation
-    tried, empty with none: each of its own in turn until one is delivered; then its cleared fallback, only when none
-    of them has a live address (each absent), never after a send Reason queued (Reason keys the session to that
-    conversation, so cleared is stale), its who failed (unread) or its send failed and may have arrived (unknown).
-    cleared's address is looked up first, then chief_reach is read again just before the send, which runs only while it
-    gives the same own conversations and the same cleared, its process included; else "changed", and no send, since
-    its process may have exited or been joined or replaced during those lookups, so a session that resumed the cleared
-    conversation elsewhere takes no copy."""
-    reach = chief_reach(ledger)
-    (found, cleared), got = reach, set()
-    for conv in dict.fromkeys(found):
+    """The set of effects.send outcomes of giving text to the ledger's live chief over Reason, each of its
+    conversations in turn until one is delivered; empty with none."""
+    got = set()
+    for conv in dict.fromkeys(chief_conversations(ledger)):
         got.add(effects.send(conv, text))
         if "delivered" in got:
-            return got
-    if not cleared or not got <= {"absent"}:
-        return got
-    address = effects.conversation_address(cleared[0])
-    if address is effects.READ_FAILED:
-        return got | {"unread"}
-    if not isinstance(address, str) or not address:
-        return got | {"absent"}
-    if chief_reach(ledger) != reach:
-        return got | {"changed"}
-    return got | {effects.send_to(address, text)}
+            break
+    return got
 
 
 def send_chief(ledger, text):
     """(reached, how) of giving text to the ledger's live chief over Reason (chief_send); a send Reason only queued,
     for a chief gone offline, reaches no one. Not reached, how is "Reason failed" when a send failed (unknown), else
     "queued" when one was queued, whatever the other conversations' lookups gave, else "Reason could not be read" when
-    a lookup failed (unread), else "": each conversation absent, none at all, or the chief's conversations changed
-    before its cleared send, which the next ring reads again."""
+    a lookup failed (unread), else "": each conversation absent, or none at all."""
     got = chief_send(ledger, text)
     if "delivered" in got:
         return True, "sent to its session"

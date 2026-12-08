@@ -1023,6 +1023,31 @@ class Queue(unittest.TestCase):
                                         "a review that requested changes: fix what it names, record the correction "
                                         '(ledger say n "lesson: ..."), push once, then end your turn'])
 
+    def test_an_answer_for_a_chief_with_no_address_is_never_closed_or_sent_until_it_has_one(self):
+        # The task-less ask #13's asker is the chief, whose conversation has no Reason address; chief.json's conv, the
+        # one before its /clear, runs elsewhere at an address of its own.
+        self.chief(conv="conv-now")
+        (self.tmp / "who-conv-now").unlink()
+        (self.tmp / "who-conv-before-clear").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "me/chief-old@m", "since": 1}]}))
+        self.assertIn("cos decide: the chief was not reached (left as inbox item #",
+                      self.decide("cos-x:ask:#13", "approve", code=1))
+        [n] = [e["seq"] for e in self.log() if e["kind"] == "decision"]
+        told = next(i for i in json.loads(subprocess.run(
+            ["ledger", "inbox", "--all", "--json"], capture_output=True, text=True, check=True,
+            env=dict(self.env, LEDGER_DIR=str(self.ledger))).stdout) if i.get("key") == f"decision:cos-x:ask:#13#{n}")
+        # Each later run retries it: it stays open and nothing is sent, until the chief's conversation has an address.
+        got = self.cos("queue", "--next", input="q")
+        self.assertIn(f"cos queue: #{told['n']} for the chief is still undelivered", got.stderr)
+        self.assertEqual((self.item(told["n"])["status"], self.sends()), ("open", []))
+        self.chief(conv="conv-now", address="me/chief-now@m")
+        for _ in range(2):
+            self.cos("queue", "--next", input="q")
+        self.assertEqual(self.sends(), ['me/chief-now@m cos decide: the human decided cos-x:ask:#13 (your question '
+                                        '"Which port? 8080 is taken"): approve'])
+        self.assertEqual([self.item(told["n"])[k] for k in ("status", "answer")],
+                         ["answered", "delivered: sent to its session"])
+
     def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
         # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.
         old = self.append(kind="ask", actor="heartbeat", task="s", to="s", text="old reject", options=[],

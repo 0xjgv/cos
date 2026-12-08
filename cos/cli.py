@@ -67,6 +67,9 @@ HELP = (
             "COS_AUTO_RESTART, COS_AUTO_WATCHDOG or COS_AUTO_PROMISES "
             "in its installed com.0xjgv.cos "
             "job, else machine.json, else on",
+            "each open inbox item whose ring to its chief is pending (`cos tell` and `cos flag` items no chief took "
+            "yet) as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`, and a ledger whose inbox it cannot read; "
+            "neither is a problem",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
@@ -724,9 +727,11 @@ HELP = (
             "a new item rings the ledger's live chief at its current Reason address (review_queue.ring_held), never "
             "a session name; with none reached, `cos watchdog --auto` rings that chief with it until one is reached, "
             "once",
-            "with the ledger's `deliver.lock` it cannot open it files the item, rings no one and prints `not rung: "
-            "its deliver.lock: <cause>`; `cos watchdog --auto` rings it once it can take the lock; in a ledger "
-            "folder not made yet, which its `ledger ask` makes, it rings once that lock can be taken at once",
+            "with the ledger's `deliver.lock` it cannot open, a ledger folder not made yet included, it files the "
+            "item, rings no one and prints `not rung: its deliver.lock: <cause>`; `cos watchdog --auto` rings it once "
+            "it can take the lock",
+            "`cos watchdog --auto` reads the ledgers under the state root alone: for a ledger elsewhere, each line "
+            "that would name it says `it waits in the inbox for its chief's next start` instead",
             "exits 1 when the ledger refuses the write")),
         ("handoff", "<brief> | --where <name>", "hand a thread's brief to its repo's chief as a request and ring that "
          "chief", "w",
@@ -764,9 +769,9 @@ HELP = (
             "prints `no live chief reached` when no chief took it, `went offline as it was rung` for a send Reason "
             "only queued for an offline chief, that Reason could not be read or failed, or `ledger show #<n> "
             "failed`; `cos watchdog --auto` then rings the chief with it until one is reached, once",
-            "with the ledger's `deliver.lock` it cannot open it files the item, rings no one and prints `not rung: "
-            "its deliver.lock: <cause>`; `cos watchdog --auto` rings it once it can take the lock; in a ledger "
-            "folder not made yet, which its `ledger ask` makes, it rings once that lock can be taken at once",
+            "with the ledger's `deliver.lock` it cannot open, a ledger folder not made yet included, it files the "
+            "item, rings no one and prints `not rung: its deliver.lock: <cause>`; `cos watchdog --auto` rings it once "
+            "it can take the lock",
             "`cos watchdog --auto` reads the ledgers under the state root alone: for a LEDGER_DIR elsewhere, each "
             "line that would name it says `it waits in the inbox for its chief's next start` instead",
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
@@ -1934,6 +1939,27 @@ def _launch_lines():
     return out
 
 
+def _pending_rings():
+    """A line for each open inbox item in every ledger here whose ring to its chief is pending (`ledger ask --ring`,
+    as cos tell and cos flag file theirs, with no chief reached since), so a message that waits for its chief stays in
+    view, and one for a ledger whose inbox cannot be read."""
+    sys.path.insert(0, str(PKG / "bin"))
+    import effects
+    lines = []
+    for ledger in effects.ledgers()[1]:
+        inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json",
+                                  env=dict(os.environ, LEDGER_DIR=ledger))
+        if inbox is None:
+            lines.append(f"{Path(ledger).name}: ledger inbox failed, so its rings not made yet are not listed")
+            continue
+        for i in inbox:
+            if isinstance(i, dict) and i.get("status") == "open" and i.get("ring") == "pending":
+                at = prstate.epoch(str(i.get("at") or ""))
+                lines.append(f"{Path(ledger).name}: inbox #{i.get('n')} not rung yet"
+                             + (f" (filed {prstate.ago(time.time() - at)} ago)" if at is not None else ""))
+    return lines
+
+
 def doctor(args):
     if args not in ([], ["--alert"]):
         print(usage("doctor"), file=sys.stderr)
@@ -2022,6 +2048,8 @@ def doctor(args):
     for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
+    for text in _pending_rings():
+        line(text)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"
