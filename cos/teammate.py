@@ -534,8 +534,9 @@ def snapshots(home, run_dir, repos):
     reads and the git of either reads each commit in a repo's .git: a clone of the repo's HEAD alone in the run's dir,
     with no remote, the repo's uncommitted changes to tracked files copied in, so no older commit, stash, remote URL
     or untracked file (a .env) is in it, and nothing of the repo's .git is read. Refused before the harness starts
-    when tracked refuses a repo, or the teammate's own folder or the run's copy of its memory/ holds a secret. Each is
-    removed after the run, and those a killed run left go with its dir (scratch)."""
+    when tracked refuses a repo, or the teammate's own folder or the run's copy of its memory/ holds a secret, a
+    .git or a dir that cannot be listed (secret_files). Each is removed after the run, and those a killed run left
+    go with its dir (scratch)."""
     root = run_dir / "snapshots"
     root.mkdir()
     refuse_secrets([*secret_files(home), *secret_files(run_dir / "memory")])
@@ -603,21 +604,42 @@ def secret(path, hooks=False):
 
 
 def secret_files(top):
-    """Each file in top, or in a dir under it but git's own, that is a secret."""
+    """Each entry in top, or in a dir under it, named .git in any case (a disk may ignore case): a checkout's dir,
+    whose config can hold a token in a remote URL and whose objects hold every older commit, or a linked worktree's
+    or submodule's file, which points at such a dir; and each file in top or under it, outside a .git, that is a
+    secret. Refused when a dir there cannot be listed; a missing one holds nothing."""
+    def unlisted(e):
+        if not isinstance(e, FileNotFoundError):
+            raise profiles.Error(f"a codex or agy teammate may read {shown(e.filename)}, which cannot be listed to "
+                                 f"check it for a secret or a .git ({e.strerror}); make it readable, or run the "
+                                 f"teammate on claude")
     found = []
-    for folder, subdirs, names in os.walk(top):
-        subdirs[:] = sorted(d for d in subdirs if d != ".git")
-        found += [Path(folder, n) for n in sorted(names) if secret(Path(folder, n).relative_to(top).as_posix())]
+    for folder, subdirs, names in os.walk(top, onerror=unlisted):
+        found += [Path(folder, n) for n in sorted(subdirs) if n.lower() == ".git"]
+        subdirs[:] = sorted(d for d in subdirs if d.lower() != ".git")
+        found += [Path(folder, n) for n in sorted(names)
+                  if n.lower() == ".git" or secret(Path(folder, n).relative_to(top).as_posix())]
     return found
+
+
+def shown(path):
+    """path as typed when each character is printable, else quoted with each character not printable, quote and
+    backslash escaped, so it prints on one line."""
+    name = str(path)
+    if name.isprintable():
+        return name
+    return '"' + "".join(c if c.isprintable() and c not in '"\\' else json.dumps(c)[1:-1] for c in name) + '"'
 
 
 def refuse_secrets(found):
     if found:
-        raise profiles.Error(f"a codex or agy teammate would read {found[0]}"
-                             + (f" and {len(found) - 1} more" if found[1:] else "")
-                             + ", since git reads HEAD's files past any deny and agy ignores read_file deny globs; "
-                               "take it out of the repo's HEAD and tracked files or the teammate's folder, or run the "
-                               "teammate on claude")
+        why = (", a git checkout's, whose config can hold a token and whose objects hold every older commit; take the "
+               "checkout out of the teammate's folder or its memory/, or run the teammate on claude"
+               if found[0].name.lower() == ".git" else
+               ", since git reads HEAD's files past any deny and agy ignores read_file deny globs; take it out of the "
+               "repo's HEAD and tracked files or the teammate's folder, or run the teammate on claude")
+        raise profiles.Error(f"a codex or agy teammate would read {shown(found[0])}"
+                             + (f" and {len(found) - 1} more" if found[1:] else "") + why)
 
 
 def tracked(repo):
@@ -699,8 +721,8 @@ def regular_files(top):
     """({path under top: its bytes}, {path under top it could not read}, {path under top: its permission bits}): each
     regular file in top and the dirs under it, each opened without following a link, so a link, FIFO or device a run
     left in its copy reads as nothing, and nothing under a `.git` in any case (a disk may ignore case), which the
-    secret scan skips (secret_files); and each file or dir whose open or read failed (`.` for top), so a note there is
-    not taken for one the run removed. ({}, set(), {}) when top is missing."""
+    secret scan refuses in the run's memory/ (secret_files); and each file or dir whose open or read failed (`.` for
+    top), so a note there is not taken for one the run removed. ({}, set(), {}) when top is missing."""
     found, unread, modes = {}, set(), {}
 
     def walk(folder, prefix):
