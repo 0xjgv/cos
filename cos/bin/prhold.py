@@ -48,10 +48,10 @@ def in_scope(args, lead):
     """The fields of lead's task when gh, run with args (those after gh) by $LEDGER_AS lead in the cwd, is gh pr create
     (gh pr new) or a bare gh pr ready in that task's worktree as cos start made it, else None: ledger show --json
     names the task lead, led by lead, in an open state and not a request, and its worktree field is an absolute path
-    naming, by os.path.samefile, the worktree root git finds in the cwd. gh pr create that names a repo or head
-    (ELSEWHERE, or GH_REPO set) or creates nothing is out of scope, and so is any gh run with GIT_DIR, GIT_WORK_TREE or
-    GIT_COMMON_DIR set, which can point gh at another repository than the root git reports. Raises when it cannot
-    tell."""
+    naming, by os.path.samefile, the worktree root git finds in the cwd, where git finds the git directory it finds in
+    that worktree, so the HEAD it reads is the worktree's. gh pr create that names a repo or head (ELSEWHERE, or
+    GH_REPO set) or creates nothing is out of scope, and so is any gh run with GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR
+    set, which can point gh at another repository than the root git reports. Raises when it cannot tell."""
     create = args[:2] in (["pr", "create"], ["pr", "new"]) and not any(map(ELSEWHERE.match, args[2:]))
     if not (create or args == ["pr", "ready"]) or not lead or any(
             os.environ.get(v) for v in ("GH_REPO", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")):
@@ -65,7 +65,8 @@ def in_scope(args, lead):
     worktree = fields.get("worktree")
     if not isinstance(worktree, str) or not os.path.isabs(worktree):
         return None
-    here = os.path.samefile(git_path("rev-parse", "--show-toplevel"), worktree)
+    here = os.path.samefile(git_path("rev-parse", "--show-toplevel"), worktree) and os.path.samefile(
+        git_path("rev-parse", "--absolute-git-dir"), git_path("-C", worktree, "rev-parse", "--absolute-git-dir"))
     return fields if here else None
 
 

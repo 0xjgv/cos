@@ -5,7 +5,12 @@ A task with no brief is held to no brief check, as before.
 A lead's `gh pr create` (`gh pr new`, a draft too) and a bare `gh pr ready` in its own worktree are now refused at a head that is not ready, through the same check (`review_queue.readiness`), and name each failing gate and what to run (`cos verify`, the brief check).
 The gh shim asks `cos/bin/prhold.py` before it picks an account, so a caller's `GH_TOKEN` or `GITHUB_TOKEN` is held too; every other gh call runs as before.
 It runs the check as `python3 -I -S`, so no `PYTHON*` variable, site-packages or `sitecustomize` reaches it, on no stdin, and takes its exit status alone: exit 3 refuses gh and any other runs it, so gh gets the caller's stdin, arguments and environment.
-It holds only when `LEDGER_AS` names a task `ledger show --json` gives led by `LEDGER_AS`, in an open state and not a request, and whose `worktree` field is an absolute path naming the worktree root git finds in the cwd, with no `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` set.
+It holds only when `LEDGER_AS` names a task `ledger show --json` gives led by `LEDGER_AS`,
+in an open state and not a request,
+and whose `worktree` field is an absolute path naming the worktree root git finds in the cwd,
+where git finds the same git directory as in that worktree,
+with no `GIT_DIR`,
+`GIT_WORK_TREE` or `GIT_COMMON_DIR` set.
 The hold stops a lead's mistake and is not a boundary: a push, `gh api`, `gh pr edit`, `gh pr create` with `-R`/`--repo`, `-H`/`--head`, `GH_REPO`, `--dry-run` or help, `gh pr ready` with any argument, another checkout and gh outside the shim pass unheld.
 The whole check answers within 30 s of `python3` starting: a slow interpreter start adds to that, and a caller that blocks `SIGALRM` leaves the check unbounded.
 A failure before the call is known to be in scope (the ledger, git finding the root, `python3`) passes with nothing printed, and one after (git gives no HEAD, the readiness check raises or gives no answer in 30 s) passes with one line on stderr naming the cause;

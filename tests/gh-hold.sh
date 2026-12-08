@@ -80,6 +80,10 @@ mkdir "$tmp/wt/sub"
 git clone -q --bare "$tmp/repo" "$tmp/bare.git"
 git init -q "$tmp/unborn"
 ln -s "$tmp/wt" "$tmp/link"
+# Another checkout whose core.worktree names the task's worktree: git there finds that worktree as its root, but its
+# own HEAD.
+git clone -q "$tmp/repo" "$tmp/aimed"
+git -C "$tmp/aimed" config core.worktree "$tmp/wt"
 
 # task <worktree> [<state> [<kind> [<lead>]]]: lead-a's task as ledger show --json gives one cos start made (ledger new
 # --lead lead-a -- lead-a, then ledger set with its fields), with a check field; a <lead> of - is none.
@@ -170,8 +174,9 @@ done
 # Out of scope gh runs and nothing is printed: no LEDGER_AS, a name the ledger does not know, a ledger that fails, a
 # task whose lead is another or none or whose id is another, a task done, dropped, in a state the ledger does not have
 # or in none, a request that carries a check and a worktree, a relative worktree run from the folder it names, a bare
-# repository recorded as the worktree and run in, another checkout of the repo, and the task's worktree run with the
-# GIT_DIR and GIT_WORK_TREE of that other checkout, which gh would act on.
+# repository recorded as the worktree and run in, another checkout of the repo, another checkout whose core.worktree
+# names the task's worktree, and the task's worktree run with the GIT_DIR and GIT_WORK_TREE of that other checkout,
+# which gh would act on.
 passed "$tmp/wt" env LEDGER_AS= gh pr create
 passed "$tmp/wt" env LEDGER_AS=lead-b gh pr create
 touch "$tmp/ledger-down"
@@ -201,6 +206,8 @@ task "$tmp/bare.git"
 passed "$tmp/bare.git" gh pr create
 task "$tmp/wt"
 passed "$tmp/repo" gh pr create
+passed "$tmp/aimed" gh pr create
+passed "$tmp/aimed" gh pr ready
 # GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR set can point gh at another repository than the cwd's root, so gh runs
 # unheld: from the task worktree with another checkout's, with another checkout's GIT_DIR alone (git then takes the
 # cwd as the root), and from another checkout with the task worktree's.

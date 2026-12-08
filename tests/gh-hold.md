@@ -29,6 +29,7 @@ a request carrying a check and a worktree,
 a relative worktree run from the folder it names,
 a bare repository recorded as the worktree and run in,
 another checkout of the repo,
+another checkout whose `core.worktree` names the task's worktree (git there finds that worktree as its root, but its own HEAD),
 and any gh run with `GIT_DIR`,
 `GIT_WORK_TREE` or `GIT_COMMON_DIR` set (the task's worktree with another checkout's, or another checkout with the task worktree's);
 a worktree recorded through a symlink is the same folder, so it is held.

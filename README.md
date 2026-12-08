@@ -1597,6 +1597,7 @@ as `cos start` leaves it,
 in an open state (`todo`, `active`, `blocked` or `review`) and not a request,
 and its `worktree` field is an absolute path that names the worktree root git finds in the cwd,
 compared by file identity,
+where git finds the same git directory as in that worktree (a checkout whose `core.worktree` names the worktree reads its own HEAD, so it is another checkout),
 with no `GIT_DIR`,
 `GIT_WORK_TREE` or `GIT_COMMON_DIR` set,
 which could point gh at another repository.
