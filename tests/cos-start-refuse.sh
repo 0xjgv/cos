@@ -162,7 +162,7 @@ led() { jq -n '[$ARGS.positional[] | {id: ., lead: ., state: (if . == "a" then "
 # crowded <open> <cap> <N> <the open leads> [COS_*=<cap>...] [<an argument after a's>]: the hold of a's start.
 # OTHERS=1: a's own task is open beside them, so the count names the others and the total.
 crowded() { local open=$1 cap=$2 n=$3 leads=$4 s pre=() counted="$1 leads are open in this ledger"; shift 4
-  [[ -z ${OTHERS-} ]] || counted="$open other leads are open in this ledger, $n with a's own task"
+  [[ -z ${OTHERS-} ]] || counted="$open other leads are open in this ledger, $((open + 1)) with a's own task"
   while [[ ${1-} == COS_*=* ]]; do pre+=("$1"); shift; done
   s=$(printf '%q ' ${pre[@]+"${pre[@]}"} "$root/bin/cos-start" a "${ok_args[@]}" "$@")
   printf '%s\n%s' "cos-start: $counted (COS_LEADS_MAX=$cap): $leads" \
@@ -195,6 +195,8 @@ led a l1 l2 l3 l4
 passes "its own task among 5"
 led a l1 l2 l3 l4 l5
 refuses "its own task beside 5" "$(OTHERS=1 crowded 5 5 6 'l1 l2 l3 l4 l5')" a "${ok_args[@]}"
+led a l1 l2 l3 l4 l5 l6
+refuses "its own task beside 6" "$(OTHERS=1 crowded 6 5 6 'l1 l2 l3 l4 l5 l6')" a "${ok_args[@]}"
 rm "$tmp/tasks/a"
 # A count that cannot be read holds nothing and says why: the board fails, or prints no leads.
 led l1 l2 l3 l4 l5
