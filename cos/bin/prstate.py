@@ -204,17 +204,16 @@ def derive(facts, prior, now):
     The grace: an open change whose head has no checks, or only checks GitHub never started (BLOCKED), counts as green
     NO_CHECKS_S after that head was first read so; no_checks_since holds when, the wait's own when it waited on this
     head, else now. flags_since holds when the head was first read with flags, kept while its last state, of this
-    head, had flags; neither is set without its condition. A comment an ack answered (answered) moves from comments
-    to acked, with the ack's reason, so it sets no flag."""
+    head, had flags; neither is set without its condition. acked holds each of comments an ack answered (answered),
+    with the ack's reason; only the rest (unacked) set pr-comments and enter the wake key."""
     last, wait = prior.get("last") or {}, prior.get("no_checks") or {}
     s, at = dict(facts), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
     acked = answered(prior.get("acks") or [], s["sha"])
     s["acked"] = [dict(c, reason=acked[token(c)]) for c in s["comments"] if token(c) in acked]
-    s["comments"] = [c for c in s["comments"] if token(c) not in acked]
     ci = s["checks"]["rollup"]
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
           "changes-requested": s["changes_on_head"], "review-threads": bool(s["threads"]),
-          "pr-comments": bool(s["comments"])}
+          "pr-comments": bool(unacked(s))}
     s["flags"] = [f for f in FLAGS if on[f]]
     settle(s, ci == "SUCCESS")
     if s["state"] == "OPEN" and ci in ("NONE", "BLOCKED"):
@@ -467,7 +466,7 @@ def packet(s, ci_round=0):
         if len(s["threads"]) > MAX_THREADS:
             lines.append(f"thread: {len(s['threads']) - MAX_THREADS} more (cos pr)")
     if "pr-comments" in s["flags"]:
-        lines += [f"{c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in s["comments"]]
+        lines += [f"{c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in unacked(s)]
     lines.append(f"do: {'; '.join(todo(s))}; push once, then end your turn.")
     return "\n".join(lines)
 
@@ -496,7 +495,7 @@ def wake_due(s, seen, now):
 def wake_key(s):
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
     key += f"/{s['base_sha']}" if "conflict" in s["flags"] else ""
-    return key + "".join(f"/{token(c)}" for c in s["comments"])
+    return key + "".join(f"/{token(c)}" for c in unacked(s))
 
 
 def token(c):
@@ -505,16 +504,25 @@ def token(c):
 
 
 def answered(acks, sha):
-    """{token: reason} for each comment an ack answered at head sha: an ack (PR.ack's row, as stored) answers the
-    comments its wake's key names, at the head that key starts with, and nothing else."""
+    """{token: reason} for each comment an ack answered at head sha: an ack (PR.ack's row, as stored, with a reason)
+    answers the comments its wake's key names after its threads, when the key starts with sha and its flags hold
+    pr-comments, and nothing else."""
     found = {}
     for row in acks:
-        parts = row["key"].split("/") if isinstance(row, dict) and isinstance(row.get("key"), str) else []
-        if parts[:1] == [sha]:
-            for part in parts[2:]:
+        ok = isinstance(row, dict) and isinstance(row.get("key"), str) and isinstance(row.get("reason"), str) \
+            and row["reason"].strip()
+        parts = row["key"].split("/") if ok else []
+        if len(parts) >= 3 and parts[0] == sha and "pr-comments" in parts[1].split("+"):
+            for part in parts[3:]:
                 if part[:2] in ("c:", "r:"):
-                    found.setdefault(part, row.get("reason") or "")
+                    found.setdefault(part, row["reason"])
     return found
+
+
+def unacked(s):
+    """s's comments no ack answered: those not in its acked (a state an earlier build derived has none)."""
+    acked = {token(c) for c in s.get("acked") or []}
+    return [c for c in s["comments"] if token(c) not in acked]
 
 
 def pr_link(s):
@@ -634,8 +642,8 @@ def show(s, task):
         review += f" · requested: {', '.join(s['requested'])}"
     lines.append(review + f" · threads: {len(s['threads'])} open")
     lines += [f"  {t['path']}:{t['line']} {t['author']}: {t['body']} {t['url']}" for t in s["threads"]]
-    lines += [f"  {c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in s["comments"]]
-    if s["acked"]:
+    lines += [f"  {c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in unacked(s)]
+    if s.get("acked"):
         lines.append(f"comments acked: {'; '.join(dict.fromkeys(one_line(c['reason']) for c in s['acked']))}")
     if task:
         f = task.get("fields") or {}

@@ -1814,7 +1814,7 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         self.subscribe(230, 1)
         st = self.acked(230, **NO_FINDINGS)
         self.assertEqual({k: st["last"][k] for k in ("flags", "ready", "next", "comments")},
-                         {"flags": [], "ready": True, "next": "human merges", "comments": []})
+                         {"flags": [], "ready": True, "next": "human merges", "comments": [REVIEW]})
         self.assertEqual(st["last"]["acked"], [dict(REVIEW, reason="nothing to push")])
         self.assertNotIn("flags_since", st["last"])
         [item] = [i for i in review_queue.watch_items(ingress.objects("PR")) if i["pr"] == URL.format(230)]
@@ -1827,7 +1827,7 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         self.acked(231, **NO_FINDINGS)
         self.observe(231, "c3", **dict(NO_FINDINGS, comments=[COMMENT, REVIEW]))
         st = self.state(231)
-        self.assertEqual((st["last"]["flags"], st["last"]["comments"], st["last"]["ready"], "ready" in st),
+        self.assertEqual((st["last"]["flags"], prstate.unacked(st["last"]), st["last"]["ready"], "ready" in st),
                          (["pr-comments"], [COMMENT], False, False))
         first, again = self.wakes(231)
         self.assertIn("review: cubic-dev-ai: No issues found", first)
@@ -1861,6 +1861,15 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         self.assertTrue(self.ack(244, 1)["acked"])
         self.observe(244, "c3", **dict(NO_FINDINGS, flags=("ci-failed", "pr-comments")))
         self.assertEqual(len(self.wakes(244)), 2, "the second ack answers the rest")
+
+    def test_an_ack_of_a_mixed_wake_leaves_a_state_that_already_woke_its_session_at_this_head_quiet(self):
+        self.subscribe(245, 1)
+        ci = dict(NO_FINDINGS, flags=("ci-failed",), comments=[])
+        self.observe(245, "c0", **ci)
+        st = self.acked(245, **dict(NO_FINDINGS, flags=("ci-failed", "pr-comments")))
+        self.assertEqual(st["last"]["flags"], ["ci-failed"])
+        self.assertEqual([w.split(" · ")[0] for w in self.wakes(245)],
+                         ["send a245/s1 WAKE ci-failed", "send a245/s1 WAKE ci-failed+pr-comments"])
 
     def test_an_ack_pr_ack_refuses_answers_nothing(self):
         self.subscribe(241, 1, 2)
@@ -1900,18 +1909,24 @@ class AckRuleTests(unittest.TestCase):
                                   ([], ["pr-comments"], [COMMENT, REVIEW])):
             with self.subTest(acks=acks):
                 s = prstate.derive(facts, prstate.prior(acks=acks), 0)
-                self.assertEqual((s["flags"], s["comments"], s["ready"]), (flags, left, not flags))
+                self.assertEqual((s["flags"], prstate.unacked(s), s["ready"]), (flags, left, not flags))
 
     def test_only_rows_at_the_head_that_name_a_comment_answer_it_and_together_they_answer_each_they_name(self):
         facts = pr_facts(1, **dict(NO_FINDINGS, comments=[COMMENT, REVIEW]))
         both = [COMMENT, REVIEW]
         for acks, left in ((["aaaaaaa1/pr-comments//r:R1", {"key": 7}, {"reason": "x"}, None], both),  # not rows
+                           ([{"key": "aaaaaaa1/pr-comments//r:R1"}, self.row("aaaaaaa1/pr-comments//c:C1", " ")],
+                            both),  # no reason
+                           ([self.row("aaaaaaa1/pr-comments/r:R1"), self.row("aaaaaaa1/ci-failed//c:C1")],
+                            both),  # no wake key: a token in its threads, a token with no pr-comments flag
                            ([self.row("aaaaaaa1/ci-failed//")], both),  # a wake that named no comment
+                           ([self.row("aaaaaaa1/conflict+pr-comments//" + "b" * 40 + "/r:R1")], [COMMENT]),
                            ([self.row("aaaaaaa1/pr-comments//r:R1"), self.row("aaaaaaa1/pr-comments//c:C1")], []),
                            ([self.row("aaaaaaa1/pr-comments//c:C1/r:R1")] + [self.row("aaaaaaa1/x//")] * 20, []),
                            ([self.row("aaaaaaa1/x//")] * 20, both)):  # PR.ack keeps the last 20: one trimmed is gone
             with self.subTest(acks=acks):
-                self.assertEqual(prstate.derive(facts, prstate.prior(acks=acks), 0)["comments"], left)
+                s = prstate.derive(facts, prstate.prior(acks=acks), 0)
+                self.assertEqual((prstate.unacked(s), s["comments"]), (left, both))
 
     def test_cos_pr_shows_the_ack_that_answered_the_comments(self):
         facts = pr_facts(1, **NO_FINDINGS)

@@ -713,8 +713,9 @@ HELP = (
             "the ack timer then marks no session `no ack` and pops nobody up; the session stays the owner, and the "
             "same state does not wake it again, a new one does",
             "it answers the PR comments and review bodies the wake named, at that head: they set no `pr-comments` "
-            "flag, so a PR flagged by them alone reads ready; a later comment, a new head or any other flag still "
-            "counts, and a wake with other flags beside them comes once more with those alone",
+            "flag, so a PR flagged by them alone reads ready once review, checks and mergeable allow; a later "
+            "comment, a new head or any other flag still counts, and a wake with other flags beside them comes once "
+            "more with those alone, unless that state already woke the session at this head",
             "`--ask` also pops your human up once with the reason as its question and the session's resume line",
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer, and outside an "
             "agent session, where it sends nothing (README's Answering without a push)")),
@@ -1240,10 +1241,13 @@ def pr(args):
         print(f"cos pr: {where}; pass the PR URL", file=sys.stderr)
         return 2
     try:
-        o = ingress.call("PR", keys.change_key(url), "get", timeout=5) if keys.change_key(url) else None
+        o = ingress.call("PR", keys.change_key(url), "get", timeout=5) if keys.is_pr(url) else {}
+        why = None if isinstance(o, dict) else f"PR.get answered {str(o)[:100]}"
     except ingress.Error as exc:
+        why = str(exc)
+    if why:
         o = None
-        print(f"cos pr: no Restate read, so no ack or no-checks wait applies: {exc}", file=sys.stderr)
+        print(f"cos pr: no Restate read, so no ack or no-checks wait applies: {why}", file=sys.stderr)
     s = change.read([url], {url: prstate.object_prior(o)})[url]
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)

@@ -478,11 +478,13 @@ class PrTests(unittest.TestCase):
         (self.tmp / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": dict(pr, comments={"nodes": []})}}}))
         self.assertTrue(cos(["pr", self.PR["url"]], env=self.env).stdout.endswith(
             "state: conflict+ci-failed+review-threads\n"), "alice's review alone, acked: no pr-comments")
-        got = cos(["pr", self.PR["url"]], env=dict(self.env, COS_RESTATE_INGRESS=closed_port()))
-        self.assertEqual(got.returncode, 0)
-        self.assertTrue(got.stderr.startswith("cos pr: no Restate read, so no ack or no-checks wait applies: "),
-                        got.stderr)
-        self.assertTrue(got.stdout.endswith("state: conflict+ci-failed+review-threads+pr-comments\n"), got.stdout)
+        for env, pr_object in ((dict(self.env, COS_RESTATE_INGRESS=closed_port()), {}), (self.env, [])):
+            self.pr_object = pr_object
+            got = cos(["pr", self.PR["url"]], env=env)
+            self.assertEqual(got.returncode, 0)
+            self.assertTrue(got.stderr.startswith("cos pr: no Restate read, so no ack or no-checks wait applies: "),
+                            got.stderr)
+            self.assertTrue(got.stdout.endswith("state: conflict+ci-failed+review-threads+pr-comments\n"), got.stdout)
 
     def test_unknown_target_and_failed_read(self):
         got = cos(["pr", "nope"], env=self.env)
