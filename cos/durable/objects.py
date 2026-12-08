@@ -548,9 +548,9 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     facts = arg.get("facts") if isinstance(arg, dict) else None
     key = ctx.key()
     last, wait = await ctx.get("last", type_hint=dict), await ctx.get("no_checks", type_hint=dict)
-    now = await ctx.time()
+    acks, now = await ctx.get("acks", type_hint=list), await ctx.time()
     try:
-        s = derive(check_facts(facts), prior(last, wait, await ctx.get("acks", type_hint=list)), now)
+        s = derive(check_facts(facts), prior(last, wait, acks), now)
     except Exception as exc:
         # A retry derives the same facts again: it would hold the object's queue, subscribe and ack behind it.
         raise restate.TerminalError(f"PR.observe: {key}: {arg!r} is not {{facts, cycle}} with a change's facts "

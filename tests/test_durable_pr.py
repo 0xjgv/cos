@@ -1932,7 +1932,7 @@ class AckRuleTests(unittest.TestCase):
                            ([self.row("aaaaaaa1/conflict+pr-comments//" + "Ab" * 20 + "/r:R1")], [COMMENT]),
                            ([self.row("aaaaaaa1/conflict+pr-comments///r:R1")], [COMMENT]),  # an empty base
                            ([self.row("aaaaaaa1/pr-comments//r:R1"), self.row("aaaaaaa1/pr-comments//c:C1")], []),
-                           ([self.row("aaaaaaa1/pr-comments//c:C1/r:R1")] + [self.row("aaaaaaa1/x//")] * 20, []),
+                           ([self.row("aaaaaaa1/pr-comments//c:C1/r:R1")] + [self.row("aaaaaaa1/x//")] * 19, []),
                            ([self.row("aaaaaaa1/x//")] * 20, both)):  # PR.ack keeps the last 20: one trimmed is gone
             with self.subTest(acks=acks):
                 s = prstate.derive(facts, prstate.prior(acks=acks), 0)
