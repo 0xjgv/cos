@@ -537,6 +537,30 @@ class LandReadTests(unittest.TestCase):
         wait_until(lambda: {r["idempotency_key"] for r in self.rows(f"PR/{pr}/observe")} - seen, timeout=30)
         self.assertLess(tried() - before, 3, "the tick's PR observation went before its land step's last try")
 
+    def test_a_branchs_promotion_goes_before_the_land_step_of_its_tick(self):
+        key, _ = self.change("beside")
+        now, pr, tree = int(time.time()), url("0xjgv", 6), "0xjgv/r promoted"
+        self.fixture("branch-0xjgv-r-promoted", [node("0xjgv", 6, sha="s6", branch="promoted")])
+        self.fixture("pr-0xjgv-r-6", node("0xjgv", 6, sha="s6", branch="promoted"))
+        self.addCleanup(self.send, "Poller", "0xjgv", "remove", {"key": pr})
+        # The compare key first, so the tick that reads the branch reads it too.
+        self.watch("0xjgv", key)
+        self.send("Branch", tree, "subscribe", {"sub": sub(6, "s6", now)})
+        wait_until(lambda: self.rows(f"Branch/{tree}/promote"), timeout=30)
+        slot = self.rows(f"Branch/{tree}/promote")[0]["idempotency_key"].rsplit(":", 1)[1]
+        tick = next(r["id"] for r in self.rows("Poller/0xjgv/tick") if r["idempotency_key"] == f"tick:0xjgv:{slot}")
+
+        def label(entry):
+            """A run's step name, else a one-way call's <object>.<handler>."""
+            if entry["entry_type"] == "Command: Run":
+                return entry["name"]
+            target = json.loads(entry["entry_json"])["Command"]["OneWayCall"]["request"]["invocation_target"]
+            return "{name}.{handler}".format(**target["VirtualObject"])
+        order = [label(e) for e in ingress.query(
+            f"SELECT entry_type, name, entry_json FROM sys_journal WHERE id = {lit(tick)} AND entry_type IN "
+            "('Command: Run', 'Command: OneWayCall') ORDER BY index") if e["name"] != "timestamp"]
+        self.assertLess(order.index("Branch.promote"), order.index("land"), order)
+
     def observed(self, key):
         """The slots of the 0xjgv poller that sent key to PR.observe, in order."""
         return sorted(int(r["idempotency_key"].rsplit(":", 1)[1]) for r in self.rows(f"PR/{key}/observe")
