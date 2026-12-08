@@ -1,5 +1,5 @@
 `tests/cos-start-shims.sh` (it sources `tests/cos-start.bash`) starts lead `a` and runs the shims on the PATH its launch passed, which starts with the packaged `cos/shims`.
-Before it sources `tests/cos-start.bash` it clears every exported `GIT_*` variable, reads no global or system git config and uses no template, so git reads only the fixture's repositories.
+Before it sources `tests/cos-start.bash` it clears every exported `GIT_*` variable, reads no global or system git config and uses no template, so git reads only the fixture's repositories, and it sets `PYTHONDONTWRITEBYTECODE` and clears `PYTHONPYCACHEPREFIX`.
 The git shim refuses `git stash` in every spelling (a sibling worktree's stash kept),
 names `git show <commit before the fix>:<path>` in its refusal,
 passes `git stash list` and `git --help stash` through,
@@ -18,4 +18,5 @@ In the environment the launch passed,
 `gh pr create` in the task's worktree (the task as `ledger show --json` gives the one `cos start` made: led by `a`, with a check and a brief) is refused at a head with no `cos verify` record and no brief check,
 naming both,
 runs from another checkout,
-and runs in the worktree once the head has a passing record and a clean brief check.
+and runs in the worktree once the head has a passing record and a clean brief check,
+as the origin's owner once the worktree has an origin.

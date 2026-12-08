@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Git reads only the fixture's repositories: none of the caller's git variables, no global or system config and no
-# template.
+# template. No python writes bytecode where a caller's PYTHONPYCACHEPREFIX names.
 for v in $(compgen -e); do [[ $v != GIT_* ]] || unset "$v"; done
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR= PYTHONDONTWRITEBYTECODE=1
+unset PYTHONPYCACHEPREFIX
 . "$(dirname "$0")/cos-start.bash"
 seed_ledgers
 chief_tab
@@ -76,7 +77,8 @@ rm "$tmp/owner-only" "$tmp/owner-login"
 
 # gh pr create in the environment the launch passed, its task as ledger show --json gives the one cos start made (its
 # lead a, with a check and a brief): held in the task's worktree at a head with no cos verify record and no brief
-# check, run from another checkout, and run in the worktree once the head has both.
+# check, run from another checkout, and run in the worktree once the head has both, as origin's owner once it has an
+# origin.
 launch_env=()
 while IFS= read -r kv; do launch_env+=("$kv"); done <"$tmp/env"
 jq -n --arg repo "$repo" --arg wt "$wt" --arg brief "$tmp/brief a.md" '{id: "a", title: "Lead a", state: "active",
@@ -95,6 +97,11 @@ jq -n --arg s "$head" '{sha: $s, command: "make test", verdict: "pass", exit: 0,
 printf '# sha: %s\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n' "$head" >"$wt/.cos/brief-check/$head.md"
 lead_pr "$wt"
 [[ $status -eq 0 && $out == tok= ]] || fail "lead gh pr create at a ready head: exited $status: $out"
-rm "$tmp/tasks/a.json"
+git -C "$wt" remote add origin git@github.com:o/r.git
+touch "$tmp/owner-login"
+lead_pr "$wt"
+[[ $status -eq 0 && $out == tok=owner-tok ]] || fail "lead gh pr create at a ready head with an origin: exited $status: $out"
+git -C "$wt" remote remove origin
+rm "$tmp/tasks/a.json" "$tmp/owner-login"
 
 echo "cos-start-shims: ok"
