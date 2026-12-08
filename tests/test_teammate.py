@@ -427,15 +427,21 @@ class OtherHarnessTest(RepoTest):
 
     def test_a_dir_in_its_folder_that_cannot_be_listed_is_refused_before_the_harness_starts(self):
         # A dir that refuses its listing could hide a .git or a secret from the scan.
-        closed = self.home / "closed"
+        closed = self.home / "closed\u200b"  # a zero-width space, printed escaped
         (closed / "sub").mkdir(parents=True)
         closed.chmod(0o300)  # traversable, not listable
         try:
+            try:
+                os.listdir(closed)
+                self.skipTest("this runner lists a mode 0300 dir")
+            except PermissionError:
+                pass
             for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
-                with self.subTest(spec=spec), self.assertRaises(profiles.Error) as caught:
-                    self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
-                self.assertIn(f"may read {closed}, which cannot be listed", str(caught.exception))
-                self.assertIn("make it readable, or run the teammate on claude", str(caught.exception))
+                with self.subTest(spec=spec):
+                    with self.assertRaises(profiles.Error) as caught:
+                        self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+                    self.assertIn(f"may read {json.dumps(str(closed))}, which cannot be listed", str(caught.exception))
+                    self.assertIn("make it readable, or run the teammate on claude", str(caught.exception))
         finally:
             closed.chmod(0o700)
         self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
