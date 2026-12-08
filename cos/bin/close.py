@@ -26,8 +26,9 @@ def raw(value):
 
 
 def text(value, default=""):
-    """value as text (raw), default in its place when it is null or false."""
-    return raw(default) if value is None or value is False else raw(value)
+    """value as text (raw), default in its place when it is null or false; its last newlines cut, as the shell cut
+    them."""
+    return (raw(default) if value is None or value is False else raw(value)).rstrip("\n")
 
 
 def worker_owners(lead):
@@ -37,20 +38,19 @@ def worker_owners(lead):
         workers = json.loads(done.stdout)["workers"] if done.returncode == 0 else None
     except (OSError, ValueError, TypeError, KeyError):
         return None
-    if not isinstance(workers, list) or not all(isinstance(w, dict) for w in workers):
+    if not isinstance(workers, list) or not all(w is None or isinstance(w, dict) for w in workers):
         return None
-    owners = "\n".join(raw(w.get("owner")) for w in workers if w.get("name") == lead).rstrip("\n")
+    owners = "\n".join(raw(w.get("owner")) for w in workers if w and w.get("name") == lead).rstrip("\n")
     return owners.split("\n") if owners else []
 
 
 def git(wt, *args):
-    """(ok, stdout) of git in wt."""
+    """(ok, stdout) of git in wt, its bytes as a path's (os.fsdecode), its last newlines cut."""
     try:
-        done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              text=True, errors="surrogateescape")
+        done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return False, ""
-    return done.returncode == 0, done.stdout.rstrip("\n")
+    return done.returncode == 0, os.fsdecode(done.stdout).rstrip("\n")
 
 
 def quiet(argv, **kw):
@@ -175,8 +175,8 @@ def main(argv):
     if left:
         die(f"{tid}: worker {lead} is still open after cleanup; its worktree stays")
     processes("stop", "; its worktree stays")
-    if repo is not None:
-        top = os.path.dirname(repo)
+    if os.path.isdir(wt):
+        top = os.path.dirname(repo) if repo else "."
         if not quiet(["wt-impl", "rm", branch], cwd=top, env=dict(os.environ, PWD=top)):
             die(f"{tid}: wt-impl rm {branch} failed")
     if not quiet(["ledger", "set", tid, f"state={to}"]):

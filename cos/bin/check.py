@@ -21,18 +21,26 @@ def die(text, cause=None):
 
 
 def git(wt, *args, quiet=False):
-    """git's stdout in wt, its last newline cut, and whether it exited 0; its stderr discarded when quiet."""
+    """git's stdout in wt, its bytes as a path's (os.fsdecode), its last newlines cut, and whether it exited 0; its
+    stderr discarded when quiet."""
     try:
         done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL if quiet else None, text=True, errors="surrogateescape")
+                              stderr=subprocess.DEVNULL if quiet else None)
     except OSError:
         return "", False
-    return done.stdout.rstrip("\n"), done.returncode == 0
+    return os.fsdecode(done.stdout).rstrip("\n"), done.returncode == 0
 
 
 def text(value):
-    """value as text: "" for null and false, a string as is, else its JSON."""
-    return "" if value is None or value is False else value if isinstance(value, str) else json.dumps(value)
+    """value as text: "" for null and false, a string as is, else its JSON; its last newlines cut, as the shell cut
+    them."""
+    if value is None or value is False:
+        return ""
+    return (value if isinstance(value, str) else json.dumps(value)).rstrip("\n")
+
+
+def dirty(wt):
+    return bool(git(wt, "status", "--porcelain", "--untracked-files=all")[0])
 
 
 def append(path, text):
@@ -76,12 +84,10 @@ def main(argv):
         except OSError as exc:
             die(f"{tid}: cannot write {exclude}", exc)
 
-    def dirty():
-        return bool(git(wt, "status", "--porcelain", "--untracked-files=all")[0])
-    if dirty():
+    if dirty(wt):
         die(f"{tid}: {wt} has uncommitted changes: commit first")
 
-    logs = os.path.join(wt, ".cos/check")
+    logs = f"{wt}/.cos/check"
     log = f"{logs}/{sha}.log"
     try:
         os.makedirs(logs, exist_ok=True)
@@ -89,7 +95,7 @@ def main(argv):
         die(f"{tid}: cannot create {logs}", exc)
     # A killed run leaves only this temp file, which is removed on the way out, never a log at the SHA.
     try:
-        fd, tmp = tempfile.mkstemp(prefix=f".{sha}.", dir=logs)
+        fd, tmp = tempfile.mkstemp(prefix=f".{sha}.", dir=os.path.realpath(logs))  # mkstemp joins dir lexically
     except OSError as exc:
         die(f"{tid}: cannot write in {logs}", exc)
     os.close(fd)
@@ -100,7 +106,8 @@ def main(argv):
         signal.signal(sig, signal.SIG_DFL)
         os.kill(os.getpid(), sig)
     for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, killed)
+        if signal.getsignal(sig) != signal.SIG_IGN:  # a signal the caller ignores (nohup) stays ignored
+            signal.signal(sig, killed)
     try:
         uname = os.uname()
         append(tmp, f"# sha: {sha}\n# tree: {git(wt, 'rev-parse', 'HEAD^{tree}')[0]}\n# command: {check}\n"
@@ -108,40 +115,48 @@ def main(argv):
                     f"# started: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
         start = int(time.time())
         with open(tmp, "ab") as out:
+            # A shell's cd, which resolves the worktree's path as typed, and its report of a check a signal killed.
             try:
-                status = subprocess.Popen(["bash", "-o", "pipefail", "-c", check], cwd=wt, stdin=subprocess.DEVNULL,
-                                          stdout=out, stderr=subprocess.STDOUT,
-                                          env=dict(os.environ, PWD=os.path.abspath(wt))).wait()
-            except OSError as exc:  # no bash to run it: logged and 127, as a shell says a missing command
+                status = subprocess.Popen(["bash", "-c", '(cd "$1" && bash -o pipefail -c "$2")', "cos-check", wt, check],
+                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT).wait()
+            except OSError as exc:  # logged, and the status a shell gives a command it cannot find or run
                 out.write(f"{exc}\n".encode())
-                status = 127
+                status = 127 if isinstance(exc, FileNotFoundError) else 126
         status = 128 - status if status < 0 else status  # killed by a signal, as bash's $? says it
         wall = int(time.time()) - start
-        with open(tmp, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            if fh.tell():
-                fh.seek(-1, os.SEEK_END)
-                if fh.read() != b"\n":
-                    append(tmp, "\n")
-        now = git(wt, "rev-parse", "--verify", "-q", "HEAD")[0]
-        why = ""
-        if now != sha:
-            why = f"the check moved HEAD from {sha[:7]} to {now[:7]}"
-        elif dirty():
-            why = f"the check left {wt} dirty, so {sha[:7]} is not what it checked"
-        if why:
-            append(tmp, f"# failed: {why}\n")
-            print(f"cos-check: {tid}: {why}", file=sys.stderr)
-            status = status or 1
-        append(tmp, f"# exit: {status} wall_seconds: {wall}\n")
-        try:  # as mv does: a directory at the log's path takes the log inside it
-            os.replace(tmp, os.path.join(log, os.path.basename(tmp)) if os.path.isdir(log) else log)
-        except OSError as exc:
+        try:
+            published = finish(tid, wt, sha, tmp, log, status, wall)
+        except OSError as exc:  # the check removed the temp file, or its folder
             die(f"{tid}: cannot write {log}", exc)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-    print(f"exit {status} at {sha[:7]} in {wall}s: {log}")
+    print(f"exit {published} at {sha[:7]} in {wall}s: {log}")
+    return published
+
+
+def finish(tid, wt, sha, tmp, log, status, wall):
+    """Foot the log at tmp with status, failed when the check moved HEAD or left wt dirty, and move it to log; the
+    status cos check exits with."""
+    with open(tmp, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        if fh.tell():
+            fh.seek(-1, os.SEEK_END)
+            if fh.read() not in (b"\n", b"\0"):  # the shell read a last NUL as no character, so as a line's end
+                append(tmp, "\n")
+    now = git(wt, "rev-parse", "--verify", "-q", "HEAD")[0]
+    why = ""
+    if now != sha:
+        why = f"the check moved HEAD from {sha[:7]} to {now[:7]}"
+    elif dirty(wt):
+        why = f"the check left {wt} dirty, so {sha[:7]} is not what it checked"
+    if why:
+        append(tmp, f"# failed: {why}\n")
+        print(f"cos-check: {tid}: {why}", file=sys.stderr)
+        status = status or 1
+    append(tmp, f"# exit: {status} wall_seconds: {wall}\n")
+    # As mv does: a directory at the log's path takes the log inside it.
+    os.replace(tmp, os.path.join(log, os.path.basename(tmp)) if os.path.isdir(log) else log)
     return status
 
 
