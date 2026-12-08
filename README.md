@@ -73,6 +73,8 @@ At the cap the refresh names what is still in flight and restarts anyway, and an
 A LaunchDaemon whose file changed waits for the admin's commands, which restart `cos serve` with no drain.
 Until they run, the old `cos serve` keeps the old code, and `cos doctor` on the orchestrator says so.
 On a machine where no job runs this cos, a refresh only stops those old processes.
+A running `cos queue --serve` or `cos queue --next` keeps the code it started with, and the refresh leaves it running.
+After an update, stop each one and start it again.
 Update the orchestrator first, then every other machine.
 A deliver request or reply that changed between two builds can fail between them with no error, as with #134, so `cos doctor` on every other machine reports an orchestrator whose endpoint runs another commit than this machine's install.
 An install into other directories (`COS_BIN_DIR`, `UV_TOOL_DIR`, `COS_HOME`) needs the same variables on `cos update`.
@@ -327,13 +329,19 @@ or in a new asker;
 an answer that failed to record (a merge `gh` refused, a ledger write that failed) is asked again while the decision still waits.
 Decide an item elsewhere (`cos queue --next`, `cos decide`) while its dialog is open and that dialog goes stale: an answer there records nothing, since the item has left the queue or is no longer one the asker asks (one the chief held since, say).
 
-A PR URL is exactly `https://github.com/<owner>/<repo>/pull/<n>`,
+`ledger set <task> pr=<url>` and `ledger decide --pr <url>` take a PR URL exactly as GitHub writes one,
+`https://github.com/<owner>/<repo>/pull/<n>` with owner and repo in any case,
 or a change's compare key,
-`https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>`: `ledger set` and `ledger decide` store either as given and refuse any other with `bad_pr` (a query, a fragment, a trailing slash or a second PR reference say),
-and nothing offers,
-judges or merges a PR by any other;
-nothing merges a compare key, and nothing reads one, so `cos pr`, `cos close`, `cos evidence` and `cos start --recover` get no state for it.
+`https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>` with owner and repo in lowercase;
+each stores either as given and refuses any other with `bad_pr` (a query, a fragment, a trailing slash or a second PR reference, say), and `ledger set <task> pr=` with no value clears the field.
+A merge takes only such a PR URL.
+A reader takes more spellings (`keys.PR`), among them a sub-path, a query or a fragment after the number.
+So `cos queue` offers a ready PR whose task holds `https://github.com/o/r/pull/12/files`, and an approve of it merges nothing and records nothing (`no PR URL as GitHub writes one and head to merge`).
+Nothing merges a compare key, and nothing reads one, so `cos pr`, `cos close`, `cos evidence` and `cos start --recover` get no state for it.
 Readers compare two by their key (`keys.change_key`, owner and repo in lowercase), so `https://github.com/O/R/pull/1` and `https://github.com/o/r/pull/1` name one PR.
+`cos pr <PR url>` shows the task in `LEDGER_DIR`'s ledger whose `pr` is that URL as you typed it, else the one task whose `pr` has its key.
+When two tasks have its key and neither holds it as typed, `cos pr` shows the PR with no `ledger:` line.
+To pick one, pass its task or lead name instead; `cos pr` refuses a name that more than one task matches.
 A PR held by its after= field (an open task whose PR has not merged, or a name no task has, `-` among them) offers no merge: `cos decide` takes no approve of it, so the asker leaves it out of its questions until that PR merges, and `cos queue` still lists it, naming that task as after.
 `cos queue` and the asker's question take that hold from one reading of after=.
 A PR whose task's history cannot be read is listed as a stalled PR, `its history could not be read: <the PR>`, with a good read of it in Restate or none, never hidden.
@@ -786,7 +794,7 @@ It reads them from the ledger alone, so they print even when Restate or Rex does
 
 `cos durable serve` is the one poller: leads do not watch their PRs and the chief does not ask them for status.
 Each repo owner's `Poller` reads every PR and pushed branch a session subscribed to (`cos/bin/prstate.py`),
-one `gh api graphql` call per 20 PRs (a PR whose read fails fails alone; a call that fails whole is retried one PR per call),
+one `gh api graphql` call per 20 PRs or branches of one owner (a PR whose read fails fails alone; a reply that does not parse or has no `data` member is retried one PR or branch per call, while a reply whose `data` is `null` leaves all of them unread),
 and sends each PR's facts (`prstate.github_facts`) to `PR.observe`,
 which derives its state from them and the PR's last read (`prstate.derive`): head,
 mergeable,
@@ -1212,6 +1220,7 @@ the conversation exited cleanly,
 it runs elsewhere on Reason,
 or the lead's PR is merged or closed.
 The PR is the task's `pr`, else the one GitHub has from the lead's repository's branch, open, else ended at its pushed head, its HEAD or a commit below HEAD not on the default branch (a lead opens it before recording it); it is read at each check, and a branch never pushed has none.
+With no `pr` recorded, the PR cannot be read when GitHub lists any PR of that branch in the lead's repository with no head or with a state other than open, merged or closed, even beside one that reads open.
 A PR or Reason that cannot be read refuses too, as `unknown`, so a WAKE is offered again rather than handed on.
 rex-agents refuses to resume a worker while any pane carries its label (`already has a Rex pane`), the husk Rex restores after a reboot included, so `deliver`'s and a reject's resume close the lead's husk first, as `cos revive` does (`effects.resume_placed`).
 A lead whose pane runs again, before the resume or when it fails, was reopened by another resume meanwhile: `deliver` answers `unknown`, so its WAKE is offered again and reaches it live, and `cos revive` reports it live; the same refusal while no pane of it runs fails.
