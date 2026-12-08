@@ -36,7 +36,7 @@ def text(value):
     them."""
     if value is None or value is False:
         return ""
-    return (value if isinstance(value, str) else json.dumps(value)).rstrip("\n")
+    return (value if isinstance(value, str) else json.dumps(value, indent=2)).rstrip("\n")
 
 
 def dirty(wt):
@@ -123,11 +123,15 @@ def main(argv):
     os.close(fd)
 
     def killed(sig, _frame):
+        if sig == signal.SIGINT and child is not None and child.returncode is None:
+            interrupted.append(sig)  # as the shell, wait for the check: an interrupt ends cos check if it ended it
+            return
         try:
             remove(tmp)
         finally:
             signal.signal(sig, signal.SIG_DFL)
             os.kill(os.getpid(), sig)
+    child, interrupted = None, []
     for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         if signal.getsignal(sig) != signal.SIG_IGN:  # a signal the caller ignores (nohup) stays ignored
             signal.signal(sig, killed)
@@ -141,12 +145,14 @@ def main(argv):
             # A shell's cd, which resolves the worktree's path as typed, and its report of a check a signal killed.
             try:
                 child = subprocess.Popen(["bash", "-c", '(cd "$1" && bash -o pipefail -c "$2")', "cos-check", wt, check],
-                                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+                                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=False)
             except OSError as exc:  # logged, and the status a shell gives a command it cannot find or run
                 out.write(f"{exc}\n".encode())
                 status = 127 if isinstance(exc, FileNotFoundError) else 126
             else:
                 status = child.wait()
+                if interrupted and status == -signal.SIGINT:
+                    killed(signal.SIGINT, None)
         status = 128 - status if status < 0 else status  # killed by a signal, as bash's $? says it
         wall = int(time.time()) - start
         try:
@@ -156,7 +162,7 @@ def main(argv):
         # mv, as the log was always moved: it asks on a terminal before it replaces a log it may not write, and a
         # directory at the log's path takes the log inside it.
         try:
-            moved = subprocess.run(["mv", tmp, log]).returncode == 0
+            moved = subprocess.run(["mv", tmp, log], close_fds=False).returncode == 0
         except OSError as exc:
             die(f"{tid}: cannot write {log}", exc)
         if not moved:
@@ -173,12 +179,15 @@ def main(argv):
 def finish(tid, wt, sha, tmp, status, wall):
     """Foot the log at tmp with status, failed when the check moved HEAD or left wt dirty; the status cos check exits
     with."""
-    with open(tmp, "rb") as fh:
-        fh.seek(0, os.SEEK_END)
-        if fh.tell():
-            fh.seek(-1, os.SEEK_END)
-            if fh.read() not in (b"\n", b"\0"):  # the shell read a last NUL as no character, so as a line's end
-                append(tmp, "\n")
+    try:
+        with open(tmp, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            if fh.tell():
+                fh.seek(-1, os.SEEK_END)
+                if fh.read() not in (b"\n", b"\0"):  # the shell read a last NUL as no character, so as a line's end
+                    append(tmp, "\n")
+    except FileNotFoundError:
+        pass  # the check removed it: the lines below write it anew, as the shell's appends did
     now = git(wt, "rev-parse", "--verify", "-q", "HEAD")[0]
     why = ""
     if now != sha:

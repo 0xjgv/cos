@@ -22,7 +22,7 @@ def die(text):
 
 def raw(value):
     """value as text: null as "null", a string as is, else its JSON."""
-    return "null" if value is None else value if isinstance(value, str) else json.dumps(value)
+    return "null" if value is None else value if isinstance(value, str) else json.dumps(value, indent=2)
 
 
 def text(value, default=""):
@@ -35,6 +35,8 @@ def worker_owners(lead):
     """The owner of each live rex-agents worker named lead, as lines, or None when the status cannot be read."""
     try:
         done = subprocess.run(["rex-agents", "status", "--all"], stdin=subprocess.DEVNULL, capture_output=True)
+        if done.returncode == 0 and not done.stdout.strip():
+            return []  # no status to read: no worker
         workers = json.loads(done.stdout)["workers"] if done.returncode == 0 else None
     except (OSError, ValueError, TypeError, KeyError):
         return None
@@ -56,7 +58,8 @@ def git(wt, *args):
 def quiet(argv, **kw):
     """Whether argv ran and exited 0, its output discarded."""
     try:
-        return subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw).returncode == 0
+        return subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=False,
+                              **kw).returncode == 0
     except OSError:
         return False
 
