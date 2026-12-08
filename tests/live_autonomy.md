@@ -4,7 +4,6 @@ A haiku model, by the ID `cos/bin/profiles.py` resolves its alias to (`haiku`, `
 A call's cutoff is `claude -p --max-budget-usd`, the CLI's configured cutoff, not a hard maximum.
 An invocation starts no call once its spend plus one call's cutoff would pass its budget.
 A gate scenario's call is cut at 300 s on haiku and 600 s on any other model; an over-apply call at 600 s.
-The four gate scenarios took about 18 minutes and 0.05 USD on haiku.
 It needs `claude` on PATH and logged in, and what `tests/durable_harness.py` needs (`restate-server`, and `restate-sdk` or uv).
 Through the harness,
 with a stub `gh` and the harness's stub `reason-network`: a probe session that says one word,
