@@ -194,11 +194,11 @@ def in_main(clone, head, main):
     return done.returncode == 0
 
 
-def ledger(e, *args):
-    """(ok, ledger's --json output parsed, its error) of ledger run on e's ledger as cos."""
+def ledger(e, *args, actor="cos"):
+    """(ok, ledger's --json output parsed, its error) of ledger run on e's ledger as actor."""
     env = {k: v for k, v in os.environ.items() if k != "LEDGER_AS"}
     env["LEDGER_DIR"] = e["ledger"]
-    ok, out, err = effects.run("ledger", *args, "--as", "cos", "--json", env=env, timeout=LEDGER_S)
+    ok, out, err = effects.run("ledger", *args, "--as", actor, "--json", env=env, timeout=LEDGER_S)
     try:
         return ok, json.loads(out) if ok else None, shown(err.strip())
     except ValueError:
@@ -274,18 +274,6 @@ def outcome(value):
     return kind if kind in OUTCOMES else None
 
 
-def merged(e, clone, tasks, tips, main):
-    """{task: {"state": "MERGED"}} for each task whose change's branch tip is in main, as effects.open_rows takes the
-    last read of a task's PR."""
-    found = {}
-    for t in tasks:
-        k = keyed(e, t)
-        tip = tips.get(k[1]) if k else None
-        if tip and in_main(clone, tip, main):
-            found[t["id"]] = {"state": "MERGED"}
-    return found
-
-
 def waits(t, c, after):
     """Why candidate c of task t waits on the human or the chief, else None."""
     f = t.get("fields") or {}
@@ -298,7 +286,7 @@ def waits(t, c, after):
     return None
 
 
-def assess(e, clone, c, t, tips, main, after):
+def assess(clone, c, t, tips, main, after):
     """(what candidate c is now, detail): ("done", land_<q>) for a value that is no retry; ("landed", None) once its
     head is in main; ("wait", why); ("superseded", None); ("ready", None) to build."""
     value = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
@@ -316,13 +304,15 @@ def assess(e, clone, c, t, tips, main, after):
 
 
 def after_of(e, clone, data, tips, main):
-    """{task: what its PR waits on} for each open task, by effects.open_rows' rule, a change landed counting as merged."""
-    rows = effects.open_rows(data, merged(e, clone, data["tasks"], tips, main))
-    return {t["id"]: after for t, after, *_ in rows}
+    """{task: what its PR waits on} for each open task, by effects.open_rows' rule, a change whose branch tip is in main
+    counting as a merged PR."""
+    landed = {t["id"]: {"state": "MERGED"} for t in data["tasks"]
+              if (k := keyed(e, t)) and tips.get(k[1]) and in_main(clone, tips[k[1]], main)}
+    return {t["id"]: after for t, after, *_ in effects.open_rows(data, landed)}
 
 
-def pull_requests(e, branch):
-    """Whether GitHub shows a PR whose head is branch of e's repo, any state; None when gh cannot say."""
+def pull_requests(branch):
+    """Whether GitHub shows a PR whose head is branch of the cos repo, any state; None when gh cannot say."""
     url = f"https://github.com/{machine.LAND_KEY}"
     ok, out, err = effects.run(str(HERE / "cos-gh"), url, "pr", "list", "--repo", machine.LAND_KEY, "--head", branch,
                                "--state", "all", "--json", "number,isCrossRepository", "--limit", "100", timeout=GH_S)
@@ -501,10 +491,9 @@ def final(e, c, clone, base):
     return None, waits(t, c, after_of(e, clone, data, tips, base).get(c["task"]))
 
 
-def land_one(e, home, clone, c, t, base):
-    """Build, check and push candidate c onto base; the new base when it landed, else None. Stop when the push is
-    refused, since base is stale."""
-    expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
+def land_one(e, home, clone, c, expected, base):
+    """Build, check and push candidate c, its land_<q> holding expected, onto base; the new base when it landed, else
+    None. Stop when the push is refused, since base is stale."""
     sha, conflict = build(e, clone, c, base)
     if conflict:
         record(e, c, expected, f"{conflict} {c['head']} {base}")
@@ -580,20 +569,20 @@ def run_pass(e):
             after = after_of(e, clone, data, tips, base)
             for c in candidates(e, data["tasks"]):
                 t = tasks[c["task"]]
-                kind, detail = assess(e, clone, c, t, tips, base, after.get(c["task"]))
+                kind, detail = assess(clone, c, t, tips, base, after.get(c["task"]))
                 expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
                 if kind in ("landed", "superseded"):
                     record(e, c, expected, f"{kind} {c['head']}")
                 elif kind == "wait":
                     print(f"cos land: {c['task']} #{c['q']}: waits: {shown(detail)}")
                 elif kind == "ready":
-                    found = pull_requests(e, c["branch"])
+                    found = pull_requests(c["branch"])
                     if found:
                         record(e, c, expected, f"refused:pr {c['head']}")
                     elif found is False and not has(clone, c["head"]):
                         print(f"cos land: {c['task']} #{c['q']}: waits: {c['head'][:7]} is not fetched")
                     elif found is False:
-                        base = land_one(e, home, clone, c, t, base) or base
+                        base = land_one(e, home, clone, c, expected, base) or base
         except (Stop, verify.Refused, OSError) as exc:
             print(f"cos land: stopped: {shown(str(exc))}")
             return 1
@@ -620,7 +609,7 @@ def status(e):
         after = after_of(e, clone, data, tips, base)
         tasks = {t["id"]: t for t in data["tasks"]}
         for c in found:
-            kind, detail = assess(e, clone, c, tasks[c["task"]], tips, base, after.get(c["task"]))
+            kind, detail = assess(clone, c, tasks[c["task"]], tips, base, after.get(c["task"]))
             what = {"done": detail, "landed": f"in {e['default']}: the next pass records it",
                      "superseded": "superseded: the next pass records it", "wait": f"waits: {detail}",
                      "ready": "lands at the next pass, unless GitHub shows a pull request for its branch"}[kind]
@@ -649,12 +638,10 @@ def retry(e, task):
     head = value.split()[1]
     n = 1 + sum(1 for ev in t.get("history") or [] if ev.get("kind") == "set"
                 and str((ev.get("fields") or {}).get(f"land_{q}") or "").startswith("retry "))
-    env = {k: v for k, v in os.environ.items() if k != "LEDGER_AS"}
-    env["LEDGER_DIR"] = e["ledger"]
-    ok, _, err = effects.run("ledger", "set", task, "--if", f"land_{q}={value}", f"land_{q}=retry {n} {head}",
-                             f"told_{q}=", "--as", "human", env=env, timeout=LEDGER_S)
+    ok, _, err = ledger(e, "set", task, "--if", f"land_{q}={value}", f"land_{q}=retry {n} {head}", f"told_{q}=",
+                        actor="human")
     if not ok:
-        print(f"cos land: {task}: land_{q} not released: {shown(err.strip())}", file=sys.stderr)
+        print(f"cos land: {task}: land_{q} not released: {err}", file=sys.stderr)
         return 1
     wake()
     print(shown(f"cos land: {task}: land_{q} was {value}; now retry {n} {head}, for the next pass"))
