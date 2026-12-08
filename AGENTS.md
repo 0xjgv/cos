@@ -115,13 +115,14 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
 - A handler's sequence of `ctx` operations may change in a release, because the orchestrator's `cos install-launchd --refresh` drains Restate before it restarts `cos serve` (a LaunchDaemon whose file changed restarts through the admin's commands, which do not drain);
   a handler that a delayed send targets (`PR.timeout`, `PR.prune`, `Branch.prune`, `Poller.tick`, `Owner.reap`) keeps its name and accepts its old argument for 7 days.
 - The orchestrator updates first, and a change to the deliver request or reply must still get a useful answer from the previous host, which ignores request keys it does not know.
-  A change that cannot, as #134's reply channel could not, says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
-- A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it (#132).
+  A change that cannot do so says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
+- A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it.
 
 ## Guidelines
 
-ALWAYS follow these guidelines in the lines you write.
-Each entry shows a bad form and a good form from this repo's history.
+Follow these guidelines in the lines you write.
+Each entry shows one bad form and one good form as illustrations.
+Apply the rule to the code in front of you, and do not copy a form's shape, names or length.
 Before you report a unit done, run the Check of each entry your change touches.
 A violation in code your task does not touch is a finding to report, not an edit to make.
 
