@@ -462,7 +462,7 @@ def pr_refusal(t):
     url, state = lead_pr(t)
     if state is None:
         return "unknown", f"{task}'s PR state cannot be read, so it is not resumed"
-    if state in ("MERGED", "CLOSED") and not keys.is_pr(url):  # a land change, which cos close refuses
+    if state in ("MERGED", "CLOSED") and not keys.is_pr(url):
         step = (f"close its task by hand, ledger set {task} state=done, until cos close takes land changes"
                 if state == "MERGED" else "its task is dropped")
         return "failed", f"{task}'s change {url} is {state.lower()}: {step}; never resume it"

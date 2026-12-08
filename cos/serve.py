@@ -15,7 +15,6 @@ DOCTOR_S = 900
 # The first check waits for the endpoint and the host's listeners to come up, so a restart pops up nothing.
 DOCTOR_FIRST_S = 60
 REVIVE_S = 60
-# How often the land loop runs a pass, and how often it looks at the wake file `cos land` touches.
 LAND_S, WAKE_S = 60, 1
 # How long after a loop's last completed pass `cos doctor` calls cos serve hung: a minute loop's pass may resume or
 # restart several sessions, and the doctor's runs 15 minutes apart.

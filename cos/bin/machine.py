@@ -39,11 +39,9 @@ USAGE = ("usage: cos machine [--write [--orchestrator <person>] [--notify <perso
 NAMED = ("orchestrator", "notify", "stop_gate", "auto_restart", "auto_watchdog", "auto_promises")
 CHOICES = {"stop_gate": ("block", "off"), "auto_restart": ("on", "off"), "auto_watchdog": ("on", "off"),
            "auto_promises": ("on", "off")}
-# The one repo cos land may land on, and the fields of its land_repos entry.
 LAND_KEY = "0xjgv/cos"
 LAND_FIELDS = ("remote", "default", "check", "ledger")
 LAND_FLAGS = ("--land", "--remote", "--check", "--ledger")
-# A remote --land takes: a repo on github.com exactly, over SSH or HTTPS.
 REMOTE = re.compile(r"(?:git@github\.com:|ssh://git@github\.com(?::22)?/|https://github\.com/)"
                     r"([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?", re.ASCII)
 SYMREF = re.compile(rb"^ref: refs/heads/(\S+)\tHEAD$", re.M)

@@ -172,8 +172,6 @@ class RenderTests(Fixture):
         self.assertEqual(terms.digest("abc"), "ba7816bf8f01cfea")
 
     def test_no_terms_name_cos_land_for_a_repo_machine_json_does_not_enroll(self):
-        # Direct land is the human's opt-in for the cos repo alone: no prompt in cos/agents names it, so no terms cos
-        # renders do, here for a lead in a worktree of o/r with no machine.json, on each harness and in Code Mode.
         repo, git = self.tmp / "repo", ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
         subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
         subprocess.run([*git, str(repo), "commit", "-q", "--allow-empty", "-m", "init"], check=True)

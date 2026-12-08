@@ -433,7 +433,6 @@ class LandReadTests(unittest.TestCase):
             self.assertEqual((facts["state"], facts["sha"], facts["number"], facts["url"], facts["checks"]["rollup"]),
                              ("OPEN", head, None, key, "EXPECTED"))
         self.assertEqual(self.rows(f"PR/{pr}/observe"), [], "GitHub fails: no PR read")
-        # The branch gone and GitHub back: the PR is read, the compare key is not, and its PR object keeps its last.
         self.git(self.work, "push", "-q", "origin", ":refs/heads/feat")
         down.unlink()
         wait_until(lambda: len(self.inputs(f"PR/{pr}/observe")) >= 1, timeout=30)

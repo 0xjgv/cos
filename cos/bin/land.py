@@ -71,7 +71,7 @@ import verify
 
 HERE = Path(__file__).resolve().parent
 USAGE = "usage: cos land [--pass | --retry <task>]"
-# Twice make test's wall time on the orchestrator (345 s on 2026-12-08, rounded up); COS_LAND_CHECK_MIN overrides it.
+# Twice make test's wall time on the orchestrator (345 s on 2026-12-08), rounded up.
 CHECK_MIN = 12
 REMOTE_S, GH_S, LEDGER_S, GONE_S = 300, 30, 60, 10
 OUTCOMES = ("landed", "superseded", "refused:pr", "failed:conflict", "failed:check")

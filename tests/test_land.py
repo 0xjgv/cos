@@ -73,8 +73,6 @@ class Land(unittest.TestCase):
         self.url = f"file://{self.remote}"
         self.enroll()
 
-    # The world.
-
     def git(self, cwd, *args):
         return subprocess.run(["git", "-C", str(cwd), *args], env=self.env, check=True, capture_output=True,
                               text=True).stdout.strip()
@@ -107,8 +105,6 @@ class Land(unittest.TestCase):
         m = {"reason": "mini", "person": "p", "orchestrator": "p", "land_repos": {KEY: entry}}
         m.update(machine)
         (self.tmp / "state/machine.json").write_text(json.dumps({k: v for k, v in m.items() if v is not None}))
-
-    # The ledger.
 
     def ledger(self, *args, human=False, ok=True):
         env = dict(self.env, LEDGER_DIR=str(self.ledger_dir))
@@ -149,8 +145,6 @@ class Land(unittest.TestCase):
     def sent(self):
         path = self.tmp / "sent"
         return path.read_text().splitlines() if path.exists() else []
-
-    # cos land.
 
     def land(self, *args, env=None, timeout=300, **extra):
         return subprocess.run([str(LAND), *args], env=dict(env or self.env, **extra), cwd=self.tmp,
@@ -586,7 +580,6 @@ class FinalRead(Land):
         qb = self.approve("b", b)
         self.assertIn(f"b #{qb}: waits: after a", self.passed())
         self.assertEqual(self.parents(self.main()), [base, a])
-        # a's approved head landed, but a pushed a newer head: its work is not all in main.
         self.git(self.work, "checkout", "-q", "a")
         self.commit({"a3.txt": "more\n"})
         self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/a")

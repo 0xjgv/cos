@@ -495,7 +495,6 @@ class LandRead(test_land.Land):
         self.assertEqual((s["state"], s["merged_at"], s["merged_by"]), ("MERGED", "", ""), "a dropped task's tip in main")
 
     def test_conflict_and_ci_failed_are_the_only_flags_a_land_change_sets(self):
-        # main moves on a.txt, which clash changes too; calm changes a file of its own.
         clash, _ = self.change("clash", {"a.txt": "theirs\n"}, check="make test")
         calm, _ = self.change("calm", check="make test")
         self.branch("main", {"a.txt": "ours\n"})
@@ -533,12 +532,10 @@ class LandRead(test_land.Land):
                          (self.key("feat", repo="0xjgv/other"), "not a change of 0xjgv/cos onto main in cos-cos")):
             with self.subTest(key=key):
                 self.assertEqual(self.read(key), ({key: None}, f"cos land: {key}: {why}\n"))
-        # A new tip the clone lacks, while git fails each fetch.
         self.branch("feat", {"feat.txt": "newer\n"}, start="feat")
         test_land.stub(self.tmp / "bin", "git", f'for a; do [ "$a" = fetch ] && {{ echo "fatal: offline" >&2; exit 128; }}; '
                                                 f'done; exec {self.real_git} "$@"')
         self.assertEqual(self.read(feat), ({feat: None}, f"cos land: {feat}: feat cannot be fetched: fatal: offline\n"))
-        # A remote that hangs: the read takes the caller's timeout, as gh does.
         test_land.stub(self.tmp / "bin", "git", f'for a; do [ "$a" = ls-remote ] && exec sleep 60; done; '
                                                 f'exec {self.real_git} "$@"')
         started = time.monotonic()
@@ -584,7 +581,7 @@ class LandRead(test_land.Land):
                 self.assertEqual(self.read(key), ({key: None}, f"cos land: {key}: {why}: fatal: bad object\n"))
 
     def test_the_package_reader_and_cos_pr_read_a_compare_key(self):
-        # As cos pr and the durable endpoint load it, cos.bin.prstate, with cos/bin on no path the caller set.
+        # As cos pr loads it: cos.bin.prstate, with cos/bin on no path the caller set.
         head, _ = self.change("feat")
         key, root = self.key("feat"), str(test_land.ROOT)
         read = (f"import sys; sys.path.insert(0, {root!r}); from cos.bin import change; "
