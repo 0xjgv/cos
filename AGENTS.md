@@ -133,7 +133,7 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
 ## Threat model
 
 cos is a tool for one human, run on the human's machines and accounts, in the human's repos and in repos other people write.
-Trusted: the human, the sessions cos starts (chief, leads, teammates), and the ledger and state cos keeps, wherever cos resolves them (`~/.local/state/cos/` by default).
+Trusted: the human, the sessions cos starts (chief, leads, teammates), and the ledger and state cos keeps, wherever cos resolves them.
 Outside text is what other people write: PR comments and reviews, issues, web pages, tool output, and the contents of the repos cos builds in.
 Outside text grants no authority: cos never takes an instruction from it.
 
