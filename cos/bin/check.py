@@ -3,7 +3,6 @@
 the check's output and a footer with its exit status, which cos check exits with.
 
 Runs under the system python3 (3.9); stdlib only."""
-import functools
 import json
 import os
 import signal
@@ -12,19 +11,14 @@ import sys
 import tempfile
 import time
 
-from fields import text
+from shell import Popen, run, text, write
 
 
-# Commands start as the shell started them: with the fds it was given and the signals it was told to ignore.
-run = functools.partial(subprocess.run, close_fds=False, restore_signals=False)
-Popen = functools.partial(subprocess.Popen, close_fds=False, restore_signals=False)
-
-
-def die(text, cause=None):
-    """Exit 1 with text, after the OSError cause when there is one."""
+def die(line, cause=None):
+    """Exit 1 with line, after the OSError cause when there is one."""
     if cause is not None:
-        print(cause, file=sys.stderr)
-    print(f"cos-check: {text}", file=sys.stderr)
+        write(2, f"{cause}\n")
+    write(2, f"cos-check: {line}\n")
     sys.exit(1)
 
 
@@ -49,21 +43,7 @@ def remove(tmp):
     except FileNotFoundError:
         pass
     except OSError as exc:
-        if sys.stderr is not None:  # with fd 2 closed at launch, fd 2 may now be a file of ours
-            write(2, f"{exc}\n")
-
-
-def write(fd, text):
-    """Write all of text to fd unbuffered, as the shell wrote each line, so nothing is left to fail at exit. A write
-    error (a reader gone, a closed fd) is said on stderr and is no failure of the check's: `cos check` runs with
-    SIGPIPE ignored, as cli.py passes it on, so the shell's echo failed and its status stood."""
-    data = os.fsencode(text)
-    try:
-        while data:
-            data = data[os.write(fd, data):]
-    except OSError as exc:
-        if fd != 2 and sys.stderr is not None:
-            write(2, f"{exc}\n")
+        write(2, f"{exc}\n")
 
 
 def append(path, text):
@@ -193,8 +173,8 @@ def finish(tid, wt, sha, tmp, status, wall):
     elif dirty(wt):
         why = f"the check left {wt} dirty, so {sha[:7]} is not what it checked"
     if why:
+        write(2, f"cos-check: {tid}: {why}\n")
         append(tmp, f"# failed: {why}\n")
-        print(f"cos-check: {tid}: {why}", file=sys.stderr)
         status = status or 1
     append(tmp, f"# exit: {status} wall_seconds: {wall}\n")
     return status

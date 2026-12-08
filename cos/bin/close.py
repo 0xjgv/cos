@@ -3,7 +3,6 @@
 
 Runs under the system python3 (3.9); stdlib only."""
 import contextlib
-import functools
 import io
 import json
 import os
@@ -14,15 +13,11 @@ import traceback
 import change
 import identities
 import restart
-from fields import raw, text
+from shell import raw, run, text, write
 
 
-# Commands start as the shell started them: with the fds it was given and the signals it was told to ignore.
-run = functools.partial(subprocess.run, close_fds=False, restore_signals=False)
-
-
-def die(text):
-    print(f"cos-close: {text}", file=sys.stderr)
+def die(line):
+    write(2, f"cos-close: {line}\n")
     sys.exit(1)
 
 
@@ -109,8 +104,8 @@ def main(argv):
         if os.path.isdir(wt):
             wt = ""
         processes("stop", "")
-        print(f"{tid} is already {state}; " + (f"stopped processes: {stopped}" if stopped else
-                                               "no process of its lead runs"))
+        write(1, f"{tid} is already {state}; " + (f"stopped processes: {stopped}" if stopped else
+                                                  "no process of its lead runs") + "\n")
         return 0
     if not (pr and branch and wt):
         die(f"{tid}: needs fields pr, branch and worktree")
@@ -178,7 +173,7 @@ def main(argv):
             die(f"{tid}: wt-impl rm {branch} failed")
     if not quiet(["ledger", "set", tid, f"state={to}"]):
         die(f"{tid}: ledger set state={to} failed")
-    print(f"closed {tid}: {pr} {pr_state}, state={to}" + (f", stopped processes: {stopped}" if stopped else ""))
+    write(1, f"closed {tid}: {pr} {pr_state}, state={to}" + (f", stopped processes: {stopped}" if stopped else "") + "\n")
     return 0
 
 
