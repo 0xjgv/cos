@@ -186,7 +186,7 @@ def leftovers(conv, worktree, kept=None):
 
 
 def close(verb, conv, worktree, kept):
-    """cos close's stop of what is left of a lead (leftovers), run by cos/bin/cos-close; kept: JSON, {pid: start}.
+    """cos close's stop of what is left of a lead (leftovers), run by cos/bin/close.py; kept: JSON, {pid: start}.
     leftovers prints them as that JSON, a later call's kept. stop sends each TERM, and what still runs 3 s later KILL,
     each only to a pid that ps, read just before, shows with the start it was found with, so a pid the system gave to
     another process since gets none; it prints how many it stopped, or the pids still running after the KILL and
