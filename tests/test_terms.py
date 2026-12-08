@@ -249,6 +249,9 @@ class LeadRuleTests(Fixture):
     def test_a_fresh_context_brief_check_writes_its_file_at_the_head(self):
         self.assertIn("a fresh-context subagent reads the brief", self.text)
         self.assertIn("writes `.cos/brief-check/<head>.md`", self.text)
+        self.assertIn("including jobs, crons, migrations and every caller of a changed function, and what each now does",
+                      self.text)
+        self.assertIn("naming each actor and status, never \"everything else\"", self.text)
 
     def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head(self):
         self.assertIn("Unless the chief waived it, have the answer of a `reviewer` teammate of another model family than yours",
