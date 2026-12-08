@@ -93,7 +93,7 @@ task() {
 refuses() {
   local got status=0
   rm -f "$tmp/log"
-  got=$("$root/bin/cos-close" a 2>&1 >/dev/null) || status=$?
+  got=$("$root/bin/close.py" a 2>&1 >/dev/null) || status=$?
   [[ $status -eq 1 ]] || fail "$1: exited $status"
   [[ $got == "$2" ]] || fail "$1: stderr '$got', want '$2'"
   [[ ! -e $tmp/log ]] || fail "$1: ran $(cat "$tmp/log")"
@@ -101,7 +101,7 @@ refuses() {
 closes() {
   local got status=0
   rm -f "$tmp/log"
-  got=$("$root/bin/cos-close" a) || status=$?
+  got=$("$root/bin/close.py" a) || status=$?
   [[ $status -eq 0 ]] || fail "$1: exited $status"
   [[ $got == "$2" ]] || fail "$1: got '$got', want '$2'"
   [[ $(cat "$tmp/log") == "$3" ]] || fail "$1: ran '$(cat "$tmp/log")', want '$3'"
@@ -128,17 +128,17 @@ task review '.id = "7"'
 refuses "another record" "cos-close: a: no such task"
 rm "$tmp/task.json"
 refuses "unknown task" "cos-close: a: no such task"
-[[ $("$root/bin/cos-close" 2>&1 || true) == "cos-close: usage: cos close <task>" ]] || fail "usage"
+[[ $("$root/bin/close.py" 2>&1 || true) == "cos-close: usage: cos close <task>" ]] || fail "usage"
 
 task review
 touch "$tmp/cleanup-down"
 rm -f "$tmp/log"
-"$root/bin/cos-close" a 2>/dev/null && fail "cleanup fails: exited 0"
+"$root/bin/close.py" a 2>/dev/null && fail "cleanup fails: exited 0"
 [[ $(cat "$tmp/log") == "rex-agents cleanup --name lead-a" ]] || fail "cleanup fails: ran '$(cat "$tmp/log")'"
 rm "$tmp/cleanup-down"
 touch "$tmp/wt-down"
 rm -f "$tmp/log"
-"$root/bin/cos-close" a 2>/dev/null && fail "wt-impl fails: exited 0"
+"$root/bin/close.py" a 2>/dev/null && fail "wt-impl fails: exited 0"
 grep -q '^ledger' "$tmp/log" && fail "wt-impl fails: reached the ledger"
 rm "$tmp/wt-down"
 
@@ -238,7 +238,7 @@ rm "$tmp/status-down"
 echo "lead-a $(hash claude-code:chief-1)" >"$tmp/panes"
 touch "$tmp/pane-sticks"
 rm -f "$tmp/log"
-err=$("$root/bin/cos-close" a 2>&1 >/dev/null) && fail "pane sticks: exited 0"
+err=$("$root/bin/close.py" a 2>&1 >/dev/null) && fail "pane sticks: exited 0"
 [[ $err == "cos-close: a: worker lead-a is still open after cleanup; its worktree stays" ]] || fail "pane sticks: '$err'"
 [[ $(cat "$tmp/log") == "rex-agents cleanup --name lead-a" ]] || fail "pane sticks: ran '$(cat "$tmp/log")'"
 rm "$tmp/pane-sticks"
@@ -247,7 +247,7 @@ rm "$tmp/pane-sticks"
 ends() {
   local got status=0
   rm -f "$tmp/log"
-  got=$("$root/bin/cos-close" a) || status=$?
+  got=$("$root/bin/close.py" a) || status=$?
   [[ $status -eq 0 ]] || fail "$1: exited $status"
   [[ $got == "$2" ]] || fail "$1: got '$got', want '$2'"
   [[ ! -e $tmp/log ]] || fail "$1: ran $(cat "$tmp/log")"
@@ -284,7 +284,7 @@ ends "done, nothing left" "a is already done; no process of its lead runs"
 kill "$other"
 task done ".fields.lead_conversation = \"claude-code:$sid-6\""
 caller=$(bash -c 'printf "{\"pid\": %s, \"sessionId\": \"%s\", \"startedAt\": %s000}" $$ "$2" "$(date +%s)" \
-  >"$HOME/.claude/sessions/$$.json" && "$1" a && echo survived' _ "$root/bin/cos-close" "$sid-6")
+  >"$HOME/.claude/sessions/$$.json" && "$1" a && echo survived' _ "$root/bin/close.py" "$sid-6")
 [[ $caller == "a is already done; no process of its lead runs
 survived" ]] || fail "the caller: got '$caller'"
 task dropped 'del(.fields.worktree)'
@@ -330,4 +330,27 @@ sys.exit(restart.close("stop", "", "", json.dumps({pid: identities.lstart(pid)})
 rm "$tmp/ps-reused" "$tmp/ps-listed"
 alive "$other" || fail "pid reused before the signal: $other, now another process, was stopped"
 kill "$other"
+# A refusal stops nothing: a process working in the task's worktree still runs.
+task review
+(cd "$wt" && exec sleep 300) </dev/null >/dev/null 2>&1 & busy=$!
+pids+=("$busy")
+disown -a
+touch "$wt/notes.txt"
+refuses "dirty, a process in it" "cos-close: a: worktree $wt has uncommitted changes"
+alive "$busy" || fail "dirty, a process in it: $busy was stopped"
+rm "$wt/notes.txt"
+echo OPEN >"$tmp/pr-state"
+refuses "open, a process in it" "cos-close: a: PR $pr is OPEN"
+alive "$busy" || fail "open, a process in it: $busy was stopped"
+echo MERGED >"$tmp/pr-state"
+kill "$busy"
+# A failed cleanup or worktree removal names the command.
+touch "$tmp/cleanup-down"
+err=$("$root/bin/close.py" a 2>&1 >/dev/null) && fail "cleanup fails: exited 0"
+[[ $err == "cos-close: a: rex-agents cleanup --name lead-a failed" ]] || fail "cleanup fails: '$err'"
+rm "$tmp/cleanup-down"
+touch "$tmp/wt-down"
+err=$("$root/bin/close.py" a 2>&1 >/dev/null) && fail "wt-impl fails: exited 0"
+[[ $err == "cos-close: a: wt-impl rm feat-a failed" ]] || fail "wt-impl fails: '$err'"
+rm "$tmp/wt-down"
 echo "cos-close: ok"

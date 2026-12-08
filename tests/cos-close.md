@@ -1,11 +1,7 @@
-`tests/cos-close.sh`: `cos close` refusals (open PR,
-dirty worktree,
-missing fields,
-a PR that cannot be read,
-with `change.py read`'s reason,
-and a change's compare key,
-which `cos close` refuses before it reads one,
-even when its branch spells a merged PR's URL) and the close order (a blocked task goes straight to done),
+`tests/cos-close.sh`: `cos close` refusals (open PR, dirty worktree, missing fields, a PR that cannot be read, with `change.py read`'s reason, and a change's compare key, which `cos close` refuses before it reads one, even when its branch spells a merged PR's URL),
+each stopping no process working in the worktree,
+and the close order (a blocked task goes straight to done);
+a failed `rex-agents cleanup` or `wt-impl rm` names the command and sets no state;
 never `-f` or a bare cleanup;
 cleanup as the task's owner conversation, refusing a missing or mismatched owner and keeping the worktree while the worker is open;
 processes left running in the worktree stopped (KILL after TERM), sparing those outside it and the shell running close;

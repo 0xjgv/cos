@@ -31,13 +31,15 @@ from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
-SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check", "verify": "verify.py",
+SCRIPTS = {"close": "close.py", "start": "cos-start", "check": "check.py", "verify": "verify.py",
            "evidence": "cos-evidence", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py",
            "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py", "land": "land.py"}
+# The names an old install put on PATH for a command whose script has another name now.
+OLD_SCRIPTS = {"close": "cos-close", "check": "cos-check"}
 PROMPTS = ("cos", "lead", "lead-codemode")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -1996,7 +1998,7 @@ def doctor(args):
     s1r = _output("s1r", "version")
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
-    names = set(SCRIPTS.values())
+    names = {*SCRIPTS.values(), *OLD_SCRIPTS.values()}
     procs = _processes()
     for pid, _, argv in procs:
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
@@ -2077,7 +2079,7 @@ def doctor(args):
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")
-    for sub, name in SCRIPTS.items():
+    for sub, name in {**SCRIPTS, **OLD_SCRIPTS}.items():
         if (old := Path(sys.argv[0]).parent / Path(name).stem).exists():
             print(f"warning: {old} is an old cos command; use `cos {sub}`")
     return 1 if problems else 0
