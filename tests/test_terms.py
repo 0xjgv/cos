@@ -245,13 +245,18 @@ class LeadRuleTests(Fixture):
 
     def test_the_evidence_file_and_its_keys(self):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
-        self.assertIn('`{"pr", "sha", "criteria": [{"criterion", "command", "exit_code", "output_tail", "pass"}], '
-                      '"review": [{"where", "why"}], "assumptions", "open_risks", '
-                      '"consults": [{"teammate", "thread", "question", "outcome"}], '
-                      '"rules": [{"id", "rule", "decision"}]}`', self.text)
+        example = self.text.partition("before `DONE:`:\n  `")[2].partition("`")[0]
+        self.assertEqual(sorted(json.loads(example)), ["assumptions", "consults", "criteria", "open_risks", "pr",
+                                                       "review", "rules", "sha"])
+        self.assertEqual(sorted(json.loads(example)["criteria"][0]),
+                         ["command", "criterion", "exit_code", "output_tail", "pass"])
+        self.assertIn("`pass` saying whether the output meets the criterion", self.text)
+
+    def test_the_reviewers_question_holds_no_credential_file(self):
+        self.assertIn("with the diff (no credential file, generated file or lockfile)", self.text)
 
     def test_review_runs_in_rounds_and_stops_at_no_worse_than_main_asking_no_one(self):
-        for phrase in ("Review in rounds: one full-diff review, then fix-delta rounds on the same `--thread`",
+        for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` before each `DONE:`",
                        "a review or verify subagent of yours gets the fix delta too, resumed rather than started anew",
                        'The bar is "no worse than main": stop once no finding is a regression against main',
                        "list the rest under `open_risks`, and ask no one."):
