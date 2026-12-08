@@ -7,6 +7,7 @@ jobs as LaunchAgents, or staged as LaunchDaemons for an admin, and the retired j
 import ast
 import concurrent.futures
 import contextlib
+import errno
 import fcntl
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -309,6 +310,58 @@ class LandOptInTests(unittest.TestCase):
         self.seed({"reason": "mini", "person": "p"})
         self.assertEqual(self.machine("--write", "--notify", "tablet").returncode, 0)
         self.assertNotIn("land_repos", self.written(), "a file with none gets none")
+
+    def test_a_write_keeps_land_repos_when_a_read_of_machine_json_after_the_first_fails(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import machine
+        entry = {"remote": "file:///r", "default": "main", "check": "true", "ledger": str(self.state / "cos-cos")}
+        self.seed({"reason": "mini", "person": "p", "land_repos": {"0xjgv/cos": entry}})
+        real, opened = open, []
+
+        def flaky(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and os.path.basename(file) == "machine.json":
+                opened.append(file)
+                if len(opened) > 1:
+                    raise OSError(errno.EIO, os.strerror(errno.EIO), os.fspath(file))
+            return real(file, *args, **kwargs)
+        with mock.patch.dict(os.environ, COS_STATE=str(self.state)), \
+                mock.patch.object(machine, "probe", return_value={"reason": "mini", "person": "p", "rex": None}), \
+                mock.patch("io.open", flaky), mock.patch("builtins.open", flaky), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = machine.main(["--write", "--notify", "tablet"])
+        written = self.written()
+        self.assertEqual((code, written["notify"], written.get("land_repos")), (0, "tablet", {"0xjgv/cos": entry}))
+
+    def test_a_write_over_a_machine_json_it_cannot_read_is_refused_with_its_cause_and_writes_nothing(self):
+        self.assertEqual(self.land().returncode, 0)
+        target = self.state / "machine.json"
+        enrolled = target.read_bytes()
+        writes = (["--write", "--notify", "tablet"], ["--write", "--land", "0xjgv/cos", "--off"],
+                  ["--write", "--land", "0xjgv/cos", "--remote", "git@github.com:0xjgv/cos.git", "--check",
+                   "make test", "--ledger", str(self.state / "cos-cos")])
+        # rmdir fails on a directory a write put a file in.
+        unreadable = [("Is a directory", lambda: (target.unlink(), target.mkdir()),
+                       lambda: (target.rmdir(), target.write_bytes(enrolled)))]
+        if os.geteuid():  # root reads a file whatever its mode
+            unreadable.append(("Permission denied", lambda: target.chmod(0), lambda: target.chmod(0o644)))
+        for why, make, undo in unreadable:
+            make()
+            try:
+                with self.subTest(why=why):
+                    for args in writes:
+                        got = self.machine(*args)
+                        self.assertEqual((got.returncode, got.stderr),
+                                         (1, f"cos machine: cannot read {target}: {why}; nothing written\n"), args)
+                    self.assertEqual(list(self.state.glob(".machine.*")), [], "no write began")
+                    shown = self.machine()
+                    self.assertEqual((shown.returncode, json.loads(shown.stdout)["reason"]), (0, "mini"),
+                                     "cos machine reads an unreadable file as none and prints the probe")
+            finally:
+                undo()
+            self.assertEqual(target.read_bytes(), enrolled, why)
+        target.write_text("not json\n")
+        self.assertEqual(self.machine("--write", "--notify", "tablet").returncode, 0)
+        self.assertEqual(self.written()["notify"], "tablet", "a file that is no JSON object is written over")
 
     def test_off_removes_land_repos_under_the_land_lock_and_is_refused_while_a_pass_holds_it(self):
         self.assertEqual(self.land().returncode, 0)

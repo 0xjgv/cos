@@ -8,8 +8,9 @@ else off>, "auto_restart", "auto_watchdog" and "auto_promises": <off: `cos serve
 <state root>/machine.json so the hooks and the host name their machine with no network call. A read keeps only
 these keys, and "land_repos" while it is valid: {"0xjgv/cos": {"remote", "default", "check", "ledger"}}, the one repo
 `cos land` lands on, which only the human enrolls, with --land. A write probes first, then holds the flock on
-machine.lock beside it from its read to its replace, so two writes never drop each other's keys, and keeps the file's
-land_repos as it is, valid or not.
+machine.lock beside it from its one read to its replace, so two writes never drop each other's keys, and keeps the
+file's land_repos as it is, valid or not; it refuses, writing nothing, a file that is there but cannot be read, which
+a read takes as none.
 
 --land 0xjgv/cos --remote <url> --check <command> --ledger <dir> refuses, writing nothing, any session an agent runs
 (human.py), any repo but 0xjgv/cos, a remote that is not that repo on github.com (git@github.com:0xjgv/cos[.git],
@@ -46,6 +47,7 @@ REMOTE = re.compile(r"(?:git@github\.com:|ssh://git@github\.com(?::22)?/|https:/
                     r"([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?", re.ASCII)
 SYMREF = re.compile(rb"^ref: refs/heads/(\S+)\tHEAD$", re.M)
 LS_REMOTE_S = 60
+NO_MACHINE = "reason-network who --json names no machine"
 
 
 def flag(key):
@@ -76,22 +78,29 @@ def land_valid(repos):
 
 
 def load():
-    """machine.json's object as written, {} when it is missing or is no JSON object."""
+    """machine.json's object as written, {} when it is missing or is no JSON object; OSError when it cannot be read."""
     try:
         m = json.loads(path().read_text())
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         return {}
     return m if isinstance(m, dict) else {}
 
 
-def read():
-    """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_restart, auto_watchdog,
-    auto_promises}, with land_repos while it is valid, or None when it is missing or malformed."""
-    m = load()
+def identity(m):
+    """machine.json's object m as {reason, person, rex, orchestrator, notify, stop_gate, auto_restart, auto_watchdog,
+    auto_promises}, with land_repos while it is valid, or None when it is malformed."""
     if not valid(m):
         return None
     kept = {k: m.get(k) for k in ("reason", "person", "rex", *NAMED)}
     return dict(kept, land_repos=m["land_repos"]) if land_valid(m.get("land_repos")) else kept
+
+
+def read():
+    """machine.json's identity, or None when it is missing, unreadable or malformed."""
+    try:
+        return identity(load())
+    except OSError:
+        return None
 
 
 def orchestrating(m):
@@ -134,8 +143,9 @@ KEEP = object()
 
 
 def save(named, repos=KEEP):
-    """The identity written: the probe, else the recorded one, with each NAMED switch named, else as recorded, and
-    land_repos repos (None: none), else as the file holds it, valid or not; None, writing nothing, with neither."""
+    """(the identity written, None): the probe, else the recorded one, with each NAMED switch named, else as recorded,
+    and land_repos repos (None: none), else as the file holds it, valid or not. (None, why), writing nothing, when
+    machine.json cannot be read or there is neither a probe nor a recorded identity."""
     # Probe before the lock: Reason and Rex take up to 20 s each, which no other write should wait on.
     probed = probe()
     target = path()
@@ -143,17 +153,22 @@ def save(named, repos=KEEP):
     # One write at a time from its read to its replace, so two writes never drop each other's keys.
     with open(target.with_suffix(".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        kept, raw = read() or {}, load()
+        try:
+            raw = load()
+        except OSError as e:
+            return None, f"cannot read {target}: {e.strerror or e}; nothing written"
+        kept = identity(raw) or {}
         # A write with Reason down keeps the recorded identity, so a switch still lands.
         m = probed or {k: v for k, v in kept.items() if k != "land_repos"}
-        if m:
-            m.update({k: named.get(flag(k), kept.get(k)) for k in NAMED})
-            if repos is KEEP and "land_repos" in raw:
-                m["land_repos"] = raw["land_repos"]
-            elif repos is not KEEP and repos is not None:
-                m["land_repos"] = repos
-            write(m)
-    return m or None
+        if not m:
+            return None, NO_MACHINE
+        m.update({k: named.get(flag(k), kept.get(k)) for k in NAMED})
+        if repos is KEEP and "land_repos" in raw:
+            m["land_repos"] = raw["land_repos"]
+        elif repos is not KEEP and repos is not None:
+            m["land_repos"] = repos
+        write(m)
+    return m, None
 
 
 def enrolled(key, remote, check, ledger):
@@ -204,15 +219,15 @@ def land(args):
                 print(f"cos machine: a land pass holds {lock_path}; nothing written, run it again once it ends",
                       file=sys.stderr)
                 return 1
-            m = save({}, None)
+            m, why = save({}, None)
     else:
         entry, why = enrolled(named["--land"], named["--remote"], named["--check"], named["--ledger"])
         if why:
             print(f"cos machine: {why}; nothing written", file=sys.stderr)
             return 1
-        m = save({}, {LAND_KEY: entry})
-    if not m:
-        print("cos machine: reason-network who --json names no machine", file=sys.stderr)
+        m, why = save({}, {LAND_KEY: entry})
+    if why:
+        print(f"cos machine: {why}", file=sys.stderr)
         return 1
     print(json.dumps(m, sort_keys=True))
     return 0
@@ -229,9 +244,9 @@ def main(args):
                      and all(named.get(flag(k), v[0]) in v for k, v in CHOICES.items())):
         print(USAGE, file=sys.stderr)
         return 2
-    m = (read() or probe()) if not args else save(named)
+    m, why = save(named) if args else (read() or probe(), NO_MACHINE)
     if not m:
-        print("cos machine: reason-network who --json names no machine", file=sys.stderr)
+        print(f"cos machine: {why}", file=sys.stderr)
         return 1
     print(json.dumps(m, sort_keys=True))
     return 0

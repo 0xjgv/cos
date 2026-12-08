@@ -197,5 +197,8 @@ a link from the state root to a folder outside it,
 or a file;
 a remote whose HEAD `ls-remote` cannot read is refused with git's last line.
 Every other write (`--notify`, `--stop-gate`, a bare `--write` with Reason down) keeps `land_repos` as the file holds it, valid, malformed (a string, another key, an extra field) or null, while `cos machine` prints only a valid one, and a file with none gets none.
+A write while every open of `machine.json` after the first fails (in process, `open` patched) keeps `land_repos`.
+A write over a `machine.json` it cannot read (a directory, or mode 000 when not root), `--notify`, `--land` or `--land --off`, exits 1 with one line naming the file and the cause, leaves the file as it was and starts no temp file, while `cos machine` still prints the probe;
+a file that is no JSON object is written over.
 `--land 0xjgv/cos --off` is refused while the test holds `<state root>/land/0xjgv-cos/land.lock`, from an agent and for another key, then removes `land_repos` and keeps the rest.
 Bad `--land` usage exits 2 with `cos help machine`'s usage, and `land.py --bogus` with `cos help land`'s.

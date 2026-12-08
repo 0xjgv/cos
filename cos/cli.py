@@ -145,7 +145,8 @@ HELP = (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos teammate host` read "
-            "with no network call, and keeps the orchestrator, notify person, stop gate and auto switches",
+            "with no network call, and keeps the orchestrator, notify person, stop gate and auto switches; it "
+            "refuses, writing nothing, a machine.json that is there but cannot be read",
             "`--orchestrator <person>` names the Reason person whose deliver requests the host runs here (the "
             "mini's); a later `--write` keeps it. With none named, the host refuses every deliver",
             "`--notify <person>` names the Reason person that gets the human's pop-ups and `cos doctor --alert`'s "
