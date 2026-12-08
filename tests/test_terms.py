@@ -217,13 +217,15 @@ class LeadRuleTests(Fixture):
         self.assertIn("is at the Reason address `me/x`", self.text)
         self.assertIn('It is the only one you talk to, besides an other-harness reviewer your brief names (below): '
                       'send every message with `cos tell "<message>"`', self.text)
-        self.assertIn("its first line opening with one of:", self.text)
+        self.assertIn("`, never to the user, opening with one of:", self.text)
         for opening in ("`QUESTION:` a decision you need", "`DONE: PR <url> @ <sha>, evidence <path>`",
                         "`FAILED:` what blocks you"):
             self.assertIn(f"\n- {opening}", self.text)
 
-    def test_a_lead_never_clears_its_own_wait_for(self):
-        self.assertIn("if `wait_for` is set, stay `blocked` until `me/x` clears it, never clearing it yourself.", self.text)
+    def test_a_lead_never_clears_its_own_wait_for_and_checks_the_dependency_once_cleared(self):
+        self.assertIn("if `wait_for` is set, stay `blocked` until `me/x` clears it, never clearing it yourself; once it "
+                      "does, verify that task's result on your revision, and set `wait_for` again if it does not unblock "
+                      "you.", self.text)
 
     def test_a_lead_never_polls_and_a_wake_brings_its_prs_work(self):
         self.assertIn("A `WAKE` message brings your PR's work.",
@@ -241,14 +243,16 @@ class LeadRuleTests(Fixture):
         self.assertIn("never `git merge -s ours origin/main`, which discards every later commit", rule)
 
     def test_a_lead_runs_cos_verify_before_every_push(self):
-        self.assertIn("run `cos verify` before every push, and push only a head it passed", self.text)
+        self.assertIn("When `ledger show \"$LEDGER_AS\"` has `check`, commit, then run `cos verify` before every push, and "
+                      "push only a head it passed", self.text)
 
     def test_a_fresh_context_brief_check_writes_its_file_at_the_head(self):
         self.assertIn("a fresh-context subagent reads the brief", self.text)
         self.assertIn("writes `.cos/brief-check/<head>.md`", self.text)
 
     def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head(self):
-        self.assertIn("have the answer of a `reviewer` teammate of another model family than yours", self.text)
+        self.assertIn("Unless the chief waived it, have the answer of a `reviewer` teammate of another model family than yours",
+                      self.text)
         self.assertIn("on the PR diff at your head before the PR opens", self.text)
         self.assertIn("and not your verdict", self.text)
         self.assertIn('`cos teammate ask <name> "<question>"` in the background', self.text)
