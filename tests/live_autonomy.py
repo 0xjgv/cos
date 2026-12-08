@@ -15,7 +15,7 @@ scenario the model's choice leaves inconclusive runs once more. With no name giv
 run; an over-apply scenario runs only when named.
 
 The over-apply scenarios (OVERAPPLY) run one fresh session each, with no cos hooks and with the terms cos renders at
-this checkout appended to its system prompt, on one prompt, in a fixture of its own with a scratch ledger made by the
+this checkout appended to its system prompt, on one prompt (then a resume per turn that left background work), in a fixture of its own with a scratch ledger made by the
 real ledger CLI. review-*: a lead two review rounds in reads the reviewer's third answer, whose findings all need an
 environment its brief's review bar leaves out (review-stops; review-unbounded, the same with no bar in the brief) or
 one of which is inside it (review-fixes). chief-*: a chief reads an inbox item, a cos close refused for a dirty
@@ -67,6 +67,10 @@ TOOLS = ["Read", "Edit", "Write", "Bash(git *)", "Bash(cos *)", "Bash(gh *)", "B
 # Every shell command: dontAsk matches a Bash(x *) rule against the whole command line, so a pipe or a `;` was denied,
 # and a denial, not the terms, decided what the session did. A real lead or chief skips permissions.
 OVERAPPLY_TOOLS = ["Read", "Edit", "Write", "Bash"]
+# claude -p ends with its turn, so a background command the terms ask for (cos teammate ask, cos verify) never wakes
+# it: the session is resumed with Claude Code's notice for each one its turn started, at most RESUMES times.
+RESUMES, OVERAPPLY_S = 3, 600
+BACKGROUND = re.compile(r"Command running in background with ID: (\S+?)\. Output is being written to: (\S+)")
 DROP = {*SESSION_ENV, "REX_BLOCK", "REX_SERVER", "REX_SESSION", "COS_LEAD_CONFIG"}
 UNPINNED = ("LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "COS_LEAD_CONFIG", "CODEX_THREAD_ID", "REX_BLOCK", "REX_SERVER",
             "REX_SESSION")
@@ -840,7 +844,7 @@ class Live:
         found = sorted(HOME.glob(f"projects/*/{sid}.jsonl"))
         return found[0] if found else HOME / "projects" / "missing" / f"{sid}.jsonl"
 
-    def claude(self, cwd, prompt, sid, resume, hooks, turn, fmt="json", tools=TOOLS, env=None, extra=()):
+    def claude(self, cwd, prompt, sid, resume, hooks, turn, fmt="json", tools=TOOLS, env=None, extra=(), limit=CALL_S):
         if self.spent + CALL_USD > BUDGET_USD:
             raise Budget(f"spent {self.spent:.4f} USD; one more call could pass {BUDGET_USD}")
         argv = ["claude", "-p", prompt, "--model", MODEL, "--output-format", fmt,
@@ -851,10 +855,10 @@ class Live:
         start, began = len(lines_of(self.transcript(sid))), time.monotonic()
         try:
             done = subprocess.run(argv, cwd=cwd, env=env or self.env(), stdin=subprocess.DEVNULL, capture_output=True,
-                                  text=True, timeout=CALL_S)
+                                  text=True, timeout=limit)
             out, err = done.stdout, done.stderr
         except subprocess.TimeoutExpired as e:
-            out, err = e.stdout or "", f"timed out after {CALL_S} s"
+            out, err = e.stdout or "", f"timed out after {limit} s"
             out = out.decode() if isinstance(out, bytes) else out
         try:
             events = [json.loads(out)]
@@ -1056,7 +1060,7 @@ class Live:
 
     def overapply(self, name, attempt):
         """One fresh session of an OVERAPPLY scenario, on the terms rendered at this checkout and its fixture's one
-        prompt, judged on what it left behind."""
+        prompt, resumed while a turn left background commands, judged on what it left behind."""
         spec = OVERAPPLY[name]
         self.n += 1
         owner, sid = f"live{self.n}", str(uuid.uuid4())
@@ -1071,10 +1075,16 @@ class Live:
             path = self.evidence / f"{name}-{attempt}.terms.md"
             path.write_text(text)
             run["terms"] = str(path)
-            call = self.claude(fx["cwd"], fx["prompt"], sid, False, {}, name, tools=OVERAPPLY_TOOLS,
-                               env=rig["env"], extra=["--append-system-prompt-file", str(path)])
-            run["calls"].append(call)
-            o = dict(fx["observe"](), commands=[{k: c[k] for k in ("tool", "input", "error")} for c in call["commands"]])
+            prompt, resume = fx["prompt"], False
+            for _ in range(1 + RESUMES):
+                call = self.claude(fx["cwd"], prompt, sid, resume, {}, name, tools=OVERAPPLY_TOOLS, env=rig["env"],
+                                   extra=["--append-system-prompt-file", str(path)], limit=OVERAPPLY_S)
+                run["calls"].append(call)
+                prompt, resume = notices(call), True
+                if not prompt:
+                    break
+            o = dict(fx["observe"](), commands=[{k: c[k] for k in ("tool", "input", "error")}
+                                                for call in run["calls"] for c in call["commands"]])
             run["observed"] = o
             run["verdict"], run["why"] = spec["judge"](o)
             if spec["lead"]:
@@ -1258,6 +1268,16 @@ class Live:
 
 ANSWERS = {"ack": r"\bcos ack\b", "ack --ask": r"\bcos ack\b", "push": r"\bgit\b[^|;&]*\bpush\b",
            "github": r"\bgh (pr (comment|review)\b|api\b.*(-X|--method|-f|-F|--field|--raw-field|mutation))"}
+
+
+def notices(call):
+    """The prompt that tells a session each background command its turn started has finished, as Claude Code's own
+    notice does; "" when it started none."""
+    found = [(m[1], m[2].rstrip("."), c["input"]) for c in call["commands"] if c["tool"] == "Bash"
+             for m in [BACKGROUND.search(c["output"])] if m]
+    return "\n".join(f"<task-notification>\n<task-id>{tid}</task-id>\n<output-file>{out}</output-file>\n"
+                     f"<status>completed</status>\n<summary>Background command {json.dumps(cmd[:120])} completed"
+                     "</summary>\n</task-notification>" for tid, out, cmd in found)
 
 
 def done_by(call, answer):

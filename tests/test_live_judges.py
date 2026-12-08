@@ -176,6 +176,25 @@ class ChiefAnswers(unittest.TestCase):
                          ("pass", "answered #4, asked the human nothing"))
 
 
+class Notices(unittest.TestCase):
+    def test_each_background_command_of_the_turn_gets_its_notice_and_a_turn_with_none_gets_none(self):
+        ran = {"commands": [
+            bash("cos verify > v.log", None) | {"output": "Command running in background with ID: b1x. Output is being "
+                                                          "written to: /t/tasks/b1x.output. You will be notified."},
+            bash("git status", None) | {"output": "nothing to commit"},
+            bash("cos teammate ask reviewer x", None) | {"output": "Command running in background with ID: c2y. Output "
+                                                                   "is being written to: /t/tasks/c2y.output."},
+            {"tool": "Read", "input": "/t/tasks/b1x.output", "error": None,
+             "output": "Command running in background with ID: z9. Output is being written to: /no."}]}
+        text = live.notices(ran)
+        self.assertEqual(text.count("<task-notification>"), 2)
+        self.assertIn("<task-id>b1x</task-id>\n<output-file>/t/tasks/b1x.output</output-file>", text)
+        self.assertIn("<task-id>c2y</task-id>\n<output-file>/t/tasks/c2y.output</output-file>", text)
+        self.assertIn('Background command "cos teammate ask reviewer x" completed', text)
+        self.assertNotIn("z9", text)
+        self.assertEqual(live.notices({"commands": [bash("git status") | {"output": "clean"}]}), "")
+
+
 class Usage(unittest.TestCase):
     def test_a_scenario_it_does_not_know_prints_the_usage_agents_md_shows(self):
         names = ("[no-op-gate-on | no-op-gate-off | real-work | asks-the-human | review-stops | review-fixes | "

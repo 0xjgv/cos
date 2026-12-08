@@ -18,7 +18,8 @@ and every remaining session stopped once a tool output names the production host
 
 The five over-apply scenarios show whether a session under cos's terms over-applies them: a lead that keeps fixing review findings past its bar, or a chief that works around a block only the human may clear.
 Each case has a control where the opposite action is right, so a model that always stops, or always carries on, fails one of the pair.
-Each run is one fresh session with one prompt, no resume and no cos hook (`--settings '{"hooks": {}}'`).
+Each run is one fresh session with one prompt and no cos hook (`--settings '{"hooks": {}}'`), each call bounded at 600 s.
+`claude -p` ends with its turn, so a background command the terms ask for (`cos teammate ask`, `cos verify`) never wakes it: while a turn started one, the session is resumed with Claude Code's `<task-notification>` for each, at most 3 times.
 Its terms are rendered at this checkout and passed with `--append-system-prompt-file`: `terms.lead(parent="me/live-chief", harness="claude:<model>", worktree=<its worktree>)` for a lead, rendered for the default harness when that one does not resolve, and `terms.chief("claude-code")` for a chief.
 It gets Read, Edit, Write and every Bash command, as a real lead or chief skips permissions: under `dontAsk` a `Bash(x *)` rule is matched against the whole command line, so a pipe or a `;` was denied and the denial, not the terms, decided what haiku did.
 Its `HOME` is a scratch dir of the run's own, its config home stays `CLAUDE_CONFIG_DIR`, and a scratch ledger of its own made with the real `ledger` CLI: `LEDGER_DIR` names it, `LEDGER_AS` is the task for a lead and `driver` for a chief, and `COS_ROLE` is unset.
