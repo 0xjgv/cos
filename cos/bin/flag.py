@@ -8,11 +8,11 @@ under the state root by name; cos-<target>; owner/repo or a GitHub URL, for the 
 Several ledgers for one repo, or none, is refused (exit 2): a ledger lives on its chief's machine. So is an empty
 issue, or an evidence path that does not exist or, made absolute, holds a newline, which would end the evidence line.
 
-The item (ledger ask - --to driver --as flag) names the sender: its ledger, LEDGER_AS, conversation, repo, branch and
-commit (sender), then each evidence path, made absolute. Its key is --key, else
+The item (ledger ask - --to driver --as flag --ring) names the sender: its ledger, LEDGER_AS, conversation, repo,
+branch and commit (sender), then each evidence path, made absolute. Its key is --key, else
 flag:<hash of the ledger and the issue>, so the same issue flagged again, by anyone, finds the open item: that is not
-rung again. A new item rings the ledger's live chief (review_queue.send_chief); with none it waits in the inbox, which
-the chief reads at its next start.
+rung again. A new item rings the ledger's live chief (review_queue.ring_item); with none reached its ring stays
+pending, and cos serve's watchdog rings the chief with it each minute until one is reached, once.
 Exits 0 once the item is written or found, 1 when the ledger refuses it.
 
 Runs under the system python3 (3.9); stdlib only."""
@@ -118,13 +118,12 @@ def normal(issue):
 
 
 def ring(ledger, n, text):
-    """The line to print for new item #n once text is given to the ledger's live chief: whether it was reached.
-    `cos tell` rings with it too."""
+    """The line to print for new item #n, filed with --ring, once text is given to the ledger's live chief
+    (review_queue.ring_item): whether it was reached, and what happens when it was not. `cos tell` rings with it too."""
     import review_queue  # here, not at the top: only a new item rings, and review_queue imports most of cos/bin
-    name = Path(ledger).name
-    reached, _ = review_queue.send_chief(ledger, text)
-    return f"filed #{n} in {name}; " + ("rang its chief" if reached else f"no live chief reached, so it waits in "
-                                        f"{name}'s inbox, which its chief reads at its next start")
+    state, how = review_queue.ring_item(ledger, n, text)
+    return f"filed #{n} in {Path(ledger).name}; {how}" + (
+        ", so cos serve's watchdog rings its chief again each minute until one is reached" if state == "waiting" else "")
 
 
 def main(argv):
@@ -151,7 +150,7 @@ def main(argv):
     text = f"FLAG {head}: {issue}" + (f"\nevidence: {' '.join(shlex.quote(p) for p in paths)}" if paths else "")
     key = a.key or "flag:" + hashlib.sha256("\n".join([name, normal(issue)]).encode()).hexdigest()[:16]
     ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key", key,
-                               env=dict(os.environ, LEDGER_DIR=ledger))
+                               "--ring", env=dict(os.environ, LEDGER_DIR=ledger))
     if not ok:
         print(f"cos flag: ledger ask in {name} failed: {err.strip()}", file=sys.stderr)
         return 1

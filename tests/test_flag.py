@@ -122,13 +122,18 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual([i["text"] for i in self.items(self.cos_x)], [f"FLAG from -/- (-) in {plain} @ - -: x breaks"])
 
-    def test_with_no_live_chief_the_item_waits_in_its_inbox(self):
+    def test_with_no_live_chief_the_items_ring_stays_pending_and_the_output_says_what_rings_it(self):
         got = self.flag("cos-x", "x breaks")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #1 in cos-x; no live chief reached, so it waits in cos-x's inbox, which "
-                                     "its chief reads at its next start\n")
-        self.assertEqual([i["status"] for i in self.items(self.cos_x)], ["open"])
+        self.assertEqual(got.stdout, "filed #1 in cos-x; no live chief reached, so cos serve's watchdog rings its chief "
+                                     "again each minute until one is reached\n")
+        self.assertEqual([(i["status"], i["ring"]) for i in self.items(self.cos_x)], [("open", "pending")])
         self.assertEqual(self.sends(), [])
+        # Flagged again, the open item rings no one, and its ring stays pending for the watchdog.
+        self.chief(self.cos_x)
+        self.assertEqual(self.flag("cos-x", "x breaks").stdout,
+                         f"#1 already open in cos-x (key {self.items(self.cos_x)[0]['key']}); not rung again\n")
+        self.assertEqual(([i["ring"] for i in self.items(self.cos_x)], self.sends()), (["pending"], []))
 
     def test_the_same_issue_flagged_again_finds_its_open_item_and_rings_once(self):
         self.chief(self.cos_x)
@@ -143,11 +148,12 @@ class FlagTests(unittest.TestCase):
         # Once the chief answers it, the same issue is a new item and rings again.
         subprocess.run(["ledger", "answer", "1", "fixed"], check=True, capture_output=True,
                        env=dict(self.env, LEDGER_DIR=str(self.cos_x), LEDGER_AS="driver"))
-        self.assertEqual(self.flag("x", "board drops a line").stdout, "filed #3 in cos-x; rang its chief\n")
+        # (#2 is #1's ledger rung, #3 its answer.)
+        self.assertEqual(self.flag("x", "board drops a line").stdout, "filed #4 in cos-x; rang its chief\n")
         self.assertEqual(len(self.sends()), 2)
         # --key names the item: another issue under it is the same one.
-        self.assertEqual(self.flag("x", "one", "--key", "k-1").stdout, "filed #4 in cos-x; rang its chief\n")
-        self.assertEqual(self.flag("x", "two", "--key", "k-1").stdout, "#4 already open in cos-x (key k-1); not rung again\n")
+        self.assertEqual(self.flag("x", "one", "--key", "k-1").stdout, "filed #6 in cos-x; rang its chief\n")
+        self.assertEqual(self.flag("x", "two", "--key", "k-1").stdout, "#6 already open in cos-x (key k-1); not rung again\n")
 
     def test_a_target_is_a_ledger_its_repo_name_a_repo_directory_or_its_github_repo(self):
         worktree = self.tmp / "x-wt"
@@ -157,7 +163,8 @@ class FlagTests(unittest.TestCase):
             with self.subTest(target):
                 got = self.flag(target, f"issue {n}")
                 self.assertEqual((got.returncode, got.stderr, got.stdout), (0, "", f"filed #{n} in cos-x; no live chief "
-                                 "reached, so it waits in cos-x's inbox, which its chief reads at its next start\n"))
+                                 "reached, so cos serve's watchdog rings its chief again each minute until one is "
+                                 "reached\n"))
         self.assertEqual(len(self.items(self.cos_x)), len(targets))
         self.assertEqual(self.items(self.me), [])
 

@@ -33,7 +33,7 @@ the one rule for a later head keeping an earlier one's review,
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
 `cos handoff` runs `handoff.py` (which imports `effects.py`, `flag.py` for the repo's ledgers and the sender, `overlap.py` and `spec.py`, and `review_queue.py` when it rings a chief),
 `cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
-`cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `board.py`, `claim.py`, `effects.py`, `flag.py` for its ring, `ingress.py`, `prstate.py` and `review_queue.py`),
+`cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `board.py`, `claim.py`, `effects.py`, `ingress.py`, `prstate.py` and `review_queue.py`),
 and `cos teammate host` imports `deliver.py` (its deliver action, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
@@ -100,6 +100,7 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   Nothing brings a dead session back by itself but a PR wake, which resumes its gone lead (`deliver`): no periodic sweep reopens anything;
   a human or the chief runs `cos revive` for a dead lead, `LEDGER_DIR=<ledger> cos chief` for a dead chief and `cos asker` on the account and directory the chief would use for a dead asker (README's Revive on demand).
   `cos promises --auto`, which `cos serve` runs each minute too, fires a request's `when` or a task's `wait_for` once its trigger holds, to the ledger's chief (README's Promise triggers), so no chief keeps a "later" in its context.
+  `cos watchdog --auto` also rings the ledger's chief again, each pass, with each open inbox item whose ring is pending (`ledger ask --ring`, as `cos tell` and `cos flag` file theirs) until a ring reaches it (README's The inbox), so no lead waits for its chief's next start.
   Leads, sessions and the chief never poll; keep it that way.
   The exception is local and spends no model turn: the asker's `cos asker --wait` stats its ledger's `events.jsonl` every 2 s and reads its queue again when it changes, and restate-server at most once a minute, with no `gh` call and no model turn while it waits.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).

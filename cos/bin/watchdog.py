@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""cos watchdog: a lead with a PR is kept on its PR's wakes, and a PR wake no live session takes goes to the chief.
+"""cos watchdog: a lead with a PR is kept on its PR's wakes, a PR wake no live session takes goes to the chief, and an
+inbox item whose ring reached no chief is rung again.
 
-  cos watchdog          what --auto would do for each PR task; it writes and sends nothing
+  cos watchdog          what --auto would do for each PR task and pending ring; it writes and sends nothing
   cos watchdog --auto   act on it, as `cos serve` does each minute unless machine.json's auto_watchdog is off
 
 For each open task with a PR, its PR object read through the ingress (PR.get on COS_RESTATE_INGRESS, which every
@@ -14,7 +15,10 @@ live pane; a task with no lead, the chief's own, has no pane to lose), no other 
 lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item per wake key goes to the driver, keyed
 orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
 item is answered first; the task's record keeps the item rung, and goes once its task ends or leaves the ledger.
-<state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
+Then each open inbox item whose ring is pending (filed with ledger ask --ring, as cos tell and cos flag file theirs,
+when no live chief took their ring) rings the ledger's chief with its text and (inbox #<n>), through
+review_queue.ring_item, until a ring reaches it (ledger rung) or the item closes; a ledger with none makes no call for
+it. <state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
 reads.
 """
 import hashlib
@@ -129,9 +133,24 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             print(f"{key}: PR check failed: {type(exc).__name__}: {exc}")
 
 
+def ring(ledger, items, auto):
+    """Rings the ledger's chief again with each of items, its open inbox items, whose ring is pending (filed with
+    ledger ask --ring, as cos tell and cos flag file theirs, and no live chief reached since), through
+    review_queue.ring_item; with auto off it says it would. A line each."""
+    label = Path(ledger).name
+    for i in items:
+        if i.get("ring") != "pending" or not isinstance(i.get("n"), int):
+            continue
+        if not auto:
+            print(f"{label}: inbox #{i['n']}: its ring is pending: would ring its chief")
+            continue
+        state, how = review_queue.ring_item(ledger, i["n"], f"{i.get('text')} (inbox #{i['n']})")
+        print(f"{label}: inbox #{i['n']}: {how}" + (", rung again next pass" if state == "waiting" else ""))
+
+
 def watch(ledger, live, recs, save, auto):
-    """One pass over the ledger: the record of each task that ended or left it dropped, then the follow-up of its PR
-    tasks, with auto acted on and recs kept, else printed."""
+    """One pass over the ledger: the record of each task that ended or left it dropped, the follow-up of its PR tasks,
+    then the ring of each inbox item whose ring is pending, with auto acted on and recs kept, else printed."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) \
@@ -144,6 +163,7 @@ def watch(ledger, live, recs, save, auto):
     for key in [k for k in recs if k.partition("/")[0] == label and k not in kept]:
         del recs[key]
     follow(ledger, board["tasks"], live, recs, save, items, auto)
+    ring(ledger, items, auto)
 
 
 def main(argv):

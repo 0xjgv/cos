@@ -55,7 +55,7 @@ class TellTests(unittest.TestCase):
 
     def chief(self, conv="conv-chief", address="me/cos-x-2@m"):
         """A live chief on the ledger: this test's own process, whose session registry names conv, at a Reason address
-        that is not the one the lead was launched with (a chief that restarted)."""
+        that is not the one the lead was launched with (a chief that restarted); none for address None."""
         pid, config = os.getpid(), self.tmp / "claude"
         start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
                                env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
@@ -64,8 +64,9 @@ class TellTests(unittest.TestCase):
         rec = json.loads((self.ledger / "chief.json").read_text())
         (self.ledger / "chief.json").write_text(json.dumps(
             dict(rec, procs=[{"pid": pid, "start": start, "config": str(config)}], conv=conv)))
-        (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
-            {"is_me": True, "status": "online", "address": address, "since": 1}]}))
+        if address:
+            (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
+                {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
     def tell(self, *args, env=None):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({['tell', *args]!r}))"
@@ -95,22 +96,45 @@ class TellTests(unittest.TestCase):
         self.ledger_cmd("set", "lead-a", "state=dropped")
         self.assertEqual([i["status"] for i in self.items()], ["open"])
 
-    def test_with_no_live_chief_the_item_waits_in_the_inbox_and_the_output_says_so(self):
+    def test_with_no_live_chief_the_items_ring_stays_pending_and_the_output_says_what_rings_it(self):
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so it waits in cos-x's inbox, which "
-                                     "its chief reads at its next start\n")
-        self.assertEqual([(i["text"], i["status"]) for i in self.items()], [("lead-a: QUESTION: merge or hold?", "open")])
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos serve's watchdog rings its chief "
+                                     "again each minute until one is reached\n")
+        self.assertEqual([(i["text"], i["status"], i["ring"]) for i in self.items()],
+                         [("lead-a: QUESTION: merge or hold?", "open", "pending")])
         self.assertEqual(self.sends(), [])
+
+    def test_a_ring_that_reaches_the_chief_marks_it_rung(self):
+        self.chief()
+        self.assertEqual(self.tell("DONE: x").stdout, "filed #3 in cos-x; rang its chief\n")
+        self.assertEqual([i["ring"] for i in self.items()], ["rung"])
 
     def test_a_send_reason_only_queues_for_a_chief_gone_offline_reaches_no_one(self):
         self.chief()
         (self.tmp / "queued").touch()
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so it waits in cos-x's inbox, which "
-                                     "its chief reads at its next start\n")
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so cos serve's watchdog rings its chief "
+                                     "again each minute until one is reached\n")
         self.assertEqual(len(self.sends()), 1)
+        self.assertEqual([i["ring"] for i in self.items()], ["pending"])
+
+    def test_a_claude_chiefs_conversation_before_clear_is_rung_only_while_it_runs(self):
+        # Its registry names conv-new, which Reason has no address for yet; chief.json's previous, conv-old, has one.
+        self.chief(conv="conv-new", address=None)
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        (self.tmp / "who-conv-old").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "me/cos-x-1@m", "since": 1}]}))
+        dead = [dict(p, start="Mon Jan  1 00:00:00 2001") for p in rec["procs"]]
+        for fields, reached in (({"harness": "codex"}, False), ({"procs": dead}, False), ({"previous": ""}, False),
+                                ({"harness": "claude"}, True), ({}, True)):
+            with self.subTest(fields):
+                (self.ledger / "chief.json").write_text(json.dumps({**rec, "previous": "conv-old", **fields}))
+                got = self.tell("DONE: x")
+                self.assertEqual(got.stdout.endswith("; rang its chief\n"), reached, got.stdout)
+        self.assertEqual(self.sends(), ["conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #6)",
+                                        "conv-lead me/cos-x-1@m lead-a: DONE: x (inbox #8)"])
 
     def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
         self.chief()

@@ -709,11 +709,12 @@ HELP = (
             "the target: a ledger's name under the state root, `cos-<target>`, a directory (the ledger whose chief's "
             "chief.json cwd shares its main checkout) or owner/repo or a GitHub URL (the one whose chief's origin "
             "it is); several or none is refused (exit 2), since a ledger lives on its chief's machine",
-            "files `ledger ask - --to driver --as flag` there, an open inbox item naming you (ledger, LEDGER_AS, "
+            "files `ledger ask - --to driver --as flag --ring` there, an open inbox item naming you (ledger, LEDGER_AS, "
             "conversation, repo, branch, commit) and each evidence path, keyed by `--key`, else flag:<hash of the "
             "ledger and the issue>: the same issue flagged again, by anyone, finds the open item and rings no one",
-            "a new item rings the ledger's live chief at its current Reason address (review_queue.send_chief), never "
-            "a session name; with none it waits in the inbox, which the chief reads at its next start",
+            "a new item rings the ledger's live chief at its current Reason address (review_queue.ring_item), never "
+            "a session name; with none reached, `cos serve`'s watchdog rings that chief with it each minute until one "
+            "is reached, once",
             "exits 1 when the ledger refuses the write")),
         ("handoff", "<brief> | --where <name>", "hand a thread's brief to its repo's chief as a request and ring that "
          "chief", "w",
@@ -745,12 +746,11 @@ HELP = (
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
          ('tell "<message>"',), (
             "a lead's every `DONE:`, `FAILED:` and `QUESTION:`, from its own shell: files `ledger ask - "
-            "\"$LEDGER_AS: <message>\" --to driver`, which stays open after the lead's task ends",
+            "\"$LEDGER_AS: <message>\" --to driver --ring`, which stays open after the lead's task ends",
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
-            "restarted under a new address still gets it, and Reason names the lead as the sender; with none it "
-            "waits in the inbox, which the chief reads at its next start",
+            "restarted under a new address still gets it, and Reason names the lead as the sender",
             "prints `no live chief reached` when no chief took it, a send Reason only queued for an offline chief "
-            "included; the lead terms then also send it to the human",
+            "included; `cos serve`'s watchdog then rings the chief with it each minute until one is reached, once",
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
@@ -964,14 +964,18 @@ HELP = (
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
             "the window is narrowed, not closed")),
-        ("watchdog", "[--auto]", "keep each PR task's lead on its wakes, and bring the chief a wake no session takes",
-         "w", ("watchdog [--auto]",), (
+        ("watchdog", "[--auto]", "keep each PR task's lead on its wakes, and bring the chief a wake no session takes "
+         "or a message whose ring missed it", "w", ("watchdog [--auto]",), (
             "`cos watchdog` prints, for each open task with a PR in every ledger here, the subscribe or the item for "
-            "its chief that `--auto` would send; it writes and sends nothing (README's PR tasks)",
+            "its chief that `--auto` would send, and each inbox item whose ring is pending; it writes and sends "
+            "nothing (README's PR tasks)",
             "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
             "a PR read open whose wake no live session takes (missed, or a flagged or ready head with its lead's "
             "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
             "it until Reason delivers it or finds no live chief (README's PR tasks)",
+            "an open inbox item whose ring is pending (`ledger ask --ring`, as `cos tell` and `cos flag` file theirs, "
+            "and no live chief reached since) rings the ledger's chief again with its text until one is reached "
+            "(`ledger rung`) or the item closes (README's The inbox)",
             "it nudges no lead and tells no one of a quiet lead",
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-watchdog off` or COS_AUTO_WATCHDOG=0 in its environment, keeps its "

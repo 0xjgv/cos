@@ -52,6 +52,7 @@ elif "split" in sys.argv:
 import os
 import json
 from pathlib import Path
+import subprocess
 import sys
 if "--report" in sys.argv:
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
@@ -63,10 +64,22 @@ if "--hold" not in sys.argv:
 conv = next(sys.argv[i + 1] for i, a in enumerate(sys.argv) if a in ("--session-id", "--resume"))
 sessions = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "sessions"
 sessions.mkdir(parents=True, exist_ok=True)
-(sessions / f"{{os.getpid()}}.json").write_text(json.dumps({{"sessionId": conv}}))
+(sessions / f"{{os.getpid()}}.json").write_text(json.dumps({{"pid": os.getpid(), "sessionId": conv}}))
 (Path(os.environ["LEDGER_DIR"]) / "ready").touch()
 print("ready", flush=True)
-sys.stdin.readline()
+# "clear <conv>" is /clear: Claude Code's registry names the new conversation, then the SessionStart hooks from the
+# --settings cos chief passed run with its payload, as Claude Code runs them.
+for line in sys.stdin:
+    if not line.startswith("clear "):
+        break
+    conv = line.split()[1]
+    (sessions / f"{{os.getpid()}}.json").write_text(json.dumps({{"pid": os.getpid(), "sessionId": conv}}))
+    payload = json.dumps({{"session_id": conv, "hook_event_name": "SessionStart", "source": "clear", "cwd": os.getcwd()}})
+    for group in json.loads(sys.argv[sys.argv.index("--settings") + 1])["hooks"]["SessionStart"]:
+        for hook in group["hooks"]:
+            subprocess.run(hook["command"], shell=True, input=payload, capture_output=True, text=True,
+                           timeout=hook.get("timeout", 60))
+    print("cleared", flush=True)
 """)
 
     def splits(self):
@@ -384,9 +397,12 @@ sys.stdin.readline()
         self.assertNotIn("autoMemoryDirectory", json.loads(args[args.index("--settings") + 1]))
 
     def stub_reason(self, live_convs=()):
-        """Reason's `who` lists each conversation in live_convs online."""
+        """Reason's `who` lists each conversation in live_convs online; a send is logged to sent, one line each."""
         self.script("reason", f"""#!{sys.executable}
-import json, os
+import json, os, sys
+if sys.argv[1:2] == ["send"]:
+    open({str(self.root / "sent")!r}, "a").write(sys.argv[2] + " " + sys.argv[3] + "\\n")
+    raise SystemExit(print("accepted by the delivery adapter"))
 # A Claude Code session's address is me/<id>@mini, a Codex or agy one's codex/<id>@mini or agy/<id>@mini.
 who, me = next(((w, os.environ[k]) for k, w in (("CLAUDE_CODE_SESSION_ID", "me"), ("CODEX_THREAD_ID", "codex"),
                 ("ANTIGRAVITY_CONVERSATION_ID", "agy")) if os.environ.get(k)), (None, None))
@@ -473,6 +489,40 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(self.recorded()["conv"], "cleared")
         self.assertEqual(self.cli("chief", "--report", "--resume", "old-chief").returncode, 1)
         self.launched(self.cli("chief", "--report", "--resume", "cleared"))
+
+    def test_a_lead_reaches_a_chief_after_clear_at_the_address_reason_still_keys_to_its_previous_conversation(self):
+        # The hooks cos chief registers run this tree's cos and ledger.
+        self.script("cos", f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -m cos.cli \"$@\"\n")
+        self.script("ledger", f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -c "
+                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"\n")
+        self.stub_reason(live_convs=["old-conv"])
+        chief = self.start("chief", "--hold", "--session-id", "old-conv")
+        self.assertEqual(chief.stdout.readline(), "ready\n", chief.stderr.read() if chief.poll() is not None else "")
+        chief.stdin.write("clear new-conv\n")
+        chief.stdin.flush()
+        self.assertEqual(chief.stdout.readline(), "cleared\n")
+        # The chief's SessionStart hook recorded the /clear; Reason keys the chief's address to the old conversation
+        # until its next Reason tool call.
+        self.assertEqual((self.recorded()["conv"], self.recorded()["previous"]), ("new-conv", "old-conv"))
+        lead = dict(self.env, LEDGER_AS="lead-a", CLAUDE_CODE_SESSION_ID="conv-lead")
+
+        def tell(message):
+            got = self.cli("tell", message, env=lead)
+            self.assertEqual((got.returncode, got.stderr), (0, ""))
+            return got.stdout
+        sent = lambda: (self.root / "sent").read_text().splitlines() if (self.root / "sent").exists() else []
+        self.assertEqual(tell("DONE: one"), "filed #1 in ledger; rang its chief\n")
+        self.assertEqual(sent(), ["me/old-conv@mini lead-a: DONE: one (inbox #1)"])
+        # Once Reason rebinds it, the address of the new conversation takes the one send.
+        self.stub_reason(live_convs=["new-conv"])
+        self.assertEqual(tell("DONE: two"), "filed #3 in ledger; rang its chief\n")
+        self.assertEqual(sent()[1:], ["me/new-conv@mini lead-a: DONE: two (inbox #3)"])
+        # Neither conversation live: no send and no error, and the watchdog rings it later.
+        self.stub_reason()
+        self.assertEqual(tell("DONE: three"), "filed #5 in ledger; no live chief reached, so cos serve's watchdog rings "
+                                              "its chief again each minute until one is reached\n")
+        self.assertEqual(len(sent()), 2)
+        chief.communicate("\n", timeout=5)
 
     def test_a_program_in_the_old_pane_does_not_block(self):
         self.script("rex", "#!/bin/sh\necho '{\"foreground\": {\"name\": \"vim\"}}'\n")
