@@ -179,7 +179,9 @@ and the close of a lead whose PR ended ([Leads](#leads)).
 Leads ring their parent over Reason; it reads `ledger inbox` on each wake and runs no wait of its own.
 `cos start` refuses a lead whose brief's files an open task of the same repo touches until the chief orders its merge after that task (`--after`, which records `after=`) or runs it beside it (`--beside`), and the chief can hold the second with `wait_for=` instead ([Leads](#leads)).
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
-`cos queue` lists as stalled a ledger task's open PR at a head no one decided that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120), and at once a ready PR of a task with a `check` not verified at its head ([Local check](#leads)).
+`cos queue` lists as stalled a ledger task's open PR at a head no one decided that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120),
+and at once a ready PR of a task with a `check` not verified at its head,
+or of a task with a brief whose brief check at its head does not read clean ([Local check and Rules list](#leads)).
 Closing a whole Rex session closes the worker panes it contains.
 
 ### Harnesses
@@ -302,21 +304,19 @@ When the brief check at the PR's head marks rules UNASKED,
 which no line of the ticket asks for (Rules list, under [Leads](#leads)),
 the text names them before the PR,
 `Adds <n> rules the ticket did not ask for: <r1>; <r2>; <r3> (+<k> more in the PR body).`,
-each id once,
+the rules marked `deletes data` first,
+then the rest,
+each group in the file's order,
 each cut to 80 characters with `…` marking a cut.
 It reads `<worktree>/.cos/brief-check/<head>.md`, not the lead's evidence, so it shows the head's own rules in the check's words.
-When the lead's terms ask for brief checks,
-as `cos evidence` gates them,
-but no file at this head lists its rules in a shape `cos evidence` takes (none there, or any reason the Rules list below names for `cos evidence` to refuse it),
-the text says `No brief check names this head's rules.`,
-or,
-after the UNASKED rules that did parse,
-`Its brief check is incomplete, so there may be more.`;
-a lead started before the rules list has terms that ask for none, and its question says nothing of rules.
+A ready PR whose task has a brief reaches the asker only once that file reads with no problem.
+Until then `cos queue` lists it as stalled (Rules list), so no question names part of a head's rules.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so whoever asked gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The asker's `PostToolUse` hook (`cos claim-hook`) reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so whoever asked gets it exactly as from `cos decide`, the chief over Reason for its own task-less asks;
 each answer to a ready PR (a merge or a send-back) records nothing once the question's `<PR URL> into <base> at <head>.` no longer matches the task's PR (a new PR at the same head included),
+and a merge records nothing once its question is no longer the one the item asks now (its rules, title or notes changed at the same head, a brief check rewritten, say),
+the question then asked again,
 and a merge merges only at that head (`--match-head-commit`) and is refused when the chief held the PR meanwhile or when GitHub,
 read right before the merge,
 shows another base or head than the question (a PR retargeted before Restate read it);
@@ -1557,7 +1557,7 @@ a `brief check: <subagent_type> <file>:<line>` line (or `unverified: brief check
 an `independent review: <teammate> <thread> (<model>) at <sha7>` line,
 a `review waived by driver: <reason>` line or both,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
-a `rules: <n> asked, <m> unasked` line and one `unasked: <id> (<decision>): <rule>` line per UNASKED rule (or `unverified: rules: <task>'s terms predate the rules list`),
+a `rules: <n> asked, <m> unasked` line and one `unasked: <id> (<decision>): <rule>` line per UNASKED rule (or `unverified: rules: <task> has no brief`),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else it exits 1 with one `cos-evidence: <task>: <problem>` line per problem on stderr.
 The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
@@ -1567,15 +1567,19 @@ The brief check writes `.cos/brief-check/<head>.md` in the worktree at every hea
 then `## Rules`,
 one line per behaviour rule the PR's whole diff against its base adds or changes,
 so a maintenance push keeps an earlier commit's rules,
-`- R<n>: <rule> | asked by: "<the brief or ticket line>"` or `- R<n>: <rule> | UNASKED`;
+`- R<n>: <rule> | asked by: "<the brief or ticket line>"`,
+`- R<n>: <rule> | UNASKED`,
+or `- R<n>: <rule> | UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data;
 `## Writers`, each writer of a stored field or state transition whose meaning changed;
 and `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, with `(none)` in a section that has nothing.
 An `asked by` quotes the original brief or ticket, or a decision the chief or you gave, never the lead's own words, which a recovered brief carries too.
+An `asked by` covers only the cases its quoted line names, so the brief check splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
 The lead carries each UNASKED rule into the evidence's `rules` by its id,
 `{"id": "R2", "rule": "<text>", "decision": "<d>"}`,
 its decision `asked <item>` (a product rule it asked its chief),
 `assumption` (a mechanism choice, listed under its assumptions too) or `removed` (taken out of the diff, the brief check run again).
-`cos evidence` fails when that file is missing at the head,
+`cos evidence` fails when the worktree is gone (its evidence kept outside it, else `no evidence file` comes first),
+when that file is missing at the head or is no regular file,
 names another head,
 lacks one of the three headers,
 is not UTF-8,
@@ -1594,9 +1598,18 @@ asked or UNASKED;
 it matches by id, never by text, so a brief check that rewords a rule keeps its entry.
 It reads the Writers and Deleting paths sections' headers alone, not what they say.
 On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id> (<decision>): <rule>` for each UNASKED rule.
-It holds a lead to the file and the evidence's `rules` only when its terms file, which `cos start` writes beside the brief with `.terms.md` in place of `.md` (`briefs/x.terms.md` for `briefs/x.md`), names `.cos/brief-check/`;
-a lead with no `brief` field, or started before the rules list, passes with `unverified: rules: <task>'s terms predate the rules list`, whatever its evidence's `rules` hold.
-The asker's merge question lists the UNASKED rules of the head's brief check ([The asker](#the-asker)).
+Each problem prints as `rules: <problem>`, the file named relative to the worktree (`rules: .cos/brief-check/<head>.md is missing`).
+`briefcheck.py` reads the file for `cos evidence` and `cos queue` alike, and decides which tasks the file holds.
+A task's `worktree` that holds a NUL byte is not supported: `cos evidence` reads it in Bash, which drops the byte and so can read another directory, where `cos queue` reports it as bad.
+A task with a brief (its `brief` field a non-empty string) is held to the file and to the evidence's `rules`.
+A task with no brief passes with `unverified: rules: <task> has no brief`, whatever its evidence's `rules` hold.
+`cos queue` holds a ready PR to the same reading.
+On a task with a brief, it lists the PR as stalled, `rules not checked at <sha7>: <problem>: <line>`, until the file at its head reads with no problem.
+When the `cos verify` gate fails too, the one stalled item names both reasons, `not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>: <line>`.
+Like every queue row it is cut at 200 characters, in `cos queue --json` too, which can cut off the second reason.
+The asker does not ask a stalled PR.
+It stays in `cos queue`, and you can still merge it on GitHub.
+The asker's merge question lists the UNASKED rules of the head's brief check, those marked `deletes data` first ([The asker](#the-asker)).
 
 **Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
