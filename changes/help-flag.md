@@ -1,2 +1,2 @@
-`cos <command> -h` and `cos <command> --help`, the flag alone, print `cos help <command>` and run nothing, for every command but `cos ledger`, whose own parser answers; `cos close --help` no longer reports `no such task` and `cos tell --help` no longer sends `--help` to the chief.
+`cos <command> -h` and `cos <command> --help`, the flag alone, print `cos help <command>` and run nothing, for every command `cos help` lists but `cos ledger`, whose own parser answers; `cos close --help` no longer reports `no such task` and `cos tell --help` no longer sends `--help` to the chief.
 `cos help` fits 80 columns: each row holds the command, its access tag and its summary, wrapped under itself, and `cos help <command>` prints the arguments.

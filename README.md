@@ -122,7 +122,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 ## Commands
 
 `cos help <command>` prints each command's usage and every detail; the table says what each does.
-`cos <command> -h` or `cos <command> --help`, the flag alone, prints the same and runs nothing; `cos ledger -h` is ledger's own.
+For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`, the flag alone, prints the same and runs nothing; `cos ledger -h` and `--help` are ledger's own.
 
 | Command | What it does |
 |---|---|

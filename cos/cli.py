@@ -2305,7 +2305,7 @@ HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     command, rest = (args[0], args[1:]) if args else ("", [])
-    if command in COMMANDS and command != "ledger" and rest in (["-h"], ["--help"]):
+    if command in COMMANDS and command != "ledger" and len(rest) == 1 and rest[0] in ("-h", "--help"):
         return show_help([command])
     if command in SCRIPTS:
         run(SCRIPTS[command], rest, f"cos {command}")

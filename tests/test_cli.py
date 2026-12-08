@@ -182,27 +182,42 @@ class HelpTests(unittest.TestCase):
     def test_the_index_fits_80_columns_and_keeps_every_summary_word(self):
         got = cos(["help"]).stdout
         self.assertLessEqual(max(map(len, got.splitlines())), 80)
-        words = got.split()
-        for name, _, summary, *_ in cli.COMMANDS.values():
-            self.assertIn(name, words)
-            for word in summary.split():
-                self.assertIn(word, words, (name, word))
+        rows = {}
+        for line in got.splitlines():
+            if line[:2] == "  " and line[2:3].strip():
+                name = line.split()[0]
+                rows[name] = line.split()
+            elif rows and line.startswith("   "):
+                rows[name] += line.split()
+        for name, _, summary, marks, *_ in cli.COMMANDS.values():
+            self.assertEqual(rows[name], [name, *cli.tags(marks)[:1], *summary.split(), *cli.tags(marks)[1:]], name)
 
     def test_a_sole_help_flag_prints_the_commands_help_and_runs_nothing(self):
         # req-3749: `cos tell --help` sent "--help" to the chief as a message; tell is in the loop like every other.
-        # `cos ledger -h` stays ledger's own: its hint says so.
         def ran(*args):
             raise AssertionError(f"ran {args}")
+
+        def main(argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.main(argv)
+            return code, out.getvalue()
+
         for name in set(cli.COMMANDS) - {"ledger"}:
-            want = io.StringIO()
-            with contextlib.redirect_stdout(want):
-                self.assertEqual(cli.show_help([name]), 0)
-            for flag in ("-h", "--help"):
-                got = io.StringIO()
-                with mock.patch.object(cli, "run", ran), mock.patch.dict(cli.HANDLERS, dict.fromkeys(cli.HANDLERS, ran)), \
-                        contextlib.redirect_stdout(got):
-                    self.assertEqual(cli.main([name, flag]), 0, (name, flag))
-                self.assertEqual(got.getvalue(), want.getvalue(), (name, flag))
+            want = main(["help", name])
+            self.assertEqual(want[0], 0, name)
+            for argv in ([name, "-h"], [name, "--help"], (name, "--help")):
+                with mock.patch.object(cli, "run", ran), mock.patch.dict(cli.HANDLERS, dict.fromkeys(cli.HANDLERS, ran)):
+                    self.assertEqual(main(argv), want, argv)
+
+    def test_a_help_flag_beside_other_arguments_or_to_ledger_reaches_the_command(self):
+        # `cos ledger -h` lists ledger's verbs, as its hint says.
+        calls = []
+        with mock.patch.object(cli, "run", lambda *args: calls.append(args)), \
+                mock.patch.dict(cli.HANDLERS, ledger=lambda rest: calls.append(rest)):
+            for argv in (["tell", "x", "--help"], ["ledger", "-h"], ["ledger", "--help"]):
+                cli.main(argv)
+        self.assertEqual(calls, [("tell.py", ["x", "--help"], "cos tell"), ["-h"], ["--help"]])
 
     def test_every_dispatched_command_has_help_and_no_other(self):
         self.assertEqual(set(cli.COMMANDS),
