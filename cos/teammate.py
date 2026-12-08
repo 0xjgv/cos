@@ -526,7 +526,8 @@ def snapshots(home, run_dir, repos):
     with no remote, the repo's uncommitted changes to tracked files copied in, so no older commit, stash, remote URL
     or untracked file (a .env) is in it, and nothing of the repo's .git is read. Refused before the harness starts
     when tracked refuses a repo, or the teammate's own folder or the run's copy of its memory/ holds a secret, a
-    .git or a dir that cannot be listed (secret_files). Each is removed after the run, and those a killed run left go with its dir (scratch)."""
+    .git or a dir that cannot be listed (secret_files). Each is removed after the run, and those a killed run left
+    go with its dir (scratch)."""
     root = run_dir / "snapshots"
     root.mkdir()
     refuse_secrets([*secret_files(home), *secret_files(run_dir / "memory")])
@@ -601,8 +602,10 @@ def secret_files(top):
     def unlisted(e):
         if not isinstance(e, FileNotFoundError):
             name = str(e.filename)
-            raise profiles.Error(f"a codex or agy teammate may read {name if name.isprintable() else json.dumps(name)}"
-                                 f", which cannot be listed to check it "
+            if not name.isprintable():  # quoted, each character not printable, quote and backslash escaped
+                name = '"' + "".join(c if c.isprintable() and c not in '"\\' else json.dumps(c)[1:-1]
+                                     for c in name) + '"'
+            raise profiles.Error(f"a codex or agy teammate may read {name}, which cannot be listed to check it "
                                  f"for a secret or a .git ({e.strerror}); make it readable, or run the teammate on "
                                  f"claude")
     found = []

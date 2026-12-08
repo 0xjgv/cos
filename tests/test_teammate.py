@@ -427,7 +427,7 @@ class OtherHarnessTest(RepoTest):
 
     def test_a_dir_in_its_folder_that_cannot_be_listed_is_refused_before_the_harness_starts(self):
         # A dir that refuses its listing could hide a .git or a secret from the scan.
-        closed = self.home / "closed\u200b"  # a zero-width space, printed escaped
+        closed = self.home / "caf\u00e9 \"closed\u200b"  # printable é kept, the quote and zero-width space escaped
         (closed / "sub").mkdir(parents=True)
         closed.chmod(0o300)  # traversable, not listable
         try:
@@ -440,7 +440,8 @@ class OtherHarnessTest(RepoTest):
                 with self.subTest(spec=spec):
                     with self.assertRaises(profiles.Error) as caught:
                         self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
-                    self.assertIn(f"may read {json.dumps(str(closed))}, which cannot be listed", str(caught.exception))
+                    self.assertIn(f'may read "{self.home}/caf\u00e9 \\"closed\\u200b", which cannot be listed',
+                                  str(caught.exception))
                     self.assertIn("make it readable, or run the teammate on claude", str(caught.exception))
         finally:
             closed.chmod(0o700)
