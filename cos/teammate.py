@@ -213,7 +213,7 @@ def git_dirs(repo):
     Each path is a query of its own, since a dir's name may hold a newline."""
     one = lambda option: git(repo, "rev-parse", "--path-format=absolute", option).removesuffix("\n")
     common = one("--git-common-dir")
-    listed = git(repo, "-c", "core.quotePath=true", "count-objects", "-v", raw=True).split(b"\n")
+    listed = git(repo, "count-objects", "-v", raw=True).split(b"\n")
     borrowed = [line[len(b"alternate: "):].decode() for line in listed if line.startswith(b"alternate: ")]
     # git C-quotes a path that holds a control char, a quote or a byte past ASCII, as a Python bytes literal reads it.
     borrowed = [os.fsdecode(ast.literal_eval(f"b{alt}")) if alt.startswith('"') else alt for alt in borrowed]
@@ -582,7 +582,9 @@ def snapshots(home, run_dir, repos):
             snapshot = root / uuid.uuid4().hex[:12]
             made[snapshot] = repo
             # file://, since a clone of a path ignores --depth.
-            git(root, "clone", "-q", "--depth", "1", "--no-tags", "-o", "origin", repo.resolve().as_uri(), str(snapshot))
+            # raw: a failed checkout's stderr names the path as git stores it, which may be no text.
+            git(root, "clone", "-q", "--depth", "1", "--no-tags", "-o", "origin", repo.resolve().as_uri(), str(snapshot),
+                raw=True)
             if git(snapshot, "rev-parse", "HEAD").strip() != head:
                 raise profiles.Error(f"{repo}'s HEAD moved while its snapshot was made; ask again")
             git(snapshot, "remote", "remove", "origin")
@@ -605,10 +607,11 @@ def snapshots(home, run_dir, repos):
 
 
 def git(repo, *args, raw=False):
-    """git args in repo with its hooks off (a clone runs post-checkout) and no REPO_ENV: its output, bytes when raw,
-    else RuntimeError."""
-    done = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", *args], capture_output=True,
-                          text=not raw, env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
+    """git args in repo with its hooks off (a clone runs post-checkout), each path it quotes C-quoted whatever the
+    repo's core.quotePath, and no REPO_ENV: its output, bytes when raw, else RuntimeError."""
+    done = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=true",
+                           *args], capture_output=True, text=not raw,
+                          env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
     if done.returncode:
         err = done.stderr.decode(locale.getpreferredencoding(False), "replace") if raw else done.stderr
         raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(err.split())[-200:]}")

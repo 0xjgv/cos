@@ -233,7 +233,7 @@ def clean(name, wt):
                 f.write(".cos/\n")
     except OSError:
         raise Refused(f"{name}: cannot write {x}") from None
-    if git("-C", wt, "status", "--porcelain", "--untracked-files=all"):
+    if git("-C", wt, "status", "--porcelain", "-z", "--untracked-files=all", raw=True):
         raise Refused(f"{name}: {wt} has uncommitted changes: commit first")
     return sha
 
@@ -422,7 +422,7 @@ def run(name):
             now = git("-C", work, "rev-parse", "--verify", "HEAD")
             left = ([f"the check moved HEAD from {merged[:7]} to {now[:7]}"] if now != merged else []) \
                 + (["the check changed tracked files"]
-                   if git("-C", work, "status", "--porcelain", "--untracked-files=no") else [])
+                   if git("-C", work, "status", "--porcelain", "-z", "--untracked-files=no", raw=True) else [])
         except (Refused, OSError) as e:
             left = [f"could not read the checkout after the check: {e}"]
         why = ([f"the check exited {code}"] if code else []) + left + audited

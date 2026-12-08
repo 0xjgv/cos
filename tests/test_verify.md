@@ -71,7 +71,14 @@ A marker file no run locks is no run (`no record`), even one holding pid 1, a li
 while this test holds the marker's `flock`, `--judge` says `running` and a run refuses (`a run at <sha7> is in progress`, exit 2);
 once it lets go, a run passes and leaves the marker unlocked, and once this test takes it again, `--judge` says `running` though the record there passed;
 a record copied to another SHA's name is `for another head`.
-It refuses, exit 2, writing no record: a dirty worktree (an edited file; the lead's `.cos/evidence.json` is no dirt), a task with an empty `check` field, a done task, a worktree that is gone, an unknown task, and two tasks (the usage line).
+It refuses,
+exit 2,
+writing no record: a dirty worktree (an edited file, or a staged name that is not UTF-8 under `core.quotePath=false`; the lead's `.cos/evidence.json` is no dirt),
+a task with an empty `check` field,
+a done task,
+a worktree that is gone,
+an unknown task,
+and two tasks (the usage line).
 `Marker`, `verify.judge` and `verify.claim` in this process: the first `judge` at a SHA with no marker reads `no record`, with no record handed back, and never reads the record, though a run makes the marker and publishes a pass as it would read;
 while `judge` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `judge` reads the failure;
 a judge's shared lock, let go 0.2 s later, does not refuse a run (`claim`) that starts meanwhile.

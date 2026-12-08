@@ -524,8 +524,8 @@ class OtherHarnessTest(RepoTest):
             self.git("init", "-q", str(store.parent.parent), cwd=self.tmp)
         self.git("clone", "-q", "--shared", str(self.repo), str(shared), cwd=self.tmp)
         self.git("config", "core.quotePath", "false", cwd=shared)
-        with (shared / ".git/objects/info/alternates").open("a") as alternates:
-            alternates.write("".join(f"{store}\n" for store in stores))
+        with (shared / ".git/objects/info/alternates").open("ab") as alternates:
+            alternates.write(b"".join(os.fsencode(store) + b"\n" for store in stores))
         found = teammate.git_dirs(shared)
         for store in stores:
             self.assertIn(store.resolve(), found)

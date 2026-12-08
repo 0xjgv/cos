@@ -666,6 +666,16 @@ class Verify(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr),
                          (2, f"cos verify: a: {self.wt} has uncommitted changes: commit first\n"))
         self.git(self.wt, "checkout", "x.txt")
+        # A staged name that is not UTF-8, which git prints raw under core.quotePath=false, is dirt too.
+        oid = self.git(self.wt, "hash-object", "-w", "x.txt")
+        subprocess.run(["git", "-C", str(self.wt), "-c", "core.quotePath=false", "update-index", "--add", "--cacheinfo",
+                        f"100644,{oid},".encode() + b"bad\xff.bin"], env=self.env, check=True)
+        self.git(self.wt, "config", "core.quotePath", "false")
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stderr),
+                         (2, f"cos verify: a: {self.wt} has uncommitted changes: commit first\n"))
+        self.git(self.wt, "config", "--unset", "core.quotePath")
+        self.git(self.wt, "rm", "-q", "--cached", "--", b"bad\xff.bin".decode("utf-8", "surrogateescape"))
         for fields, why in (({"check": ""}, "a: no check field, so nothing to verify: cos evidence stays its gate"),
                             ({"state": "done"}, "a: no open task"),
                             ({"worktree": str(self.tmp / "gone")}, f"a: {self.tmp / 'gone'} is not a git worktree "
