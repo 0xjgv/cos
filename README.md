@@ -557,13 +557,19 @@ The asker decides whether a question continues an earlier answer's thread; any o
   within the human's limits (`${XDG_CONFIG_HOME:-~/.config}/cos/limits.json`, else the packaged caps, as for a lead): a harness over them is refused wherever the profile is read,
   and no task can lift a limit for a teammate.
   An agy model ID carries its level (`gemini-4-neon-xhigh`), so the limits read that level; only a spec whose model ID has none names an effort, which agy then gets as `--effort`, and one that names both is refused.
+  `account: <name>|default` runs a claude teammate on that Claude Code account of the machine that answers,
+  as `cos start --account` names one (Lead accounts): `<name>` is the `~/.claude-<name>` that holds `.claude.json`,
+  as typed (the disk resolves its case, so on macOS's default disk any case does),
+  and `default` drops `CLAUDE_CONFIG_DIR` so Claude Code reads `~/.claude`.
+  Without it, the run gets the asker's `CLAUDE_CONFIG_DIR`, and under `cos teammate host` that of `cos serve`, whose launchd job names none and is rewritten at each `cos update`, so a host runs such a teammate on `default`.
+  Claude Code looks for a `--thread`'s transcript in the run's config dir on the machine that answers: the account's when the profile names one, whoever asks, else the answering process's.
+  A name that is not `[a-z0-9][a-z0-9_-]*` (a blank `account:` included), or any name on a codex or agy teammate, is refused wherever the profile is read, `cos teammates` included;
+  a name the answering machine lacks is refused before the run takes a slot and again once it holds one, and `tidy` honors it too.
+  Each refusal names the profile, the value (quoted and escaped when it holds a character that is not printable) and the accounts of the machine that refuses.
+  For an ordinary question, an account the answering machine lacks logs an `error`, and that attempt launches no harness.
+  A usage cap never makes `cos` switch accounts.
   Permissions and MCP servers stay in the files Claude Code reads beside it: `.claude/settings.json` and `.mcp.json`.
   Only Claude Code honors them, so a codex or agy teammate with either beside its `PROFILE.md` is refused.
-  `account: <name>` runs a claude teammate on that Claude Code account, `~/.claude-<name>`, and `account: default` on `~/.claude` (no `CLAUDE_CONFIG_DIR`), whoever asks, so its usage and its threads' transcripts stay on one account.
-  Without it the run keeps the asker's `CLAUDE_CONFIG_DIR`, so a `--thread` asked from another account finds no transcript and answers fresh.
-  A name is `[a-z0-9][a-z0-9_-]*`, as for `cos start --account`, and a codex or agy teammate with an `account` is refused wherever the profile is read.
-  The machine that runs the teammate checks the account: where `~/.claude-<name>` holds no `.claude.json`, the ask is one line, an `error` in the log and no run.
-  `cos failover` moves no teammate.
   Commit `memory/` beside it.
 - Ask: `cos teammate ask <name> "<question>"` runs the teammate's harness once in its directory: on claude, `claude -p` reads what is piped to `ask`; codex and agy get nothing on stdin.
   It reads one repo besides its directory: the repo that holds `teammates/`, or for a global teammate the asker's worktree (`git rev-parse --show-toplevel` in the asker's cwd), where a lead's changes live; asked outside a git repo, from `~` say, it reads none.
@@ -643,7 +649,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   leaving that teammate's line out,
   when its profile,
   log or memory file cannot be read.
-- Find: `cos teammates` lists each teammate `ask` reaches from the current directory, with its scope and, when it has one, the machine it lives on.
+- Find: `cos teammates` lists each teammate `ask` reaches from the current directory, with its scope and, when its `PROFILE.md` names them, the machine it lives on and its account.
   After them it prints how to ask one, follow up on its answer and correct it, so the list alone tells a session how to use a teammate; `--all` and `--json` print the list only.
   `--all` lists every one with a `profile.json` on this machine, and `--json` prints the list as JSON.
 - Live on one machine: `machine: <name>` in `PROFILE.md` (a Reason Network machine name, as `reason-network team` prints it) keeps the teammate there.

@@ -1,7 +1,8 @@
 """Covers cos/teammate.py: a teammate that lives on another Reason Network machine (asked there, never run here) and
 `cos teammate host` answering for this machine's teammates, `cos teammate ask` (the answer and its thread printed and logged, `--thread` resuming a
 session within a day and an unknown or old one answering fresh with a note, a `lesson:` logged against its thread and
-never run, a failed run one line and rc 1, the asker's agent session variables dropped), the `claude -p`, `codex exec`
+never run, a failed run one line and rc 1, the asker's agent session variables dropped), a profile's `account:` (the
+Claude Code config dir a claude run gets, and its refusals), the `claude -p`, `codex exec`
 and `agy -p` runs fenced to the teammate's directory, runs of one teammate at once each on its own copy of `memory/`
 merged back after it, `cos teammate tidy`, `locate` (refusals, the human's limits, Claude Code grants on codex or agy,
 a worktree resolving to the main checkout, the nearest teammate at or above the repo or dir winning, else the global
@@ -198,7 +199,7 @@ class AnswerTest(StateTest):
         # default is no CLAUDE_CONFIG_DIR at all, and no account leaves the asker's.
         self.assertEqual([config(a) for a in ("work", "default", None)], [str(work), None, "/cfg"])
         # An account this machine does not hold is refused before anything runs.
-        missing = re.escape(f"no account 'home' on this machine: no {self.tmp / '.claude-home/.claude.json'}")
+        missing = re.escape("account: home in /x/teammates/ds/PROFILE.md is no account on this machine; accounts here:")
         with mock.patch.dict(os.environ, HOME=str(self.tmp)), mock.patch.object(teammate.subprocess, "run") as run, \
                 self.assertRaisesRegex(profiles.Error, missing):
             teammate.answer(Path("/x/teammates/ds"), "T", {**SONNET, "account": "home"}, "me/cos", "q")
@@ -1565,10 +1566,10 @@ class LocateTest(RepoTest):
             self.assertEqual(teammate.role(path)[2]["account"], account)
         for bad in ("Work", "work.bak", "../x", "~/.claude-work"):
             write_profile(path, f"description: d\naccount: {bad}\n")
-            self.assertIn(f"bad account '{bad}' in {path}", self.refusal("echo"))
+            self.assertIn(f"account: {bad} in {path} is no account name", self.refusal("echo"))
         for spec in ("codex:gpt-6.1-sol", "agy:gemini-4-neon-xhigh"):
             write_profile(path, f"description: d\nharness: {spec}\naccount: work\n")
-            self.assertIn("only a claude teammate takes an account", self.refusal("echo"))
+            self.assertIn("is a Claude Code account, which a teammate on", self.refusal("echo"))
 
     def test_a_harness_over_the_humans_limits_is_refused(self):
         path = self.repo / "teammates/echo/PROFILE.md"
@@ -1904,6 +1905,116 @@ class AskTest(RepoTest):
             self.assertEqual(teammate.ask("nobody", "q?"), 1)
         self.assertTrue("".join(c.args[0] for c in err.write.call_args_list).startswith("cos teammate: no teammate nobody"))
         self.assertFalse((self.tmp / "state/teammates/nobody").exists())
+
+
+class AccountTest(RepoTest):
+    """A teammate echo asked with HOME a temp dir that holds two Claude Code accounts, ~/.claude-work and
+    ~/.claude-Personal, a copy that is none and ~/.claude-\u0131 (dotless i, which re.I takes for i), and on a
+    case-sensitive disk ~/.claude-Work too, by a caller whose CLAUDE_CONFIG_DIR names a third dir."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        (self.home / "Case").mkdir(parents=True)
+        self.folds = (self.home / "case").exists()  # a case-insensitive disk, as macOS's default
+        (self.home / "Case").rmdir()
+        for folder in (".claude-work", ".claude-Personal", ".claude-work.bak", ".claude-\u0131",
+                       *(() if self.folds else (".claude-Work",))):
+            self.account(folder)
+        patch = mock.patch.dict(os.environ, HOME=str(self.home), CLAUDE_CONFIG_DIR=str(self.tmp / "caller"),
+                                LEDGER_AS="lead-x")
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.assertEqual(os.path.expanduser("~/.claude-work"), str(self.home / ".claude-work"))
+        self.profile = self.repo / "teammates/echo/PROFILE.md"
+
+    def account(self, folder):
+        (self.home / folder).mkdir()
+        (self.home / folder / ".claude.json").write_text("{}")
+
+    def ask(self, frontmatter):
+        """Ask echo, its PROFILE.md frontmatter a description then frontmatter: rc, stderr, each harness run's env."""
+        write_profile(self.profile, f"description: d\n{frontmatter}")
+        runs = []
+        with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs)), mock.patch("sys.stdout"), \
+                mock.patch("sys.stderr") as err:
+            rc = teammate.ask("echo", "q?")
+        return rc, "".join(c.args[0] for c in err.write.call_args_list), [kwargs["env"] for _, kwargs in runs]
+
+    def test_its_account_picks_the_claude_config_dir_and_an_edit_takes_effect_at_the_next_ask(self):
+        # The dir is ~/.claude-<name> as typed, the disk resolving its case, as `cos start --account` finds it: on a
+        # case-sensitive disk, work never picks ~/.claude-Work.
+        for frontmatter, config in (("", str(self.tmp / "caller")), ("account: work\n", str(self.home / ".claude-work")),
+                                    *((("account: personal\n", str(self.home / ".claude-personal")),) if self.folds
+                                      else ()),
+                                    ("account: default\n", None)):
+            rc, err, envs = self.ask(frontmatter)
+            self.assertEqual((rc, err, [env.get("CLAUDE_CONFIG_DIR") for env in envs]), (0, "", [config]), frontmatter)
+
+    def test_an_account_in_a_home_dir_it_may_search_but_not_list_is_found(self):
+        self.home.chmod(0o100)
+        self.addCleanup(self.home.chmod, 0o700)
+        rc, err, envs = self.ask("account: work\n")
+        self.assertEqual((rc, err, [env.get("CLAUDE_CONFIG_DIR") for env in envs]),
+                         (0, "", [str(self.home / ".claude-work")]))
+
+    def test_an_account_the_machine_lacks_is_refused_before_the_run_takes_a_slot_and_memory_is_untouched(self):
+        note = self.repo / "teammates/echo/memory/note.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("kept\n")
+        with mock.patch.object(teammate, "slot", side_effect=AssertionError("took a slot")):
+            rc, err, envs = self.ask("account: late\n")
+        self.assertEqual((rc, envs, note.read_text()), (1, [], "kept\n"))
+        self.assertIn("account: late in", err)
+        self.assertFalse((teammate.state("echo") / "runs").exists())
+
+    def test_an_account_removed_while_the_run_waits_for_its_slot_is_refused_and_memory_is_untouched(self):
+        note = self.repo / "teammates/echo/memory/note.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("kept\n")
+
+        def slot(runs, real=teammate.slot):
+            (self.home / ".claude-work/.claude.json").unlink()  # signed out while the run waits
+            return real(runs)
+
+        with mock.patch.object(teammate, "slot", slot):
+            rc, err, envs = self.ask("account: work\n")
+        self.assertEqual((rc, envs, note.read_text()), (1, [], "kept\n"))
+        self.assertIn("account: work in", err)
+
+    def test_a_relative_home_or_one_through_a_link_and_dot_dot_gives_the_harness_that_account(self):
+        # outer/link/.. is the parent of the link's target, home, not outer: there a decoy account waits.
+        (self.tmp / "outer/.claude-work").mkdir(parents=True)
+        (self.tmp / "outer/.claude-work/.claude.json").write_text("{}")
+        (self.home / "child").mkdir()
+        (self.tmp / "outer/link").symlink_to(self.home / "child")
+        for home in (os.path.relpath(self.home), str(self.tmp / "outer/link/..")):
+            os.environ["HOME"] = home
+            rc, err, envs = self.ask("account: work\n")
+            config = envs[0]["CLAUDE_CONFIG_DIR"]
+            self.assertEqual((rc, err, os.path.isabs(config), os.path.samefile(config, self.home / ".claude-work")),
+                             (0, "", True, True), home)
+
+    def test_a_bad_blank_unknown_or_non_claude_account_is_refused_before_any_harness_runs(self):
+        # The profile's read (locate) refuses a bad or blank name or a harness off claude; the run, an account it
+        # lacks. The accounts listed are each one a teammate can name, once.
+        bad_name = "is no account name, default or [a-z0-9][a-z0-9_-]*"
+        # ~/.claude-Personal is personal only where the disk folds case; elsewhere account_dir cannot reach it.
+        names = "default, personal, work" if self.folds else "default, work"
+        for frontmatter, shown, why in (
+                ("account: nobody\n", "nobody", "is no account on this machine"),
+                ("account: work.bak\n", "work.bak", bad_name), ("account: Work\n", "Work", bad_name),
+                ("account: ../x\n", "../x", bad_name),
+                ("account: w\x1b[2J\u061c\n", '"w\\u001b[2J\\u061c"', bad_name),
+                ("account:\n", '""', bad_name), ("harness: codex:gpt-6.2-astra:high\naccount: \n", '""', bad_name),
+                ("harness: codex:gpt-6.2-astra:high\naccount: work\n", "work",
+                 "is a Claude Code account, which a teammate on codex cannot take"),
+                ("harness: agy:gemini-4-neon-xhigh\naccount: default\n", "default",
+                 "is a Claude Code account, which a teammate on agy cannot take")):
+            rc, err, envs = self.ask(frontmatter)
+            run = "echo could not answer: " if shown == "nobody" else ""
+            self.assertEqual((rc, envs, err), (1, [], f"cos teammate: {run}account: {shown} in {self.profile} {why}; "
+                                                     f"accounts here: {names}\n"), frontmatter)
 
 
 class GlobalAskTest(RepoTest):
@@ -2278,12 +2389,13 @@ class ListingTest(StateTest):
         found, rc = teammate.listing(everyone=True)
         self.assertEqual((rc, [(t["name"], t["scope"]) for t in found]), (0, [("up", str(self.tmp / "b"))]))
 
-    def test_cos_teammates_prints_each_with_its_scope_and_the_machine_it_lives_on(self):
+    def test_cos_teammates_prints_each_with_its_scope_the_machine_it_lives_on_and_its_account(self):
         up = write_profile(self.tmp / "a/teammates/up/PROFILE.md", "description: Near.\n")
-        ds = write_profile(self.tmp / "a/teammates/ds/PROFILE.md", "description: Data.\nmachine: laptop\n")
+        ds = write_profile(self.tmp / "a/teammates/ds/PROFILE.md", "description: Data.\nmachine: laptop\naccount: work\n")
         text = cos("teammates", cwd=self.tmp / "a")
         self.assertEqual((text.returncode, text.stdout, text.stderr),
-                         (0, f"ds: Data.\n  scope: {self.tmp / 'a'}\n  lives on: laptop\nup: Near.\n  scope: {self.tmp / 'a'}\n"
+                         (0, f"ds: Data.\n  scope: {self.tmp / 'a'}\n  lives on: laptop\n  account: work\n"
+                             f"up: Near.\n  scope: {self.tmp / 'a'}\n"
                              '\nask one: cos teammate ask <name> "<question>" (one self-contained question; an answer '
                              "takes minutes, so run it in the background)\n"
                              'follow up: cos teammate ask <name> --thread <id> "<question>" (the id its answer '
@@ -2292,8 +2404,10 @@ class ListingTest(StateTest):
                              'right>"\n', ""))
         listed = cos("teammates", "--json", cwd=self.tmp / "a")
         self.assertEqual(json.loads(listed.stdout), [
-            {"name": "ds", "description": "Data.", "profile": str(ds), "scope": str(self.tmp / "a"), "machine": "laptop"},
-            {"name": "up", "description": "Near.", "profile": str(up), "scope": str(self.tmp / "a"), "machine": None}])
+            {"name": "ds", "description": "Data.", "profile": str(ds), "scope": str(self.tmp / "a"), "machine": "laptop",
+             "account": "work"},
+            {"name": "up", "description": "Near.", "profile": str(up), "scope": str(self.tmp / "a"), "machine": None,
+             "account": None}])
         for bad in (["teammates", "up"], ["teammates", "--all", "--all"], ["teammates", "--json", "--report"],
                     ["teammate", "start", "up"], ["teammate", "ask", "up"], ["teammate", "ask", "up", "--thread", "t"],
                     ["teammate", "ask", "../x", "q"], ["teammate", "ask", "up", " "], ["teammate", "stop", "up"],

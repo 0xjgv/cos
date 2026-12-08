@@ -1,6 +1,5 @@
-`account: <name>` in a claude teammate's `PROFILE.md` runs it on that Claude Code account, `~/.claude-<name>`, and `account: default` on `~/.claude` with no `CLAUDE_CONFIG_DIR`, whoever asks.
-Its usage and its threads' transcripts then stay on one account, so `--thread` resumes from any asker.
-Without `account:` a run keeps the asker's `CLAUDE_CONFIG_DIR`, as before.
-A bad name, or an `account` on a codex or agy teammate, is refused wherever the profile is read.
-An account the running machine does not hold (no `~/.claude-<name>/.claude.json`) is one line, an `error` in the log and no run.
-A thread begun on another account before the profile named one answers fresh once.
+A claude teammate's `PROFILE.md` can name the Claude Code account its runs use, `account: <name>|default`, so the choice no longer rides the asker's or `cos serve`'s `CLAUDE_CONFIG_DIR`, which `cos serve`'s launchd job does not keep across `cos update`.
+`<name>` is the `~/.claude-<name>` that holds `.claude.json` on the machine that answers, as typed, and `default` runs with no `CLAUDE_CONFIG_DIR`.
+A name that is not `[a-z0-9][a-z0-9_-]*` (a blank `account:` included), or any name on a codex or agy teammate, is refused wherever the profile is read, and one the machine lacks before its harness starts, each refusal naming the profile, the value and that machine's accounts.
+`cos teammates` shows `account: <name>` for a teammate that names one, and `--json` gives each entry an `account` field.
+Its threads' transcripts then stay in that account's config dir on the machine that answers, so a `--thread` there resumes from any asker within a day; a thread begun on another account answers fresh, under a new id.

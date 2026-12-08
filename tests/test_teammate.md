@@ -11,6 +11,13 @@ A `lesson:` is logged against its thread with no run, a failed run is one stderr
 A name logged for another profile that still exists is refused with nothing run, and re-pointed once that profile is gone.
 A name logged under another spelling of the profile found now, through a link or, on a disk that ignores case, in another case, answers and re-points to the found path.
 An ask reads, checks and writes `profile.json` while it holds a flock on the name's state folder, so one that waits on it sees the record another ask wrote meanwhile.
+A profile's `account:` picks the `CLAUDE_CONFIG_DIR` the claude run gets, and the caller's `CLAUDE_CONFIG_DIR` names a third dir.
+`HOME` is a temp dir that holds `~/.claude-work`, `~/.claude-Personal`, the copy `~/.claude-work.bak`, `~/.claude-ı` (dotless i, which `re.I` takes for `i`) and, on a case-sensitive disk, `~/.claude-Work`.
+None keeps the caller's, `work` gives `~/.claude-work` as typed (never `~/.claude-Work`), `personal` gives `~/.claude-personal` on a case-insensitive disk, `default` drops it, and an edit to `PROFILE.md` between asks changes what the next run gets.
+`work` is found in a home dir the run may search but not list, and a relative `HOME`, or one through a link then `..`, gives the harness that account's dir, absolute.
+An account the machine lacks is refused before the run takes a slot, and one removed while it waits for the slot is refused once it holds it, each leaving `memory/` as it was.
+An account that is no name (`work.bak`, `Work`, `../x`, one with an escape and a format character, a blank one shown as `""`) or that a codex or agy teammate names is refused as the profile is read, and one the machine lacks as the run starts.
+Each runs no harness and is one stderr line naming the profile, the value (escaped) and the accounts a teammate can name, each once: `default, personal, work`, or `default, work` on a case-sensitive disk, where `personal` cannot reach `~/.claude-Personal`.
 The `claude -p` run gets the profile's model and effort, the contract then the role as its system prompt, only the teammate's `.mcp.json`, its auto-memory in its run's copy of `memory/`, credentials denied, the asker's stdin and a 30-minute timeout.
 Its cwd is the teammate's directory,
 with its repo and that copy as `--add-dir`,
@@ -22,7 +29,7 @@ its grants after cos's and its denies after the credential denies.
 It returns the session, resumes a thread with `--resume` and a prompt that names its run's copy of `memory/`, answers fresh once when that fails, and waits on `run.lock`, which an older cos holds for its whole run.
 Every harness drops the asker's agent session variables and the lead's `cos/shims` from `PATH` and keeps the rest of the environment.
 A claude run whose profile names `account: work` gets `CLAUDE_CONFIG_DIR=~/.claude-work` whatever the asker's, through `ask` too, `account: default` gets none, and no account keeps the asker's.
-An account whose dir holds no `.claude.json` on this machine is refused before anything runs.
+An account whose dir holds no `.claude.json` on this machine is refused before anything runs, called through `answer` too.
 The `codex exec` run gets the model and effort as TOML `-c` values, no user config, rules, apps, hooks or web search, `-C` and cwd the teammate's folder, nothing on stdin, and `resume <id>` after the options.
 Its `developer_instructions` hold the contract, the role, where memory goes (its run's copy) and that copy's `MEMORY.md`, with no index when `memory/MEMORY.md` or `memory/` is a link, which the copy leaves out (on agy too).
 Its shell gets `GIT_CONFIG_GLOBAL=/dev/null`, and as `TMPDIR` a `tmp/` of its run's own, empty as it starts, with `TMPPREFIX` in it, whatever the asker's `$TMPDIR` (set, unset or inside the repo).
@@ -107,6 +114,7 @@ A global profile is global under any spelling of its path (a link, or another ca
 `cos teammates` lists what `ask` reaches from each cwd: nested repos at any depth and an outside worktree, but not a sibling, a prefix sibling or a dir above.
 After the teammates a cwd reaches it prints how to ask one, follow up and correct it, word for word, and nothing with none in reach or with `--all`.
 It lists them nearest first, a name once, the global ones last, with `--json`, the scope line and `--all` from anywhere, and exits 1 on an unreadable profile and 2 on bad usage.
+It prints `lives on: <machine>` and `account: <name>` only for a teammate whose profile names them, and `--json` gives each its `machine` and `account`, null when unnamed.
 `--report` gives the window's counts, cost with tidy runs, median turnaround, memory lines and counts per `role` version.
 A log line cut short in the middle or at the end, or one that holds no object (`null`, `[]`) or bytes that are not UTF-8, is skipped by `--thread`, `tidy` and `--report` alike.
 The thread resumes, the tidy cursor counts whole lessons only, and the report prints the same rows with rc 0, those lines counted in its `skipped` field.
