@@ -311,6 +311,18 @@ class Landing(Land):
                 self.assertTrue(self.sent()[-1].endswith(f"not landed: the check failed at {built[:7]} ({token}); "
                                                          f"`cos land --retry {name}` runs it again"), self.sent())
 
+    def test_a_check_that_exits_0_but_leaves_l_altered_is_failed_check_altered_and_lands_nothing(self):
+        base = self.main()
+        for name, check in (("moved", "git checkout -q --detach HEAD^"), ("edited", "echo x >a.txt")):
+            with self.subTest(name=name):
+                self.enroll(check=check)
+                head, q = self.change(name)
+                self.passed()
+                outcome, h, b, built, tried = self.fields(name)[f"land_{q}"].split()
+                self.assertEqual((outcome, h, b, tried, self.main()), ("failed:check:altered", head, base, "#0", base))
+                self.assertTrue(self.sent()[-1].endswith(f"not landed: the check failed at {built[:7]} (altered); "
+                                                         f"`cos land --retry {name}` runs it again"), self.sent())
+
     def test_a_check_bound_that_is_no_finite_positive_number_stops_the_pass_before_any_decision(self):
         base = self.main()
         self.enroll(check=f'touch "{self.tmp}/checked"')

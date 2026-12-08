@@ -35,7 +35,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
      be B; a conflict is `failed:conflict:<paths> <H> <B>`; the check (the entry's, verify.run_at in a checkout under work/, bounded by
      COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass of it that checked L itself (its
      record's merged L) is recorded at L already, and a
-     fail is `failed:check:<exit-N|timeout> <H> <B> <L>`; a check that cannot start (another run at L, a leader
+     fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>` (altered: it exited 0 but left L's checkout at another
+     HEAD or with a tracked file changed, verify.altered); a check that cannot start (another run at L, a leader
      whose start ps cannot read, never released) waits; then the task, the branch tip and the entry read again: a
      moved tip is superseded, and any other change waits; then git push --no-follow-tags
      --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>, a compare-and-swap of the branch
@@ -546,7 +547,7 @@ def land_one(e, home, clone, c, expected, base):
         print(f"cos land: {c['task']}: the check at {sha[:7]} cannot run: {exc}")
         return None
     if r.get("verdict") != "pass":
-        token = "timeout" if r.get("exit") is None else f"exit-{r['exit']}"
+        token = "timeout" if r.get("exit") is None else f"exit-{r['exit']}" if r["exit"] else "altered"
         record(e, c, expected, f"failed:check:{token} {c['head']} {base} {sha}")
         return None
     return push(e, clone, c, expected, base, sha)
