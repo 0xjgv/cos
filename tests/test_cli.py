@@ -213,9 +213,14 @@ class HelpTests(unittest.TestCase):
     def test_a_help_flag_beside_other_arguments_or_to_ledger_reaches_the_command(self):
         # `cos ledger -h` lists ledger's verbs, as its hint says.
         calls = []
-        with mock.patch.object(cli, "run", lambda *args: calls.append(args)), \
-                mock.patch.dict(cli.HANDLERS, ledger=lambda rest: calls.append(rest)):
-            for argv in (["tell", "x", "--help"], ["ledger", "-h"], ["ledger", "--help"]):
+
+        def run(*args):  # the real run replaces the process
+            calls.append(args)
+            raise SystemExit(0)
+        with mock.patch.object(cli, "run", run), mock.patch.dict(cli.HANDLERS, ledger=lambda rest: calls.append(rest)):
+            with self.assertRaises(SystemExit):
+                cli.main(["tell", "x", "--help"])
+            for argv in (["ledger", "-h"], ["ledger", "--help"]):
                 cli.main(argv)
         self.assertEqual(calls, [("tell.py", ["x", "--help"], "cos tell"), ["-h"], ["--help"]])
 
