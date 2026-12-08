@@ -17,8 +17,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
+sys.path.insert(0, str(ROOT / "tests"))
 import board  # noqa: E402
 import prstate  # noqa: E402
+import test_land  # noqa: E402
 import waiting  # noqa: E402
 
 ME = "claude-code:me"
@@ -487,7 +489,8 @@ class Board(unittest.TestCase):
 
         def git(cwd, *args):
             return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", "-c",
-                                   "commit.gpgsign=false", *args], check=True, capture_output=True, text=True).stdout
+                                   "commit.gpgsign=false", *args], check=True, capture_output=True, text=True,
+                                  env=test_land.git_env(os.environ)).stdout
         git(self.tmp, "init", "-q", "--bare", "-b", "main", str(remote))
         git(self.tmp, "clone", "-q", str(remote), str(work))
         git(work, "commit", "-q", "--allow-empty", "-m", "B")
@@ -500,7 +503,7 @@ class Board(unittest.TestCase):
         merged = dict(prstate.github_facts(node(9, state="MERGED")), url=key, number=None, sha=tip, branch="onward")
         self.admin.rows = rows("PR", key, last=dict(prstate.derive(merged, {}, time.time() - 3600), read_at=iso(3600)))
         (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
-        got = self.cos("board", "--live", env={"LEDGER_DIR": str(ledger)})
+        got = self.cos("board", "--live", env={"LEDGER_DIR": str(ledger), "GIT_ALLOW_PROTOCOL": "file"})
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         row = next(line for line in got.stdout.splitlines() if line.startswith("  onward - review "))
         self.assertTrue(row.endswith(f"]({key}) ci=EXPECTED review=REVIEW_REQUIRED threads=0 worker=gone (no rex pane) "

@@ -32,8 +32,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 from cos import __commit__, __version__, cli  # noqa: E402
 from cos.bin import waiting  # noqa: E402
+import test_land  # noqa: E402
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -277,8 +279,8 @@ class LandOptInTests(unittest.TestCase):
         (self.state / "cos-cos").mkdir(parents=True)
         (self.dir / "elsewhere").mkdir()
         self.seed({"reason": "mini", "person": "p", "orchestrator": "p", "notify": "phone"})
-        self.env = {k: v for k, v in os.environ.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")}
+        self.env = test_land.git_env({k: v for k, v in os.environ.items() if k not in (
+            "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")})
         self.env.update(PATH=f"{bin_}:{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", COS_STATE=str(self.state),
                         REASON_NETWORK=str(reason), HOME=str(self.dir / "home"))
 

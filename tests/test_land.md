@@ -9,6 +9,8 @@ so `cos-gh` runs it whatever the caller's environment names,
 and `git` as itself but for a push while `before-push` exists,
 which that script precedes once,
 as another session moving the remote between the lander's last read and its push.
+Every git the fixture runs has `git_env`'s environment: no variable that aims git at another repo, index, object store, namespace or config (`GIT_DIR`, `GIT_CONFIG*` and the rest of `SELECTORS`), and `GIT_ALLOW_PROTOCOL=file`;
+the land fixtures of `test_board`, `test_change`, `test_cli`, `test_durable_poller`, `test_terms` and `test_verify` import it.
 Each class runs as a unit of its own.
 
 Done criteria:
@@ -57,6 +59,7 @@ Done criteria:
 - Direct land stays cos-only: `test_terms.RenderTests.test_no_terms_name_cos_land_for_a_repo_machine_json_does_not_enroll`.
 - No test touches a real ledger, restate-server, launchctl, GitHub or the cos repo's origin: every remote is `remote.git` in the temp dir, `COS_RESTATE_*` point at a closed port and `gh` and `reason-network` are stubs.
   `test_a_gh_the_callers_environment_names_never_replaces_the_stub` runs a pass under a caller whose `COS_GH_BIN` names a gh that does not exist, and the stub's PR still refuses the change.
+  `test_a_landing_leaves_the_repo_the_callers_git_dir_names_and_its_remote_as_they_were` runs the fixture and a landing pass under a caller whose `GIT_DIR` names a decoy repo with a remote of its own: the change lands, and every ref of the decoy and its remote, HEAD included, stays.
 
 The guarantee table:
 - exactly once: `test_a_second_pass_lands_nothing_more_and_a_revert_of_l_leaves_it_landed` (a second pass and a pass after a revert of L land nothing more), the kill-point cases above, and the lease case; a human resetting main past L is not tested, as the table says it can land H again.

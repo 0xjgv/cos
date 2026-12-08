@@ -12,7 +12,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 from cos.bin import terms  # noqa: E402
+import test_land  # noqa: E402
 
 AGENTS = ROOT / "cos" / "agents"
 SCRIPT = ROOT / "cos" / "bin" / "terms.py"
@@ -173,9 +175,10 @@ class RenderTests(Fixture):
 
     def test_no_terms_name_cos_land_for_a_repo_machine_json_does_not_enroll(self):
         repo, git = self.tmp / "repo", ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
-        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
-        subprocess.run([*git, str(repo), "commit", "-q", "--allow-empty", "-m", "init"], check=True)
-        subprocess.run([*git, str(repo), "remote", "add", "origin", "git@github.com:o/r.git"], check=True)
+        env = test_land.git_env(os.environ)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, env=env)
+        subprocess.run([*git, str(repo), "commit", "-q", "--allow-empty", "-m", "init"], check=True, env=env)
+        subprocess.run([*git, str(repo), "remote", "add", "origin", "git@github.com:o/r.git"], check=True, env=env)
         texts = {kind: terms.chief(kind) for kind in ("claude-code", "codex")}
         texts.update({f"{harness} {codemode}": terms.lead("me/x", harness=harness, worktree=str(repo), codemode=codemode)
                       for harness in ("claude:opus:medium", "codex:gpt-6.2-sol:high") for codemode in (False, True)})

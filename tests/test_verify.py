@@ -15,6 +15,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+import test_land  # noqa: E402
+
 VERIFY = ROOT / "cos/bin/verify.py"
 # The scratch repo's one Python test file: B2 runs unless tests/skip_b2 exists, so a head can drop B2 by adding a file
 # and leave this one untouched.
@@ -764,7 +767,7 @@ class RunAt(unittest.TestCase):
     def setUp(self):
         self.tmp = t = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, t, True)
-        self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS")}
+        self.env = test_land.git_env({k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS")})
         self.env.update(COS_STATE=str(t / "state"), GIT_CONFIG_GLOBAL=str(t / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
         (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n")
         subprocess.run(["git", "init", "-q", str(t / "repo")], env=self.env, check=True)

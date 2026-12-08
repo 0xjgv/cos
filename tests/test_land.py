@@ -17,6 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 LAND = ROOT / "cos/bin/land.py"
 KEY = "0xjgv/cos"
 LEDGER = "cos-cos"
+# What aims git at another repo, index, object store or namespace than the one a fixture's command names.
+SELECTORS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+             "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
+
+
+def git_env(env):
+    """env without SELECTORS and every GIT_CONFIG* variable, with git limited to file:// remotes: a land fixture's git
+    acts on its temp dir alone, whatever the caller's environment names (a hook's GIT_DIR, say)."""
+    return {**{k: v for k, v in env.items() if k not in SELECTORS and not k.startswith("GIT_CONFIG")},
+            "GIT_ALLOW_PROTOCOL": "file"}
 
 
 def stub(folder, name, body):
@@ -54,12 +64,12 @@ class Land(unittest.TestCase):
         # moving the remote between the lander's last read and its push.
         stub(bin_, "git", f'for a; do [ "$a" = push ] && [ -e "{t}/before-push" ] && {{ mv "{t}/before-push" '
                           f'"{t}/before-push.ran"; sh "{t}/before-push.ran"; }}; done; exec {shutil.which("git")} "$@"')
-        self.env = {k: v for k, v in os.environ.items() if k not in (
+        self.env = git_env({k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
-            "ANTIGRAVITY_CONVERSATION_ID", "GH_TOKEN", "GITHUB_TOKEN", "COS_LAND_KILL_AT")}
+            "ANTIGRAVITY_CONVERSATION_ID", "GH_TOKEN", "GITHUB_TOKEN", "COS_LAND_KILL_AT")})
         self.env.update(PATH=f"{bin_}:{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"),
                         COS_GH_BIN=str(bin_ / "gh"), HOME=str(t / "home"), GIT_CONFIG_GLOBAL=str(t / "gitconfig"), GIT_CONFIG_NOSYSTEM="1",
-                        GIT_ALLOW_PROTOCOL="file", REASON_NETWORK=str(bin_ / "reason-network"),
+                        REASON_NETWORK=str(bin_ / "reason-network"),
                         COS_RESTATE_INGRESS="http://127.0.0.1:9", COS_RESTATE_ADMIN="http://127.0.0.1:9")
         (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
                                      "[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n")
@@ -1059,6 +1069,43 @@ class Isolation(Land):
         head, q = self.change("feat")
         self.passed()
         self.assertEqual(self.fields("feat")[f"land_{q}"], f"refused:pr {head} #0")
+
+
+class Decoy(Land):
+    """The harness as a caller whose GIT_DIR names another repo, as a hook's does, with a remote of its own."""
+
+    def setUp(self):
+        self.decoy = Path(tempfile.mkdtemp(prefix="cos land decoy "))
+        self.addCleanup(shutil.rmtree, self.decoy, True)
+        git = ["git", "-c", "user.name=d", "-c", "user.email=d@d", "-c", "commit.gpgsign=false"]
+        for args in (["init", "-q", "--bare", "-b", "main", "remote.git"], ["init", "-q", "-b", "main", "repo"],
+                     ["-C", "repo", "commit", "-q", "--allow-empty", "-m", "seed"],
+                     ["-C", "repo", "remote", "add", "origin", str(self.decoy / "remote.git")],
+                     ["-C", "repo", "push", "-q", "origin", "HEAD:refs/heads/main"]):
+            subprocess.run([*git, *args], cwd=self.decoy, env=git_env(os.environ), check=True, capture_output=True)
+        self.seen = self.refs()
+        outer = mock.patch.dict(os.environ, GIT_DIR=str(self.decoy / "repo/.git"))
+        outer.start()
+        self.addCleanup(outer.stop)
+        super().setUp()
+
+    def refs(self):
+        """Every ref of the decoy repo and of its remote, with HEAD."""
+        return [subprocess.run(["git", "--git-dir", str(self.decoy / where), "for-each-ref", "--format=%(refname) "
+                                "%(objectname)"], env=git_env(os.environ), capture_output=True, text=True).stdout
+                + subprocess.run(["git", "--git-dir", str(self.decoy / where), "rev-parse", "HEAD"],
+                                 env=git_env(os.environ), capture_output=True, text=True).stdout
+                for where in ("repo/.git", "remote.git")]
+
+    def test_a_landing_leaves_the_repo_the_callers_git_dir_names_and_its_remote_as_they_were(self):
+        self.assertEqual(len(self.seen[0].splitlines()), 3, self.seen)
+        base = self.main()
+        head, q = self.change("feat")
+        self.assertEqual(self.refs(), self.seen, "the fixture's own git")
+        self.passed(GIT_DIR=str(self.decoy / "repo/.git"))
+        self.assertEqual(self.parents(self.main()), [base, head])
+        self.assertTrue(self.fields("feat")[f"land_{q}"].startswith(f"landed {head} {base} "))
+        self.assertEqual(self.refs(), self.seen, "the lander's git")
 
 
 class Carried(Land):
