@@ -173,8 +173,8 @@ class RenderTests(Fixture):
 
 
 class LeadRuleTests(Fixture):
-    """The rules lead.md keeps because no gate, refusal or WAKE packet carries them, each read in a lead's rendered
-    terms by a phrase the preface, the overlay and LEAD.md lack, so a case fails once its rule leaves lead.md."""
+    """The rules lead.md must keep (its boundaries, the gates' inputs and the review rounds), each read in a lead's
+    rendered terms by a phrase the preface, the overlay and LEAD.md lack, so a case fails once its rule leaves lead.md."""
 
     def setUp(self):
         super().setUp()
