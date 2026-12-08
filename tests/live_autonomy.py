@@ -593,7 +593,8 @@ class Live:
         dump = self.h.dir / "probe_env.py"
         dump.write_text("import json, os, sys\nh = json.load(sys.stdin)\n"
                         f"with open({str(seen)!r}, 'a') as f:\n"
-                        "    f.write(json.dumps({'event': h.get('hook_event_name'), 'path0': os.environ['PATH'].split(':')[0],"
+                        "    f.write(json.dumps({'event': h.get('hook_event_name'), 'reason': h.get('reason'),"
+                        " 'path0': os.environ['PATH'].split(':')[0],"
                         " **{k: os.environ.get(k) for k in ('COS_RESTATE_INGRESS', 'COS_RESTATE_ADMIN', 'COS_STATE',"
                         " 'LEDGER_DIR', 'LEDGER_AS', 'REX_BLOCK', 'REX_SERVER', 'COS_LEAD_CONFIG')}}) + '\\n')\n")
         both = [HOOK, {"type": "command", "command": f"python3 {shlex.quote(str(dump))}"}]
@@ -605,11 +606,13 @@ class Live:
         stop_sql = f"SELECT status FROM sys_invocation WHERE target = {lit(f'Owner/{conv}/stop')}"
         end_sql = f"SELECT status FROM sys_invocation WHERE target = {lit(f'PR/{url}/session')}"
         done = lambda sql: [r for r in ingress.query(sql) if r["status"] == "completed"]
+        rows = records(seen)
+        # claude -p exits with SessionEnd reason other, the reason a closed pane gives, so claim.py hands nothing on.
+        clean = next((r.get("reason") for r in rows if r["event"] == "SessionEnd"), None) != "other"
         try:
-            wait_until(lambda: done(stop_sql) and done(end_sql), timeout=20)
+            wait_until(lambda: done(stop_sql) and (done(end_sql) or not clean), timeout=20)
         except AssertionError:
             pass
-        rows = records(seen)
         sub = next((s for s in self.subs(url) if s["conv"] == conv), {})
         init = call["init"] or {}
         harness = {"COS_RESTATE_INGRESS": self.h.urls["COS_RESTATE_INGRESS"],
@@ -621,8 +624,11 @@ class Live:
             "its cos is this worktree's (cos version 0.0.0)": "0.0.0" in shell.split("\n"),
             "its gh is the stub": "live-autonomy-stub" in shell,
             "its Stop hook reached the harness (Owner.stop)": bool(done(stop_sql)),
-            "its SessionEnd hook reached the harness (PR.session)": bool(done(end_sql)),
-            "SessionEnd marked its subscriber offline": (sub.get("offline") or {}).get("why") == "session ended",
+            **({"its SessionEnd hook reached the harness (PR.session)": bool(done(end_sql)),
+                "SessionEnd marked its subscriber offline": (sub.get("offline") or {}).get("why") == "session ended"}
+               if clean else
+               {"its SessionEnd hook ran, reason other, which claim.py hands nothing on": [
+                   r.get("reason") for r in rows if r["event"] == "SessionEnd"] == ["other"]}),
             "each hook saw only the harness's addresses and state root": {r["event"] for r in rows} ==
             {"SessionStart", "Stop", "SessionEnd"} and all(all(r[k] == v for k, v in harness.items()) and not any(
                 r[k] for k in ("LEDGER_DIR", "LEDGER_AS", "REX_BLOCK", "REX_SERVER", "COS_LEAD_CONFIG")) for r in rows),
