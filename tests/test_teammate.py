@@ -1576,6 +1576,16 @@ class GlobalTest(StateTest):
         self.assertEqual((on_codex.returncode, on_codex.stderr), (0, ""))
         self.assertEqual(teammate.role(self.tmp / "out/teammates/fast/PROFILE.md")[2]["kind"], "codex")
 
+    def test_a_global_profile_is_global_under_any_spelling_and_a_teammates_dir_elsewhere_is_not(self):
+        path = write_profile(self.tmp / "config/cos/teammates/g/PROFILE.md", "description: d\n")
+        (self.tmp / "alias").symlink_to(self.tmp / "config")
+        spellings = [path, self.tmp / "alias/cos/teammates/g/PROFILE.md"]
+        if Path(str(path).upper()).exists():  # a disk that ignores case
+            spellings.append(Path(str(path).upper()))
+        self.assertEqual([teammate.scope(p) for p in spellings], [None] * len(spellings))
+        other = write_profile(self.tmp / "out/teammates/g/PROFILE.md", "description: d\n")
+        self.assertEqual(teammate.scope(other), self.tmp / "out")
+
     def test_new_with_no_description_writes_the_packaged_role_and_harness_replaces_its_line(self):
         (self.tmp / "out").mkdir()
         roles, limits = self.tmp / "config/cos/teammates", self.tmp / "config/cos/limits.json"
@@ -1733,6 +1743,18 @@ class AskTest(RepoTest):
         self.profile.unlink()  # the teammate moved to the global root
         self.assertEqual(self.ask("q?")[0], 0)
         self.assertEqual(teammate.profile_of("echo"), shared)
+
+    def test_a_name_logged_under_another_spelling_of_the_found_profile_answers_and_re_points(self):
+        (self.tmp / "alias").symlink_to(self.repo)
+        spellings = [self.tmp / "alias/teammates/echo/PROFILE.md"]
+        if Path(str(self.profile).upper()).exists():  # a disk that ignores case
+            spellings.append(Path(str(self.profile).upper()))
+        (self.tmp / "state/teammates/echo").mkdir(parents=True)
+        for spelling in spellings:
+            (self.tmp / "state/teammates/echo/profile.json").write_text(json.dumps({"profile": str(spelling)}))
+            rc, out, err, claude = self.ask("q?")
+            self.assertEqual((rc, err, len(claude)), (0, "", 1), spelling)
+            self.assertEqual(teammate.profile_of("echo"), self.profile)
 
     def test_no_such_teammate_is_one_line_and_logs_nothing(self):
         with mock.patch("sys.stderr") as err:

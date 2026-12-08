@@ -202,10 +202,18 @@ def global_root():
     return (profiles.user_config() / "teammates").resolve()
 
 
+def same(a, b):
+    """Whether paths a and b name one file, whatever their case or links; False when either is missing."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def scope(profile):
     """The dir a teammate serves: <dir> for <dir>/teammates/<name>/PROFILE.md; None for a global one."""
     home = Path(profile).resolve().parent
-    return None if home.parent == global_root() else home.parent.parent
+    return None if same(home.parent, global_root()) else home.parent.parent
 
 
 def teammate_home(name, globally=False):
@@ -958,7 +966,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
         before = None
     # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
     # A recorded profile that is gone moved, so its log follows the one found now.
-    if before and before != path and before.is_file():
+    if before and before.is_file() and not same(before, path):
         print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
               file=sys.stderr)
         return 1

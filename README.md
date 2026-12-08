@@ -592,7 +592,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   An ask with either unset records nothing.
   The ask holds that file's lock for its whole life, so one that dies, `SIGKILL` included, leaves no live wait; the next ask on that teammate from that ledger removes such a file, and a staging file (`<id>.tmp`) no one holds that is over a minute old.
   For an hour from its start, the wait keeps `cos watchdog` from filing the lead's orphaned PR wake (see PR tasks) and `cos doctor --alert` off the lead, and `cos board` shows it.
-  State is kept per name, so `ask` refuses (one line, nothing run) when this machine's log for the name belongs to another profile that still exists; when that profile is gone, the teammate moved, and the log follows it.
+  State is kept per name, so `ask` refuses (one line, nothing run) when this machine's log for the name belongs to another profile that still exists, another file and not the same one under another spelling (a link, another case); when that profile is gone, the teammate moved, and the log follows it.
 - Run at once: up to 4 runs of one teammate (`RUNS` in `cos/teammate.py`) run at once on a machine, and another waits for one of them to end.
   Each run takes one of `RUNS` slots and its dir, `runs/<i>/` in the teammate's state folder, readable by its owner alone, and fills it with a copy of the regular files in `memory/` (no link, nothing under a `.git` in any case) that its harness reads and alone writes.
   Every slot's dir exists before any run starts, so a codex fence, which denies what exists as codex starts, denies each other run's, one that starts later included.
