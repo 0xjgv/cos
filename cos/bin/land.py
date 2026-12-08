@@ -41,7 +41,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
      fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>` (altered: it exited 0 but left L's checkout at another
      HEAD or with a tracked file changed, verify.altered); a check that cannot start (another run at L, a leader
      whose start ps cannot read, never released) waits; then the task, the branch tip and the entry read again: a
-     moved tip is superseded, and any other change waits; then git push --no-follow-tags
+     moved tip is superseded, and any other change waits; the url rewrites and the remote's HEAD are read again too,
+     the rewrites last, and stop the pass as at its start; then git push --no-follow-tags
      --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>, a compare-and-swap of the branch
      from B to L, `landed <H> <B> <L>`, and B is L for the next candidate; a refused push ends the pass.
 Each outcome is written with ledger set land_<q>=<outcome> --if land_<q>=<what it read> before its pop-up
@@ -157,13 +158,26 @@ def ensure_clone(home):
     return clone
 
 
-def rewrites(clone, url):
-    """The url.*.insteadOf and url.*.pushInsteadOf values git reads in clone that prefix url."""
+def pinned(clone, e):
+    """Stop when a url.*.insteadOf or url.*.pushInsteadOf value git reads in clone prefixes e's remote, which would
+    fetch from or push to another repo than the one the remote names."""
     done = git(clone, "config", "-z", "--get-regexp", r"^url\..*\.(insteadof|pushinsteadof)$")
     if done.returncode not in (0, 1):
         raise Stop(f"git config cannot list url rewrites: {why(done)}")
     found = (item.partition(b"\n")[2].decode(errors="surrogateescape") for item in done.stdout.split(b"\0") if item)
-    return [v for v in found if url.startswith(v)]
+    stopped = [v for v in found if e["remote"].startswith(v)]
+    if stopped:
+        raise Stop(f"git rewrites the remote by url.*.insteadOf or pushInsteadOf {stopped[0]!r}")
+
+
+def remote(clone, e, timeout=REMOTE_S):
+    """{branch: tip} of e's remote from one git ls-remote (advertised), once pinned() takes the remote and its HEAD
+    names e's default branch; Stop else, before any caller acts on or shows a tip."""
+    pinned(clone, e)
+    head, tips = advertised(clone, e, timeout)
+    if head != f"refs/heads/{e['default']}":
+        raise Stop(f"the remote's HEAD is {head}, not refs/heads/{e['default']}")
+    return tips
 
 
 def advertised(clone, e, timeout=REMOTE_S):
@@ -535,7 +549,7 @@ def build(e, clone, c, base):
 
 def final(e, c, clone, base):
     """Read the entry, the task, its board and the remote again: (None, None) to push; ("superseded", None) for a
-    moved tip; (None, why it waits) else. Stop when the entry or the remote's HEAD changed."""
+    moved tip; (None, why it waits) else. Stop when the entry changed, or remote() or, last, pinned() refuses."""
     if entry() != e:
         raise Stop("land_repos changed during the pass")
     t = show(e, c["task"])
@@ -545,15 +559,16 @@ def final(e, c, clone, base):
     k = keyed(e, t)
     if not k or k[0] != c["key"]:
         return None, "the task's pr names another change now"
-    head, tips = advertised(clone, e)
-    if head != f"refs/heads/{e['default']}":
-        raise Stop(f"the remote's HEAD is {head}, not refs/heads/{e['default']}")
+    tips = remote(clone, e)
     tip = tips.get(c["branch"])
     if tip is None:
         return None, f"no branch {c['branch']} on the remote"
     if tip != c["head"]:
         return "superseded", None
-    return None, waits(t, c, after_of(e, clone, data, tips, base).get(c["task"]))
+    waiting = waits(t, c, after_of(e, clone, data, tips, base).get(c["task"]))
+    # Last, right before the push: a rewrite added since the read above would send it to another repo.
+    pinned(clone, e)
+    return None, waiting
 
 
 def land_one(e, home, clone, c, expected, base):
@@ -613,12 +628,7 @@ def run_pass(e):
             data = board(e)
             untold(e, data["tasks"])
             clone = ensure_clone(home)
-            stopped = rewrites(clone, e["remote"])
-            if stopped:
-                raise Stop(f"git rewrites the remote by url.*.insteadOf or pushInsteadOf {stopped[0]!r}")
-            head, tips = advertised(clone, e)
-            if head != f"refs/heads/{e['default']}":
-                raise Stop(f"the remote's HEAD is {head}, not refs/heads/{e['default']}")
+            tips = remote(clone, e)
             base = tips.get(e["default"])
             if base is None:
                 raise Stop(f"the remote has no {e['default']}")
@@ -659,16 +669,15 @@ def run_pass(e):
 
 def status(e):
     """Print each candidate's state as one git ls-remote and this machine's clone show it, unknown while the clone
-    lacks the remote's default branch; 1 when the ledger, the remote or git cannot be read."""
+    lacks the remote's default branch; 1, with why and no state, when the ledger, the remote or git cannot be read or
+    remote() refuses the remote."""
     clone = clone_of(machine.land_dir(machine.LAND_KEY))
     try:
         data = board(e)
         found = candidates(e, data["tasks"])
         base = None
         if (clone / "HEAD").exists():
-            head, tips = advertised(clone, e)
-            if head != f"refs/heads/{e['default']}":
-                print(f"cos land: a pass stops: the remote's HEAD is {head}, not refs/heads/{e['default']}")
+            tips = remote(clone, e)
             base = tips.get(e["default"])
         if base is None or not has(clone, base):
             for c in found:
@@ -729,8 +738,8 @@ def facts(urls, timeout=REMOTE_S):
     tip, so the no-checks grace never makes it green, and FAILURE for any other record; review is REVIEW_REQUIRED, so
     derive never reads it ready; merged_at and merged_by are when cos land wrote that it pushed the tip (land_<q>
     `landed <tip> <B> <L>`) and `cos land`, else "" for a tip in the default branch another way. None, which stderr
-    names, for a repo not enrolled, a url keyed() refuses, a task whose pr is another change, an unreadable remote or
-    ledger, a missing branch and a failed
+    names, for a repo not enrolled, a url keyed() refuses, a task whose pr is another change, a remote remote()
+    refuses (a url rewrite, a HEAD naming another branch), an unreadable remote or ledger, a missing branch and a failed
     fetch or git read; for every url while this machine has no clone and a pass holds the land lock, which a read takes
     to install one. Each git call to the remote may take timeout seconds, as gh may for a PR."""
     found, asked, e = dict.fromkeys(urls), {}, entry()
@@ -757,7 +766,7 @@ def facts(urls, timeout=REMOTE_S):
                 except BlockingIOError:
                     raise Stop("no clone here yet, and a pass holds the land lock") from None
                 ensure_clone(home)
-        tips = advertised(clone, e, timeout)[1]
+        tips = remote(clone, e, timeout)
         base = tips.get(e["default"])
         if base is None:
             raise Stop(f"the remote has no {e['default']}")

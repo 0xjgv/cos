@@ -547,6 +547,9 @@ class Refusals(Land):
                 self.assertIn("stopped: git rewrites the remote by url.*.insteadOf or pushInsteadOf 'file://'",
                               done.stdout)
                 self.assertEqual((self.main(), self.events()), (base, before))
+                done = self.land()
+                self.assertEqual((done.returncode, done.stdout), (1, "cos land: git rewrites the remote by "
+                                                                     "url.*.insteadOf or pushInsteadOf 'file://'\n"))
         (self.tmp / "gitconfig").write_text(config + '[url "file:///elsewhere/"]\n\tinsteadOf = https://example.com/\n'
                                                      '\tpushInsteadOf = file:///nowhere/\n')
         self.passed()
@@ -565,6 +568,26 @@ class Refusals(Land):
         self.assertIn("stopped: the remote's HEAD is refs/heads/trunk, not refs/heads/main", done.stdout)
         self.assertEqual(self.main(), base)
         self.assertFalse((self.tmp / "checked").exists(), "the pass stops before any check")
+        why = "the remote's HEAD is refs/heads/trunk, not refs/heads/main"
+        done = self.land()
+        self.assertEqual((done.returncode, done.stdout), (1, f"cos land: {why}\n"), "cos land shows no state")
+        done = subprocess.run([sys.executable, str(ROOT / "cos/bin/change.py"), "read", self.key("feat")],
+                              env=self.env, capture_output=True, text=True, timeout=120)
+        self.assertEqual((done.returncode, done.stdout), (1, ""), "a read publishes no state")
+        self.assertIn(f"cos land: {self.key('feat')}: {why}\n", done.stderr)
+
+    def test_a_pushinsteadof_rule_added_during_the_check_stops_the_push(self):
+        base = self.main()
+        other = self.tmp / "other.git"
+        self.git(self.tmp, "clone", "-q", "--bare", str(self.remote), str(other))
+        self.enroll(check=f'printf \'[url "file://{other}"]\\n\\tpushInsteadOf = {self.url}\\n\' '
+                          f'>>"{self.tmp}/gitconfig"')
+        head, q = self.change("feat")
+        done = self.land("--pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(f"stopped: git rewrites the remote by url.*.insteadOf or pushInsteadOf {self.url!r}", done.stdout)
+        self.assertEqual((self.main(), self.git(other, "rev-parse", "refs/heads/main")), (base, base))
+        self.assertNotIn(f"land_{q}", self.fields("feat"))
 
     def test_a_git_that_cannot_say_whether_a_head_is_in_main_or_held_stops_the_pass(self):
         base = self.main()

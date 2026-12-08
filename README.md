@@ -1494,6 +1494,8 @@ For each, it builds L, `main`'s tip B merged with H (B its first parent), and ru
 A `COS_LAND_CHECK_MIN` that is no finite positive number stops the pass before it touches any approval.
 A check that exits 0 but moves HEAD from L, changes a tracked file or leaves a checkout git cannot read fails all the same, as under `cos verify`.
 It then reads the task, the branch and the entry again and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
+A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote, or a remote HEAD naming another branch than the entry's default, stops the pass, read at its start and again right before its push, so the push goes to the repo the pass read;
+`cos land` and a compare key's read then show no state.
 So once the repo is enrolled, `main` moves by that pass besides a merged PR, a session's own push and `make release`, as today.
 The lander trusts the ledger's decision events and `machine.json` as written, as `cos decide` trusts the ledger and `main` takes every session's own `git push`.
 No hook in cos is a security boundary, since every session runs as your OS user with your credentials, so a session that writes either file directly can land a change or switch the check: no more than it can do today by pushing `main`.
