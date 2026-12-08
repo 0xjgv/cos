@@ -9,8 +9,8 @@ else off>, "auto_restart", "auto_watchdog" and "auto_promises": <off: `cos serve
 these keys, and "land_repos" while it is valid: {"0xjgv/cos": {"remote", "default", "check", "ledger"}}, the one repo
 `cos land` lands on, which only the human enrolls, with --land. A write probes first, then holds the flock on
 machine.lock beside it from its one read to its replace, so two writes never drop each other's keys, and keeps the
-file's land_repos as it is, valid or not; it refuses, writing nothing, a file that is there but cannot be read, which
-a read takes as none.
+file's land_repos as it is, valid or not; it refuses, writing nothing, a file that is there but cannot be read or is
+no UTF-8, which a read takes as none.
 
 --land 0xjgv/cos --remote <url> --check <command> --ledger <dir> refuses, writing nothing, any session an agent runs
 (human.py), any repo but 0xjgv/cos, a remote that is not that repo on github.com (git@github.com:0xjgv/cos[.git],
@@ -79,10 +79,15 @@ def land_valid(repos):
 
 
 def load():
-    """machine.json's object as written, {} when it is missing or is no JSON object; OSError when it cannot be read."""
+    """machine.json's object as written, {} when it is missing or is no JSON object; OSError when it cannot be read,
+    UnicodeDecodeError when it is no UTF-8, whatever the locale."""
     try:
-        m = json.loads(path().read_text())
-    except (FileNotFoundError, ValueError):
+        text = path().read_bytes().decode()
+    except FileNotFoundError:
+        return {}
+    try:
+        m = json.loads(text)
+    except ValueError:
         return {}
     return m if isinstance(m, dict) else {}
 
@@ -100,7 +105,7 @@ def read():
     """machine.json's identity, or None when it is missing, unreadable or malformed."""
     try:
         return identity(load())
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
 
 
@@ -158,6 +163,8 @@ def save(named, repos=KEEP):
             raw = load()
         except OSError as e:
             return None, f"cannot read {target}: {e.strerror or e}; nothing written"
+        except UnicodeDecodeError as e:
+            return None, f"cannot read {target}: {e}; nothing written"
         kept = identity(raw) or {}
         # A write with Reason down keeps the recorded identity, so a switch still lands.
         m = probed or {k: v for k, v in kept.items() if k != "land_repos"}

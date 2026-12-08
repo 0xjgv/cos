@@ -208,5 +208,9 @@ Every other write (`--notify`, `--stop-gate`, a bare `--write` with Reason down)
 A write while every open of `machine.json` after the first fails (in process, `open` patched) keeps `land_repos`.
 A write over a `machine.json` it cannot read (a directory, or mode 000 when not root), `--notify`, `--land` or `--land --off`, exits 1 with one line naming the file and the cause, leaves the file as it was and starts no temp file, while `cos machine` still prints the probe;
 a file that is no JSON object is written over.
+A write reads `machine.json` as UTF-8 in any locale: under `LC_ALL=C` with Python's UTF-8 mode and locale coercion off,
+a file holding a non-ASCII notify person keeps it and `land_repos`,
+and one that is no UTF-8 (Latin-1) is refused in either locale with the decoder's error,
+the file as it was and no temp file.
 `--land 0xjgv/cos --off` is refused while the test holds `<state root>/land/0xjgv-cos/land.lock`, from an agent and for another key, then removes `land_repos` and keeps the rest.
 Bad `--land` usage exits 2 with `cos help machine`'s usage, and `land.py --bogus` with `cos help land`'s.

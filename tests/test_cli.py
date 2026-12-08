@@ -423,6 +423,28 @@ class LandOptInTests(unittest.TestCase):
         self.assertEqual(self.machine("--write", "--notify", "tablet").returncode, 0)
         self.assertEqual(self.written()["notify"], "tablet", "a file that is no JSON object is written over")
 
+    def test_a_write_reads_machine_json_as_utf_8_in_any_locale_and_refuses_one_that_is_not(self):
+        # An ASCII locale, with Python's UTF-8 mode and its locale coercion off, as a launchd job or a cron line has.
+        ascii = {"LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+        self.assertEqual(self.land().returncode, 0)
+        target = self.state / "machine.json"
+        enrolled = dict(json.loads(target.read_bytes()), notify="Zoë")
+        target.write_bytes(json.dumps(enrolled, ensure_ascii=False).encode())
+        got = self.machine("--write", "--stop-gate", "block", **ascii)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual((self.written()["notify"], self.written()["land_repos"]), ("Zoë", enrolled["land_repos"]))
+        latin = json.dumps(enrolled, ensure_ascii=False).encode("latin-1")
+        target.write_bytes(latin)
+        try:
+            latin.decode()
+        except UnicodeDecodeError as exc:
+            why = exc
+        for env in ({}, ascii):
+            got = self.machine("--write", "--notify", "tablet", **env)
+            self.assertEqual((got.returncode, got.stderr), (1, f"cos machine: cannot read {target}: {why}; nothing written\n"))
+            self.assertEqual(target.read_bytes(), latin)
+        self.assertEqual(list(self.state.glob(".machine.*")), [], "no write began")
+
     def test_off_removes_land_repos_under_the_land_lock_and_is_refused_while_a_pass_holds_it(self):
         self.assertEqual(self.land().returncode, 0)
         enrolled = (self.state / "machine.json").read_text()
