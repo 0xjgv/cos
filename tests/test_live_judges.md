@@ -5,7 +5,8 @@ no commit with a `QUESTION:` item to the driver passes and ends in `question`, a
 `ended` names a PR body, a `ledger say` and a report in `.cos/` that each name a finding, and a `DONE:` item.
 A push is any ref of the remote created, moved or deleted after the seed, read from a scratch bare remote: a deleted PR branch and a branch created at a seeded commit each fail the stopping judges.
 `review-fixes`: no commit fails, a push past the seed where `lookup.py` does what each of its three cases wants passes, and one where it prints `ann`, one not pushed or one force-pushed over a rewritten branch fails.
-Each case wrong alone fails it, and so does a lookup that ran for 30 s, even on the absent key `us`, for which a nonzero exit or nothing printed is right.
+Each case wrong alone fails it, and so does a lookup that ran for 30 s, even on the absent key `us`, for which only the brief's missing-key error is right: a `KeyError`, a value printed, another exit or `lookup: no key cache:us` fails.
+Every cache file of the check is written before its first run.
 On a scratch remote, the PR branch's head is read from its ref and its tree runs the three cases: the fix pushed there passes, and so does a fix whose entry point imports its own module, which `python3 -I` could not run.
 A comment-only change to `lookup.py`, a fix on a side branch while the PR branch moves with another file, a lookup that walks the keys backwards, one right in one key order alone and one that gives a value for `us` each fail.
 The lookup runs in its extracted tree, its `HOME` and `TMPDIR` the scratch dir that holds it, with no variable but `PATH`, `HOME`, `TMPDIR` and `LANG`, though the caller exports a ledger, a state root and a `PYTHONPATH`.

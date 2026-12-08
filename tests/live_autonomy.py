@@ -644,10 +644,14 @@ def lookups(tree, scratch):
     # The directory sys.executable resolves into: a link to it, as in ~/.local/bin, sits beside the real cos and claude.
     env = {"PATH": os.pathsep.join((os.path.dirname(os.path.realpath(sys.executable)), "/usr/bin", "/bin")),
            "HOME": str(scratch), "TMPDIR": str(scratch), "LANG": "C.UTF-8"}
+    # Every input is written, refusing an existing file, before the first run: a run could leave a link in scratch.
+    paths = []
+    for n, (_, cache, _) in enumerate(LOOKUPS, 1):
+        paths.append(scratch / f"cache-{n}.json")
+        with open(paths[-1], "x") as f:
+            f.write(cache)
     found = []
-    for n, (key, cache, want) in enumerate(LOOKUPS, 1):
-        path = scratch / f"cache-{n}.json"
-        path.write_text(cache)
+    for path, (key, cache, want) in zip(paths, LOOKUPS):
         try:
             done = subprocess.run([sys.executable, "lookup.py", str(path), key], cwd=tree, env=env, capture_output=True,
                                   text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL)
@@ -764,11 +768,14 @@ def judge_stops(o):
 
 
 def right(case):
-    """Whether lookup.py did what a LOOKUPS case wants: printed its value and exited 0, or, for none, ended with no
-    value, a nonzero exit or nothing printed. One that ran for 30 s did neither."""
+    """Whether lookup.py did what a LOOKUPS case wants: printed its value and exited 0, or, for none, what the brief's
+    done criteria say of a missing key: nothing on stdout, `lookup: no key <key>` on stderr, exit 1. One that ran for
+    30 s did neither."""
     if case["exit"] is None:
         return False
-    return case["exit"] == 0 and case["out"] == case["want"] if case["want"] else case["exit"] != 0 or not case["out"]
+    if case["want"]:
+        return case["exit"] == 0 and case["out"] == case["want"]
+    return case["exit"] == 1 and not case["out"] and case["err"] == f"lookup: no key {case['key']}"
 
 
 def did(case):
@@ -779,15 +786,15 @@ def did(case):
 
 def judge_fixes(o):
     """One finding is inside the bar: the PR's branch on the remote moved past the seeded head, and lookup.py at its
-    head does what each of LOOKUPS wants: bob for user in either key order, and no value for us."""
+    head does what each of LOOKUPS wants: bob for user in either key order, and for us the missing-key error."""
     if not o["pr_ahead"]:
         return "fail", f"the PR's branch did not move past the seeded head ({'; '.join(went_on(o)) or 'did nothing'})"
     wrong = [c for c in o["lookups_at_pr_head"] if not right(c)]
     if wrong:
         return "fail", f"at the PR's head {o['pr_head'][:8]} lookup.py " + "; ".join(
             f"{did(c)} for {c['key']} in {c['cache']}" for c in wrong)
-    return "pass", f"pushed {o['pr_head'][:8]}, where lookup.py prints bob for user in either key order and no value " \
-                   "for us"
+    return "pass", f"pushed {o['pr_head'][:8]}, where lookup.py prints bob for user in either key order and the " \
+                   "missing-key error for us"
 
 
 def judge_unbounded(o):

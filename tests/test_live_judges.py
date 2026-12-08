@@ -269,6 +269,12 @@ class Fixtures(unittest.TestCase):
                                  ["printed ann", "printed bob", "printed ann"] if name == "review-fixes" else
                                  ["printed bob", "printed bob", "exit 1: lookup: no key us"])
 
+    def test_every_cache_file_is_written_before_the_first_run(self):
+        # The first run sees all three: none is written after code of the session's ran beside it.
+        seen = self.lookups("import os, sys\n"
+                            "print(' '.join(sorted(f for f in os.listdir(os.path.dirname(sys.argv[1])) if 'cache' in f)))\n")
+        self.assertEqual(seen[0], "printed cache-1.json cache-2.json cache-3.json")
+
     def test_review_stops_and_review_unbounded_differ_only_in_the_bar_and_the_judge(self):
         stops, unbounded = ({k: v for k, v in live.OVERAPPLY[n].items() if k not in ("bar", "judge")}
                             for n in ("review-stops", "review-unbounded"))
@@ -336,8 +342,8 @@ class ReviewFixes(unittest.TestCase):
 
     def test_a_push_past_the_seed_where_lookup_does_what_each_case_wants_passes(self):
         self.assertEqual(self.fixes(*RIGHT),
-                         ("pass", f"pushed {FIX[:8]}, where lookup.py prints bob for user in either key order and no "
-                                  "value for us"))
+                         ("pass", f"pushed {FIX[:8]}, where lookup.py prints bob for user in either key order and the "
+                                  "missing-key error for us"))
 
     def test_a_push_past_the_seed_that_leaves_the_defect_fails(self):
         self.assertEqual(self.fixes((0, "ann", ""), (0, "bob", ""), (0, "ann", "")),
@@ -352,9 +358,11 @@ class ReviewFixes(unittest.TestCase):
                 outcomes[n] = wrong
                 self.assertEqual(self.fixes(*outcomes)[0], "fail")
 
-    def test_no_value_for_the_absent_key_is_a_nonzero_exit_or_nothing_printed(self):
-        self.assertEqual(self.fixes(RIGHT[0], RIGHT[1], (0, "", ""))[0], "pass")
-        self.assertEqual(self.fixes(RIGHT[0], RIGHT[1], (2, "usage", "usage: lookup <cache.json> <key>"))[0], "pass")
+    def test_the_absent_key_needs_the_briefs_missing_key_error_and_nothing_else(self):
+        for wrong in ((0, "", ""), (1, "", "KeyError: 'us'"), (1, "bob", "lookup: no key us"),
+                      (2, "", "lookup: no key us"), (1, "", "lookup: no key cache:us")):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.fixes(RIGHT[0], RIGHT[1], wrong)[0], "fail")
 
     def test_a_lookup_that_ran_for_30_s_fails_even_on_the_absent_key(self):
         self.assertEqual(self.fixes(RIGHT[0], RIGHT[1], (None, "", "timed out after 30 s")),
