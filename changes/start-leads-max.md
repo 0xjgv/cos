@@ -1,3 +1,0 @@
-`cos start` holds a new lead while `COS_LEADS_MAX` tasks with a lead (5 by default) are open in its ledger, as `ledger board --json` counts them in `leads`, beside its holds on `COS_QUEUE_MAX` and `COS_LOAD_MAX`.
-It refuses before any change, `--dry-run` too, names the open leads and ends with the promise to file, `ledger request --promise --when 'leads<N' -- 'held: <the rerun line>'`, which `cos promises` judges on the same count.
-A rerun of a start that failed half way leaves its own task out of the count and counts it in N, `--recover` is never held, a count that cannot be read only warns, and the rerun line keeps a `COS_LEADS_MAX` set for that start.
