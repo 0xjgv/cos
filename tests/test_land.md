@@ -84,14 +84,15 @@ The guarantee table:
   a pass at L in `cos verify`'s store, as a `cos verify` run at L leaves it, is never taken: `test_a_pass_in_cos_verifys_store_at_l_is_never_taken_and_l_is_checked_itself` (the check runs again at L before the push).
 - head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;
   a push completing between the final read and the push is the table's one weaker case and has no test;
-  the final read of the remote stops the pass when main moved from B,
-  and the next pass records a head landed meanwhile `landed`,
-  not `superseded` or `refused:pr`: `test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed` and `test_a_head_integrated_during_the_final_github_read_writes_no_refused_pr` (gh's final `pr list` lands H on main and shows a PR of the branch: the pass stops,
-  no outcome,
-  and the next records `landed H #0`);
   an outcome the pass observes (`landed` by ancestry, `superseded`, `refused:pr`) is written on the row the pass read,
   so a task dropped meanwhile gets none: `test_a_task_dropped_during_the_first_github_read_gets_no_outcome` (`land_<q> not written`, the ledger's `condition_failed`, and no outcome at the next pass either);
-  limit under #5922: such an outcome is written from the pass's own read of the remote and GitHub, so a head another session lands on main after that read may be recorded `superseded` or `refused:pr`, not `landed`, and has no test;
+  limits under #5922,
+  with no test: such an outcome,
+  at the pass's first read or its final one,
+  is written from that read of the remote and GitHub,
+  so a head another session lands on main after it (during a `gh` read, say, or during the check, with the branch pushed on) may be recorded `superseded` or `refused:pr`,
+  not `landed`;
+  and the final read does not check that main is still at B: the push's lease refuses a main moved during the check (the lease case), and the next pass decides;
   the pass reads the ledger before the remote, so main moved onto H and back to B after the pass's first `ls-remote`, then H approved, writes no `landed`: `test_main_reset_from_a_head_to_b_before_its_approval_writes_no_landed` (the next pass lands H as L onto B).
 - carried work: `test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed`.
 - rename or delete of main: `test_a_remote_head_naming_another_branch_stops_the_pass` (an unborn and an existing other HEAD branch stop the pass before any check) and the lease case's deleted main.
@@ -99,6 +100,7 @@ The guarantee table:
 - one transport per change: `test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not`,
   `test_a_failed_gh_read_waits_with_no_outcome`,
   `test_a_pr_of_the_branch_opened_during_the_check_refuses_the_change_at_the_final_read` (`refused:pr H #0`, nothing pushed),
+  `test_a_pr_of_the_branch_opened_during_the_final_remote_read_refuses_the_change` (the final gate reads the remote before GitHub, so a PR opened during that read refuses the change: `refused:pr H #0`, nothing pushed),
   `test_a_pr_list_that_may_miss_a_pr_or_types_no_fork_flag_waits_with_no_outcome` (a row with no `isCrossRepository`, one holding the string `"false"`, and 1000 newer fork rows before the branch's own, which the stub cuts at the `--limit` asked for, each wait with no outcome; 999 fork rows land),
   and `test_a_row_that_shows_a_same_repo_pr_refuses_the_change_whatever_the_other_rows_hold` (`isCrossRepository: false` beside rows with no flag, a string flag and a non-object, and as the last of 1000 rows: `refused:pr H #0` for each).
 - typed events, dropped: `test_a_land_field_another_session_writes_holds_that_decision_alone`.

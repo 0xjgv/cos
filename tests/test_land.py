@@ -576,6 +576,17 @@ class Refusals(Land):
         self.passed()
         self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (base, f"refused:pr {head} #0"))
 
+    def test_a_pr_of_the_branch_opened_during_the_final_remote_read_refuses_the_change(self):
+        # Once the check ran, the next git ls-remote, the final read's, opens a PR of the branch as it reads the remote.
+        base = self.main()
+        self.enroll(check=f'touch "{self.tmp}/checked"')
+        stub(self.tmp / "bin", "git", f'for a; do [ "$a" = ls-remote ] && [ -e "{self.tmp}/checked" ] && echo '
+                                      f'\'[{{"number": 7, "isCrossRepository": false}}]\' >"{self.tmp}/prs-feat.json"; '
+                                      f'done; exec {shutil.which("git")} "$@"')
+        head, q = self.change("feat")
+        self.passed()
+        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (base, f"refused:pr {head} #0"))
+
     def test_a_pr_list_that_may_miss_a_pr_or_types_no_fork_flag_waits_with_no_outcome(self):
         base = self.main()
         head, q = self.change("feat")
@@ -663,20 +674,6 @@ class Refusals(Land):
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, later])
 
-    def test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed(self):
-        # Another session lands H on main and pushes the branch on: the final read shows both.
-        base = self.main()
-        self.enroll(check=f'git -C "{self.work}" push -q origin HEAD:refs/heads/main && '
-                          f'git -C "{self.work}" commit -q --allow-empty -m later && '
-                          f'git -C "{self.work}" push -q origin HEAD:refs/heads/feat')
-        head, q = self.change("feat")
-        done = self.land("--pass")
-        self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
-        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
-        self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
-
     def test_main_reset_from_a_head_to_b_before_its_approval_writes_no_landed(self):
         # main moved onto H, then, right after the pass's first ls-remote, back to B, and the human approved H.
         base = self.main()
@@ -692,22 +689,6 @@ class Refusals(Land):
         self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, head])
-
-    def test_a_head_integrated_during_the_final_github_read_writes_no_refused_pr(self):
-        # gh's second pr list, the final read's, lands H on main, then shows a PR of the branch.
-        base = self.main()
-        head, q = self.change("feat")
-        (self.tmp / "lists").write_text("")
-        stub(self.tmp / "bin", "gh", f'[ "$1 $2" = "auth token" ] && exit 1; echo >>"{self.tmp}/lists"; '
-                                     f'[ $(wc -l <"{self.tmp}/lists") -eq 2 ] || {{ echo "[]"; exit 0; }}; '
-                                     f'git -C "{self.work}" push -q origin {head}:refs/heads/main; '
-                                     f'echo \'[{{"number": 5, "isCrossRepository": false}}]\'')
-        done = self.land("--pass")
-        self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
-        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
-        self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
 
     def test_a_task_dropped_during_the_first_github_read_gets_no_outcome(self):
         base = self.main()

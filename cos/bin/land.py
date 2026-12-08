@@ -55,13 +55,13 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
        rerun, and only a --retry runs a fresh check; a fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>`
        (altered: it exited 0 but left L's checkout at another HEAD or with a tracked file changed, verify.altered); a
        check that cannot start (another run at L, a leader whose start ps cannot read, never released) waits;
-     - the final gate reads GitHub's PRs of the branch again, then one advertisement of the remote, the task's board
-       row, machine.json and the url rewrites: a default branch moved from B, a changed entry or orchestrator, a
-       rewrite or another remote HEAD stops the pass, a wait, a row changed since the pass read it or a missing branch
-       waits, and only then is a moved tip superseded and a PR refuses;
+     - the final gate reads the network first and local last: one advertisement of the remote, GitHub's PRs of the
+       branch, the task's board row and what its after= waits on, then machine.json and the url rewrites; a changed
+       entry or orchestrator, a rewrite or another remote HEAD stops the pass, a wait, a row changed since the pass
+       read it or a missing branch waits, and only then is a moved tip superseded and a PR refuses;
      - then git push --no-follow-tags --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>,
        a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
-       refused push ends the pass.
+       refused push, a default branch no longer at B among its causes, ends the pass.
 Each outcome is written with ledger set land_<q>=<outcome> and an --if on each field of the task's row as the pass read
 it (row(): its pr and land_<q>, and while the candidate is live its state, held and after), so a field changed since
 writes nothing and the next pass decides, before its pop-up (deliver.popup), then told_<q>=<outcome>; every outcome ends
@@ -614,22 +614,21 @@ def build(e, clone, c, base):
 
 
 def final(e, c, clone, base, seen):
-    """The gate right before the push of candidate c, its task's row seen (row()) when the pass read it: GitHub's PRs of
-    the branch, then one advertisement of the remote (remote()), c's task in one board read, machine.json (still())
-    and, last, the url rewrites (pinned()). Stop when still() or pinned() refuses or the default branch is no longer at
-    base. (None, why it waits) for a wait (waits()) or a row not seen, then for a missing branch; ("superseded", None)
-    for a moved tip, ("refused:pr", None) for a PR of the branch; (None, None) to push."""
-    found = pull_requests(c["branch"])
+    """The gate right before the push of candidate c, its task's row seen (row()) when the pass read it, network first
+    and local last: one advertisement of the remote (remote()), GitHub's PRs of the branch, c's task in one board read
+    and what its after= waits on (after_of), then machine.json (still()) and the url rewrites (pinned()), each of which
+    may Stop the pass. (None, why it waits) for a wait (waits()) or a row not seen, then for a missing branch;
+    ("superseded", None) for a moved tip, ("refused:pr", None) for a PR of the branch; (None, None) to push."""
     tips = remote(clone, e)
+    found = pull_requests(c["branch"])
     data = board(e)
     t = next((t for t in data["tasks"] if t.get("id") == c["task"]), {})
+    after = after_of(e, clone, data, tips, base).get(c["task"])
     still(e, "during the pass")
     pinned(clone, e)
-    if tips.get(e["default"]) != base:
-        raise Stop(f"{e['default']} moved from {base[:7]} during the pass")
     now, tip = row(c, t), tips.get(c["branch"])
-    waiting = waits(t, c, after_of(e, clone, data, tips, base).get(c["task"])) or \
-        (now != seen and ", ".join(k for k in seen if now.get(k) != seen[k]) + " changed during the pass")
+    changed = ", ".join(k for k in seen if now.get(k) != seen[k])
+    waiting = waits(t, c, after) or (changed and f"{changed} changed during the pass")
     if waiting or tip is None:
         return None, waiting or f"no branch {c['branch']} on the remote"
     if tip != c["head"]:
