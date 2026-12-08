@@ -1606,7 +1606,7 @@ A refusal exits 1 and prints each reason (`not verified at <sha7>: <why>`, `rule
 The shim runs the check as a child, on stdin from `/dev/null`, its stdout on gh's stderr and its stderr dropped: its exit 3 refuses gh, and any other exit runs gh from the shim, so gh gets the caller's stdin, arguments and environment.
 The whole check answers within 30 s of `python3` starting: a slow interpreter start adds to that, and a caller that blocks `SIGALRM` leaves the check unbounded.
 Until the call is known to be in scope a failure passes with nothing printed: a ledger that fails or gives no answer, a git that finds no root, a `python3` that does not start.
-Once it is in scope, a check that cannot finish (git gives no full object id for HEAD, the readiness check raises or gives no answer in 30 s) runs gh with one line on stderr, `cos: gh pr <create, new or ready> not checked for readiness: <cause>`;
+Once it is in scope, a check that cannot finish (git gives no full object id for HEAD, named by git's last line on stderr, the readiness check raises or gives no answer in 30 s) runs gh with one line on stderr, `cos: gh pr <create, new or ready> not checked for readiness: <cause>`;
 a check killed by a signal runs gh with no line of its own (the shell may report the kill).
 The hold stops a lead's mistake;
 it is not a boundary, and these pass unheld: a push, to a branch or to an open PR;

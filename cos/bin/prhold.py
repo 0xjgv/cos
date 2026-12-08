@@ -73,12 +73,13 @@ def in_scope(args, lead):
 
 def refusal(args, fields):
     """The lines that refuse gh, run with args at the HEAD git finds for gh, of a task with fields: [] when
-    review_queue.readiness gives no reason against that head. Raises, naming the cause, when git gives no full object
-    id for HEAD."""
+    review_queue.readiness gives no reason against that head. Raises when git gives no full object id for HEAD,
+    naming git's last line on stderr that is not blank, else saying git gave none."""
     done = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, stdin=subprocess.DEVNULL)
     sha = done.stdout.decode(errors="replace").removesuffix("\n")
     if done.returncode or not OID.fullmatch(sha):
-        raise RuntimeError("git gave no HEAD")
+        said = [line for line in done.stderr.decode(errors="backslashreplace").splitlines() if line.strip()]
+        raise RuntimeError(said[-1] if said else "git gave no HEAD")
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import review_queue
     why = review_queue.readiness(fields, sha)[0]

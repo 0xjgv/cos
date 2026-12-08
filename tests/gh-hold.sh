@@ -55,8 +55,12 @@ exit "$st"
 SH
 cat >"$tmp/nohead/git" <<'SH'
 #!/bin/sh
-# git rev-parse --verify -q HEAD prints STUB/head-says and succeeds; the rest runs git.
-[ "$*" != "rev-parse --verify -q HEAD" ] || { cat "$STUB/head-says"; exit 0; }
+# git rev-parse --verify -q HEAD prints STUB/head-says and succeeds, or, while STUB/head-err exists, prints that on
+# stderr and fails; the rest runs git.
+if [ "$*" = "rev-parse --verify -q HEAD" ]; then
+  [ ! -e "$STUB/head-err" ] || { cat "$STUB/head-err" >&2; exit 128; }
+  cat "$STUB/head-says"; exit 0
+fi
 exec "$REAL_GIT" "$@"
 SH
 cat >"$tmp/normal/git" <<'SH'
@@ -286,7 +290,8 @@ cmp -s "$tmp/gh-env" "$tmp/view-env" || fail "gh pr create got another environme
 grep -qxF "PROBE=a probe" "$tmp/gh-env" || fail "gh got no PROBE: $(cat "$tmp/gh-env")"
 
 # A check that cannot finish once the call is in scope runs gh and says why in one line: git gives no HEAD (a worktree
-# with no commit, or an answer that is empty or a short id), or a cos setting does not parse.
+# with no commit, an answer that is empty or a short id, or a failure, named by git's last line on stderr, escaped),
+# or a cos setting does not parse.
 rm "$records/$head.json"
 task "$tmp/unborn"
 opened "git gave no HEAD" "$tmp/unborn" gh pr create
@@ -295,6 +300,11 @@ for answer in "" "${head:0:7}"; do
   printf '%s\n' "$answer" >"$tmp/head-says"
   opened "git gave no HEAD" "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
 done
+printf 'error: bad line\nfatal: bad packed-refs \e[2J\n\n' >"$tmp/head-err"
+opened 'fatal: bad packed-refs \\x1b\[2J' "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
+printf ' \n' >"$tmp/head-err"
+opened "git gave no HEAD" "$tmp/wt" env PATH="$root/shims:$tmp/nohead:$tmp/bin:$PATH" gh pr create
+rm "$tmp/head-err"
 opened "invalid literal for int* with base 10: 'x'" "$tmp/wt" env COS_HUNG_MIN=x gh pr create
 
 # The shim runs the check only with LEDGER_AS set and on no stdin, shows its stdout on stderr and never its stderr, and

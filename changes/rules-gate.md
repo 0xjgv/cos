@@ -14,7 +14,7 @@ with no `GIT_DIR`,
 even empty.
 The hold stops a lead's mistake and is not a boundary: a push, `gh api`, `gh pr edit`, `gh pr create` with `-R`/`--repo`, `-H`/`--head`, `GH_REPO` (even empty), `--dry-run` or help, `gh pr ready` with any argument, another checkout and gh outside the shim pass unheld.
 The whole check answers within 30 s of `python3` starting: a slow interpreter start adds to that, and a caller that blocks `SIGALRM` leaves the check unbounded.
-A failure before the call is known to be in scope (the ledger, git finding the root, `python3`) passes with nothing printed, and one after (git gives no HEAD, the readiness check raises or gives no answer in 30 s) passes with one line on stderr naming the cause;
+A failure before the call is known to be in scope (the ledger, git finding the root, `python3`) passes with nothing printed, and one after (git gives no HEAD, named by git's last line on stderr, the readiness check raises or gives no answer in 30 s) passes with one line on stderr naming the cause;
 a check killed by a signal passes with no line of its own.
 `cos queue` refuses an unchecked head anyway.
 A Rules line may end `| UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data, and the merge question names those rules first.
