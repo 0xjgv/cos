@@ -186,13 +186,13 @@ def ensure_clone(home):
 
 def pinned(clone, e):
     """Stop when the config git reads in clone, any scope, would fetch from or push to another repo than the one e's
-    remote names: a url.*.insteadOf or url.*.pushInsteadOf value prefixes it, or a remote is named by it, whose url or
-    pushurl git would use in its place."""
+    remote names: a url.*.insteadOf or url.*.pushInsteadOf value prefixes it, or a remote's whole name is it, whose url
+    or pushurl git would use in its place."""
     done = git(clone, "config", "-z", "--get-regexp", r"^(url\..*\.(insteadof|pushinsteadof)|remote\..*)$")
     if done.returncode not in (0, 1):
         raise Stop(f"git config cannot list url rewrites: {why(done)}")
     found = [item.decode(errors="surrogateescape").partition("\n") for item in done.stdout.split(b"\0") if item]
-    named = [key for key, _, _ in found if key.startswith(f"remote.{e['remote']}.")]
+    named = [key for key, _, _ in found if key.startswith("remote.") and key[7:].rpartition(".")[0] == e["remote"]]
     if named:
         raise Stop(f"git config defines a remote named {e['remote']!r}: {named[0]}")
     stopped = [v for key, _, v in found if key.startswith("url.") and e["remote"].startswith(v)]

@@ -730,6 +730,14 @@ class Refusals(Land):
         self.assertEqual((self.main(), self.git(other, "rev-parse", "refs/heads/main"), self.events(), self.sent()),
                          (base, base, before, []))
 
+    def test_a_remote_whose_name_only_begins_with_the_remotes_url_never_stops_the_pass(self):
+        base = self.main()
+        head, q = self.change("feat")
+        with open(self.tmp / "gitconfig", "a") as config:
+            config.write(f'[remote "{self.url}.backup"]\n\turl = file:///elsewhere\n')
+        self.passed()
+        self.assertEqual(self.parents(self.main()), [base, head])
+
     def test_a_git_that_cannot_say_whether_a_head_is_in_main_or_held_stops_the_pass(self):
         base = self.main()
         head, q = self.change("feat")
