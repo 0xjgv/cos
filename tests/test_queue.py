@@ -583,6 +583,7 @@ class Queue(unittest.TestCase):
         (self.tmp / "state/cos-y/events.jsonl").write_text("not json\n")
         with mock.patch.dict(os.environ, self.env, clear=True):
             objects = review_queue.restate()
+            self.assertIsNotNone(objects)  # with none, a ledger named watch reads no other ledger
             self.assertEqual([i["id"] for i in review_queue.waiting(str(self.tmp / "state/watch"), objects)],
                              ["watch:ask:#1"])
             self.assertIsNone(review_queue.waiting(str(self.tmp / "state/cos-y"), objects))
