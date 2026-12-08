@@ -176,7 +176,7 @@ and the close of a lead whose PR ended ([Leads](#leads)).
 Leads ring their parent over Reason; it reads `ledger inbox` on each wake and runs no wait of its own.
 `cos start` refuses a lead whose brief's files an open task of the same repo touches until the chief orders its merge after that task (`--after`, which records `after=`) or runs it beside it (`--beside`), and the chief can hold the second with `wait_for=` instead ([Leads](#leads)).
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
-`cos queue` lists as stalled a ledger task's open PR at a head no one decided that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120), and at once a ready PR not verified at its head ([Local check](#leads)).
+`cos queue` lists as stalled a ledger task's open PR at a head no one decided that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120), and at once a ready PR of a task with a `check` not verified at its head ([Local check](#leads)).
 Closing a whole Rex session closes the worker panes it contains.
 
 ### Harnesses
@@ -332,7 +332,7 @@ or a change's compare key,
 `https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>`: `ledger set` and `ledger decide` store either as given and refuse any other with `bad_pr` (a query, a fragment, a trailing slash or a second PR reference say),
 and nothing offers,
 judges or merges a PR by any other;
-nothing merges a compare key.
+nothing merges a compare key, and nothing reads one, so `cos pr`, `cos close`, `cos evidence` and `cos start --recover` get no state for it.
 Readers compare two by their key (`keys.change_key`, owner and repo in lowercase), so `https://github.com/O/R/pull/1` and `https://github.com/o/r/pull/1` name one PR.
 A PR held by its after= field (an open task whose PR has not merged, or a name no task has, `-` among them) offers no merge: `cos decide` takes no approve of it, so the asker leaves it out of its questions until that PR merges, and `cos queue` still lists it, naming that task as after.
 `cos queue` and the asker's question take that hold from one reading of after=.
@@ -635,7 +635,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   On any other machine `ask` sends the question, its thread and the asker to that machine's `teammates` Reason session and prints the reply: the answer and `thread: <id>` on stdout, any note on stderr, its exit code.
   Nothing runs or is logged on the asking machine, so the teammate's access (an MCP server's credentials, a VPN) never leaves its machine.
   When Reason cannot say which machine this is, the machine is not on the team, the send fails or no reply comes within the answer timeout, `ask` refuses with one line and exits 1; it never falls back to running the teammate here.
-  `cos teammate host`, which `cos serve` runs, answers those questions one at a time as each teammate whose `PROFILE.md` names this machine and that has a `profile.json` here (written by its first answer or lesson), logged `from` the asker and its Reason address, and replies to the sender.
+  `cos teammate host`, which `cos serve` runs, answers those questions one at a time as each teammate whose `PROFILE.md` names this machine and that has a `profile.json` here (written when its first ask or lesson starts), logged `from` the asker and its Reason address, and replies to the sender.
   A teammate without `machine:` answers wherever it is asked.
 - Tell: the skill `cos/skills/teammates/` tells an agent to do that before it guesses.
   The install links it into Claude Code's skills (see [Install](#install)); for Codex, link the installed copy into `~/.codex/skills/` yourself.
@@ -803,7 +803,8 @@ for `cos pr`,
 `cos evidence`,
 `cos close`,
 `cos start --recover` and the resume checks' `effects.pr_state`;
-`python3 cos/bin/change.py read <key>` prints one state as JSON.
+`python3 cos/bin/change.py read <key>` prints one state as JSON;
+when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason (`change: no read of <PR>`).
 The Poller reads every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while a PR has checks running, a fresh head or a wake to confirm.
 `cos durable serve [--port N]` registers the endpoint with the admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), retried for 60 s, else exit 1;
 `cos durable register [--port N]` only registers, `cos durable status` checks the admin API, the deployment and the objects' state, and `cos durable ui` opens the Restate UI.
@@ -1398,9 +1399,11 @@ when pasted with capitals,
 a trailing `/`,
 a sub-path (`/files`),
 a query or a `#fragment`,
-and refused with a `.` or `..` segment anywhere in its path (`/pull/12/../13`, `/o/../pull/12`),
-which a browser would read as another PR or none,
-or as PR 0;
+and refused as PR 0,
+with a backslash,
+which a browser reads as a `/`,
+or with a `.` or `..` segment anywhere in its path (`/pull/12/../13`, `/o/../pull/12`),
+which a browser would read as another PR or none;
 a UTC time passed (`2026-12-03T15:00Z`, seconds optional);
 `queue<N`, fewer than N PRs waiting on you (`cos queue`'s ready and stalled items, as `cos start` counts them against `COS_QUEUE_MAX`);
 `leads<N`, fewer than N open tasks with a lead in the ledger, requests left out, as `ledger board --json` counts them in `leads`;
@@ -1524,7 +1527,7 @@ assumptions and open risks.
 The task's `evidence` field names the file, relative to the worktree or absolute.
 `cos evidence <task>` re-runs nothing, and refuses a task that is done or dropped, or that lacks its `pr`, `worktree` or `evidence` field;
 it prints `ok <task>: <n> criteria pass at <sha>` only when that file parses,
-matches the task's PR and its current head (a SHA of 7 or more characters matches as a prefix),
+matches the task's PR by its key and its current head (a SHA of 7 or more characters matches as a prefix),
 every criterion passed,
 it names its review places,
 each `consults` entry it lists holds `teammate`,

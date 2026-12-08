@@ -13,7 +13,7 @@ from cos.ledger import cli as lcli
 text = open(sys.argv[2]).read()
 EXTRA = {"help", "-h", "--help", "--version"}  # what cos/cli.py main takes beside COMMANDS
 commands = set(cli.COMMANDS) | EXTRA
-verbs = set(next(a for a in lcli.parser()._actions if isinstance(a, argparse._SubParsersAction)).choices) | {"_hook"}
+verbs = set(next(a for a in lcli.parser()._actions if isinstance(a, argparse._SubParsersAction)).choices) | {"_hook", "-h", "--help"}
 # Code: each inline span and each line of a fenced block.
 code = re.findall(r"`([^`\n]+)`", re.sub(r"^```.*?^```", "", text, flags=re.S | re.M))
 code += [line for block in re.findall(r"^```[^\n]*\n(.*?)^```", text, re.S | re.M) for line in block.split("\n")]
@@ -24,12 +24,12 @@ problems, seen = [], set()
 for span in code:
     for tool, names in (("cos", commands), ("ledger", verbs)):
         for name in re.findall(START + tool + r" ([^\s;|&)\\`<]+)", span):
-            name = name.rstrip(".,:")  # the whole word, less the punctuation that may end it
+            name = name.removesuffix(":")  # the whole word, less the colon that ends a message's prefix
             seen.add((tool, name))
             if name not in names:
                 problems.append(f"unknown: {tool} {name} in `{span}`")
 problems += [f"missing: cos {n}" for n in sorted(commands - EXTRA) if ("cos", n) not in seen]
-problems += [f"missing: ledger {n}" for n in sorted(verbs) if ("ledger", n) not in seen]
+problems += [f"missing: ledger {n}" for n in sorted(verbs - {"-h", "--help"}) if ("ledger", n) not in seen]
 print("\n".join(problems))
 sys.exit(1 if problems else 0)
 EOF

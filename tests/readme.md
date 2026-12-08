@@ -3,7 +3,7 @@ It reads the README's code: each inline backticked span and each line of a fence
 Every `cos <command>` that starts a piece of code,
 or follows a shell separator or `VAR=value` words in one,
 is a command in `cos help` (or `help`, `-h`, `--help`, `--version`),
-and every `ledger <verb>` there is a verb of `ledger`'s parser (or `_hook`),
+and every `ledger <verb>` there is a verb of `ledger`'s parser (or `_hook`, `-h`, `--help`),
 matched as a whole token,
 so `cos pr2` and `cos pr.x` are unknown;
 quotes are not parsed.
