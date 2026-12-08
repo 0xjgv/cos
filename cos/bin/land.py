@@ -408,7 +408,7 @@ def recover(home):
     elif a.get("start") and verify.lstart(pid) == a["start"] and isinstance(group, int):
         try:
             os.killpg(group, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
         end = time.monotonic() + GONE_S
         while time.monotonic() < end:
@@ -416,6 +416,8 @@ def recover(home):
                 os.killpg(group, 0)
             except ProcessLookupError:
                 break
+            except PermissionError:  # macOS: the group holds only zombies its new parent has not reaped yet
+                pass
             time.sleep(0.1)
         else:
             print(f"cos land: the check group {group} a killed pass left outlived SIGKILL; {checkout} is left")
