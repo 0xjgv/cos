@@ -20,6 +20,10 @@ so the teammate's access (an MCP server's credentials, say) never has to leave i
 there by its launchd job, answers those questions one at a time. Without a `machine:` a teammate answers wherever
 it is asked, as before. The host also runs the orchestrator's deliver action on this machine's cos-actions session
 (cos/bin/deliver.py), in its own thread.
+
+A claude teammate whose PROFILE.md names an `account:` runs on that Claude Code account of the machine it answers
+on: `default` is Claude Code's own ~/.claude, any other name the ~/.claude-<name> that holds .claude.json. Without
+one it runs on the asker's, or on the host's environment's (on_account).
 """
 import ast
 import contextlib
@@ -44,6 +48,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 from .bin import profiles, waiting
+from .bin.actions import ACCOUNT, account_names, accounts
 from .bin.identities import SESSION_ENV
 
 CONTRACT = Path(__file__).resolve().parent / "agents" / "teammate.md"
@@ -113,8 +118,9 @@ def state(name):
 
 
 def role(path):
-    """PROFILE.md's description, terms and harness; a teammate needs a description, a harness within the human's
-    limits and, off claude, no Claude Code grants beside it."""
+    """PROFILE.md's description, terms and harness, with its `account:` as the harness's account (None without
+    one); a teammate needs a description, a harness within the human's limits and, off claude, no Claude Code grants
+    beside it and no account. Whether the account exists is the teammate's machine's to say (on_account)."""
     meta, body = profiles.parse(path)
     if not meta.get("description"):
         raise profiles.Error(f"no description in {path}")
@@ -131,7 +137,33 @@ def role(path):
     if grants and harness["kind"] != "claude":
         raise profiles.Error(f"{' and '.join(grants)}: only Claude Code honors these grants, so a {harness['harness']} "
                              f"teammate cannot keep them; remove them or run it on claude")
+    harness["account"] = meta.get("account") or None
+    if harness["account"] and not re.fullmatch(ACCOUNT, harness["account"]):
+        raise account_error(path, harness["account"], f"is no account name, default or {ACCOUNT}")
+    if harness["account"] and harness["kind"] != "claude":
+        raise account_error(path, harness["account"], f"is a Claude Code account, which a teammate on "
+                                                      f"{harness['kind']} cannot take")
     return meta["description"], body, harness
+
+
+def account_error(profile, account, why):
+    """The refusal of profile's `account: <account>` for why, naming this machine's accounts."""
+    return profiles.Error(f"account: {shown(account)} in {shown(profile)} {why}; accounts here: "
+                          f"{', '.join(account_names())}")
+
+
+def on_account(profile, account, env):
+    """env, a run's, set for profile's account: unchanged for None, without CLAUDE_CONFIG_DIR for default (Claude
+    Code's own ~/.claude), else with CLAUDE_CONFIG_DIR the dir of accounts() of that name in any case; refused when
+    this machine has none."""
+    if account == "default":
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    elif account:
+        found = [d for d in accounts() if os.path.basename(d).lower() == f".claude-{account}"]
+        if not found:
+            raise account_error(profile, account, "is no account on this machine")
+        env["CLAUDE_CONFIG_DIR"] = found[0]
+    return env
 
 
 def parse_harness(spec):
@@ -874,10 +906,13 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
     teammate overlap, reading its repo; a global teammate, which has none, reads asker_dirs. A harness that reads a
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
-    teammate's fence denies (git would exit 126)."""
+    teammate's fence denies (git would exit 126), on the account PROFILE.md names (on_account), which is resolved
+    before the run takes a slot."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
+    env = {**on_account(home / "PROFILE.md", harness.get("account"),
+                        without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV})), **env}
     with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
         told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
                        f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
@@ -892,8 +927,7 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         # leaves the slot and its dir to the harness until that ends.
         done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
                               stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S, pass_fds=(lock,),
-                              env={**without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV}),
-                                   **env})
+                              env=env)
     answer, cost, session, why = reply(done)
     if done.returncode != 0 or not answer:
         raise RuntimeError(f"{label} exit {done.returncode}: {str(why)[-300:]}")  # agy's error may be an object
@@ -1186,14 +1220,15 @@ def listing(everyone=False):
         if name in names:
             continue
         try:
-            description, _, _ = role(path)
+            description, _, harness = role(path)
         except (profiles.Error, OSError) as e:
             print(f"cos teammates: {name}: {e}", file=sys.stderr)
             rc = 1
             continue
         names.add(name)
         found.append({"name": name, "description": description, "profile": str(path),
-                      "scope": str(scope(path) or "global"), "machine": home_machine(path)})
+                      "scope": str(scope(path) or "global"), "machine": home_machine(path),
+                      "account": harness["account"]})
     return found, rc
 
 
