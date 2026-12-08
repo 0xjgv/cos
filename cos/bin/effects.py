@@ -456,11 +456,16 @@ def refusal(t, conv=None, elsewhere=True, clean=True):
 
 
 def pr_refusal(t):
-    """refusal()'s PR part: (failed | unknown, why) for a merged or closed PR or one that cannot be read, else None."""
+    """refusal()'s PR part: (failed | unknown, why) for a merged or closed PR or land change, or one that cannot be
+    read, else None."""
     task = t.get("id")
     url, state = lead_pr(t)
     if state is None:
         return "unknown", f"{task}'s PR state cannot be read, so it is not resumed"
+    if state in ("MERGED", "CLOSED") and not keys.is_pr(url):  # a land change, which cos close refuses
+        step = (f"close its task by hand, ledger set {task} state=done, until cos close takes land changes"
+                if state == "MERGED" else "its task is dropped")
+        return "failed", f"{task}'s change {url} is {state.lower()}: {step}; never resume it"
     if state in ("MERGED", "CLOSED"):
         record = "" if (t.get("fields") or {}).get("pr") else f"ledger set {task} pr={url}, then "
         return "failed", f"{task}'s PR {url} is {state.lower()}: {record}cos close {task}, never resume it"

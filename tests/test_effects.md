@@ -46,6 +46,7 @@ alone or beside the lead's own merged PR,
 so `pr_refusal` refuses the resume as unknown,
 while a fork's such row is none;
 none for a repository with no GitHub origin or a task with no worktree or branch;
+`pr_refusal` of a recorded PR that is merged names `cos close` as before, and of a land change (a compare key) that is merged names `ledger set <task> state=done` until `cos close` takes land changes, and one that is closed says its task is dropped;
 `lead_conversation` refuses a malformed or disputed one;
 `refusal` names each reason a lead stays down (another conversation, Reason unread or elsewhere, an ended PR, named before a clean exit with its `ledger set` line when unrecorded, a clean exit unless `clean=False`);
 `resume_lead` asks before its refresh,

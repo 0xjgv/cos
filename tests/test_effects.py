@@ -452,6 +452,17 @@ class Guards(unittest.TestCase):
         self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"))
         self.assertNotIn("pullRequest(number:", (self.tmp / "gh.log").read_text(), "no second read")
 
+    def test_pr_refusal_names_a_step_that_works_for_an_ended_land_change_and_a_prs_as_before(self):
+        key = "https://github.com/0xjgv/cos/compare/main...feat#cos-cos/a"
+        (self.tmp / "state").write_text("MERGED")
+        self.assertEqual(effects.pr_refusal(self.task(pr=PR)),
+                         ("failed", f"a's PR {PR} is merged: cos close a, never resume it"))
+        for state, step in (("MERGED", "close its task by hand, ledger set a state=done, until cos close takes land "
+                                       "changes"), ("CLOSED", "its task is dropped")):
+            with mock.patch.object(effects, "pr_state", lambda url, timeout=30: state):
+                self.assertEqual(effects.pr_refusal(self.task(pr=key)),
+                                 ("failed", f"a's change {key} is {state.lower()}: {step}; never resume it"))
+
     def test_lead_conversation_refuses_a_malformed_or_disputed_one(self):
         self.assertEqual(effects.lead_conversation(self.task()), LEAD)
         self.assertEqual(effects.lead_conversation(self.task(lead_conversation=LEAD)), LEAD)
