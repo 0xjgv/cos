@@ -9,7 +9,7 @@ import restate
 from ..bin import prstate
 from ..bin.identities import conversation
 from ..bin.ingress import subscribers
-from ..bin.prstate import pr_key
+from ..bin.keys import change_key, is_pr
 from .objects import (NOTICES, RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, held, iso, keep,
                       my_person, popup, pr_label, wake_text)
 from .objects import get as pr_get
@@ -33,7 +33,7 @@ def read_arg(arg):
     cycle = arg.get("cycle") if isinstance(arg, dict) else None
     if not isinstance(s, dict) or s.get("state") not in ("OPEN", "MERGED", "CLOSED") or not isinstance(s.get("flags"), list) \
             or not isinstance(s.get("wake_key"), str) or not isinstance(s.get("sha"), str) \
-            or not isinstance(url, str) or pr_key(url) != url or not isinstance(cycle, str) \
+            or not is_pr(url) or change_key(url) != url or not isinstance(cycle, str) \
             or not isinstance(arg.get("duty", False), bool):
         raise restate.TerminalError(f"Owner.observe: {arg!r} is not {{s, cycle, pr, duty}} with a derived state")
     return dict(s, key=url), cycle
@@ -126,7 +126,7 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     session_key(ctx.key(), "offer")
     url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
         if isinstance(arg, dict) else (None,) * 6
-    if not isinstance(url, str) or pr_key(url) != url or not isinstance(key, str) or len(key.split("/")) < 3 \
+    if not is_pr(url) or change_key(url) != url or not isinstance(key, str) or len(key.split("/")) < 3 \
             or not all(isinstance(v, str) for v in (gen, packet, nxt)) or not (s is None or isinstance(s, dict)) \
             or not isinstance(arg.get("delivered", False), bool) \
             or not all(isinstance(arg.get(k) or "", str) for k in WHERE):
@@ -162,7 +162,7 @@ async def retire(ctx: restate.ObjectContext, arg: dict) -> None:
     """PR.prune cleared the PR, {pr}: its entry goes, and an Owner with no PR left holds nothing."""
     session_key(ctx.key(), "retire")
     url = arg.get("pr") if isinstance(arg, dict) else None
-    if not isinstance(url, str) or pr_key(url) != url:
+    if not is_pr(url) or change_key(url) != url:
         raise restate.TerminalError(f"Owner.retire: {arg!r} is not {{pr}}")
     prs = await ctx.get("prs", type_hint=dict) or {}
     if url not in prs:
@@ -199,7 +199,7 @@ async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
     url, told, tried, busy, by = (arg.get(k) for k in ("pr", "told", "try", "busy", "by")) \
         if isinstance(arg, dict) else (None,) * 5
     # by: no bool, and finite and small enough for a delay (nan, inf and an int too big for a float fail too).
-    if not isinstance(url, str) or pr_key(url) != url or not isinstance(told, str) \
+    if not is_pr(url) or change_key(url) != url or not isinstance(told, str) \
             or arg.get("notice", "missed") not in NOTICES or not isinstance(tried or 1, int) \
             or not isinstance(busy or 0, int) or by is not None and not (type(by) in (int, float) and abs(by) < 1e11):
         raise restate.TerminalError(f"Owner.reap: {arg!r} is not {{pr, told, notice, try, busy, by}}")

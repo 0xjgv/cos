@@ -205,10 +205,12 @@ fi
 if [ -e "$STUB/owner-only" ] && [ "${GH_TOKEN:-}" != owner-tok ]; then
   echo "GraphQL: Could not resolve to a Repository" >&2; exit 1
 fi
-if [ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-flip" ]; then  # OPEN at the first read, MERGED after
-  [ -e "$STUB/pr-flipped" ] && echo MERGED || { touch "$STUB/pr-flipped"; echo OPEN; }; exit
+pr() { printf '{"data": {"p0": {"pullRequest": {"state": "%s", "headRefOid": "a1"}}}}\n' "$1"; }
+if [ "$1 $2" = "api graphql" ] && [ -e "$STUB/pr-flip" ]; then  # OPEN at the first read, MERGED after
+  [ -e "$STUB/pr-flipped" ] && pr MERGED || { touch "$STUB/pr-flipped"; pr OPEN; }; exit
 fi
-[ "$1 $2" = "pr view" ] && { [ -e "$STUB/pr-merged" ] && echo MERGED || echo OPEN; }
+[ "$1 $2" = "api graphql" ] && { [ -e "$STUB/pr-merged" ] && pr MERGED || pr OPEN; exit; }
+[ "$1 $2" = "pr view" ] && echo OPEN  # a lead's own gh, through its shim
 SH
 cat >"$tmp/home/.reason/bin/reason-network" <<'SH'
 #!/bin/sh

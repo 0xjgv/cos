@@ -1,12 +1,10 @@
 """Whether the human runs this process: the check every cos decision passes (ledger decide, and through it cos decide,
-cos queue --next and --serve), and the pids above it, where ledger decide --dialog looks for the asker; and
-the one form of PR URL those checks and the merge take (pr_ref), and the key a PR's decisions are kept by (pr_id).
+cos queue --next and --serve), and the pids above it, where ledger decide --dialog looks for the asker.
 
 Runs under the system python3 (3.9); stdlib only.
 """
 
 import os
-import re
 import subprocess
 
 MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
@@ -74,19 +72,3 @@ def not_human():
     if broken:
         return f"pid {broken}'s parents cannot be traced"
     return None
-
-
-def pr_ref(url):
-    """(owner, repo, number) of url when it is exactly https://github.com/<owner>/<repo>/pull/<n>, no more: no query,
-    fragment, trailing slash or second PR reference, so every read and the merge name one repo; else None."""
-    m = re.fullmatch(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/([1-9][0-9]{0,9})", url or "") \
-        if isinstance(url, str) else None
-    return (m[1], m[2], int(m[3])) if m and m[2] not in (".", "..") else None
-
-
-def pr_id(url):
-    """pr_ref's (owner, repo, number) with owner and repo lowercase, as GitHub matches them: the one key a decision on
-    a PR is kept by; None for any URL pr_ref refuses."""
-    ref = pr_ref(url)
-    return (ref[0].lower(), ref[1].lower(), ref[2]) if ref else None
-

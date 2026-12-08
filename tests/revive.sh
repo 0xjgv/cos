@@ -54,7 +54,9 @@ else echo '{"sessions": []}'; fi
 SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
-[ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-${3##*/}" ] && cat "$STUB/pr-${3##*/}"
+[ "$1 $2" = "api graphql" ] || exit 1
+for a; do case $a in n0=*) n=${a#n0=} ;; esac; done
+[ -e "$STUB/pr-$n" ] && jq -nc --arg s "$(cat "$STUB/pr-$n")" '{data: {p0: {pullRequest: {state: $s, headRefOid: "a1"}}}}'
 SH
 chmod +x "$tmp/bin/"*
 export STUB=$tmp PATH="$tmp/bin:$PATH" REASON_NETWORK=$tmp/bin/reason-network COS_STATE=$tmp/state

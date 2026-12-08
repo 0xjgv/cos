@@ -671,7 +671,7 @@ class Live:
                 (sub["via"], sub["status"], sub["worktree"]) == ("push", "active", str(wt))
             flagged = dict(clean, **spec["wake"](url, prstate.now_iso()))
             self.fixture(f"pr-{owner}-r-1", flagged)
-            key = prstate.derive(flagged)["wake_key"]
+            key = prstate.derive(prstate.github_facts(flagged), {}, time.time())["wake_key"]
             wait_until(lambda: (self.h.state("PR", url).get("pending") or {}).get("phase") == "delivered", timeout=60)
             st, packet = self.h.state("PR", url), self.deliveries(conv, url)[0]["request"]["packet"]
             wake = ((self.h.state("Owner", conv).get("prs") or {}).get(url) or {}).get("wake") or {}

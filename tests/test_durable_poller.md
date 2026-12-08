@@ -2,7 +2,7 @@
 a stub `gh` answering the batched GraphQL from per-PR and per-branch fixtures and a stub `ledger`: `Poller.add` and two `Poller.start`s making one chain of `tick` slots,
 an emptied poller stopping it,
 a stale `tick` ignored and a new `add` restarting it at the next slot;
-one `PR.observe` per PR per slot carrying `prstate.derive`'s state, its cycle and its idempotency key;
+one `PR.observe` per PR per slot carrying `prstate.github_facts`' facts, its cycle and its idempotency key;
 a GitHub outage retried, then skipped with no `observe` while the next tick still comes;
 a branch promoted to the PR at its subscriber's push, its subscribers landing on the PR in order, the Branch keeping only the PR's URL and its tree key swapped for the PR's;
 a reused branch promoted to its new PR, not the older merged one;

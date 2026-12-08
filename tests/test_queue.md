@@ -27,7 +27,7 @@ a path that is no UTF-8 (skipped on a volume that refuses such a name),
 or an entry of the wrong types or missing a field,
 its siblings kept;
 none at all for an evidence file that is no JSON, whose captures are no list, or that is a FIFO (answered at once) or over 1 MB, and the captures of one reached through a symlink, as `cos evidence` reads it;
-a PR whose only red check GitHub never started for billing (`prstate.derive` of the node, past its `no_checks` grace) listed ready, its status ok with `checks BLOCKED`;
+a PR whose only red check GitHub never started for billing (`prstate.derive` of the node's facts, past its no-checks grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
 a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;
@@ -46,14 +46,16 @@ keyed `observe:<url>:queue:<sha>` with cycle `queue:<sha>` and the PR read again
 sent only once the ledger holds the decision and,
 for an approve with a reason,
 the lead's line went out (the fake Restate reads the ledger and the sends as the request arrives),
-and for a `cos watch` PR only after `PR.decide`;
+and for a `cos watch` PR only after `PR.decide`,
+another repository's PR of that number still read open;
 that read sent on every exit after a merge,
 the exit 1 kept,
 after the try that ends it: a ledger record refused after the merge (the stub `ledger decide --json` failing while `decide-fails` exists, its arguments logged to `refused`),
 a reason for a lead no session of its reaches,
-recorded and left waiting as an inbox item,
+recorded and left waiting as an inbox item (the read of its PR that would find it merged, so the line moot, failing once while `read-fails-<owner>+<repo>+<n>` exists),
 and a `cos watch` PR whose `PR.decide` answers `recorded: false`;
 with a read GitHub answers malformed (a list for `data`) or no ingress to send it to, the merge still recorded with exit 0;
+a merge GitHub refuses (the stub `gh pr merge` exiting 1 while `merge-fails` exists) recording nothing, keeping its item and sending no read, the PR open to the next read (`cos pr`), since the stub answers the read after a merge only once a merge of that PR exited 0 (`merged-<owner>+<repo>+<n>`);
 the delivery item filed in the decide write closed once sent,
 one left by a crash between the record and the send delivered once by the next run,
 and an earlier build's heartbeat `decision:` item left alone,
@@ -71,6 +73,9 @@ a prompt and a note recorded only;
 a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<sha>:approve`, a note keyed by its reason's digest, a reject naming who was told or exiting 1 when nobody was, a refused repeat, a failed merge calling nothing;
 a `watch:ready:` approve merging only into the base its `PR` object's `last` read shows at the ready head: no `gh pr merge` and no `PR.decide` when GitHub shows another base at that head (`its base is release on GitHub, not main as shown`) or when `last` is at another head (`cannot check its base: none was read`),
 and a merge once GitHub shows that base),
+a change's compare key never reaching `gh pr merge`: a watched `PR` object keyed by one lists no item,
+and `merge` and a `watch:ready:` approve refuse one before any `gh` call,
+as they refuse a PR URL with more to it than GitHub writes (a sub-path, a fragment holding another PR's URL, capitals in its scheme and host),
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and an agent marker (`CLAUDECODE`) refused with nothing written;

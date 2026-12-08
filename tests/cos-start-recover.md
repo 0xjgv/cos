@@ -1,6 +1,8 @@
 `tests/cos-start-recover.sh` (it sources `tests/cos-start.bash`, then makes the accounts and Codex plugin the other `tests/cos-start-*.sh` make): `cos start --recover`.
 The recovered task's brief is out of the spec's shape (`cos/bin/spec.py` refuses it), and `--recover` relaunches it all the same.
-`--recover` refuses a dropped task, a live worker, a task whose PR merged (`--dry-run` too) or cannot be read (`--dry-run` still prints the unknown state), or whose PR ended between the first read and the relaunch;
+`--recover` refuses a dropped task, a live worker, a task whose PR merged (`--dry-run` too) or cannot be read (`--dry-run` still prints the unknown state with `change.py read`'s reason), or whose PR ended between the first read and the relaunch;
+a line `change.py` writes to stderr beside a state it read leaves that state as read (`OPEN`);
+with a relative `TMPDIR`, the read's stderr file is the caller's, and none is left in the lead's worktree or the caller's directory;
 and, for a lead with a rex-agents record, one that exited cleanly or runs elsewhere on Reason, checked after the refresh.
 It resumes as the task's owner, placed by a launch's flags (`--new-session <ledger>-leads` with no playground yet; `tests/test_leadpane.py` has `--with` a lead in a tab with room), and writes no rex-agents record.
 A recover brief holds the task's brief, done, head, PR state, unpushed commits, uncommitted files, lessons and decisions, never the old terms;

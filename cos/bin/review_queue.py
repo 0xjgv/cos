@@ -32,7 +32,7 @@ No gh call and no write. Ranked:
               verified at <sha7>: <why>: <line>
 An open PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
 not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
-PR it names alone, keyed by human.pr_id (owner and repo in lowercase).
+PR it names alone, keyed by its change key (keys.change_key: owner and repo in lowercase).
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
 An ask carries its options and its whole text; on the page each option is a button (or its number
 key) that approves the ask with that option's id as the reason.
@@ -126,6 +126,7 @@ import briefcheck
 import effects
 import human
 import ingress
+import keys
 import prstate
 import restart
 import verify
@@ -310,8 +311,8 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
     for t, after, _, _ in effects.open_rows(found, prs):
         try:
             f = t.get("fields") or {}
-            if claimed is not None and prstate.pr_key(f.get("pr")):
-                claimed.add(prstate.pr_key(f.get("pr")))
+            if claimed is not None and keys.change_key(f.get("pr")):
+                claimed.add(keys.change_key(f.get("pr")))
             if live is not None:
                 mine, records = lead_pane(t, live, reads, env)
                 if records is not None and effects.classify(records, time.time()) == "waiting_input":
@@ -353,11 +354,11 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 noted = f" ({'; '.join(notes)})" if notes else ""
                 shown = f" ({'; '.join(notes + [on])})" if on else noted
-                ref = human.pr_id(url)
+                ref = keys.change_ref(url, strict=True)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + shown, sha=s["sha"],
                     held=held(f, s["sha"]), title=title + noted, after=after, base=s.get("base") or "",
-                    repo=f"{ref[0]}/{ref[1]}" if ref else "", media=media(f, s["sha"]))
+                    repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]))
             elif unverified is not None:
                 add("stalled", t["id"], t, s.get("updated_at"), f"not verified at {s['sha'][:7]}: {unverified}: {line}",
                     sha=s["sha"])
@@ -385,13 +386,14 @@ def watch_items(objects, claimed=()):
         if kind != "PR" or url in claimed:
             continue
         try:
-            r, m = st.get("ready"), prstate.URL.search(url)
-            if not m or not isinstance(r, dict) or not r.get("sha") or not ingress.watched(ingress.subscribers(st)) \
+            r, m = st.get("ready"), keys.change_ref(url)
+            if not m or m[0] != "pr" or not isinstance(r, dict) or not r.get("sha") \
+                    or not ingress.watched(ingress.subscribers(st)) \
                     or any(d.get("sha") == r["sha"] and d.get("verdict") in ("approve", "reject")
                            for d in st.get("decisions") or []):
                 continue
             last = st.get("last") if isinstance(st.get("last"), dict) else {}
-            items.append({"id": f"{WATCH}:ready:{m[1]}/{m[2]}#{m[3]}", "ledger": WATCH, "dir": None, "kind": "ready",
+            items.append({"id": "{}:ready:{}/{}#{}".format(WATCH, *m[1]), "ledger": WATCH, "dir": None, "kind": "ready",
                           "task": None, "lead": st.get("owner") or "", "at": r.get("at") or "", "pr": url,
                           "ask": prstate.one_line(f"merge #{r['number']} {r['title']} (review {r['review']}, "
                                                   f"checks {r['checks']})"),
@@ -562,10 +564,10 @@ def history(task, env):
 
 def verdicts(sha, pr, events):
     """The human's verdicts on a task's PR pr at head sha, from the task's ledger history (events): its decisions keyed
-    by that PR (human.pr_id) or by none; a decision event with standing true decides no head."""
+    by that PR (its change key) or by none; a decision event with standing true decides no head."""
     return {e.get("verdict") for e in events
             if e.get("kind") == "decision" and e.get("sha") == sha and not e.get("standing")
-            and (not e.get("pr") or human.pr_id(e["pr"]) == human.pr_id(pr))}
+            and (not e.get("pr") or keys.change_key(e["pr"]) == keys.change_key(pr))}
 
 
 def after_hint(item):
@@ -847,12 +849,13 @@ def merge(item):
     """Merge a ready PR at the head the human saw, by the repo's default merge method, read here with the PR's base and
     head on GitHub: refused unless each is the item's, an item with no base included, since Restate's read may predate
     a retarget or a push. Returns (merged, method or why not); a merge marks the item merged (its method)."""
-    m, gh = human.pr_ref(item["pr"]), str(prstate.HERE / "cos-gh")
-    if not m or not item["sha"]:
+    ref, gh = keys.change_ref(item["pr"], strict=True), str(prstate.HERE / "cos-gh")
+    if not ref or ref[0] != "pr" or not item["sha"]:
         return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
     if not item.get("base"):
         return False, "cannot check its base: none was read"
-    ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[0]}", "-f", f"r={m[1]}", "-F", f"n={m[2]}",
+    o, r, n = ref[1]
+    ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}",
                        "-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
                        "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid}}}", timeout=60)
     try:
@@ -879,11 +882,12 @@ def read_now(item):
     need not wait for the next poll. as_human sends it once act or act_watch returns or raises, on every exit after a merge:
     after the decision's record and any delivery of its reason were tried, since that notice may close the lead. With
     no read, one that does not parse, or no Restate, the poller reads it as before."""
-    key, sha = prstate.pr_key(item["pr"]), item["sha"]
+    key, sha = keys.change_key(item["pr"]), item["sha"]
     try:
-        s = prstate.state(key)
-        if s:
-            ingress.send("PR", key, "observe", {"s": s, "cycle": f"queue:{sha}"}, idem=f"observe:{key}:queue:{sha}")
+        facts = prstate.state(key)
+        if facts:
+            ingress.send("PR", key, "observe", {"facts": facts, "cycle": f"queue:{sha}"},
+                         idem=f"observe:{key}:queue:{sha}")
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError, ingress.Error):
         pass
 
@@ -931,7 +935,7 @@ def act(item, qid, verdict, reason, live, tid=None):
     args += ["--answer", str(item["n"])] if answered else []
     args += [f"--dialog={tid}"] if tid is not None else []
     # A PR's decisions are keyed by its task and URL, from its ready item or its stalled one.
-    args += ["--pr", item["pr"]] if kind in ("ready", "stalled") and human.pr_ref(item["pr"]) else []
+    args += ["--pr", item["pr"]] if kind in ("ready", "stalled") and keys.change_ref(item["pr"], strict=True) else []
     merged = None
     if kind == "ready" and verdict == "approve":
         # The ledger's refusal (not the human's, decided already) comes before the merge, never after it.
@@ -1450,8 +1454,8 @@ def focus(item):
 
 def ref(item):
     """#<PR number> from the item's PR URL, else its task."""
-    m = prstate.URL.search(item.get("pr") or "")
-    return f"#{m[3]}" if m else item.get("task") or item["id"]
+    ref = keys.change_ref(item.get("pr"))
+    return f"#{ref[1][2]}" if ref and ref[0] == "pr" else item.get("task") or item["id"]
 
 
 def instance(item):
