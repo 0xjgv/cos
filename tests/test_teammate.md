@@ -10,6 +10,7 @@ An answer logged after a record cut short (no final newline) starts its own line
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
 A name logged for another profile that still exists is refused with nothing run, and re-pointed once that profile is gone.
 A name logged under another spelling of the profile found now, through a link or, on a disk that ignores case, in another case, answers and re-points to the found path.
+A profile found through a link is recorded as the link's target, so a different profile that takes the link's place is refused.
 An ask reads, checks and writes `profile.json` while it holds a flock on the name's state folder, so one that waits on it sees the record another ask wrote meanwhile.
 The `claude -p` run gets the profile's model and effort, the contract then the role as its system prompt, only the teammate's `.mcp.json`, its auto-memory in its run's copy of `memory/`, credentials denied, the asker's stdin and a 30-minute timeout.
 Its cwd is the teammate's directory,

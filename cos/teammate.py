@@ -978,7 +978,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
             print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
                   file=sys.stderr)
             return 1
-        (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
+        # The file a link names, so dropping or retargeting the link leaves the name with the profile it answered from.
+        (folder / "profile.json").write_text(json.dumps({"profile": str(path.resolve())}) + "\n")
     finally:
         os.close(held)
     log = folder / "requests.jsonl"
