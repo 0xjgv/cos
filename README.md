@@ -654,6 +654,7 @@ State lives in `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/teammates/<n
 `runs/<i>.lock` (held by the slot's run and its harness),
 `run.lock` (held while a run copies `memory/` and while it merges back),
 `profile.json` (the profile its latest ask or lesson used, written when it starts),
+`profile.lock` (held while an ask reads, checks and writes `profile.json`),
 `tidy.json` (the lessons `tidy` has handled),
 `tidy.lock` (held for a whole tidy) and `requests.jsonl` (one line per question: `time`,
 `from` (the asker's `LEDGER_AS`, else its cwd),
