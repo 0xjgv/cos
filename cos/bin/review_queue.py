@@ -20,7 +20,9 @@ No gh call and no write. Ranked:
               record at its head passing (verify.judge), its ask and its merge question's title ending
               (removed in diff: <units>; <n> tests skipped) when that one read of it lists any, and its
               ask alone with `verified on <default>@<base sha7>`, `, <n> behind` after it while the
-              worktree's origin/<default> is n > 0 commits past that base (verify.verified_on); one held
+              worktree's origin/<default> is n > 0 commits past that base (verify.verified_on); and, on a
+              task with a brief, its brief check at its head read with no problem (briefcheck.at_head),
+              carrying as rules the UNASKED rules it lists, those that delete data first; one held
               by its after field (an open task whose PR has not merged, or a name no task has) names it
               as after and takes no approve until that PR merges; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
@@ -29,7 +31,8 @@ No gh call and no write. Ranked:
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first; and at once a ready PR whose
               task has a check field and no passing cos verify record at its head, as not
-              verified at <sha7>: <why>: <line>
+              verified at <sha7>: <why>: <line>, or a brief and a problem in its brief check at its head,
+              as rules not checked at <sha7>: <problem>: <line>, both reasons joined by ; when both fail
 An open PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
 not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
 PR it names alone, keyed by its change key (keys.change_key: owner and repo in lowercase).
@@ -343,10 +346,11 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if verdicts(s["sha"], url, events) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
-            # A ready PR reaches the human only once cos verify reproduced its check at that head.
-            checked = s.get("ready") and f.get("check")
-            unverified, r = verify.judge(s["sha"], f["check"]) if checked else (None, None)
-            if s.get("ready") and unverified is None:
+            # A ready PR reaches the human only once cos verify reproduced its check at that head, and, on a task with a
+            # brief, once a brief check at that head lists the rules its diff adds.
+            ready = s.get("ready")
+            why, r, brief_check = readiness(f, s["sha"]) if ready else ([], None, [])
+            if ready and not why:
                 # What its record passed with that weakens a test, of the read that passed it, ends its ask and its
                 # title, which the merge question shows; the base it was verified on ends its ask alone, since how far
                 # behind it is changes as the base moves, and a question that changes is asked again.
@@ -355,13 +359,16 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 noted = f" ({'; '.join(notes)})" if notes else ""
                 shown = f" ({'; '.join(notes + [on])})" if on else noted
                 ref = keys.change_ref(url, strict=True)
+                # The UNASKED rules, in the order the merge question shows them: those that delete data first.
+                unasked_rules = sorted((ev for ev in brief_check if ev[0] == "unasked"),
+                                       key=lambda ev: ev[3] != "deletes data")
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + shown, sha=s["sha"],
                     held=held(f, s["sha"]), title=title + noted, after=after, base=s.get("base") or "",
-                    repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]))
-            elif unverified is not None:
-                add("stalled", t["id"], t, s.get("updated_at"), f"not verified at {s['sha'][:7]}: {unverified}: {line}",
-                    sha=s["sha"])
+                    repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
+                    rules=[ev[2] for ev in unasked_rules])
+            elif why:
+                add("stalled", t["id"], t, s.get("updated_at"), f"{'; '.join(why)}: {line}", sha=s["sha"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -414,6 +421,20 @@ def at_head(h, sha):
 def held(fields, sha):
     """Whether the chief sent the task's PR back at head sha: the task's held field is that head (at_head)."""
     return at_head(fields.get("held") or "", sha)
+
+
+def readiness(fields, sha):
+    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR: (why, record, brief_check), why
+    one reason per gate it fails (none: ready). With a check field, no passing cos verify record of it at sha fails
+    (`not verified at <sha7>: ...`); with a brief, a brief check at sha that reads with a problem (`rules not checked
+    at <sha7>: ...`). record is the pass verify.judge read (None without one), and brief_check the brief check's events
+    ([] with no brief)."""
+    unverified, record = verify.judge(sha, fields["check"]) if fields.get("check") else (None, None)
+    brief_check = briefcheck.at_head(fields.get("brief"), fields.get("worktree"), sha) or []
+    problem = next((ev[1] for ev in brief_check if ev[0] == "problem"), None)
+    why = [f"not verified at {sha[:7]}: {unverified}"] if unverified is not None else []
+    why += [f"rules not checked at {sha[:7]}: {problem}"] if problem is not None else []
+    return why, record, brief_check
 
 
 def read_regular(p, limit, follow=False):
@@ -726,47 +747,17 @@ def choices(item):
 
 
 def unasked(item):
-    """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
-    <worktree>/.cos/brief-check/<head>.md by briefcheck.py, as cos evidence reads it. It names each id once, the first 3
-    each on one line and cut to 80 characters, an ellipsis ending a cut one, and how many more its PR body holds; ""
-    with none. When the lead's terms ask for brief checks (cos evidence's gate) and no file at this head lists its rules
-    in a shape cos evidence takes, it says so, after the rules that did parse; a lead whose terms predate them gets "".
-    A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
-    and head in the text."""
-    fields = (item.get("t") or {}).get("fields") or {}
-    brief, worktree = fields.get("brief"), fields.get("worktree")
-    missing = " No brief check names this head's rules."
-    if brief is None:
-        return ""
-    if not isinstance(brief, str):  # a stored brief that is no string, 0 included, may be gated; say so, never stop
-        return missing  # the others
-    try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
-        gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
-    except (OSError, ValueError):
-        gated = False
-    if not gated:
-        return ""
-    # Path("") is the chief's own directory, which may hold another task's file for this head; a stored worktree that is
-    # no string must not stop the other items' questions.
-    if not isinstance(worktree, str) or not worktree:
-        return missing
-    try:
-        events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
-    except (OSError, ValueError):
-        return missing
-    rules = {}
-    for kind, *ev in events:
-        if kind == "unasked":
-            rule = prstate.one_line(ev[1])
-            rules.setdefault(ev[0], rule if len(rule) <= 80 else rule[:79] + "…")
-    incomplete = any(kind in ("head", "problem") for kind, *_ in events)
+    """What ready item's merge question says of its rules, the UNASKED rules its head's brief check lists (those that
+    delete data first): the first 3 each on one line and cut to 80 characters, an ellipsis ending a cut one, and how
+    many more its PR body holds; "" with none. A lead writes them, so they go before the PR the question shows, as its
+    title does: dialog takes the last PR, base and head in the text."""
+    rules = [prstate.one_line(rule) for rule in item.get("rules") or []]
     if not rules:
-        return missing if incomplete else ""
-    shown = list(rules.values())[:3]
+        return ""
+    shown = [rule if len(rule) <= 80 else rule[:79] + "…" for rule in rules[:3]]
     more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
-    partial = " Its brief check is incomplete, so there may be more." if incomplete else ""
     return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
-            f"{'; '.join(shown)}{more}.{partial}")
+            f"{'; '.join(shown)}{more}.")
 
 
 def questions(items):
@@ -797,9 +788,10 @@ def dialog(qid, answer, tid=None, question="", offered=()):
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
     PR's merge label merges at the head it names, and anything else sends it back with the text, each refused unless
-    the PR, base and whole head its question's text shows are the item's still; Hold records nothing; a held PR is
-    refused, as is a label the question offered that is neither (an option an earlier cos offered, in a dialog cleared
-    then). An item the asker no longer asks (askable: an after= one, say) is refused. No answer records nothing.
+    the PR, base and whole head its question's text shows are the item's still, and a merge unless its question is the
+    one the item asks now (questions: its rules, say); Hold records nothing; a held PR is refused, as is a label the
+    question offered that is neither (an option an earlier cos offered, in a dialog cleared then). An item the asker no
+    longer asks (askable: an after= one, say) is refused. No answer records nothing.
     offered, the option labels the question showed. tid, the AskUserQuestion call its PreToolUse hook cleared: inside
     the asker, ledger decide records the answer only while that call is cleared (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""
@@ -823,6 +815,11 @@ def dialog(qid, answer, tid=None, question="", offered=()):
         merge = MERGE.fullmatch(answer)
         if not merge and answer in (o.replace(RECOMMENDED, "") for o in offered):
             return 1, f"cos: {qid} is no question the asker asks now (it offered {answer}); nothing recorded"
+        # A merge only on the question the item asks now: a brief check rewritten at the same head can change the
+        # rules it names. A send-back keeps the human's words whatever changed, and a moved PR says so in as_human.
+        now = questions([item])[0]["question"]
+        if merge and saw[-1] == (item["pr"], item.get("base"), item["sha"]) and question != now:
+            return 1, f"cos: {qid}: its question changed since it was asked (its rules or title); nothing recorded"
         verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
         return as_human(qid, verdict, reason, shown, found, tid, saw[-1])
     offered = choices(item)

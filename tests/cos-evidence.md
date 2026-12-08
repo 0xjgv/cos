@@ -43,18 +43,23 @@ The evidence file is read once, before GitHub: one at another head whose criteri
 and evidence at a 7-character SHA of the head passes.
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
 No task, two tasks, or a flag before the task prints the usage line, `cos evidence <task>`.
-The rules list: a task whose terms file (`<brief>.terms.md`, its brief's name with `.md` replaced) holds `.cos/brief-check/` is gated on the brief check's file at the PR head, `.cos/brief-check/<head>.md`.
+The rules list: a task with a brief is held to the brief check's file at the PR head, `.cos/brief-check/<head>.md`, each problem naming the file relative to the worktree.
 It refuses an UNASKED rule there that the evidence's `rules` lack, one whose text the evidence carries under another id, and one the evidence marks `removed` that the head's brief check still names;
-no file;
+no file (`rules: .cos/brief-check/<head>.md is missing`);
+a worktree that is gone (`rules: worktree <worktree> is gone`), its evidence kept outside it and still read;
 a file whose `# sha:` line names another head;
 a file without its `## Rules`, `## Writers` or `## Deleting paths` line;
-a Rules line that is neither `(none)`, `- R<n>: <rule> | asked by: "<line>"` nor `- R<n>: <rule> | UNASKED` (no colon, no `|` part, an empty rule, no `R`, a bare word, a citation that is empty, blank, unquoted or only trailing blanks);
+a Rules line that is neither `(none)`,
+`- R<n>: <rule> | asked by: "<line>"` nor `- R<n>: <rule> | UNASKED[, deletes data]` (no colon, no `|` part, an empty rule, no `R`, a bare word, a citation that is empty, blank, unquoted or only trailing blanks, a mark cut short, a mark with no space after its comma, a mark after an `asked by`);
 a Rules section with no line;
 an id on two Rules lines;
 and an id in two of the evidence's `rules`.
-It passes an UNASKED rule the evidence carries by its id, a `rules: <n> asked, <m> unasked` line then one `unasked: <id> (<decision>): <rule>` line each, the rule as the file words it, so a brief check that rewords a rule keeps its id's entry; and a file whose Rules hold `(none)`.
-A gated task's `rules` list in the evidence that is not of objects with string `id`, `rule` and `decision`, the decision `asked <item>`, `assumption` or `removed` (not `maybe`, a bare `asked`, nor one with a trailing newline), or `null`, is refused.
-A task with no brief, no terms file or terms without `.cos/brief-check/` passes with `unverified: rules: <task>'s terms predate the rules list`, its evidence's `rules` unread (`["legacy note"]` passes), as the cases outside the rules list do (their tasks have no brief).
+It passes an UNASKED rule the evidence carries by its id, a `rules: <n> asked, <m> unasked` line then one `unasked: <id> (<decision>): <rule>` line each, the rule as the file words it, so a brief check that rewords a rule keeps its id's entry;
+a rule marked `UNASKED, deletes data`, the mark no part of its text;
+and a file whose Rules hold `(none)`.
+A held task's `rules` list in the evidence that is not of objects with string `id`, `rule` and `decision`, the decision `asked <item>`, `assumption` or `removed` (not `maybe`, a bare `asked`, nor one with a trailing newline), or `null`, is refused.
+A task with no brief passes with `unverified: rules: <task> has no brief`, its brief check's file and its evidence's `rules` unread (`["legacy note"]` passes), as the cases outside the rules list do (their tasks have no brief).
+A brief stored as a number is none too, as `cos queue` reads it.
 With a `check` field (each record it writes beside `<sha>.running`, the marker a run makes before its record) it refuses a PR head with no `cos verify` record under `COS_STATE`,
 a failed record (its first why),
 a record for another command,
@@ -66,9 +71,9 @@ A last log record still being written (cut short, no newline) leaves the reviewe
 It refuses an evidence id not of the form `R<n>` (blank, lowercase), a rule of blanks, `(none)` beside a rule line, and an id the evidence marks `removed` that an `asked by` line still names.
 It refuses a file with more than one `## Rules` line, fenced under Writers or not.
 It refuses a brief-check file whose first heading is not `## Rules` (Rules behind a fenced example under Writers), so a later `## Rules` can hide no rule.
-It refuses a brief-check file that is not UTF-8, in the C locale too, a code point past U+10FFFF included (Python's decoder, the one the merge question reads it with), as `cos serve` may run it.
+It refuses a brief-check file that is not UTF-8, in the C locale too, a code point past U+10FFFF included (Python's decoder, which `briefcheck.py` reads it with), as `cos serve` may run it.
 Headings are read with trailing blanks and a CR stripped: a `## Rules ` beside a `## Rules` is a second Rules heading and fails.
-`briefcheck.py` reads the file for both the gate and the merge question,
+`briefcheck.py` reads the file for both `cos evidence` and `cos queue`,
 so neither depends on the locale: blanks are ASCII alone,
 a heading after Rules that is not exactly `## Writers` (a no-break space or a NUL after it) fails,
 as does a header with a no-break space under `LANG=en_US.UTF-8`,
