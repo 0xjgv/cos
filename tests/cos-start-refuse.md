@@ -65,6 +65,20 @@ ending with the promise to file,
 `ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'`,
 one shell line whose text is the rerun line even when an argument holds a single quote;
 a bad cap refuses, and a start under the cap runs.
+`COS_LEADS_MAX` (5 by default) open tasks with a lead in the ledger,
+as a stub board's `leads` counts them,
+with the queue empty and the load 0 so only this cap can hold,
+refuse the start,
+under `--dry-run` too,
+naming the count,
+the cap and each open lead,
+ending with the promise on `leads<N`,
+and with no write the ledger,
+`wt-impl` or `rex-agents` stub sees;
+4 open leads let it run, a cap set refuses at that many and stays on the rerun line (after `COS_QUEUE_MAX` and before `COS_LOAD_MAX` when all three are set), and a cap of 0, `05`, `-1` or `x` refuses.
+A rerun whose own todo task is among the 5 is not held, and beside 5 others it is held on `leads<6`, so one ending lifts the hold and the promise together.
+A board that fails warns `ledger board exited <rc>` under ledger's own error line, and one that prints no `leads` warns `ledger board printed no leads count`; either says the cap is not checked and lets the start run.
+On a real ledger (`cos/ledger`, 5 open leads and a request) the board refuses the start on `leads<5`, `promises.judge` reads that term on the same board as not holding, and with one lead done both pass.
 A 1-minute load at or over `COS_LOAD_MAX` (3 by default, 2.5 set) a core,
 read from a stub `os.getloadavg` and `os.cpu_count` (4 cores) that `tests/cos-start.bash` loads as `sitecustomize`,
 refuses the start with the load,
