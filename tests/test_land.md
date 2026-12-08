@@ -3,7 +3,8 @@ enrolled by a `machine.json` written by the test with a `file://` remote (`GIT_A
 a temp state root holding the land ledger `cos-cos`,
 the worktree's own ledger through a `ledger` shim,
 the fixture `ps` so `ledger decide` takes the human's approval,
-`gh` stubbed (`prs-<branch>.json` is what `gh pr list --head <branch>` shows, `gh-fails` fails it),
+`gh` stubbed (`prs-<branch>.json` is what `gh pr list --head <branch>` shows, `gh-fails` fails it) and `COS_GH_BIN` naming that stub,
+so `cos-gh` runs it whatever the caller's environment names,
 `reason-network` stubbed (each pop-up's text in `sent`, and the ledger's last event as it went in `sent-after`),
 and `git` as itself but for a push while `before-push` exists,
 which that script precedes once,
@@ -46,6 +47,7 @@ Done criteria:
 - A land change reads through the one reader: `test_change.LandRead` (`tests/test_change.md`) and `test_durable_poller.LandReadTests`.
 - Direct land stays cos-only: `test_terms.RenderTests.test_no_terms_name_cos_land_for_a_repo_machine_json_does_not_enroll`.
 - No test touches a real ledger, restate-server, launchctl, GitHub or the cos repo's origin: every remote is `remote.git` in the temp dir, `COS_RESTATE_*` point at a closed port and `gh` and `reason-network` are stubs.
+  `test_a_gh_the_callers_environment_names_never_replaces_the_stub` runs a pass under a caller whose `COS_GH_BIN` names a gh that does not exist, and the stub's PR still refuses the change.
 
 The guarantee table:
 - exactly once: `test_a_second_pass_lands_nothing_more_and_a_revert_of_l_leaves_it_landed` (a second pass and a pass after a revert of L land nothing more), the kill-point cases above, and the lease case; a human resetting main past L is not tested, as the table says it can land H again.

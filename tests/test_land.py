@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 LAND = ROOT / "cos/bin/land.py"
@@ -55,7 +56,7 @@ class Land(unittest.TestCase):
             "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
             "ANTIGRAVITY_CONVERSATION_ID", "GH_TOKEN", "GITHUB_TOKEN", "COS_LAND_KILL_AT")}
         self.env.update(PATH=f"{bin_}:{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"),
-                        HOME=str(t / "home"), GIT_CONFIG_GLOBAL=str(t / "gitconfig"), GIT_CONFIG_NOSYSTEM="1",
+                        COS_GH_BIN=str(bin_ / "gh"), HOME=str(t / "home"), GIT_CONFIG_GLOBAL=str(t / "gitconfig"), GIT_CONFIG_NOSYSTEM="1",
                         GIT_ALLOW_PROTOCOL="file", REASON_NETWORK=str(bin_ / "reason-network"),
                         COS_RESTATE_INGRESS="http://127.0.0.1:9", COS_RESTATE_ADMIN="http://127.0.0.1:9")
         (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
@@ -719,6 +720,22 @@ class Killed(Land):
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, head])
         self.assertTrue((self.tmp / "checked").exists())
+
+
+class Isolation(Land):
+    """The harness as a caller whose environment names another gh (cos-gh runs COS_GH_BIN)."""
+
+    def setUp(self):
+        outer = mock.patch.dict(os.environ, COS_GH_BIN=str(Path(tempfile.gettempdir()) / "no such gh"))
+        outer.start()
+        self.addCleanup(outer.stop)
+        super().setUp()
+
+    def test_a_gh_the_callers_environment_names_never_replaces_the_stub(self):
+        (self.tmp / "prs-feat.json").write_text('[{"number": 5, "isCrossRepository": false}]')
+        head, q = self.change("feat")
+        self.passed()
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"refused:pr {head}")
 
 
 class Carried(Land):
