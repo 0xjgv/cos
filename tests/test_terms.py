@@ -226,7 +226,9 @@ class LeadRuleTests(Fixture):
     def test_a_lead_merges_the_base_in_and_never_rebases_or_force_pushes(self):
         rule = self.never("rebase, or force-push.")
         self.assertIn("Merge the base in instead.", rule)
-        self.assertIn("merge its final head, `git merge -s ours <squash-sha>`, then `git merge origin/main`", rule)
+        self.assertIn("`git merge -s ours <squash-sha>`, then `git merge origin/main`", rule)
+        self.assertIn("check `git diff <squash-sha> <final-head>` is empty", rule)
+        self.assertIn("check `git diff --stat origin/main HEAD` shows only your change", rule)
         self.assertIn("never `git merge -s ours origin/main`, which discards every later commit", rule)
 
     def test_a_lead_runs_cos_verify_before_every_push(self):
