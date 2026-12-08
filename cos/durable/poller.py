@@ -21,9 +21,9 @@ RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), in
 
 
 def read(keys) -> dict:
-    """prstate.states of keys; RuntimeError, so the read is tried again, when they hold a change's key (a PR's or a
-    compare key) and none of those read: a batch of branches alone passes, and so does a compare key read from git
-    while GitHub fails."""
+    """prstate.states of keys; RuntimeError, so the read is tried again, when they hold a change's key and none of those
+    read: a batch of branches alone passes. tick reads its PRs and branches in one step and its compare keys in
+    another, so a land read never spends, nor fails, the PRs' retries."""
     got = prstate.states(keys)
     changes = [k for k in keys if change_ref(k)]
     if changes and all(got[k] is None for k in changes):
@@ -63,10 +63,13 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear("due")
         return
     owner = ctx.key()
-    try:
-        got = await ctx.run_typed("read", read, RETRY, keys)
-    except restate.TerminalError:
-        got = {}
+    got, lands = {}, [k for k in keys if change_ref(k) and not is_pr(k)]
+    for step, batch in (("read", [k for k in keys if k not in lands]), ("land", lands)):
+        if batch:
+            try:
+                got.update(await ctx.run_typed(step, read, RETRY, batch))
+            except restate.TerminalError:
+                continue
     prs = [got[k] for k in keys if is_pr(k) and got.get(k)]
     pushed = 0
     for key in keys:

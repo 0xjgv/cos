@@ -41,6 +41,7 @@ a node with a head but no lifecycle reads None from `prstate.states` and from `c
 a branch's read takes the first of its PRs that reads open at a head, past one with no lifecycle, another state, an empty head or a head that is no string, and None when none does;
 `prstate.states` reads a PR in capitals through the real `cos-gh` (a stub `gh` behind `COS_GH_BIN`) with its owner's account (`auth token --user o`), its state kept under the spelling asked;
 as `cos.bin.prstate`, with an unrelated top-level `keys` module loaded, `prstate.states` still reads a PR;
+a batch of a PR and a compare key whose `land` cannot load, or whose `land.facts` raises, reads the PR and None for the compare key, named on stderr with the cause (`prstate: <key>: <error>`);
 with no repo enrolled, a compare key reads None with nothing asked of GitHub, one whose branch spells a PR's URL too, each named on stderr, and a failed read None;
 a key is read by its kind as a whole: a PR URL in capitals asks for that PR, and a tree URL for its branch's open PRs whatever the branch holds;
 its default clock is read once the facts are (a read that ends past the wait is ready), an explicit `now` kept.

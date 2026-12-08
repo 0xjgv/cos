@@ -372,6 +372,17 @@ class Read(unittest.TestCase):
                              capture_output=True, text=True, timeout=60)
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "s1\n", ""))
 
+    def test_a_land_read_that_fails_reads_its_compare_keys_none_and_the_prs_beside_them(self):
+        import land
+        for fails, why in ((mock.patch.dict(sys.modules, {"land": None}),
+                            "ModuleNotFoundError('import of land halted; None in sys.modules')"),
+                           (mock.patch.object(land, "facts", side_effect=RuntimeError("no git")), "RuntimeError('no git')")):
+            with self.subTest(why):
+                with self.gh([node()]), fails, mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    got = prstate.states([PR, COMPARE])
+                self.assertEqual((got[PR] and got[PR]["sha"], got[COMPARE]), ("s1", None))
+                self.assertEqual(err.getvalue(), f"prstate: {COMPARE}: {why}\n")
+
     def test_the_default_clock_is_read_once_the_facts_are(self):
         clock = [T]
 

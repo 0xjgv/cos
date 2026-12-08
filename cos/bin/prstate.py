@@ -302,7 +302,8 @@ def states(urls, timeout=60):
     the first of its branch's PRs that reads open at a head for a url TREE matches whole, from one GraphQL read per
     CHUNK URLs of an owner whose partial reply keeps each PR that parsed, and the FACTS of a compare key from git and
     the land ledger (land.facts, which asks GitHub nothing); None for one unread, one that is none of these, or one
-    that does not parse or check_facts refuses (a head with no lifecycle, say), which stderr names."""
+    that does not parse or check_facts refuses (a head with no lifecycle, say), which stderr names, and for every
+    compare key, each named on stderr with the cause, when land cannot load or its read raises, the rest still read."""
     found = dict.fromkeys(urls)
     owners, compares = {}, []
     for url in found:
@@ -319,8 +320,12 @@ def states(urls, timeout=60):
         here = str(Path(__file__).resolve().parent)
         if here not in sys.path:
             sys.path.append(here)
-        import land
-        found.update(land.facts(compares, timeout))
+        try:
+            import land
+            found.update(land.facts(compares, timeout))
+        except Exception as exc:  # the compare keys go unread, never the PRs beside them
+            for url in compares:
+                print(f"prstate: {url}: {exc!r}", file=sys.stderr)
     for prs in owners.values():
         for start in range(0, len(prs), CHUNK):
             batch = prs[start:start + CHUNK]

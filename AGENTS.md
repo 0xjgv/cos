@@ -95,7 +95,8 @@ its minute loops and the land loop (`cos land --pass` each minute and on `cos la
   never to the chief's address.
   A probe that starts sessions also gives them an empty `ZDOTDIR`, since `~/.zshenv` can export the production `COS_RESTATE_*`, as `tests/live_autonomy.py` does.
   It unsets `REX_BLOCK` too: with it, `cos chief` opens panes that read the production Restate addresses.
-- One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`), and any compare key `Poller.add` was given; a lead is a session, subscribed by its push.
+- One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`), and any compare key `Poller.add` was given, in a step of their own;
+  a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos watchdog --auto`,
   which `cos serve` runs each minute to subscribe a PR task's lead whose push went unseen and to file and ring the chief with a PR wake no live session takes (README's PR tasks),

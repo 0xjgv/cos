@@ -24,5 +24,6 @@ A PR whose only red check GitHub never started for billing wakes nobody over two
 One `PR.observe` per slot carries a compare key's land facts while the PR beside it fails its GitHub read and is not observed; with its branch gone and GitHub back, the PR is read, the compare key is not, and its `PR.last` keeps its last read.
 A compare key and a PR, each read merged, end and leave the Poller;
 added again, the compare key read open at a newer tip of its branch has that read stored, is open again (a `PR.prune` at its old end clears nothing) and stays in the Poller, while the PR read open at a new head keeps its merged read and its end.
-A batch whose PR and compare key both fail raises (`no change read of 2`) and observes nothing, while a batch of a branch alone whose read fails is read once a tick.
+A batch whose PR and compare key both fail retries each one's step, `run [read]` and `run [land]` (`no change read of 1`), and observes nothing, while a batch of a branch alone whose read fails is read once a tick.
+With each GitHub read's first try failing, each slot that reads a compare key reads the PR beside it on its retry, so the compare key's read spends none of the PR's retries; a tick of PRs and a compare key runs the steps `read` then `land`, and a tick with no compare key `read` alone, as before.
 Skipped without `restate-server` on PATH.

@@ -21,6 +21,15 @@ with open(f"{stub}/gh.log", "a") as f:
     f.write(" ".join(f"{k}={v}" for k, v in sorted(vals.items())) + "\n")
 if os.path.exists(f"{stub}/gh-down-{vals['o0']}"):
     sys.exit(1)
+# While gh-flaky-<owner> exists, every other read of the owner fails, its first included: each first try fails and the
+# retry after it reads.
+if os.path.exists(f"{stub}/gh-flaky-{vals['o0']}"):
+    with open(f"{stub}/gh-flaky-{vals['o0']}", "a+") as f:
+        f.seek(0)
+        tries = len(f.read())
+        f.write("x")
+    if tries % 2 == 0:
+        sys.exit(1)
 
 def load(name):
     try:
@@ -475,13 +484,46 @@ class LandReadTests(unittest.TestCase):
             down = self.h.stubs / f"gh-down-{owner}"
             down.touch()
             self.addCleanup(down.unlink, missing_ok=True)
+        start = len(self.h.log("durable"))
         self.watch("0xjgv", key, pr)
         self.watch("trees", tree)
-        wait_until(lambda: "RuntimeError: no change read of 2" in self.h.log("durable"), timeout=30)
+        # The PR's step and the compare key's each fail on their own, and each is tried again.
+        wait_until(lambda: "RuntimeError: no change read of 1" in self.h.log("durable")[start:] and all(
+            f"Related command: run [{step}]" in self.h.log("durable")[start:] for step in ("read", "land")), timeout=30)
         wait_until(lambda: self.ticked("trees", 3), timeout=30)
         trees = len([r for r in self.rows("Poller/trees/tick") if r["status"] == "completed"])
         self.assertLessEqual(self.h.log("stub/gh").count("o0=trees"), trees + 1, "a branch's unread read is no failure")
         self.assertEqual((self.rows(f"PR/{key}/observe"), self.rows(f"PR/{pr}/observe")), ([], []))
+
+    def test_compare_keys_are_read_in_a_step_of_their_own_so_a_pr_read_keeps_its_retries(self):
+        key, _ = self.change("aside")
+        pr = url("0xjgv", 4)
+        self.fixture("pr-0xjgv-r-4", node("0xjgv", 4))
+        flaky = self.h.stubs / "gh-flaky-0xjgv"
+        flaky.touch()
+        self.addCleanup(flaky.unlink, missing_ok=True)
+        self.watch("0xjgv", key, pr)
+        wait_until(lambda: len(self.observed(pr)) >= 3, timeout=60)
+        prs = self.observed(pr)
+        self.assertEqual(prs, [s for s in self.observed(key) if prs[0] <= s <= prs[-1]],
+                         "each slot that read the compare key read the PR on its retry")
+        self.assertIn(("read", "land"), self.steps("0xjgv"))
+        self.fixture("pr-solo-r-1", node("solo", 1))
+        self.watch("solo", url("solo", 1))
+        wait_until(lambda: self.ticked("solo", 2), timeout=30)
+        self.assertEqual(self.steps("solo"), {("read",)}, "a batch with no compare key: one step, as before")
+
+    def observed(self, key):
+        """The slots of the 0xjgv poller that sent key to PR.observe, in order."""
+        return sorted(int(r["idempotency_key"].rsplit(":", 1)[1]) for r in self.rows(f"PR/{key}/observe")
+                      if r["idempotency_key"].startswith(f"observe:{key}:0xjgv:"))
+
+    def steps(self, owner):
+        """Each distinct sequence of ctx.run step names, the clock's left out, that owner's completed ticks ran."""
+        ids = [r["id"] for r in self.rows(f"Poller/{owner}/tick") if r["status"] == "completed"]
+        return {tuple(e["name"] for e in ingress.query(
+            f"SELECT name FROM sys_journal WHERE id = {lit(i)} AND entry_type = 'Command: Run' ORDER BY index")
+            if e["name"] != "timestamp") for i in ids}
 
     def test_add_takes_a_compare_key_in_its_canonical_form_alone(self):
         key = LAND.format("canon")
