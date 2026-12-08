@@ -123,17 +123,19 @@ def normal(issue):
 
 def hold(held, ledger):
     """Takes the ledger's deliver.lock into held, an ExitStack, for a cos tell or cos flag about to file an item and
-    ring with it: None once held, else why not, and the item is filed unrung. A path that is not absolute, which its
-    ledger ask refuses, gets no lock, so no lock file lands in the caller's folder. Any lock that cannot be opened (a
-    ledger folder not made yet, which its ledger ask makes, one it cannot read, a directory at deliver.lock) is the
-    error, which ring reports."""
+    ring with it: (the ledger's path with no link in it (os.path.realpath), which its ledger ask and ring use, so a link
+    retargeted meanwhile moves neither; None once held, else why not, and the item is filed unrung). A path that is not
+    absolute, which its ledger ask refuses, is kept as given and gets no lock, so no lock file lands in the caller's
+    folder. Any lock that cannot be opened (a ledger folder not made yet, which its ledger ask makes, one it cannot
+    read, a directory at deliver.lock) is the error, which ring reports."""
     if not os.path.isabs(ledger):
-        return "the ledger refuses its path"
+        return ledger, "the ledger refuses its path"
+    ledger = os.path.realpath(ledger)
     try:
         held.enter_context(effects.deliver_lock(ledger))
     except OSError as exc:
-        return exc
-    return None
+        return ledger, exc
+    return ledger, None
 
 
 def ring(ledger, n, text, unheld=None):
@@ -179,7 +181,7 @@ def main(argv):
     text = f"FLAG {head}: {issue}" + (f"\nevidence: {' '.join(shlex.quote(p) for p in paths)}" if paths else "")
     key = a.key or "flag:" + hashlib.sha256("\n".join([name, normal(issue)]).encode()).hexdigest()[:16]
     with contextlib.ExitStack() as held:
-        unheld = hold(held, ledger)
+        ledger, unheld = hold(held, ledger)
         ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key",
                                    key, "--ring", env=dict(os.environ, LEDGER_DIR=ledger))
         if not ok:

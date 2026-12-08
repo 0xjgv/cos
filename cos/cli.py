@@ -1951,12 +1951,16 @@ def _pending_rings():
     (profiles.state_root, whatever LEDGER_DIR names), read as cos, so a message that waits for its chief stays in view;
     a ledger folder two names reach counts once. A line with its cause for a ledger whose inbox cannot be read within
     INBOX_S, an entry of the state root that cannot be read (a link that loops or leads nowhere included) and a state
-    root that cannot be listed (not a folder included): none stops the list; a state root not made yet holds no ledger.
-    Each name is escaped (teammate.shown)."""
+    root that cannot be listed (not a folder included) or, relative, made absolute (its working directory removed, say):
+    none stops the list; a state root not made yet holds no ledger. Each name is escaped (teammate.shown)."""
     sys.path.insert(0, str(PKG / "bin"))
     import effects
-    # Absolute: the ledger refuses a relative LEDGER_DIR, which a relative COS_STATE would give.
-    shown, root, lines, seen = teammate_loop.shown, profile_config.state_root().absolute(), [], set()
+    shown, root, lines, seen = teammate_loop.shown, profile_config.state_root(), [], set()
+    try:
+        # Absolute: the ledger refuses a relative LEDGER_DIR, which a relative COS_STATE would give.
+        root = root.absolute()
+    except OSError as exc:
+        return [f"{shown(root)}: the working directory it is relative to cannot be read: {shown(exc)}"]
     try:
         entries = sorted(root.iterdir())
     except FileNotFoundError:

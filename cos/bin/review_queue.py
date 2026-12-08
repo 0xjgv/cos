@@ -191,20 +191,16 @@ def send(ledger, t, text, live):
 
 def chief_conversations(ledger):
     """The ledger's live chief's conversations, (conv, pid, start) for each chief process that runs one: a Claude Code
-    chief's from the session registry its process owns (restart.chief_sessions; it follows /clear), another harness's
-    from chief.json, which its SessionStart hook writes at the human's first prompt: none before."""
-    found = [(s["conv"], s["pid"], s["start"]) for s in restart.chief_sessions(ledger)]
-    try:
-        rec = json.loads((Path(ledger) / "chief.json").read_text())
-    except (OSError, ValueError):
-        return found
-    if not isinstance(rec, dict):
-        return found
+    chief's from the session registry its process owns (restart.chief_sessions; it follows /clear), kept only while
+    chief.json, read once more after the registries, still lists that process, so one replaced meanwhile names none;
+    another harness's from that same read of chief.json, which its SessionStart hook writes at the human's first prompt:
+    none before."""
+    sessions, rec = restart.chief_sessions(ledger), restart.chief_record(ledger)
+    owners = {(p["pid"], str(p.get("start"))) for p in restart.listed(rec)}
+    found = [(s["conv"], s["pid"], s["start"]) for s in sessions if (s["pid"], s["start"]) in owners]
     kind = next((k for k, h in HARNESSES.items() if h["cli"] == rec.get("harness") and not h["preset_id"]), None)
     if kind and isinstance(rec.get("conv"), str) and rec["conv"]:
-        found += [(f"{kind}:{rec['conv']}", p["pid"], str(p.get("start"))) for p in rec.get("procs") or []
-                  if isinstance(p, dict) and isinstance(p.get("pid"), int)
-                  and restart.alive(p["pid"], str(p.get("start")))]
+        found += [(f"{kind}:{rec['conv']}", p["pid"], str(p.get("start"))) for p in restart.running(rec)]
     return found
 
 
@@ -212,7 +208,7 @@ def chief_send(ledger, text):
     """The set of effects.send outcomes of giving text to the ledger's live chief over Reason, each of its
     conversations in turn until one is delivered; empty with none. Each conversation's send runs only while each chief
     process that ran it still does once Reason has looked it up, by chief_conversations read again then (moved, else: a
-    /clear, a chief gone or another under the same conversation during the lookup)."""
+    /clear, or a chief process that ran it replaced or gone during the lookup; one that joins it does not count)."""
     got, found = set(), chief_conversations(ledger)
     for conv in dict.fromkeys(c for c, _, _ in found):
         mine = {e for e in found if e[0] == conv}
@@ -237,8 +233,10 @@ def send_chief(ledger, text):
 
 def ring_held(ledger, n, text=None):
     """(rung | absent | waiting | skipped | failed, how) of ringing the ledger's live chief with text for inbox item
-    #n, filed with ledger ask --ring, by a caller that holds the ledger's deliver.lock (effects.deliver_lock); with no
-    text, the item's own as its ledger show under that lock gives it, then (inbox #<n>), as cos tell rings it. Only
+    #n, filed with ledger ask --ring, by a caller that holds the ledger's deliver.lock (effects.deliver_lock) and
+    passes ledger as the folder it took that lock in, with no link in its path (os.path.realpath), so a link retargeted
+    meanwhile moves none of the ledger calls or the chief lookup here; with no text, the item's own as its ledger show
+    under that lock gives it, then (inbox #<n>), as cos tell rings it. Only
     while the item is open, its ring pending and it is no answer for its asker (undelivered), as that read shows it, so
     two rings never both send it and none sends what deliver does; once the chief is reached, ledger rung marks it so
     no later ring sends it again, run a second time when it fails. A chief none of whose conversations has a live
@@ -277,8 +275,10 @@ def ring_held(ledger, n, text=None):
 
 
 def ring_item(ledger, n, wait=True):
-    """ring_held of item #n, with its text read under the ledger's deliver.lock, taken here; with wait false, a lock
-    another run holds is not waited for: the item stays pending (busy)."""
+    """ring_held of item #n, with its text read under the ledger's deliver.lock, taken here in the folder ledger names
+    as it starts, read once with no link in its path; with wait false, a lock another run holds is not waited for: the
+    item stays pending (busy)."""
+    ledger = os.path.realpath(ledger)
     with ExitStack() as held:
         try:
             held.enter_context(effects.deliver_lock(ledger, wait))

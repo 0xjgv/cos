@@ -81,5 +81,7 @@ each reading the ledger's inbox alone (no board read) and leaving `watchdog.json
 which holds an entry a full pass would prune,
 as it was;
 in such a pass a ledger whose inbox read raises prints `cos watchdog's rings failed` with its cause, and the next ledger's pending item still rings, at that ledger's own chief's address.
+An entry of the state root gone between the scan's `is_dir` and its next read of it holds up no ledger: the pass rings cos-x's pending item.
+With cos-x a link to the ledger at `disk/a`, retargeted to `disk/b`, which holds a pending `#3` of its own, right after the ring's send, the pass prints `rang its chief`, marks `disk/a`'s `#3` rung and leaves `disk/b`'s pending.
 The record: a task that ended drops its `told` mark, a ledger that is gone drops its records, and a `watchdog.json` entry an older cos wrote for a quiet lead (`gen`, `nudged`, `incident`) loads, keeps its keys, takes the `told` mark, and its wake is rung once.
 Bad usage is refused.

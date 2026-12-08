@@ -1556,7 +1556,12 @@ an answer `cos decide` could not deliver (its `decision:` item) still goes again
 When no live chief is reached, the lead also sends the message to you with `notify: true`.
 A Claude Code chief is rung at the conversation its session registry names, never at the one before its `/clear` or `/resume` (`previous`), which may run elsewhere now;
 a registry with no `startedAt`, one past what a time holds, or one before the chief's process started, counts as an earlier process's, under a reused pid, and names no conversation of it, and a chief on another harness has none read.
-Each send runs only while each chief process that ran that conversation still runs it once Reason's lookup returns, whatever it found, so a `/clear`, a chief gone or another process on the same conversation during the lookup leaves the item for its next retry.
+Each send runs only while each chief process that ran that conversation still runs it once Reason's lookup returns,
+whatever it found,
+so a `/clear`,
+or a chief process of that conversation replaced or gone during the lookup,
+leaves the item for its next retry,
+while a process that joins the conversation as those stay does not.
 Reason Network 0.12.17 keys a session to the conversation it saw at its last Reason tool call,
 so a chief idle after `/clear` has no address for its new conversation until it makes such a call or restarts: until then a `cos tell` or `cos flag` ring stays pending and a `cos decide` answer waits as its `decision:` item,
 and once it has an address the watchdog's next pass,

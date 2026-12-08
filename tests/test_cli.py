@@ -1005,33 +1005,34 @@ class DoctorTests(unittest.TestCase):
         (self.state / "cos-a").chmod(0)
         self.addCleanup((self.state / "cos-a").chmod, 0o755)
         got = self.doctor()
-        self.assertEqual(self.ring_lines(got), [
-            f"cos-a: [Errno 13] Permission denied: '{self.state}/cos-a/events.jsonl'",
-            "cos-b: inbox #1 not rung yet (filed 5m ago)"], got.stdout)
+        denied = lambda path: OSError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+        self.assertEqual(self.ring_lines(got), [f"cos-a: {denied(self.state / 'cos-a/events.jsonl')}",
+                                                "cos-b: inbox #1 not rung yet (filed 5m ago)"], got.stdout)
         self.assertIn("\nrex: ", got.stdout)
         self.assertNotIn("Traceback", got.stderr)
         # A state root it can enter but not list.
         self.state.chmod(0o311)
         self.addCleanup(self.state.chmod, 0o755)
         got = self.doctor()
-        self.assertEqual(self.ring_lines(got), [f"{self.state}: [Errno 13] Permission denied: '{self.state}'"],
-                         got.stdout)
+        self.assertEqual(self.ring_lines(got), [f"{self.state}: {denied(self.state)}"], got.stdout)
         self.assertIn("\nrex: ", got.stdout)
         self.assertNotIn("Traceback", got.stderr)
 
     def test_a_link_that_loops_and_a_state_root_that_is_no_folder_are_each_a_line_with_its_cause(self):
         self.real_ledger()
         (self.state / "cos-b/events.jsonl").write_text(self.ring_event(1, 5 * 60, ring=True))
-        (self.state / "cos-loop").symlink_to(self.state / "cos-loop")
-        loops = f"[Errno {errno.ELOOP}] {os.strerror(errno.ELOOP)}"
+        loop = self.state / "cos-loop"
+        loop.symlink_to(loop)
+        # Each cause as Python renders it, which quotes a path holding an apostrophe in double quotes.
         with mock.patch.dict(os.environ, self.env):
-            self.assertEqual(cli._pending_rings(), ["cos-b: inbox #1 not rung yet (filed 5m ago)",
-                                                    f"cos-loop: {loops}: '{self.state / 'cos-loop'}'"])
+            self.assertEqual(cli._pending_rings(), [
+                "cos-b: inbox #1 not rung yet (filed 5m ago)",
+                f"cos-loop: {OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(loop))}"])
         root = self.dir / "root-file"
         root.write_text("")
         with mock.patch.dict(os.environ, self.env, COS_STATE=str(root)):
-            self.assertEqual(cli._pending_rings(), [f"{root}: [Errno {errno.ENOTDIR}] {os.strerror(errno.ENOTDIR)}: "
-                                                    f"'{root}'"])
+            self.assertEqual(cli._pending_rings(),
+                             [f"{root}: {OSError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(root))}"])
 
     def test_a_relative_state_root_lists_its_ledgers_pending_rings(self):
         # The ledger refuses a relative LEDGER_DIR: doctor names each ledger by its absolute path.
@@ -1039,6 +1040,19 @@ class DoctorTests(unittest.TestCase):
         (self.state / "cos-b/events.jsonl").write_text(self.ring_event(1, 5 * 60, ring=True))
         got = cos(["doctor"], argv0=self.bin / "cos", env=dict(self.env, COS_STATE="state"), cwd=self.dir)
         self.assertEqual(self.ring_lines(got), ["cos-b: inbox #1 not rung yet (filed 5m ago)"], got.stdout)
+
+    def test_a_relative_state_root_whose_working_directory_is_gone_is_a_line_with_its_cause_and_doctor_goes_on(self):
+        # doctor runs in a folder removed once it started, so no relative path can be made absolute.
+        gone = self.dir / "gone"
+        gone.mkdir()
+        code = (f"import os, sys; os.rmdir(os.getcwd()); sys.path.insert(0, {str(ROOT)!r}); "
+                f"sys.argv[0] = {str(self.bin / 'cos')!r}; from cos import cli; sys.exit(cli.main(['doctor']))")
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=gone,
+                             env=dict(self.env, COS_STATE="state"))
+        cause = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
+        self.assertIn(f"\nstate: the working directory it is relative to cannot be read: {cause}\n", got.stdout)
+        self.assertIn("\nrex: ", got.stdout)
+        self.assertNotIn("Traceback", got.stderr)
 
     def test_a_ledger_inbox_past_its_bound_is_a_line_naming_it_and_the_next_ledger_is_read(self):
         self.real_ledger()

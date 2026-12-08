@@ -653,10 +653,16 @@ def chiefs():
     return [s for ledger in effects.ledgers()[1] for s in chief_sessions(ledger)]
 
 
+def listed(rec):
+    """The processes the chief.json record rec holds, each a dict with its pid; none when its procs is no list."""
+    procs = rec.get("procs")
+    return [p for p in procs if isinstance(p, dict) and isinstance(p.get("pid"), int)] if isinstance(procs, list) \
+        else []
+
+
 def running(rec):
-    """The processes the chief.json record rec holds that still run, each by its pid and the start it had."""
-    return [p for p in rec.get("procs") or [] if isinstance(p, dict) and isinstance(p.get("pid"), int)
-            and alive(p["pid"], str(p.get("start")))]
+    """The processes the chief.json record rec holds (listed) that still run, each by its pid and the start it had."""
+    return [p for p in listed(rec) if alive(p["pid"], str(p.get("start")))]
 
 
 def chief_sessions(ledger):
