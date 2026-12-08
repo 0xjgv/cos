@@ -318,7 +318,7 @@ def states(urls, timeout=60):
             from . import land
         except ImportError:
             import land
-        found.update(land.facts(compares))
+        found.update(land.facts(compares, timeout))
     for prs in owners.values():
         for start in range(0, len(prs), CHUNK):
             batch = prs[start:start + CHUNK]

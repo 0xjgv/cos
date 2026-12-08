@@ -538,6 +538,14 @@ class LandRead(test_land.Land):
         test_land.stub(self.tmp / "bin", "git", f'for a; do [ "$a" = fetch ] && {{ echo "fatal: offline" >&2; exit 128; }}; '
                                                 f'done; exec {self.real_git} "$@"')
         self.assertEqual(self.read(feat), ({feat: None}, f"cos land: {feat}: feat cannot be fetched: fatal: offline\n"))
+        # A remote that hangs: the read takes the caller's timeout, as gh does.
+        test_land.stub(self.tmp / "bin", "git", f'for a; do [ "$a" = ls-remote ] && exec sleep 60; done; '
+                                                f'exec {self.real_git} "$@"')
+        started = time.monotonic()
+        got, err = self.read(feat, timeout=1)
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertEqual(got, {feat: None})
+        self.assertRegex(err, rf"\Acos land: {re.escape(feat)}: the remote cannot be read: .*timed out after 1 seconds\n\Z")
         test_land.stub(self.tmp / "bin", "git", f'exec {self.real_git} "$@"')
         test_land.stub(self.tmp / "bin", "ledger", 'echo "ledger: down" >&2; exit 1')
         self.assertEqual(self.read(feat), ({feat: None}, f"cos land: feat: ledger show failed: ledger: down\n"

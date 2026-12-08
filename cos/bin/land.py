@@ -148,10 +148,10 @@ def rewrites(clone, url):
     return [v for v in found if url.startswith(v)]
 
 
-def advertised(clone, e):
-    """(the ref the remote's HEAD names, {branch: tip}) from one git ls-remote --symref of HEAD and every branch;
-    Stop naming git's error when it fails."""
-    done = git(clone, "ls-remote", "--symref", e["remote"], "HEAD", "refs/heads/*", timeout=REMOTE_S,
+def advertised(clone, e, timeout=REMOTE_S):
+    """(the ref the remote's HEAD names, {branch: tip}) from one git ls-remote --symref of HEAD and every branch, in
+    timeout seconds; Stop naming git's error when it fails."""
+    done = git(clone, "ls-remote", "--symref", e["remote"], "HEAD", "refs/heads/*", timeout=timeout,
                extra={"GIT_TERMINAL_PROMPT": "0"})
     if done.returncode:
         raise Stop(f"the remote cannot be read: {why(done)}")
@@ -165,13 +165,13 @@ def advertised(clone, e):
     return head, tips
 
 
-def fetch(clone, e, oid, ref):
-    """Whether oid of the remote is in clone, fetched into ref; why it is not."""
+def fetch(clone, e, oid, ref, timeout=REMOTE_S):
+    """Whether oid of the remote is in clone, fetched into ref in timeout seconds; why it is not."""
     if git(clone, "cat-file", "-e", f"{oid}^{{commit}}").returncode == 0:
         done = git(clone, "update-ref", ref, oid)
     else:
         done = git(clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
-                   e["remote"], f"+{oid}:{ref}", timeout=REMOTE_S, extra={"GIT_TERMINAL_PROMPT": "0"})
+                   e["remote"], f"+{oid}:{ref}", timeout=timeout, extra={"GIT_TERMINAL_PROMPT": "0"})
     return done.returncode == 0, None if done.returncode == 0 else why(done)
 
 
@@ -648,7 +648,7 @@ def retry(e, task):
     return 0
 
 
-def facts(urls):
+def facts(urls, timeout=REMOTE_S):
     """{url: its change's prstate.FACTS, else None} for compare keys, read with no gh call: one git ls-remote, the
     branch's tip and the default branch fetched into this machine's clone under refs of this read's own, deleted after,
     so no pass's fetch meets them, the task's ledger show, and the record of the task's check at the tip (verify.judge).
@@ -661,7 +661,7 @@ def facts(urls):
     `landed <tip> <B> <L>`) and `cos land`, else "" for a tip in the default branch another way. None, which stderr
     names, for a repo not enrolled, a url keyed() refuses, an unreadable remote or ledger, a missing branch and a failed
     fetch or git read; for every url while this machine has no clone and a pass holds the land lock, which a read takes
-    to install one."""
+    to install one. Each git call to the remote may take timeout seconds, as gh may for a PR."""
     found, asked, e = dict.fromkeys(urls), {}, entry()
 
     def unread(url, why):
@@ -686,11 +686,11 @@ def facts(urls):
                 except BlockingIOError:
                     raise Stop("no clone here yet, and a pass holds the land lock") from None
                 ensure_clone(home)
-        tips = advertised(clone, e)[1]
+        tips = advertised(clone, e, timeout)[1]
         base = tips.get(e["default"])
         if base is None:
             raise Stop(f"the remote has no {e['default']}")
-        ok, failed = fetch(clone, e, base, f"{mine}/main")
+        ok, failed = fetch(clone, e, base, f"{mine}/main", timeout)
         if not ok:
             raise Stop(f"{e['default']} cannot be fetched: {failed}")
     except (Stop, verify.Refused, OSError) as exc:
@@ -700,7 +700,7 @@ def facts(urls):
     try:
         for i, (url, ref) in enumerate(asked.items()):
             try:
-                found[url] = change_facts(e, clone, url, ref, tips, base, f"{mine}/{i}")
+                found[url] = change_facts(e, clone, url, ref, tips, base, f"{mine}/{i}", timeout)
             except Stop as exc:
                 unread(url, exc)
             except Exception as exc:
@@ -711,14 +711,14 @@ def facts(urls):
     return found
 
 
-def change_facts(e, clone, url, ref, tips, base, into):
+def change_facts(e, clone, url, ref, tips, base, into, timeout):
     """The FACTS of compare key url, its parts ref, from the remote's tips, its default branch's tip base, fetched, and
     the branch's tip fetched into ref into; Stop naming what cannot be read."""
     owner, repo, _, branch, _, task = ref
     tip = tips.get(branch)
     if tip is None:
         raise Stop(f"no branch {branch} on the remote")
-    ok, failed = fetch(clone, e, tip, into)
+    ok, failed = fetch(clone, e, tip, into, timeout)
     if not ok:
         raise Stop(f"{branch} cannot be fetched: {failed}")
     t = show(e, task)
