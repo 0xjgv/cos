@@ -84,18 +84,14 @@ The guarantee table:
   a pass at L in `cos verify`'s store, as a `cos verify` run at L leaves it, is never taken: `test_a_pass_in_cos_verifys_store_at_l_is_never_taken_and_l_is_checked_itself` (the check runs again at L before the push).
 - head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;
   a push completing between the final read and the push is the table's one weaker case and has no test;
-  every outcome the pass observes goes through one guard,
-  whose read of the remote,
-  after the observation,
-  stops the pass when main moved from B,
+  the final read of the remote stops the pass when main moved from B,
   and the next pass records a head landed meanwhile `landed`,
-  not `superseded` or `refused:pr`: `test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed` (at the final read),
-  `test_main_moved_onto_the_head_before_the_tip_is_read_again_writes_no_superseded` (before a `superseded`) and `test_a_head_integrated_during_the_first_or_final_github_read_writes_no_refused_pr` (gh's first,
-  then its final,
-  `pr list` lands H on main and shows a PR of the branch: the pass stops,
+  not `superseded` or `refused:pr`: `test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed` and `test_a_head_integrated_during_the_final_github_read_writes_no_refused_pr` (gh's final `pr list` lands H on main and shows a PR of the branch: the pass stops,
   no outcome,
   and the next records `landed H #0`);
-  the guard's read of the task's row writes nothing when it changed since the pass read it: `test_a_task_dropped_during_the_first_github_read_gets_no_outcome` (`not recorded: the task is dropped, not in review`, and no outcome at the next pass either);
+  an outcome the pass observes (`landed` by ancestry, `superseded`, `refused:pr`) is written on the row the pass read,
+  so a task dropped meanwhile gets none: `test_a_task_dropped_during_the_first_github_read_gets_no_outcome` (`land_<q> not written`, the ledger's `condition_failed`, and no outcome at the next pass either);
+  limit under #5922: such an outcome is written from the pass's own read of the remote and GitHub, so a head another session lands on main after that read may be recorded `superseded` or `refused:pr`, not `landed`, and has no test;
   the pass reads the ledger before the remote, so main moved onto H and back to B after the pass's first `ls-remote`, then H approved, writes no `landed`: `test_main_reset_from_a_head_to_b_before_its_approval_writes_no_landed` (the next pass lands H as L onto B).
 - carried work: `test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed`.
 - rename or delete of main: `test_a_remote_head_naming_another_branch_stops_the_pass` (an unborn and an existing other HEAD branch stop the pass before any check) and the lease case's deleted main.

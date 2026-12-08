@@ -1497,11 +1497,9 @@ A `COS_LAND_CHECK_MIN` that is no positive number whose seconds are finite (`1e3
 A check that exits 0 but moves HEAD from L, changes a tracked file or leaves a checkout git cannot read fails all the same, as under `cos verify`.
 Its record goes in the lander's own store, `<state root>/land/0xjgv-cos/checks/<n>/<L>.json`, n the retry the approval's `land_<q>` answers, never in `cos verify`'s, so no PR gate reads it.
 A pass takes the record there for that L and n whatever its verdict, so a failure whose outcome a ledger write lost is recorded by the next pass with no rerun, and only `cos land --retry` runs the check at L again.
-Every outcome the pass observes rather than builds (`landed` because H is in `main`, `superseded`, `refused:pr`) goes through one guard, and so does the push.
-The guard reads the remote again, then the task's board row, the entry and the orchestrator.
-`main` moved from the B the pass assessed, a changed entry or orchestrator stops the pass with no outcome, so a head another session landed meanwhile is recorded `landed` by the next pass, not `superseded` or `refused:pr`.
 Every outcome is written with `ledger set --if` on each field of the task's row as the pass read it (its `pr` and `land_<q>`, and for an approval it may still build, its state, `held` and `after`), so a row changed since writes nothing, and the next pass decides.
-Right before the push the pass asks GitHub again, then goes through the guard, then pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
+Right before the push the pass asks GitHub again, then reads the remote, the task's board row, the entry and the orchestrator again, then pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
+There `main` moved from the B the pass assessed or a changed entry or orchestrator stops the pass with no outcome, and a hold, an unmet `after=`, a task not in review or a row changed since the pass read it waits.
 A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote,
 a remote that git's config,
 in any scope,
@@ -1539,6 +1537,7 @@ Its only flags are `conflict` and `ci-failed`, the latter from the `cos verify` 
 A land read that fails, or a `land` that cannot load, leaves its compare keys unread, each named on stderr, and never a PR read beside it;
 the Poller reads compare keys in a step of their own, tried again when none of them reads, and runs it last in its tick, after it sends the PRs' observations and promotes its branches to their PRs, so a land read never spends a PR read's retries or delays its observation or a branch's promotion.
 One case is weaker than a PR merge: a branch push that completes between the pass's final read and its push lets the approved head H land, where `cos decide`'s `--match-head-commit` refuses a merge after such a push today.
+An outcome the pass observes rather than builds (`landed` because H is in `main`, `superseded`, `refused:pr`) is written from the pass's own read of the remote and GitHub, so a head another session lands on `main` after that read may be recorded `superseded` or `refused:pr`, not `landed`.
 Only H's approved content lands, and the new head needs its own approval.
 
 **Stuck PRs and a late Poller.** `cos doctor` on the orchestrator reads every ledger's open tasks that name a PR, then their `PR` objects in one admin query.

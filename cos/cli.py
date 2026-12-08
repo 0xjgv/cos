@@ -940,12 +940,14 @@ HELP = (
             "check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) minutes (a pass"
             " stops when that is no positive number whose seconds are finite), its record kept in checks/<n>/<L>.json"
             " there for retry n, never in cos verify's store, and taken by a later pass whatever its verdict, so only "
-            "--retry runs it again, asks GitHub again and goes through the guard, then pushes with "
+            "--retry runs it again, asks GitHub again, reads the remote, the task's board row, the entry and the "
+            "orchestrator again, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
-            "the ledger is read before the remote; every outcome a pass observes (landed by ancestry, superseded, "
-            "refused:pr) and the push go through one guard: it reads the remote, the task's board row, the entry "
-            "and the orchestrator again; main moved from the B the pass assessed, a changed entry or orchestrator "
-            "stops the pass, and a row changed since the pass read it writes nothing",
+            "the ledger is read before the remote; right before the push, main moved from the B the pass assessed "
+            "or a changed entry or orchestrator stops the pass, and a hold, an unmet after=, a task not in review or "
+            "a row changed since the pass read it waits; an outcome a pass observes (landed by ancestry, "
+            "superseded, refused:pr) is written from its own read, so a head landed on main after it may be "
+            "recorded superseded or refused:pr",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:conflict:git:<git's message> (a conflict git names no path for, such as "
             "a directory rename split, or no history in common with B; it goes on to the next, where any other merge "

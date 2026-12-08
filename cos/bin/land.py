@@ -42,10 +42,6 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
      - a row of gh pr list --head <branch> --limit PR_LIMIT (through cos-gh) that shows a PR of the repo itself is
        `refused:pr <H>`, whatever the other rows hold; else a failed read, or one that cannot say (a row with no
        boolean isCrossRepository, PR_LIMIT rows), waits; a failed fetch of H waits;
-     - each of those three outcomes is written only through the guard, which reads again one advertisement of the
-       remote, then the task's board row, machine.json and the url rewrites: a default branch moved from B, a changed
-       entry or orchestrator, a rewrite or another remote HEAD stops the pass, and a row changed since the pass read
-       it writes nothing; the next pass decides either;
      - L is commit-tree -p B -p H of merge-tree B H, the task's title as of q (its id once a set emptied it) and
        trailers, by `cos land` dated at q, its first parent checked to be B; a conflict merge-tree names its
        paths for is `failed:conflict:<paths> <H> <B>`, one it names no path for (exit 1 with a tree: a directory
@@ -59,9 +55,10 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
        rerun, and only a --retry runs a fresh check; a fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>`
        (altered: it exited 0 but left L's checkout at another HEAD or with a tracked file changed, verify.altered); a
        check that cannot start (another run at L, a leader whose start ps cannot read, never released) waits;
-     - the final gate reads GitHub's PRs of the branch again, then goes through the guard: what the guard stops
-       stops the pass, a changed row or a missing branch waits, and only then is a moved tip superseded and a PR
-       refuses;
+     - the final gate reads GitHub's PRs of the branch again, then one advertisement of the remote, the task's board
+       row, machine.json and the url rewrites: a default branch moved from B, a changed entry or orchestrator, a
+       rewrite or another remote HEAD stops the pass, a wait, a row changed since the pass read it or a missing branch
+       waits, and only then is a moved tip superseded and a PR refuses;
      - then git push --no-follow-tags --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>,
        a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
        refused push ends the pass.
@@ -389,33 +386,10 @@ def assess(clone, c, t, tips, main, after):
 
 def row(c, t):
     """The fields of candidate c's task t that every outcome of c is written on (ledger set --if), as read: its pr and
-    land_<q>, and while c is live its state, held and after, "" for one absent; None for no t."""
-    if t is None:
-        return None
+    land_<q>, and while c is live its state, held and after, "" for one absent."""
     f = t.get("fields") or {}
     seen = {"pr": f.get("pr") or "", f"land_{c['q']}": f.get(f"land_{c['q']}") or ""}
     return dict(seen, state=t.get("state"), held=f.get("held") or "", after=f.get("after") or "") if c["live"] else seen
-
-
-def guard(e, clone, c, base, seen):
-    """The one gate of every outcome a pass observes (landed by ancestry, superseded, refused:pr) and of the push: it
-    reads again one advertisement of the remote (remote()), then c's task in one board read, machine.json (still())
-    and, last, the url rewrites (pinned()). Stop when still() or pinned() refuses or the default branch is no longer
-    at base, the B the pass assessed (so a head in base is in it still); (None, why) when the task's row (row()) is not
-    seen, as the pass read it; else (the tips, None)."""
-    tips = remote(clone, e)
-    data = board(e)
-    t = next((t for t in data["tasks"] if t.get("id") == c["task"]), None)
-    still(e, "during the pass")
-    pinned(clone, e)
-    if tips.get(e["default"]) != base:
-        raise Stop(f"{e['default']} moved from {base[:7]} during the pass")
-    now = row(c, t)
-    if now != seen:
-        changed = ", ".join(k for k in seen if (now or {}).get(k) != seen[k])
-        after = after_of(e, clone, data, tips, base).get(c["task"]) if c["live"] and t else None
-        return None, (c["live"] and t and waits(t, c, after)) or f"{changed} changed during the pass"
-    return tips, None
 
 
 def after_of(e, clone, data, tips, main):
@@ -641,12 +615,21 @@ def build(e, clone, c, base):
 
 def final(e, c, clone, base, seen):
     """The gate right before the push of candidate c, its task's row seen (row()) when the pass read it: GitHub's PRs of
-    the branch, then guard(), so H in main or a row changed meanwhile writes nothing. (None, why it waits) for what
-    guard() says no to, then for a missing branch; ("superseded", None) for a moved tip, ("refused:pr", None) for a PR
-    of the branch; (None, None) to push."""
+    the branch, then one advertisement of the remote (remote()), c's task in one board read, machine.json (still())
+    and, last, the url rewrites (pinned()). Stop when still() or pinned() refuses or the default branch is no longer at
+    base. (None, why it waits) for a wait (waits()) or a row not seen, then for a missing branch; ("superseded", None)
+    for a moved tip, ("refused:pr", None) for a PR of the branch; (None, None) to push."""
     found = pull_requests(c["branch"])
-    tips, waiting = guard(e, clone, c, base, seen)
-    tip = (tips or {}).get(c["branch"])
+    tips = remote(clone, e)
+    data = board(e)
+    t = next((t for t in data["tasks"] if t.get("id") == c["task"]), {})
+    still(e, "during the pass")
+    pinned(clone, e)
+    if tips.get(e["default"]) != base:
+        raise Stop(f"{e['default']} moved from {base[:7]} during the pass")
+    now, tip = row(c, t), tips.get(c["branch"])
+    waiting = waits(t, c, after_of(e, clone, data, tips, base).get(c["task"])) or \
+        (now != seen and ", ".join(k for k in seen if now.get(k) != seen[k]) + " changed during the pass")
     if waiting or tip is None:
         return None, waiting or f"no branch {c['branch']} on the remote"
     if tip != c["head"]:
@@ -746,11 +729,7 @@ def run_pass(e):
                     elif prs is False:
                         base = land_one(e, home, clone, c, base, seen) or base
                 if kind in ("landed", "superseded", "refused:pr"):
-                    _, waiting = guard(e, clone, c, base, seen)
-                    if waiting:
-                        print(f"cos land: {c['task']} #{c['q']}: not recorded: {shown(waiting)}")
-                    else:
-                        record(e, c, seen, f"{kind} {c['head']}")
+                    record(e, c, seen, f"{kind} {c['head']}")
         except (Stop, verify.Refused, OSError) as exc:
             print(f"cos land: stopped: {shown(str(exc))}")
             return 1

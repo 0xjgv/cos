@@ -677,20 +677,6 @@ class Refusals(Land):
         self.passed()
         self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
 
-    def test_main_moved_onto_the_head_before_the_tip_is_read_again_writes_no_superseded(self):
-        # The branch moved past H before the pass; right after its first ls-remote another session lands H on main.
-        base = self.main()
-        head, q = self.change("feat")
-        self.commit({"g.txt": "g\n"})
-        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
-        self.after_ls_remote(f'git -C "{self.work}" push -q origin {head}:refs/heads/main\n')
-        done = self.land("--pass")
-        self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
-        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
-        self.passed()
-        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
-
     def test_main_reset_from_a_head_to_b_before_its_approval_writes_no_landed(self):
         # main moved onto H, then, right after the pass's first ls-remote, back to B, and the human approved H.
         base = self.main()
@@ -707,24 +693,21 @@ class Refusals(Land):
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, head])
 
-    def test_a_head_integrated_during_the_first_or_final_github_read_writes_no_refused_pr(self):
-        # gh's nth pr list lands H on main, then shows a PR of the branch.
-        for n, read in ((1, "first"), (2, "final")):
-            with self.subTest(read=read):
-                base, name = self.main(), f"t{n}"
-                head, q = self.change(name)
-                (self.tmp / "lists").write_text("")
-                stub(self.tmp / "bin", "gh", f'[ "$1 $2" = "auth token" ] && exit 1; echo >>"{self.tmp}/lists"; '
-                                             f'[ $(wc -l <"{self.tmp}/lists") -eq {n} ] || {{ echo "[]"; exit 0; }}; '
-                                             f'git -C "{self.work}" push -q origin {head}:refs/heads/main; '
-                                             f'echo \'[{{"number": 5, "isCrossRepository": false}}]\'')
-                done = self.land("--pass")
-                self.assertEqual(done.returncode, 1, done.stdout)
-                self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
-                self.assertEqual((self.main(), self.fields(name).get(f"land_{q}"), self.sent()), (head, None, []))
-                self.passed()
-                self.assertEqual(self.fields(name)[f"land_{q}"], f"landed {head} #0")
-                (self.tmp / "sent").unlink()
+    def test_a_head_integrated_during_the_final_github_read_writes_no_refused_pr(self):
+        # gh's second pr list, the final read's, lands H on main, then shows a PR of the branch.
+        base = self.main()
+        head, q = self.change("feat")
+        (self.tmp / "lists").write_text("")
+        stub(self.tmp / "bin", "gh", f'[ "$1 $2" = "auth token" ] && exit 1; echo >>"{self.tmp}/lists"; '
+                                     f'[ $(wc -l <"{self.tmp}/lists") -eq 2 ] || {{ echo "[]"; exit 0; }}; '
+                                     f'git -C "{self.work}" push -q origin {head}:refs/heads/main; '
+                                     f'echo \'[{{"number": 5, "isCrossRepository": false}}]\'')
+        done = self.land("--pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
+        self.passed()
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
 
     def test_a_task_dropped_during_the_first_github_read_gets_no_outcome(self):
         base = self.main()
@@ -732,7 +715,7 @@ class Refusals(Land):
         stub(self.tmp / "bin", "gh", f'[ "$1 $2" = "auth token" ] && exit 1; LEDGER_DIR="{self.ledger_dir}" ledger set '
                                      f'feat state=dropped --as chief >/dev/null; '
                                      f'echo \'[{{"number": 5, "isCrossRepository": false}}]\'')
-        self.assertIn(f"cos land: feat #{q}: not recorded: the task is dropped, not in review\n", self.passed())
+        self.assertIn(f'cos land: feat: land_{q} not written: {{"error": "condition_failed"', self.passed())
         self.passed()
         self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
 

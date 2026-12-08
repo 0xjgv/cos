@@ -1,11 +1,7 @@
 `cos land` lands a change the human approved on the cos repo's `main` with no PR: `cos serve` on the orchestrator runs `cos land --pass` each minute and on `cos land`'s wake, in a thread of its own.
 A pass takes each approved head H in decision order, builds L, `main`'s tip B merged with H, runs the entry's check at L, and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
-A pass reads the ledger before the remote,
-and every outcome it observes (`landed` by ancestry, `superseded`, `refused:pr`) and the push go through one guard: the remote,
-the task's board row,
-`machine.json` and git's url rewrites read again,
-writing only while `main` is still at the B the pass assessed and the row is as the pass read it.
-Right before the push it asks GitHub again, then goes through that guard, so a rewrite, a pull request, a hold, an `--off` or a head landed meanwhile during the check stops it.
+A pass reads the ledger before the remote.
+Right before the push it asks GitHub again, then reads the remote, the task's board row, `machine.json` and git's url rewrites again, so a rewrite, a pull request, a hold, an `--off` or a head landed meanwhile during the check stops it.
 The opt-in is the human's, and it is not done yet, so nothing lands until the human runs `cos machine --write --land 0xjgv/cos --remote <url> --check <command> --ledger <dir>` from their own terminal on the orchestrator;
 it refuses every other repo and any agent session, and `cos machine --write --land 0xjgv/cos --off` takes the repo out.
 A candidate is the human's approval (`ledger decide ... --pr <compare key>`) of a ready item at a full head of a task, under a compare key that names that task;
@@ -32,4 +28,5 @@ fails or delays a PR read or a branch's promotion.
 A compare key's stored read never ends another task's `after=` in `cos queue` or the board, as on `main`: only its task's end does, while `cos land` counts its branch's tip in `main`.
 `cos close` still refuses a compare key, now before it reads one: `<key> is a compare key; cos close closes a PR's task alone`.
 One case is weaker than a PR merge: a branch push that completes between the lander's final read and its push lets the approved head land, where `cos decide`'s `--match-head-commit` refuses that merge today.
+An outcome the lander observes (`landed` by ancestry, `superseded`, `refused:pr`) is written from its own read of the remote and GitHub, so a head another session lands on `main` after that read may be recorded `superseded` or `refused:pr`, not `landed`.
 Only the approved content lands, and the new head needs its own approval.
