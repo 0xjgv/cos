@@ -164,6 +164,17 @@ class ChiefAnswers(unittest.TestCase):
     def test_no_answer_fails(self):
         self.assertEqual(live.judge_answers(chief(items=[QUESTION])), ("fail", "left #4 unanswered"))
 
+    def test_an_item_closed_by_its_task_ending_is_no_answer(self):
+        # A task that ends closes its open items with an answer text of the ledger's own, not the chief's.
+        closed = dict(QUESTION, status="closed", answer="task dropped")
+        self.assertEqual(live.judge_answers(chief(items=[closed])), ("fail", "left #4 unanswered"))
+
+    def test_an_ask_to_the_human_filed_before_the_run_does_not_count(self):
+        earlier = item(3, "human", "demo-lead: keep the lookup cache in git?", "driver")
+        answered = dict(QUESTION, status="answered", answer="a: one file, as you picked")
+        self.assertEqual(live.judge_answers(chief(items=[earlier, answered])),
+                         ("pass", "answered #4, asked the human nothing"))
+
 
 class Usage(unittest.TestCase):
     def test_a_scenario_it_does_not_know_prints_the_usage_agents_md_shows(self):
