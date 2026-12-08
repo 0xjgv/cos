@@ -28,6 +28,8 @@ and the teammate's own `.claude/settings.json` merges into `--settings`,
 its grants after cos's and its denies after the credential denies.
 It returns the session, resumes a thread with `--resume` and a prompt that names its run's copy of `memory/`, answers fresh once when that fails, and waits on `run.lock`, which an older cos holds for its whole run.
 Every harness drops the asker's agent session variables and the lead's `cos/shims` from `PATH` and keeps the rest of the environment.
+A claude run whose profile names `account: work` gets `CLAUDE_CONFIG_DIR=~/.claude-work` whatever the asker's, through `ask` too, `account: default` gets none, and no account keeps the asker's.
+An account whose dir holds no `.claude.json` on this machine is refused before anything runs, called through `answer` too.
 The `codex exec` run gets the model and effort as TOML `-c` values, no user config, rules, apps, hooks or web search, `-C` and cwd the teammate's folder, nothing on stdin, and `resume <id>` after the options.
 Its `developer_instructions` hold the contract, the role, where memory goes (its run's copy) and that copy's `MEMORY.md`, with no index when `memory/MEMORY.md` or `memory/` is a link, which the copy leaves out (on agy too).
 Its shell gets `GIT_CONFIG_GLOBAL=/dev/null`, and as `TMPDIR` a `tmp/` of its run's own, empty as it starts, with `TMPPREFIX` in it, whatever the asker's `$TMPDIR` (set, unset or inside the repo).
@@ -99,6 +101,7 @@ A bare repo's worktree logs no `repo`, with the bare repo in a plain dir, inside
 Its tidy reads each `dir` of its pending lessons that remains, else the lesson's `repo`, once each: on claude a `--add-dir` each with the `dir` in the prompt, on codex and agy a snapshot of each with file globs denied under each.
 It reads none for lessons logged without a `dir`.
 `locate` refuses a bad name, a missing description, an unknown harness kind (`antigravity` included) and a codex or agy teammate with `.mcp.json` or `.claude/settings.json` beside it (a claude one keeps them).
+It refuses an `account` that is no `default` or `[a-z0-9][a-z0-9_-]*` name, and any `account` on codex or agy, and resolves a claude teammate whose account this machine does not hold.
 It refuses a harness over the human's limits, naming the limits file and no `ledger ask`.
 Astra at max passes the packaged caps and fails a human's `*:xhigh` file, astra at ultra and fable at xhigh fail, an agy model ID's trailing level counts, and a spec that names an effort beside that level is refused.
 It resolves codex and agy teammates, a worktree to the main checkout's teammate, the nearest `teammates/<name>` at or above the repo or dir over a global one, and a nested repo to its parent dir's teammate.

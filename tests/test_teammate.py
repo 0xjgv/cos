@@ -186,6 +186,25 @@ class AnswerTest(StateTest):
                 self.assertRaisesRegex(RuntimeError, "claude -p exit 1: boom"):
             teammate.answer(Path("/x"), "T", SONNET, "me/cos", "q")
 
+    def test_a_profiles_account_names_the_claude_config_dir_whatever_the_askers(self):
+        work = self.tmp / ".claude-work"
+        work.mkdir()
+        (work / ".claude.json").write_text("{}")
+
+        def config(account):
+            with mock.patch.dict(os.environ, HOME=str(self.tmp), CLAUDE_CONFIG_DIR="/cfg"), \
+                    mock.patch.object(teammate.subprocess, "run", return_value=OK_RUN) as run:
+                teammate.answer(Path("/x/teammates/ds"), "T", {**SONNET, "account": account}, "me/cos", "q")
+            return run.call_args.kwargs["env"].get("CLAUDE_CONFIG_DIR")
+        # default is no CLAUDE_CONFIG_DIR at all, and no account leaves the asker's.
+        self.assertEqual([config(a) for a in ("work", "default", None)], [str(work), None, "/cfg"])
+        # An account this machine does not hold is refused before anything runs.
+        missing = re.escape("account: home in /x/teammates/ds/PROFILE.md is no account on this machine; accounts here:")
+        with mock.patch.dict(os.environ, HOME=str(self.tmp)), mock.patch.object(teammate.subprocess, "run") as run, \
+                self.assertRaisesRegex(profiles.Error, missing):
+            teammate.answer(Path("/x/teammates/ds"), "T", {**SONNET, "account": "home"}, "me/cos", "q")
+        self.assertFalse(run.called)
+
 
 def codex_stream(*events):
     return mock.Mock(returncode=0, stderr="Reading additional input from stdin...\n",
@@ -1538,6 +1557,20 @@ class LocateTest(RepoTest):
             self.assertEqual(teammate.locate("echo"), path)
             (path.parent / grant).unlink()
 
+    def test_an_account_is_default_or_a_name_and_only_a_claude_teammates(self):
+        path = self.repo / "teammates/echo/PROFILE.md"
+        # No ~/.claude-work here: the teammate may live on another machine, so the run checks that, not locate.
+        for line, account in (("account: work\n", "work"), ("account: default\n", "default"), ("", None)):
+            write_profile(path, f"description: d\n{line}")
+            self.assertEqual(teammate.locate("echo"), path)
+            self.assertEqual(teammate.role(path)[2]["account"], account)
+        for bad in ("Work", "work.bak", "../x", "~/.claude-work"):
+            write_profile(path, f"description: d\naccount: {bad}\n")
+            self.assertIn(f"account: {bad} in {path} is no account name", self.refusal("echo"))
+        for spec in ("codex:gpt-6.1-sol", "agy:gemini-4-neon-xhigh"):
+            write_profile(path, f"description: d\nharness: {spec}\naccount: work\n")
+            self.assertIn("is a Claude Code account, which a teammate on", self.refusal("echo"))
+
     def test_a_harness_over_the_humans_limits_is_refused(self):
         path = self.repo / "teammates/echo/PROFILE.md"
 
@@ -1732,6 +1765,16 @@ class AskTest(RepoTest):
                           "cost_usd": 0.5, "session": "s-1", "thread": None})
         self.assertEqual(entry["role"], hashlib.sha256(self.profile.read_bytes()).hexdigest()[:12])
         self.assertEqual(teammate.profile_of("echo"), self.profile)
+
+    def test_ask_runs_the_teammate_on_its_profiles_account(self):
+        write_profile(self.profile, "description: d\naccount: work\n")
+        (self.tmp / ".claude-work").mkdir()
+        (self.tmp / ".claude-work/.claude.json").write_text("{}")
+        runs = []
+        with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs)), mock.patch("sys.stdout"), \
+                mock.patch.dict(os.environ, HOME=str(self.tmp), CLAUDE_CONFIG_DIR="/cfg", LEDGER_AS="lead-x"):
+            self.assertEqual(teammate.ask("echo", "q?"), 0)
+        self.assertEqual(runs[0][1]["env"]["CLAUDE_CONFIG_DIR"], str(self.tmp / ".claude-work"))
 
     def test_an_answer_logs_the_teammates_model_and_the_askers_head(self):
         # cos evidence reads them: an answer by another model family at the PR head is an independent review.
