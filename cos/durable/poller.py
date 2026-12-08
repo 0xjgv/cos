@@ -23,7 +23,7 @@ RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), in
 def read(keys) -> dict:
     """prstate.states of keys; RuntimeError, so the read is tried again, when they hold a change's key and none of those
     read: a batch of branches alone passes. tick reads its PRs and branches in one step and its compare keys in
-    another, so a land read never spends, nor fails, the PRs' retries."""
+    another, after it sends the PRs' observations, so a land read never spends, fails nor delays a PR read."""
     got = prstate.states(keys)
     changes = [k for k in keys if change_ref(k)]
     if changes and all(got[k] is None for k in changes):
@@ -69,15 +69,17 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
             try:
                 got.update(await ctx.run_typed(step, read, RETRY, batch))
             except restate.TerminalError:
-                continue
+                pass
+        # A step's changes are observed before the next step runs, so a land read retried never holds a PR's back.
+        for key in batch:
+            if change_ref(key) and got.get(key):
+                ctx.object_send(observe, key=key, arg={"facts": got[key], "cycle": f"{owner}:{slot}"},
+                                idempotency_key=f"observe:{key}:{owner}:{slot}")
     prs = [got[k] for k in keys if is_pr(k) and got.get(k)]
     pushed = 0
     for key in keys:
         s = got.get(key)
         if change_ref(key):
-            if s:
-                ctx.object_send(observe, key=key, arg={"facts": s, "cycle": f"{owner}:{slot}"},
-                                idempotency_key=f"observe:{key}:{owner}:{slot}")
             continue
         m = prstate.TREE.fullmatch(key)
         if not m:

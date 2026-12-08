@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -507,6 +508,8 @@ class LandReadTests(unittest.TestCase):
         self.watch("0xjgv", key, pr)
         wait_until(lambda: len(self.observed(pr)) >= 3, timeout=60)
         prs = self.observed(pr)
+        # A tick sends the PR's observation before its land step runs, so the last slot's compare key may still be due.
+        wait_until(lambda: prs[-1] in self.observed(key), timeout=30)
         self.assertEqual(prs, [s for s in self.observed(key) if prs[0] <= s <= prs[-1]],
                          "each slot that read the compare key read the PR on its retry")
         self.assertIn(("read", "land"), self.steps("0xjgv"))
@@ -514,6 +517,26 @@ class LandReadTests(unittest.TestCase):
         self.watch("solo", url("solo", 1))
         wait_until(lambda: self.ticked("solo", 2), timeout=30)
         self.assertEqual(self.steps("solo"), {("read",)}, "a batch with no compare key: one step, as before")
+
+    def test_a_prs_observation_goes_before_the_land_step_so_a_failing_land_read_never_delays_it(self):
+        # Each land read's ls-remote fails after 3 s while fail-land exists: the land step's three tries take 10 s.
+        key, _ = self.change("failing")
+        pr = url("0xjgv", 5)
+        self.fixture("pr-0xjgv-r-5", node("0xjgv", 5))
+        fail, tries = self.h.stubs / "fail-land", self.h.stubs / "land-tries"
+        self.h.stub("git", f'for a; do [ "$a" = ls-remote ] && [ -e "{fail}" ] && {{ echo x >>"{tries}"; sleep 3; '
+                           f'echo "fatal: offline" >&2; exit 128; }}; done; exec {shutil.which("git")} "$@"')
+        self.addCleanup((self.h.bin / "git").unlink)
+        fail.touch()
+        self.addCleanup(fail.unlink, missing_ok=True)
+
+        def tried():
+            return len(tries.read_text().splitlines()) if tries.exists() else 0
+        # The PR first: the tick its add starts reads it alone, and the next tick reads both.
+        self.watch("0xjgv", pr, key)
+        seen, before = {r["idempotency_key"] for r in self.rows(f"PR/{pr}/observe")}, tried()
+        wait_until(lambda: {r["idempotency_key"] for r in self.rows(f"PR/{pr}/observe")} - seen, timeout=30)
+        self.assertLess(tried() - before, 3, "the tick's PR observation went before its land step's last try")
 
     def observed(self, key):
         """The slots of the 0xjgv poller that sent key to PR.observe, in order."""

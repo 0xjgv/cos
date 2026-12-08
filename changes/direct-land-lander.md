@@ -10,7 +10,7 @@ Each approval q gets its outcome in the task's `land_<q>`, ending in `#<n>`, the
 it fails a check that moves HEAD from L or changes a tracked file, as `cos verify` does, and removes the checkout only once the check's group is gone.
 `python3 cos/bin/change.py read <compare key>` now reads a land change's state, from git and the land ledger with no GitHub call, on the machine that enrolls the repo, and gives none elsewhere.
 It reads `MERGED` only once the branch's current tip is in `main`, `CLOSED` for a dropped task whose tip is not, flags `conflict` and `ci-failed` alone, and never reads ready to merge; a later read after its merge is stored, not set aside as a merged PR's is.
-`cos evidence`, `cos start --recover` and `cos board --live` read it there too, `Poller.add` takes a compare key, and the Poller reads compare keys in a step of their own, so a land read never spends or fails a PR read's retries.
+`cos evidence`, `cos start --recover` and `cos board --live` read it there too, `Poller.add` takes a compare key, and the Poller reads compare keys in a step of their own, after it sends the PRs' observations, so a land read never spends, fails or delays a PR read.
 `cos close` still refuses a compare key, now before it reads one: `<key> is a compare key; cos close closes a PR's task alone`.
 One case is weaker than a PR merge: a branch push that completes between the lander's final read and its push lets the approved head land, where `cos decide`'s `--match-head-commit` refuses that merge today.
 Only the approved content lands, and the new head needs its own approval.
