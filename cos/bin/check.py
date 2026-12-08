@@ -12,6 +12,8 @@ import sys
 import tempfile
 import time
 
+from fields import text
+
 
 # Commands start as the shell started them: with the fds it was given and the signals it was told to ignore.
 run = functools.partial(subprocess.run, close_fds=False, restore_signals=False)
@@ -34,14 +36,6 @@ def git(wt, *args, quiet=False):
     except OSError:
         return "", False
     return os.fsdecode(done.stdout).rstrip("\n"), done.returncode == 0
-
-
-def text(value):
-    """value as text: "" for null and false, a string as is, else its JSON; its last newlines cut, as the shell cut
-    them."""
-    if value is None or value is False:
-        return ""
-    return (value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)).rstrip("\n")
 
 
 def dirty(wt):
@@ -73,7 +67,7 @@ def write(fd, text):
 
 
 def append(path, text):
-    with open(path, "a") as fh:
+    with open(path, "a", encoding="utf-8", errors="surrogateescape") as fh:
         fh.write(text)
 
 

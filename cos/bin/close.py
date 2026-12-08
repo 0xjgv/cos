@@ -14,6 +14,7 @@ import traceback
 import change
 import identities
 import restart
+from fields import raw, text
 
 
 # Commands start as the shell started them: with the fds it was given and the signals it was told to ignore.
@@ -23,17 +24,6 @@ run = functools.partial(subprocess.run, close_fds=False, restore_signals=False)
 def die(text):
     print(f"cos-close: {text}", file=sys.stderr)
     sys.exit(1)
-
-
-def raw(value):
-    """value as text: null as "null", a string as is, else its JSON."""
-    return "null" if value is None else value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)
-
-
-def text(value, default=""):
-    """value as text (raw), default in its place when it is null or false; its last newlines cut, as the shell cut
-    them."""
-    return (raw(default) if value is None or value is False else raw(value)).rstrip("\n")
 
 
 def worker_owners(lead):
