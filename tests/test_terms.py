@@ -222,6 +222,9 @@ class LeadRuleTests(Fixture):
                         "`FAILED:` what blocks you"):
             self.assertIn(f"\n- {opening}", self.text)
 
+    def test_a_lead_never_clears_its_own_wait_for(self):
+        self.assertIn("if `wait_for` is set, stay `blocked` until `me/x` clears it, never clearing it yourself.", self.text)
+
     def test_a_lead_never_polls_and_a_wake_brings_its_prs_work(self):
         self.assertIn("A `WAKE` message brings your PR's work.",
                       self.never("- Poll: no watcher, sleep loop or `--watch`."))
