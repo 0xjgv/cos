@@ -643,7 +643,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
 State lives in `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/teammates/<name>/`: `runs/<i>/` (one per slot, with its run's copy of `memory/`, its snapshots, codex's `tmp/` and agy's agent folder),
 `runs/<i>.lock` (held by the slot's run and its harness),
 `run.lock` (held while a run copies `memory/` and while it merges back),
-`profile.json` (the profile it last answered from),
+`profile.json` (the profile its latest ask or lesson used, written when it starts),
 `tidy.json` (the lessons `tidy` has handled),
 `tidy.lock` (held for a whole tidy) and `requests.jsonl` (one line per question: `time`,
 `from` (the asker's `LEDGER_AS`, else its cwd),
@@ -803,7 +803,7 @@ for `cos pr`,
 `cos evidence`,
 `cos close`,
 `cos start --recover` and the resume checks' `effects.pr_state`;
-`python3 cos/bin/change.py read <key>` prints one state as JSON;
+`python3 cos/bin/change.py read <key> [--timeout N]` prints one state as JSON and `python3 cos/bin/change.py key <url>` a URL's key;
 when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason (`change: no read of <PR>`).
 The Poller reads every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while a PR has checks running, a fresh head or a wake to confirm.
 `cos durable serve [--port N]` registers the endpoint with the admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), retried for 60 s, else exit 1;
@@ -1527,7 +1527,7 @@ assumptions and open risks.
 The task's `evidence` field names the file, relative to the worktree or absolute.
 `cos evidence <task>` re-runs nothing, and refuses a task that is done or dropped, or that lacks its `pr`, `worktree` or `evidence` field;
 it prints `ok <task>: <n> criteria pass at <sha>` only when that file parses,
-matches the task's PR by its key and its current head (a SHA of 7 or more characters matches as a prefix),
+matches the task's PR (its key, or the key of GitHub's URL for it, as after a rename) and its current head (a SHA of 7 or more characters matches as a prefix),
 every criterion passed,
 it names its review places,
 each `consults` entry it lists holds `teammate`,
