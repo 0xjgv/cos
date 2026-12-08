@@ -226,12 +226,12 @@ class LeadRuleTests(Fixture):
 
     def test_a_lead_records_each_correction_it_takes_as_a_lesson(self):
         self.assertIn("Record each correction (an overruled assumption, a fixed thread or check, a blocked "
-                      "command) as `ledger say", self.text)
+                      "command) as `ledger say \"$LEDGER_AS\" \"lesson: ", self.text)
 
     def test_a_lead_never_clears_its_own_wait_for_and_checks_the_dependency_once_cleared(self):
         self.assertIn("if `wait_for` is set, stay `blocked` until `me/x` clears it, never clearing it yourself; once it "
-                      "does, verify that task's result on your revision, and set `state=blocked wait_for=<task>` again if it "
-                      "does not unblock you.", self.text)
+                      "does, verify that task's result on your revision, and if it does not unblock you, set "
+                      "`state=blocked wait_for=<task>` again, or say why in a `QUESTION:`.", self.text)
 
     def test_a_lead_never_polls_and_a_wake_brings_its_prs_work(self):
         self.assertIn("A `WAKE` message brings your PR's work.",
@@ -255,9 +255,13 @@ class LeadRuleTests(Fixture):
     def test_a_fresh_context_brief_check_writes_its_file_at_the_head(self):
         self.assertIn("a fresh-context subagent reads the brief", self.text)
         self.assertIn("writes `.cos/brief-check/<head>.md`", self.text)
-        self.assertIn("including jobs, crons, migrations and every caller of a changed function, and what each now does",
-                      self.text)
-        self.assertIn("naming each actor and status, never \"everything else\"", self.text)
+        bullet = [line for line in self.text.splitlines() if line.startswith("- **Brief check.**")]
+        self.assertEqual(len(bullet), 1, "one Brief check bullet")
+        self.assertIn("`## Writers` names every writer (file:line) of each stored field or state transition whose meaning "
+                      "changed, including jobs, crons, migrations and every caller of a changed function, and what each "
+                      "now does;", bullet[0])
+        self.assertIn("`## Deleting paths` names each path that deletes or overwrites data and the inputs that reach it, "
+                      "naming each actor and status, never \"everything else\".", bullet[0])
 
     def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head(self):
         self.assertIn("Unless the chief waived it, have the answer of a `reviewer` teammate of another model family than yours",
