@@ -1820,20 +1820,28 @@ class AskTest(RepoTest):
 
 class AccountTest(RepoTest):
     """A teammate echo asked with HOME a temp dir that holds two Claude Code accounts, ~/.claude-work and
-    ~/.claude-Personal, and a copy that is none, by a caller whose CLAUDE_CONFIG_DIR names a third dir."""
+    ~/.claude-Personal, a copy that is none and ~/.claude-\u0131 (dotless i, which re.I takes for i), and on a
+    case-sensitive disk ~/.claude-Work too, by a caller whose CLAUDE_CONFIG_DIR names a third dir."""
 
     def setUp(self):
         super().setUp()
         self.home = self.tmp / "home"
-        for folder in (".claude-work", ".claude-Personal", ".claude-work.bak"):
-            (self.home / folder).mkdir(parents=True)
-            (self.home / folder / ".claude.json").write_text("{}")
+        (self.home / "Case").mkdir(parents=True)
+        self.folds = (self.home / "case").exists()  # a case-insensitive disk, as macOS's default
+        (self.home / "Case").rmdir()
+        for folder in (".claude-work", ".claude-Personal", ".claude-work.bak", ".claude-\u0131",
+                       *(() if self.folds else (".claude-Work",))):
+            self.account(folder)
         patch = mock.patch.dict(os.environ, HOME=str(self.home), CLAUDE_CONFIG_DIR=str(self.tmp / "caller"),
                                 LEDGER_AS="lead-x")
         patch.start()
         self.addCleanup(patch.stop)
         self.assertEqual(os.path.expanduser("~/.claude-work"), str(self.home / ".claude-work"))
         self.profile = self.repo / "teammates/echo/PROFILE.md"
+
+    def account(self, folder):
+        (self.home / folder).mkdir()
+        (self.home / folder / ".claude.json").write_text("{}")
 
     def ask(self, frontmatter):
         """Ask echo, its PROFILE.md frontmatter a description then frontmatter: rc, stderr, each harness run's env."""
@@ -1845,20 +1853,49 @@ class AccountTest(RepoTest):
         return rc, "".join(c.args[0] for c in err.write.call_args_list), [kwargs["env"] for _, kwargs in runs]
 
     def test_its_account_picks_the_claude_config_dir_and_an_edit_takes_effect_at_the_next_ask(self):
+        # The dir is ~/.claude-<name> as typed, the disk resolving its case, as `cos start --account` finds it: on a
+        # case-sensitive disk, work never picks ~/.claude-Work.
         for frontmatter, config in (("", str(self.tmp / "caller")), ("account: work\n", str(self.home / ".claude-work")),
-                                    ("account: personal\n", str(self.home / ".claude-Personal")),
+                                    *((("account: personal\n", str(self.home / ".claude-personal")),) if self.folds
+                                      else ()),
                                     ("account: default\n", None)):
             rc, err, envs = self.ask(frontmatter)
             self.assertEqual((rc, err, [env.get("CLAUDE_CONFIG_DIR") for env in envs]), (0, "", [config]), frontmatter)
 
-    def test_a_bad_unknown_or_non_claude_account_is_refused_before_any_harness_runs(self):
-        # The profile's read (locate) refuses a bad name or a harness off claude; the run, an account it lacks.
+    def test_an_account_in_a_home_dir_it_may_search_but_not_list_is_found(self):
+        self.home.chmod(0o100)
+        self.addCleanup(self.home.chmod, 0o700)
+        rc, err, envs = self.ask("account: work\n")
+        self.assertEqual((rc, err, [env.get("CLAUDE_CONFIG_DIR") for env in envs]),
+                         (0, "", [str(self.home / ".claude-work")]))
+
+    def test_the_account_is_resolved_once_the_run_holds_its_slot_and_a_refusal_there_empties_its_dir(self):
+        note = self.repo / "teammates/echo/memory/note.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("kept\n")
+        rc, _, envs = self.ask("account: late\n")
+        runs = teammate.state("echo") / "runs"
+        self.assertEqual((rc, envs, note.read_text(), [os.listdir(runs / str(i)) for i in range(teammate.RUNS)]),
+                         (1, [], "kept\n", [[]] * teammate.RUNS))
+        def slot(runs, real=teammate.slot):
+            self.account(".claude-late")  # made while the run waits for its slot
+            return real(runs)
+
+        with mock.patch.object(teammate, "slot", slot):
+            rc, err, envs = self.ask("account: late\n")
+        self.assertEqual((rc, err, [env.get("CLAUDE_CONFIG_DIR") for env in envs]),
+                         (0, "", [str(self.home / ".claude-late")]))
+
+    def test_a_bad_blank_unknown_or_non_claude_account_is_refused_before_any_harness_runs(self):
+        # The profile's read (locate) refuses a bad or blank name or a harness off claude; the run, an account it
+        # lacks. The accounts listed are each one a teammate can name, once.
         bad_name = "is no account name, default or [a-z0-9][a-z0-9_-]*"
         for frontmatter, shown, why in (
                 ("account: nobody\n", "nobody", "is no account on this machine"),
                 ("account: work.bak\n", "work.bak", bad_name), ("account: Work\n", "Work", bad_name),
                 ("account: ../x\n", "../x", bad_name),
-                ("account: w\x1b[2J؜\n", '"w\\u001b[2J\\u061c"', bad_name),
+                ("account: w\x1b[2J\u061c\n", '"w\\u001b[2J\\u061c"', bad_name),
+                ("account:\n", '""', bad_name), ("harness: codex:gpt-6.2-astra:high\naccount: \n", '""', bad_name),
                 ("harness: codex:gpt-6.2-astra:high\naccount: work\n", "work",
                  "is a Claude Code account, which a teammate on codex cannot take"),
                 ("harness: agy:gemini-4-neon-xhigh\naccount: default\n", "default",

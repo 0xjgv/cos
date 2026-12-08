@@ -9,10 +9,13 @@ An answer logged after a record cut short (no final newline) starts its own line
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
 A name logged for another profile that still exists is refused with nothing run, and re-pointed once that profile is gone.
-A profile's `account:` picks the `CLAUDE_CONFIG_DIR` the claude run gets, with `HOME` a temp dir that holds `~/.claude-work`, `~/.claude-Personal` and the copy `~/.claude-work.bak`, and the caller's `CLAUDE_CONFIG_DIR` a third dir.
-None keeps the caller's, `work` and `personal` (a dir named in another case) give their dirs, `default` drops it, and an edit to `PROFILE.md` between asks changes what the next run gets.
-An account that is no name (`work.bak`, `Work`, `../x`, one with an escape and a format character) or that a codex or agy teammate names is refused as the profile is read, and one the machine lacks as the run starts.
-Each runs no harness and is one stderr line naming the profile, the value (escaped) and the accounts, `default, personal, work`.
+A profile's `account:` picks the `CLAUDE_CONFIG_DIR` the claude run gets, and the caller's `CLAUDE_CONFIG_DIR` names a third dir.
+`HOME` is a temp dir that holds `~/.claude-work`, `~/.claude-Personal`, the copy `~/.claude-work.bak`, `~/.claude-ı` (dotless i, which `re.I` takes for `i`) and, on a case-sensitive disk, `~/.claude-Work`.
+None keeps the caller's, `work` gives `~/.claude-work` as typed (never `~/.claude-Work`), `personal` gives `~/.claude-personal` on a case-insensitive disk, `default` drops it, and an edit to `PROFILE.md` between asks changes what the next run gets.
+`work` is found in a home dir the run may search but not list.
+An account the machine lacks is refused once the run holds its slot: one made while it waits for the slot is used, and a refusal leaves each run dir empty and `memory/` as it was.
+An account that is no name (`work.bak`, `Work`, `../x`, one with an escape and a format character, a blank one shown as `""`) or that a codex or agy teammate names is refused as the profile is read, and one the machine lacks as the run starts.
+Each runs no harness and is one stderr line naming the profile, the value (escaped) and the accounts a teammate can name, each once, `default, personal, work`.
 The `claude -p` run gets the profile's model and effort, the contract then the role as its system prompt, only the teammate's `.mcp.json`, its auto-memory in its run's copy of `memory/`, credentials denied, the asker's stdin and a 30-minute timeout.
 Its cwd is the teammate's directory,
 with its repo and that copy as `--add-dir`,

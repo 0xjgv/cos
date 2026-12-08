@@ -1,6 +1,6 @@
-"""The Claude Code config homes cos knows and their transcripts: accounts(), account_names() and homes() for the
-accounts and config dirs a session can run on, transcript() and unwritten() for a conversation's transcript, and
-session_files() and numbered() to read one with its subagents'."""
+"""The Claude Code config homes cos knows and their transcripts: accounts(), account_dir(), account_names() and
+homes() for the accounts and config dirs a session can run on, transcript() and unwritten() for a conversation's
+transcript, and session_files() and numbered() to read one with its subagents'."""
 import glob
 import json
 import os
@@ -20,9 +20,18 @@ def accounts():
                   if re.fullmatch(ACCOUNT, d[len(home):], re.I) and os.path.isfile(os.path.join(d, ".claude.json")))
 
 
+def account_dir(name):
+    """The config dir of the account name, ~/.claude-<name> as typed while it holds .claude.json (the filesystem
+    resolving its case, as `cos start --account` does), else None."""
+    d = os.path.expanduser(f"~/.claude-{name}")
+    return d if os.path.isfile(os.path.join(d, ".claude.json")) else None
+
+
 def account_names():
-    """default, then the name of each of accounts() as one names it (work for ~/.claude-Work)."""
-    return ["default", *(os.path.basename(d)[len(".claude-"):].lower() for d in accounts())]
+    """default, then the name of each of accounts() as one types it (work for ~/.claude-Work), each once and only one
+    ACCOUNT takes (none for ~/.claude-\u0131, which re.I matches)."""
+    names = (os.path.basename(d)[len(".claude-"):].lower() for d in accounts())
+    return list(dict.fromkeys(["default", *(n for n in names if re.fullmatch(ACCOUNT, n))]))
 
 
 def homes():

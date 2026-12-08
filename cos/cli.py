@@ -493,9 +493,9 @@ HELP = (
             "machine sends the question there and prints the reply, so its access never leaves its machine",
             "`account: <name>|default` in PROFILE.md runs a claude teammate on that Claude Code account of the machine "
             "that answers (~/.claude-<name> holding .claude.json; default is ~/.claude), whatever CLAUDE_CONFIG_DIR "
-            "the asker or `cos serve` has; without it, theirs. A name that is not [a-z0-9][a-z0-9_-]*, or any on a "
-            "codex or agy teammate, is refused wherever the profile is read, and one the answering machine lacks "
-            "before the run starts; each refusal lists the accounts of the machine that refuses it",
+            "the asker or `cos serve` has; without it, theirs. A name that is not [a-z0-9][a-z0-9_-]*, a blank one "
+            "or any on a codex or agy teammate is refused wherever the profile is read, and one the answering machine "
+            "lacks before its harness starts; each refusal lists the accounts of the machine that refuses it",
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
             "time, as each teammate whose PROFILE.md names this machine, and replies to each sender; `cos serve` "
             "runs it, and com.0xjgv.cos keeps that running with PATH and REX_SERVER",

@@ -559,10 +559,11 @@ The asker decides whether a question continues an earlier answer's thread; any o
   An agy model ID carries its level (`gemini-4-neon-xhigh`), so the limits read that level; only a spec whose model ID has none names an effort, which agy then gets as `--effort`, and one that names both is refused.
   `account: <name>|default` runs a claude teammate on that Claude Code account of the machine that answers,
   as `cos start --account` names one (Lead accounts): `<name>` is the `~/.claude-<name>` that holds `.claude.json`,
-  in any case,
+  as typed (the disk resolves its case, so on macOS's default disk any case does),
   and `default` drops `CLAUDE_CONFIG_DIR` so Claude Code reads `~/.claude`.
   Without it, the run gets the asker's `CLAUDE_CONFIG_DIR`, and under `cos teammate host` that of `cos serve`, whose launchd job names none and is rewritten at each `cos update`, so a host runs such a teammate on `default`.
-  A name that is not `[a-z0-9][a-z0-9_-]*`, or any name on a codex or agy teammate, is refused wherever the profile is read, `cos teammates` included; a name the answering machine lacks is refused before the run starts, and `tidy` honors it too.
+  A name that is not `[a-z0-9][a-z0-9_-]*` (a blank `account:` included), or any name on a codex or agy teammate, is refused wherever the profile is read, `cos teammates` included;
+  a name the answering machine lacks is refused once the run holds its slot, before its harness starts, and `tidy` honors it too.
   Each refusal names the profile, the value (quoted and escaped when it holds a character that is not printable) and the accounts of the machine that refuses.
   Permissions and MCP servers stay in the files Claude Code reads beside it: `.claude/settings.json` and `.mcp.json`.
   Only Claude Code honors them, so a codex or agy teammate with either beside its `PROFILE.md` is refused.

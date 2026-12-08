@@ -48,7 +48,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 from .bin import profiles, waiting
-from .bin.actions import ACCOUNT, account_names, accounts
+from .bin.actions import ACCOUNT, account_dir, account_names
 from .bin.identities import SESSION_ENV
 
 CONTRACT = Path(__file__).resolve().parent / "agents" / "teammate.md"
@@ -137,32 +137,34 @@ def role(path):
     if grants and harness["kind"] != "claude":
         raise profiles.Error(f"{' and '.join(grants)}: only Claude Code honors these grants, so a {harness['harness']} "
                              f"teammate cannot keep them; remove them or run it on claude")
-    harness["account"] = meta.get("account") or None
-    if harness["account"] and not re.fullmatch(ACCOUNT, harness["account"]):
+    harness["account"] = meta.get("account")
+    if harness["account"] is not None and not re.fullmatch(ACCOUNT, harness["account"]):
         raise account_error(path, harness["account"], f"is no account name, default or {ACCOUNT}")
-    if harness["account"] and harness["kind"] != "claude":
+    if harness["account"] is not None and harness["kind"] != "claude":
         raise account_error(path, harness["account"], f"is a Claude Code account, which a teammate on "
                                                       f"{harness['kind']} cannot take")
     return meta["description"], body, harness
 
 
 def account_error(profile, account, why):
-    """The refusal of profile's `account: <account>` for why, naming this machine's accounts."""
-    return profiles.Error(f"account: {shown(account)} in {shown(profile)} {why}; accounts here: "
+    """The refusal of profile's `account: <account>` for why, naming this machine's accounts; a blank account
+    reads `account: ""`."""
+    value = shown(account) or '""'
+    return profiles.Error(f"account: {value} in {shown(profile)} {why}; accounts here: "
                           f"{', '.join(account_names())}")
 
 
 def on_account(profile, account, env):
     """env, a run's, set for profile's account: unchanged for None, without CLAUDE_CONFIG_DIR for default (Claude
-    Code's own ~/.claude), else with CLAUDE_CONFIG_DIR the dir of accounts() of that name in any case; refused when
-    this machine has none."""
+    Code's own ~/.claude), else with CLAUDE_CONFIG_DIR that account's dir (account_dir); refused when this
+    machine has none."""
     if account == "default":
         env.pop("CLAUDE_CONFIG_DIR", None)
     elif account:
-        found = [d for d in accounts() if os.path.basename(d).lower() == f".claude-{account}"]
+        found = account_dir(account)
         if not found:
             raise account_error(profile, account, "is no account on this machine")
-        env["CLAUDE_CONFIG_DIR"] = found[0]
+        env["CLAUDE_CONFIG_DIR"] = found
     return env
 
 
@@ -907,12 +909,10 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
     teammate's fence denies (git would exit 126), on the account PROFILE.md names (on_account), which is resolved
-    before the run takes a slot."""
+    once the run holds its slot, just before the harness starts."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
-    env = {**on_account(home / "PROFILE.md", harness.get("account"),
-                        without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV})), **env}
     with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
         told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
                        f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
@@ -923,6 +923,8 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         # refuse, and failed (measured on agy 1.5.24).
         told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
                  f"thread named before." if resume else "")
+        env = {**on_account(home / "PROFILE.md", harness.get("account"),
+                            without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV})), **env}
         # The harness holds its slot's lock too (an flock belongs to the open file, which it shares), so a killed cos
         # leaves the slot and its dir to the harness until that ends.
         done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
