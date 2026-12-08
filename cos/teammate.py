@@ -236,10 +236,19 @@ def global_root():
     return (profiles.user_config() / "teammates").resolve()
 
 
+def same(a, b):
+    """Whether paths a and b name one file, whatever their case or links; False when either is missing."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def scope(profile):
     """The dir a teammate serves: <dir> for <dir>/teammates/<name>/PROFILE.md; None for a global one."""
     home = Path(profile).resolve().parent
-    return None if home.parent == global_root() else home.parent.parent
+    root = global_root()
+    return None if home.parent == root or same(home.parent, root) else home.parent.parent
 
 
 def teammate_home(name, globally=False):
@@ -1010,19 +1019,26 @@ def ask_remote(name, machine, machines, question, thread_id):
 def answer_here(name, path, question, thread_id, asker, asker_dir=None):
     """ask's work on this machine: the teammate at path answers as itself, logged under asker; a global one reads
     asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy."""
-    try:
-        before = profile_of(name)
-    except (OSError, ValueError, KeyError, TypeError):
-        before = None
-    # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
-    # A recorded profile that is gone moved, so its log follows the one found now.
-    if before and before != path and before.is_file():
-        print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
-              file=sys.stderr)
-        return 1
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
+    # The folder itself is flocked from the read of profile.json to its write, so two asks of one name check and
+    # write it one at a time, and a folder no ask may add a file to still takes a lesson.
+    held = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            before = profile_of(name)
+        except (OSError, ValueError, KeyError, TypeError):
+            before = None
+        # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
+        # A recorded profile that is gone moved, so its log follows the one found now.
+        if before and before != path and before.is_file() and not same(before, path):
+            print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
+                  file=sys.stderr)
+            return 1
+        (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
+    finally:
+        os.close(held)
     log = folder / "requests.jsonl"
     if question.startswith("lesson:"):
         record(log, {"from": asker, "outcome": "lesson", "lesson": question[len("lesson:"):].strip(), "about": thread_id,
