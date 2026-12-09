@@ -714,10 +714,10 @@ State lives in `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/teammates/<n
 `run.lock` (held while a run copies `memory/` and while it merges back),
 `profile.json` (the profile its latest ask or lesson used, read, checked and written when it starts under a flock on this folder),
 `tidy.json` (the lessons `tidy` has handled),
-`tidy.lock` (held for a whole tidy) and `requests.jsonl` (one record per question,
-each one JSON object on its own line,
-with blank lines between records and before the first,
-read through `waiting.entries`: `time`,
+`tidy.lock` (held for a whole tidy) and `requests.jsonl` (one record per question, each one JSON object on its own line;
+each new append starts with a newline;
+readers (`waiting.entries`) skip blank lines;
+each record holds `time`,
 `from` (the asker's `LEDGER_AS`, else its cwd),
 the first 160 characters of the `question`,
 outcome,
@@ -729,7 +729,7 @@ cost,
 `model`,
 `head` (the asker's HEAD, which `cos evidence` matches to a PR's head),
 and for an answer of a teammate named `reviewer` or `reviewer-<x>`,
-`rules` (the rows of its one `## Rules` section outside a code fence, each an `id`, its `rule` and its `kind`: `asked`, `unasked` or `deletes data`) or `rules_error` (what kept that section from parsing, which `ask` also prints on stderr);
+`rules` (the rows of its last `## Rules` section, each an `id`, its `rule` and its `kind`: `asked`, `unasked` or `deletes data`) or `rules_error` (what kept that section from parsing, which `ask` also prints on stderr);
 a lesson's record holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
 
 ## ledger
@@ -1695,14 +1695,9 @@ or `(none)` alone.
 The rows are plain, with nothing else in the section, each id once and at most `R9999`: at most 200 rows, each rule at most 300 characters.
 An `asked by` quotes the brief or ticket, or a decision the question marks as the chief's or yours.
 It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
-`cos teammate ask` parses that section once,
-where it logs the answer,
-taking a code fence as CommonMark reads one (from a line of up to 3 spaces, then 3 or more backticks or tildes, to a line of up to 3 spaces and as many or more of that character alone, or to the answer's end),
-such as a sample report a finding quotes,
-for its opening line alone,
-which is no heading and no row,
-and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates));
-`cos evidence` and `cos queue` read those rows, never the answer.
+`cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
+The section starts at the answer's last `## Rules` line, so a sample report a finding quotes before it is not read.
+It parses no Markdown code fence: it refuses the section when a line that starts with three backticks or tildes, after any spaces and list or quote markers, follows that heading, or when an odd count of such lines precedes it, since a fenced sample may hold the heading.
 `cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.
 Of answers logged in one second, the later line of its log counts, then the teammate whose name sorts last, so the order of the evidence's consults never decides.
 On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, for each UNASKED rule.
@@ -1741,7 +1736,7 @@ and a merge of a branch the base lacks each need another.
 An empty commit, or an amend of a message alone, leaves the diff and so keeps it.
 A diff that holds a NUL keeps nothing, since `git patch-id` reads no byte past one: in a text file whose first NUL comes past byte 8000, which git diffs as text, a change to a line or its context that holds the NUL needs a review at the head.
 A base that holds the head already diffs empty against it, and an empty id keeps nothing, so only an answer at that head stands; nor does a commit with more than one merge-base with the base keep anything.
-A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>` unless another answer counts.
+A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>` unless another answer counts or the chief waived the review.
 On a task with a brief, whose rules are the counted answer's, no earlier answer counts past one it could not judge; on a task with none, an earlier answer at the head still counts past it.
 Either way a later answer at the head, which needs no git, counts first.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.

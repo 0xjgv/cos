@@ -1,4 +1,5 @@
 A PR's rules list is now written by its cross-model reviewer: a `reviewer` or `reviewer-<x>` teammate asked with a brief ends its answer with a `## Rules` section, and `cos teammate ask` logs its rows, or what kept them from parsing, in that answer's log entry.
+The section starts at the answer's last `## Rules` line, and a line of three backticks or tildes after it, or an odd count of them before it, refuses it, since a fenced sample report may hold the heading.
 `cos evidence` and `cos queue` read the rules from the answer `cos evidence` counts as the independent review, the latest such answer at the head, so a fix-delta round's list is the one read.
 `unasked:` lines carry no decision now: `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, and a waived review with no answer prints `unverified: rules: review waived`.
 Gone: the lead's brief-check file (`.cos/brief-check/<head>.md`), `cos/bin/briefcheck.py`, the transcript audit (`audit.agent_after`) and the evidence file's `rules` decisions; a lead's decision on each UNASKED rule goes in its PR body.

@@ -1025,26 +1025,21 @@ def visible(s):
 
 
 def rule_rows(answer):
-    """The log fields of a reviewer's answer: {"rules": rows} when its one `## Rules` section, to `## Writers` or the
-    end, holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters, as [{"id",
-    "rule", "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": a sentence of up to 300
-    characters on the first problem, a line in it escaped}; a CommonMark code fence reads as its opening line alone."""
-    lines, fence = [], ""  # fence: the open fence's backticks or tildes, which a line of as many or more closes
-    for line in answer.split("\n"):
-        line = line.rstrip(" \t\r\n\v\f")
-        if not fence:
-            lines.append(line)
-            fence = (re.match(r" {0,3}(`{3,}|~{3,})", line) or ("", ""))[1]
-        elif re.fullmatch(f" {{0,3}}{fence}{fence[0]}*", line):
-            fence = ""
-    if lines.count("## Rules") != 1:
-        return {"rules_error": f"the answer has {'more than one' if '## Rules' in lines else 'no'} ## Rules line"}
+    """The log fields of a reviewer's answer: {"rules": rows} when no ``` or ~~~ line follows its last `## Rules` line,
+    an even count precedes it, and that section, to `## Writers` or the end, holds `(none)` alone or up to 200 rows in
+    reviewer.md's format, each rule up to 300 characters, as [{"id", "rule", "kind"}], kind "asked", "unasked" or
+    "deletes data"; else {"rules_error": up to 300 characters on the first problem, a line in it escaped}."""
+    lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
+    heads = [n for n, line in enumerate(lines) if line == "## Rules"]
+    fences = [n for n, line in enumerate(lines) if re.match(r"\s*(?:[-*+>]\s*|\d+[.)]\s+)*(?:```|~~~)", line)]
+    if not heads:
+        return {"rules_error": "the answer has no ## Rules line"}
+    if fences and (fences[-1] > heads[-1] or len(fences) % 2):
+        return {"rules_error": "a ``` or ~~~ line follows the last ## Rules line, or an odd count of them precedes it"}
     rows, none = [], False
-    for line in lines[lines.index("## Rules") + 1:]:
+    for line in filter(None, lines[heads[-1] + 1:]):
         if line == "## Writers":
             break
-        if not line:
-            continue
         m = RULE_ROW.fullmatch(line)
         if line == "(none)":
             none = True

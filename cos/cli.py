@@ -503,12 +503,12 @@ HELP = (
             "ticket line, nor a decision the question marks as the chief's or the human's, asks for it) or "
             "`- R<n>: <rule> | UNASKED, deletes data` (it deletes or overwrites stored data, or lets an existing path "
             "that does run where it did not, or again, a path Deleting paths then lists), or `(none)` alone, and nothing "
-            "else (no code fence, no bold), each id once and at most R9999, at most 200 rows, each rule at most 300 "
-            "characters; an `asked by` covers only the cases its line names, so split a rule that goes further (more "
-            "callers, statuses or inputs) and mark the rest UNASKED; `## Writers`, every writer (file:line) of each "
-            "stored field or state transition whose meaning changed, including jobs, crons, migrations and every caller "
-            "of a changed function, and what it now does; `## Deleting paths`, the inputs that reach each path that "
-            "deletes or overwrites data, naming each actor and status, never \"everything else\"",
+            "else (no bold, no code fence to the end), each id once and at most R9999, at most 200 rows, each rule at "
+            "most 300 characters; an `asked by` covers only the cases its line names, so split a rule that goes further "
+            "(more callers, statuses or inputs) and mark the rest UNASKED; `## Writers`, every writer (file:line) of "
+            "each stored field or state transition whose meaning changed, including jobs, crons, migrations and every "
+            "caller of a changed function, and what it now does; `## Deleting paths`, the inputs that reach each path "
+            "that deletes or overwrites data, naming each actor and status, never \"everything else\"",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
@@ -1598,6 +1598,10 @@ def _machine():
     return serve_loop.machine().read() or {}
 
 
+def _notify_to():
+    return serve_loop.machine().notify_to()
+
+
 def _role():
     m = _machine()
     return "orchestrator" if m.get("person") and m["person"] == m.get("orchestrator") else "other"
@@ -1730,7 +1734,7 @@ def _poller_lag(reads, pollers, now):
     if not late:
         return {}
     url, (at, stalest) = min(late.items(), key=lambda read: read[1][0])
-    load, cores = round(os.getloadavg()[0], 2), os.cpu_count() or 1  # the load average over the last minute
+    load, cores = _load(), os.cpu_count() or 1
     quote, failing = "", False
     if failed:
         failed_at, key, cause = max(failed, key=lambda f: f[0])
@@ -1752,6 +1756,11 @@ def _poller_lag(reads, pollers, now):
         f"the Poller is behind: {what} unread for two of its reads "
         f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {_shown(url)}, "
         f"{stalest.format(prstate.ago(now - at))}; {quote}{why}"))}
+
+
+def _load():
+    """This machine's load average over the last minute."""
+    return round(os.getloadavg()[0], 2)
 
 
 def _check_seconds(sha):
@@ -1841,7 +1850,7 @@ def _alert(problems, routed, unread=()):
         except (OSError, ValueError, TypeError):
             alerted = set()
         try:
-            person = (serve_loop.machine().notify_to() or json.loads(_reason("who", "--json")).get("person")) \
+            person = (_notify_to() or json.loads(_reason("who", "--json")).get("person")) \
                 if set(problems) - alerted else None
         except (TypeError, ValueError, AttributeError):
             person = None

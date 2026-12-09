@@ -17,12 +17,12 @@ An answer logged after a record cut short (no final newline) starts its own line
 An answer waits while another writer holds the log's flock, and once that writer dies mid-record and lets go it starts its own line past the torn bytes, so only the torn record is lost.
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
-An answer of `reviewer` or `reviewer-codex` prints as any answer and logs the rows of its `## Rules` section (to `## Writers` or the answer's end, trailing blanks and CR and blank lines aside, and a sample report quoted in a code fence before it unread) as `rules`,
+An answer of `reviewer` or `reviewer-codex` prints as any answer and logs the rows of its last `## Rules` section (to `## Writers` or the answer's end, trailing blanks and CR and blank lines aside) as `rules`,
 each `asked`,
 `unasked` or `deletes data`,
 `(none)` as `[]`,
 and 200 rows of 300-character rules with four-digit ids all kept.
-A sample report before the section in a code fence as CommonMark reads one, of tildes, of backticks indented two spaces or of four backticks around a three-backtick example, is not read, and the section after it is.
+A sample report before the section, unfenced or in a code fence of backticks, of tildes, of backticks indented two spaces, of four backticks around a three-backtick example, or opened after a list item's or a quote's marker, is not read, and the section after it is.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong; the stderr line says the answer was logged and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
 Each refusal is tested alone: a line that is no row (another `## ` heading such as `## Unasked` or `## Rules (continued)` among them, and an id of five digits),
 one holding an escape or a lone surrogate (shown escaped),
@@ -31,11 +31,14 @@ a 301-character rule,
 a repeated id,
 `(none)` beside rows,
 a section with neither,
-two `## Rules` lines,
-201 rows and a code fence in the section,
-which reads as one line however many rows it holds.
+201 rows,
+and a line of three backticks or tildes after the last `## Rules` line: a code fence in the section,
+one under `## Writers`,
+or a sample report after the section in each fence named above.
 A bad line long enough to push the sentence past 300 characters is cut there.
-An answer with no `## Rules` line (none, `### Rules`, `## Rules:`, or one only in a sample report in a code fence, closed or left open, or in each of those three fences) is logged the same way, with its own sentence.
+An answer with no `## Rules` line (none, `### Rules`, `## Rules:`, or one only in a sample indented four spaces) is logged the same way, with its own sentence.
+A sample report alone in each fence named above, or in one left open, is refused, never logged as rows.
+So is an answer whose finding starts with a three-backtick code span, which opens no fence, before a fenced sample of an empty list and the real section: that section's deleting `R7`, which it logs alone, is never replaced by the sample's `(none)`.
 The same answer from `echo`, `reviewers` or `code-reviewer`, and a reviewer's failed run or lesson, log neither key.
 An entry logged before `rules` existed reads back unchanged through `waiting.entries`, beside the new one, and `--thread` resumes its session.
 A global codex or agy teammate asked from a dir outside a git work tree gets the note after its role (codex's developer instructions, agy's agent file), the question is logged without it, and the asker gets the way-out line on stderr, compared literally;

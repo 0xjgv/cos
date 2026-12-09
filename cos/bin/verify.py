@@ -43,8 +43,7 @@ interrupt).
 read is the one reader of a record file, for checked, which judge asks, and cos/cli.py's doctor, which reads wall_s.
 
 cos evidence <task> prints judge's lines on the open task's PR head, read from GitHub (change.read), exit 0, else
-each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a task that task refuses or no PR
-read.
+each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a refused task or no PR read.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -328,7 +327,7 @@ def verdict(t, pr):
     harness = f.get("harness") if isinstance(f.get("harness"), str) else ""
     mine = family(f.get("model")) or ("claude" if harness.startswith("claude:") else "gpt" if harness.startswith(
         "codex:") else "gemini" if re.fullmatch(r"agy:gemini(?:[-:].*)?", harness, re.S) else "")
-    teammates, consulted, reviews = profiles.state_root() / "teammates", [], []
+    teammates, consulted, reviews, independent, unjudged = profiles.state_root() / "teammates", [], [], None, None
     briefed = isinstance(f.get("brief"), str) and f["brief"]
     for c in consults:
         name, thread, outcome = line(c["teammate"]), line(c["thread"]), line(c["outcome"])
@@ -343,7 +342,6 @@ def verdict(t, pr):
         consulted.append(f"consult: {name} {thread}: {outcome}")
         if name == "reviewer" or name.startswith("reviewer-"):  # only a reviewer's answer is a review
             reviews += [(n, name, thread, e) for n, e in found if mine and family(e.get("model")) not in ("", mine)]
-    independent, unjudged = None, None
     # The latest answer whose head keeps accepts counts (by time, place in its log, teammate: never the consults' order)
     # and, with a brief, none older past one keeps cannot judge. After the break, name, thread, at and e stay its own.
     for _, name, thread, e in sorted(reviews, key=lambda r: (str(r[3].get("time") or ""), *r[:2]), reverse=True):
@@ -373,10 +371,9 @@ def verdict(t, pr):
         rules = [f"unverified: rules: {tid} has no brief"]
     elif independent and isinstance(e.get("rules"), list):
         rows = e["rules"]
-        asked = sum(r["kind"] == "asked" for r in rows)
-        rules = [f"rules: {asked} asked, {len(rows) - asked} unasked",
-                 *(f"unasked: {r['id']}{' (deletes data)' * (r['kind'] == 'deletes data')}: {r['rule']}"
-                   for r in rows if r["kind"] != "asked")]
+        unasked = [f"unasked: {r['id']}{' (deletes data)' * (r['kind'] == 'deletes data')}: {r['rule']}"
+                   for r in rows if r["kind"] != "asked"]
+        rules = [f"rules: {len(rows) - len(unasked)} asked, {len(unasked)} unasked", *unasked]
     elif waiver:
         rules = ["unverified: rules: review waived"]
     elif independent:
