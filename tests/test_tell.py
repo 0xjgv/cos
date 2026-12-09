@@ -4,7 +4,6 @@ registry are faked."""
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,15 +35,14 @@ class TellTests(unittest.TestCase):
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
         # `who` runs the script on-who first while it exists, answers from who-<conversation>, and fails for a
         # conversation listed in who-fails. A send records the session it ran in: Reason names that session as its
-        # sender. Then it runs the script on-send while it exists, fails for an address listed in send-fails, and Reason
-        # only queues it for one listed in queued, as for a session gone offline since `who`.
+        # sender. It fails for an address listed in send-fails, and Reason only queues it for one listed in queued, as
+        # for a session gone offline since `who`.
         stub(bin_, "reason-network", f'case $1 in who) [ ! -e {q}/on-who ] || sh {q}/on-who; '
                                      f'f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'grep -qxF "$CLAUDE_CODE_SESSION_ID" {shlex.quote(str(t))}/who-fails '
                                      f'2>/dev/null && exit 1; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                      f'send) shift; echo "$CLAUDE_CODE_SESSION_ID $*" >>{shlex.quote(str(t))}/sent; '
-                                     f'[ ! -e {q}/on-send ] || sh {q}/on-send; '
                                      f'grep -qxF "$1" {shlex.quote(str(t))}/send-fails 2>/dev/null && exit 1; '
                                      f'if grep -qxF "$1" {shlex.quote(str(t))}/queued 2>/dev/null; then '
                                      f'echo "→ $1: queued: last seen 5s ago"; fi ;; esac')
@@ -201,28 +199,6 @@ class TellTests(unittest.TestCase):
     MOVED = ("its chief moved as it was rung, before any send, so the next cos watchdog --auto pass that reads this "
              "ledger rings its chief\n")
 
-    def test_a_chief_replaced_while_the_check_after_the_lookup_reads_its_registry_gets_no_send(self):
-        # Once Reason's lookup returns, the check that this process still runs conv-chief reads chief.json, asks ps
-        # whether this process runs, then reads its registry, which still names conv-chief. As that ps runs, chief.json
-        # comes to name the test runner instead (another chief replaced this one); the check reads chief.json once more
-        # after the registry and finds this process no longer listed.
-        self.chief()
-        runner, q = os.getppid(), lambda p: shlex.quote(str(p))
-        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(runner)], capture_output=True, text=True,
-                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
-        rec = json.loads((self.ledger / "chief.json").read_text())
-        (self.tmp / "replaced.json").write_text(json.dumps(dict(rec, procs=[dict(rec["procs"][0], pid=runner,
-                                                                                  start=start)])))
-        # ps runs the script on-ps first while it exists, once; the lookup puts it there.
-        hook = self.tmp / "on-ps"
-        stub(self.tmp / "bin", "ps", f'[ ! -e {q(hook)} ] || {{ sh {q(hook)}; rm {q(hook)}; }}; '
-                                     f'exec {q(shutil.which("ps"))} "$@"')
-        (self.tmp / "ps-hook").write_text(f"cp {q(self.tmp / 'replaced.json')} {q(self.ledger / 'chief.json')}\n")
-        (self.tmp / "on-who").write_text(f"cp {q(self.tmp / 'ps-hook')} {q(hook)}\n")
-        got = self.tell("DONE: x")
-        self.assertEqual((got.returncode, got.stdout), (0, f"filed #3 in cos-x; {self.MOVED}"))
-        self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending"], []))
-
     def test_a_chief_json_whose_procs_is_no_list_after_the_lookup_gets_no_send_and_the_tell_exits_0(self):
         # During Reason's lookup chief.json comes to hold "procs": 7, for a Claude Code chief, then a Codex one: it lists
         # no process, so the chief moved, and the tell prints its filed line.
@@ -238,26 +214,6 @@ class TellTests(unittest.TestCase):
                 self.assertEqual((got.returncode, got.stderr, got.stdout), (0, "", f"filed #{3 + n} in cos-x; "
                                                                                    f"{self.MOVED}"))
         self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending"] * 2, []))
-
-    def test_a_link_in_ledger_dir_retargeted_right_after_the_send_moves_neither_the_item_nor_its_rung(self):
-        # LEDGER_DIR names cos-x through alias, a link; cos-y holds a pending #3 of its own. Right after the send, alias
-        # comes to name cos-y.
-        self.chief()
-        other, alias = self.tmp / "state" / "cos-y", self.tmp / "alias"
-        other.mkdir()
-        shutil.copy(self.ledger / "events.jsonl", other / "events.jsonl")
-        subprocess.run(["ledger", "ask", "-", "cos-y's own", "--to", "driver", "--ring"], check=True,
-                       capture_output=True, env=dict(self.env, LEDGER_DIR=str(other), LEDGER_AS="driver"))
-        alias.symlink_to(self.ledger)
-        (self.tmp / "on-send").write_text(f"ln -sfn {shlex.quote(str(other))} {shlex.quote(str(alias))}\n")
-        got = self.tell("DONE: x", env=dict(self.env, LEDGER_DIR=str(alias)))
-        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; rang its chief\n"))
-        self.assertEqual(os.readlink(alias), str(other))
-        rings = [[(i["n"], i["text"], i["ring"]) for i in json.loads(subprocess.run(
-            ["ledger", "inbox", "--all", "--json"], check=True, capture_output=True, text=True,
-            env=dict(self.env, LEDGER_DIR=str(d), LEDGER_AS="driver")).stdout)] for d in (self.ledger, other)]
-        self.assertEqual(rings, [[(3, "lead-a: DONE: x", "rung")], [(3, "cos-y's own", "pending")]])
-        self.assertEqual(self.sends(), ["conv-lead me/cos-x-2@m lead-a: DONE: x (inbox #3)"])
 
     def test_a_deliver_lock_that_cannot_be_opened_files_the_item_and_rings_no_one(self):
         self.chief()

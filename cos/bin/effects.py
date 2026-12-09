@@ -152,11 +152,12 @@ def ledger_dir(d):
 
 def ledgers(root=None):
     """(the state root, or root, each ledger directory under it: ledger_dir, of the entries is_dir reads as folders,
-    so a link that loops or leads nowhere is skipped, as is an entry gone before ledger_dir reads it)."""
+    so a link that loops or leads nowhere is skipped, as is an entry gone, or whose path came to pass through a file,
+    before ledger_dir reads it)."""
     def found(d):
         try:
             return ledger_dir(d)
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             return False
     root = root or state_root()
     dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and found(d)) if Path(root).is_dir() else []

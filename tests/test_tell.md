@@ -18,7 +18,6 @@ or `chief.json` coming to name another process,
 the test runner,
 whose registry names the same conversation: the output says `its chief moved as it was rung, before any send` with the retry line,
 and the ring stays `pending`.
-So does a chief replaced while the check after the lookup reads its registry, `chief.json` coming to name the test runner as that check's `ps` runs: the check reads `chief.json` once more after the registry and finds this process no longer listed.
 A `chief.json` that comes to hold `"procs": 7` during the lookup, for a Claude Code chief and then a Codex one, lists no process: the tell exits 0 with nothing on stderr and prints that moved line, sends nothing, and both rings stay `pending`.
 A directory at `<ledger>/deliver.lock` files the item with its ring `pending`,
 sends nothing,
@@ -31,7 +30,6 @@ though another ledger's chief is live: it prints `not rung: its deliver.lock: [E
 the ring `pending` and the folder holding `events.jsonl` and `lock` alone.
 A ledger outside the state root, which the watchdog does not read, prints `filed #1 in cos-z; no live chief reached; it waits in the inbox for its chief's next start`, and with a directory at its `deliver.lock` the `not rung` line with that ending;
 cos-x named through a link to the state root still prints the watchdog's retry line.
-A `LEDGER_DIR` that names cos-x through a link, retargeted to cos-y right after the send, cos-y holding a pending `#3` of its own, prints `filed #3 in cos-x; rang its chief`, marks cos-x's `#3` rung and leaves cos-y's pending.
 A `ledger show` that fails before the send prints `filed #3 in cos-x; ledger show #3 failed: show refused` with the retry line,
 sends nothing and leaves the ring `pending`,
 and `cos/agents/lead.md` names `ledger show #<n> failed`,

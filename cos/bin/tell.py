@@ -32,9 +32,8 @@ def main(argv):
         return 2
     text = f"{me}: {argv[0].strip()}"
     with contextlib.ExitStack() as held:
-        ledger, unheld = flag.hold(held, ledger)
-        ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--json", "--ring",
-                                   env=dict(os.environ, LEDGER_DIR=ledger))
+        unheld = flag.hold(held, ledger)
+        ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--json", "--ring")
         if not ok:
             print(f"cos tell: ledger ask failed: {err.strip()}", file=sys.stderr)
             return 1

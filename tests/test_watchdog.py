@@ -927,51 +927,28 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.sent(), [("me/chief-y@m", "a: DONE: z (inbox #1)")])
 
     def test_an_entry_gone_while_the_state_root_is_scanned_holds_up_no_ledger(self):
-        # cos-a, before cos-x, goes once the scan's is_dir has read it as a folder and before it is read again.
+        # cos-a and cos-b, before cos-x, change once the scan's is_dir has read each as a folder and before it is read
+        # again: cos-a goes (ENOENT), and cos-b, a link to disk/dir, comes to pass through a file at disk (ENOTDIR).
         (self.tmp / "who-chief-1").unlink()
         self.tell("DONE: x")
         self.online("chief-1", CHIEF_AT)
-        gone, real = self.tmp / "state/cos-a", Path.is_dir
+        gone, link, disk, real = self.tmp / "state/cos-a", self.tmp / "state/cos-b", self.tmp / "disk", Path.is_dir
         gone.mkdir()
+        (disk / "dir").mkdir(parents=True)
+        link.symlink_to(disk / "dir")
 
         def is_dir(path, *args, **kw):
             found = real(path, *args, **kw)
             if found and path == gone:
                 gone.rmdir()
+            if found and path == link:
+                shutil.rmtree(disk)
+                disk.write_text("")
             return found
         with mock.patch.object(Path, "is_dir", is_dir):
             self.assertEqual(self.tick(), "cos-x: inbox #3: rang its chief\n")
-        self.assertEqual((gone.exists(), self.to(), self.rings()), (False, [CHIEF_AT], [(3, "rung")]))
-
-    def test_a_link_to_a_ledger_retargeted_right_after_a_rings_send_moves_neither_the_item_nor_its_rung(self):
-        # cos-x is a link to disk/a, the ledger; disk/b holds a pending #3 of its own. Right after the send, cos-x comes
-        # to name disk/b.
-        a, b = self.tmp / "disk/a", self.tmp / "disk/b"
-        b.mkdir(parents=True)
-        self.dir.rename(a)
-        self.dir.symlink_to(a)
-        shutil.copy(a / "events.jsonl", b / "events.jsonl")
-        subprocess.run(["ledger", "ask", "-", "b's own", "--to", "driver", "--ring"], check=True, capture_output=True,
-                       env=dict(os.environ, LEDGER_DIR=str(b)))
-        (self.tmp / "who-chief-1").unlink()
-        self.tell("DONE: x")
-        self.online("chief-1", CHIEF_AT)
-        real = effects.run
-
-        def run(*command, **kw):
-            got = real(*command, **kw)
-            if command[1:2] == ("send",):
-                self.dir.unlink()
-                self.dir.symlink_to(b)
-            return got
-        with mock.patch.object(effects, "run", run):
-            self.assertEqual(self.tick(), "cos-x: inbox #3: rang its chief\n")
-        self.assertEqual(os.readlink(self.dir), str(b))
-        rings = [[(i["n"], i["text"], i["ring"]) for i in json.loads(subprocess.run(
-            ["ledger", "inbox", "--all", "--json"], check=True, capture_output=True, text=True,
-            env=dict(os.environ, LEDGER_DIR=str(d))).stdout)] for d in (a, b)]
-        self.assertEqual(rings, [[(3, "a: DONE: x", "rung")], [(3, "b's own", "pending")]])
-        self.assertEqual(self.sent(), [(CHIEF_AT, "a: DONE: x (inbox #3)")])
+        self.assertEqual((gone.exists(), disk.is_file(), self.to(), self.rings()),
+                         (False, True, [CHIEF_AT], [(3, "rung")]))
 
     # Its record: a told mark goes with its task or its ledger, and an older cos's entry loads.
 
