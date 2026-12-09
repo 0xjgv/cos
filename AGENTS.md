@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 `cos` is the chief of staff's tools as one Python package (Python >= 3.11, stdlib only but for `cos/durable/`, which imports `restate-sdk`, the package's one dependency).
-The tools are the Bash and Python scripts in `cos/bin/`, shipped as package data and run by `cos/cli.py` (its `SCRIPTS` table); prompts live in `cos/agents/`.
+The tools are the Bash and Python scripts in `cos/bin/`, shipped as package data and dispatched by `cos/cli.py`; prompts live in `cos/agents/`.
 Every Python file in `cos/bin/` is written for the system `python3` (3.9).
 A script finds its siblings and prompts relative to its own path (a Bash script by `$(dirname "$(realpath "$0")")`), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` as the endpoint restate-server calls.
@@ -10,7 +10,7 @@ A script finds its siblings and prompts relative to its own path (a Bash script 
 `grep -n -E '^ *(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path.
 
 One reader per format, in `cos/bin/`:
-- `keys.py`: a change's key, parsed from a PR URL.
+- `keys.py`: a change's key, parsed from a PR or compare URL.
 - `spec.py`: a brief's four sections.
 - `briefcheck.py`: a brief check's file, and which tasks it holds.
 - `verify.py`: `read`, a verify record; `judge`, the verdict on a PR head; `keeps`, whether a later head keeps a review.
