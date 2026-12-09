@@ -63,6 +63,8 @@ def _apply(s, e):
         _ask(s, e, e["to"], e["text"], e.get("options", []))
     elif k == "answer":
         _answer(s, e, e["item"], e["text"])
+    elif k == "rung":
+        s.items[e["item"]]["ring"] = "rung"
     elif k == "seen":
         for n in e["items"]:
             s.items[n]["seen"] = True
@@ -158,7 +160,7 @@ def _set(s, e, fields):
 def _ask(s, e, to, text, options):
     i = s.items[e["seq"]] = {"n": e["seq"], "task": e.get("task"), "from": e.get("actor"), "to": to, "text": text,
                              "options": options, "at": e["at"], "status": "open", "answer": None, "by": None,
-                             "seen": False, "key": e.get("key")}
+                             "seen": False, "key": e.get("key"), "ring": "pending" if e.get("ring") else None}
     if fired(i):  # the FIRED item consumes its task's arming
         for f in WAITS:
             s.armed.pop((i["task"], f), None)

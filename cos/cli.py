@@ -69,6 +69,9 @@ HELP = (
             "COS_AUTO_RESTART, COS_AUTO_WATCHDOG or COS_AUTO_PROMISES "
             "in its installed com.0xjgv.cos "
             "job, else machine.json, else on",
+            "each open inbox item whose ring to its chief is pending (`cos tell` and `cos flag` items no chief took "
+            "yet), in each ledger here, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`, and a ledger whose "
+            "inbox it cannot read as `<ledger>: ledger inbox failed: <cause>`; neither is a problem",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
@@ -727,11 +730,12 @@ HELP = (
             "the target: a ledger's name under the state root, `cos-<target>`, a directory (the ledger whose chief's "
             "chief.json cwd shares its main checkout) or owner/repo or a GitHub URL (the one whose chief's origin "
             "it is); several or none is refused (exit 2), since a ledger lives on its chief's machine",
-            "files `ledger ask - --to driver --as flag` there, an open inbox item naming you (ledger, LEDGER_AS, "
+            "files `ledger ask - --to driver --as flag --ring` there, an open inbox item naming you (ledger, LEDGER_AS, "
             "conversation, repo, branch, commit) and each evidence path, keyed by `--key`, else flag:<hash of the "
             "ledger and the issue>: the same issue flagged again, by anyone, finds the open item and rings no one",
-            "a new item rings the ledger's live chief at its current Reason address (review_queue.send_chief), never "
-            "a session name; with none it waits in the inbox, which the chief reads at its next start",
+            "a new item rings the ledger's live chief at its current Reason address (review_queue.ring_item), never "
+            "a session name; with none reached it prints the lines `cos tell` does, and each `cos watchdog --auto` "
+            "pass rings that chief with it until one is reached, once",
             "exits 1 when the ledger refuses the write")),
         ("handoff", "<brief> | --where <name>", "hand a thread's brief to its repo's chief as a request and ring that "
          "chief", "w",
@@ -763,12 +767,15 @@ HELP = (
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
          ('tell "<message>"',), (
             "a lead's every `DONE:`, `FAILED:` and `QUESTION:`, from its own shell: files `ledger ask - "
-            "\"$LEDGER_AS: <message>\" --to driver`, which stays open after the lead's task ends",
+            "\"$LEDGER_AS: <message>\" --to driver --ring`, which stays open after the lead's task ends",
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
-            "restarted under a new address still gets it, and Reason names the lead as the sender; with none it "
-            "waits in the inbox, which the chief reads at its next start",
+            "restarted under a new address still gets it, and Reason names the lead as the sender (a retry that "
+            "`cos serve` runs does not come from the lead)",
             "prints `no live chief reached` when no chief took it, a send Reason only queued for an offline chief "
-            "included; the lead terms then also send it to the human",
+            "included, `Reason failed` when Reason could not be read or its send failed, or `ledger show #<n> "
+            "failed`, then `so the next cos watchdog --auto pass that reads this ledger rings its chief`: each such "
+            "pass rings the chief with it until one is reached, once; the lead terms then also send it to the human",
+            "`rang its chief, but ledger rung <n> failed` means the chief got it and the next pass may send it again",
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
@@ -982,14 +989,18 @@ HELP = (
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
             "the window is narrowed, not closed")),
-        ("watchdog", "[--auto]", "keep each PR task's lead on its wakes, and bring the chief a wake no session takes",
-         "w", ("watchdog [--auto]",), (
+        ("watchdog", "[--auto]", "keep each PR task's lead on its wakes, and bring the chief a wake no session takes "
+         "or a message whose ring missed it", "w", ("watchdog [--auto]",), (
             "`cos watchdog` prints, for each open task with a PR in every ledger here, the subscribe or the item for "
-            "its chief that `--auto` would send; it writes and sends nothing (README's PR tasks)",
+            "its chief that `--auto` would send, and each inbox item whose ring is pending; it writes and sends "
+            "nothing (README's PR tasks)",
             "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
             "a PR read open whose wake no live session takes (missed, or a flagged or ready head with its lead's "
             "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
             "it until Reason delivers it or finds no live chief (README's PR tasks)",
+            "an open inbox item whose ring is pending (`ledger ask --ring`, as `cos tell` and `cos flag` file theirs, "
+            "and no live chief reached since) rings the ledger's chief again with its text until one is reached "
+            "(`ledger rung`) or the item closes (README's The inbox)",
             "it nudges no lead and tells no one of a quiet lead",
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-watchdog off` or COS_AUTO_WATCHDOG=0 in its environment, keeps its "
@@ -1005,7 +1016,7 @@ HELP = (
             "one it cannot read does not hold this pass",
             "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>), with `ledger "
             "fire`, which writes it only while the trigger is still due and unfired since it was set, then rings the "
-            "ledger's live chief as `cos tell` does; with none it waits in the inbox",
+            "ledger's live chief once; with none it waits in the inbox",
             "`--auto` runs in `cos serve` each minute on every machine unless `cos machine --write --auto-promises "
             "off` or COS_AUTO_PROMISES=0 in its environment")),
     )),
@@ -1938,6 +1949,28 @@ def _launch_lines():
     return out
 
 
+def _pending_rings():
+    """A line for each open inbox item whose ring to its chief is pending (`ledger ask --ring`, as cos tell and cos
+    flag file theirs, with no chief reached since) in each ledger here, so a message that waits for its chief stays in
+    view, and one with its cause for a ledger whose inbox cannot be read."""
+    sys.path.insert(0, str(PKG / "bin"))
+    import effects
+    lines = []
+    for ledger in effects.ledgers()[1]:
+        name = Path(ledger).name
+        ok, out, err = effects.run("ledger", "inbox", "--all", "--json", env=dict(os.environ, LEDGER_DIR=ledger))
+        try:
+            inbox = json.loads(out) if ok else None
+        except ValueError:
+            inbox = None
+        if inbox is None:
+            lines.append(f"{name}: ledger inbox failed: {(err.strip().splitlines() or ['no output'])[-1]}")
+            continue
+        lines += [f"{name}: inbox #{i['n']} not rung yet (filed {prstate.ago(time.time() - prstate.epoch(i['at']))} "
+                  f"ago)" for i in inbox if i.get("ring") == "pending"]
+    return lines
+
+
 def doctor(args):
     if args not in ([], ["--alert"]):
         print(usage("doctor"), file=sys.stderr)
@@ -2026,6 +2059,8 @@ def doctor(args):
     for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
+    for text in _pending_rings():
+        line(text)
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"

@@ -295,7 +295,7 @@ def cmd_ask(store, a):
             found.append(i["n"])
             return None
         return {"kind": "ask", "task": task, "to": a.to, "text": a.text, "options": a.option,
-                **({"key": a.key} if a.key else {})}
+                **({"key": a.key} if a.key else {}), **({"ring": True} if a.ring else {})}
     e = write(store, a.actor, build)
     if found:
         e = {**load(store)[1][found[0] - 1], "existing": True}
@@ -361,6 +361,18 @@ def cmd_answer(store, a):
         return {"kind": "answer", "item": a.item, "task": item["task"], "text": a.text}
     write(store, a.actor, build)
     return {"item": a.item}, f"#{a.item} answered"
+
+
+def cmd_rung(store, a):
+    need(a.actor == "cos", "not_cos", "ledger rung marks a ring delivered as cos alone: its ring path runs it.")
+
+    def build(s):
+        item = item_of(s, a.item)
+        need(item["status"] == "open", "item_closed", f"#{a.item} is {item['status']}: {item['answer']}")
+        need(item["ring"] == "pending", "not_pending", f"#{a.item}'s ring is {item['ring'] or 'none'}, not pending")
+        return {"kind": "rung", "item": a.item}
+    write(store, a.actor, build)
+    return {"item": a.item}, f"#{a.item} rung"
 
 
 def cleared(store, tid, item):
@@ -633,8 +645,14 @@ def parser():
         A("--last", type=int, default=10, help="number of posts (default: 10)"))
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
-        A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"))
+        A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"),
+        A("--ring", action="store_true", help="its ring to the ledger's chief is pending until ledger rung: cos "
+                                              "watchdog --auto rings the chief with it until one is reached"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
+    add("rung", cmd_rung, "mark an open item's pending ring done, once its chief was reached (what cos tell, cos flag "
+                          "and cos watchdog --auto write, --as cos); else not_cos, item_closed, not_pending or "
+                          "unknown_item",
+        A("item", type=lambda v: int(v.lstrip("#"))))
     add("fire", cmd_fire, "open a trigger's FIRED item for the driver while it is due, else refuse with not_due "
                           "(what cos promises --auto writes)",
         A("task"),

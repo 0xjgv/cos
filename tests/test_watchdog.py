@@ -1,6 +1,7 @@
 """`cos watchdog` (cos/bin/watchdog.py): each open PR task's subscribe and the PR wakes it files and rings to the
 chief, and its record. The ledger is the package's own; Rex, rex-agents and Reason are stub commands, Restate's ingress
 is a local HTTP stub, the lead's transcript is a file in a temp config, and the clock is patched."""
+import fcntl
 import hashlib
 import io
 import json
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
@@ -29,15 +31,20 @@ CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"  # the task's owner, 
 SID = "1ead1ead-2222-4333-8444-555555555555"
 LEAD = f"claude-code:{SID}"
 LEAD_AT, CHIEF_AT = "me/lead-a@m", "me/chief@m"
+# A Claude Code chief's conversation now and before its /clear.
+NATIVE, OTHER = "c41ef000-2222-4333-8444-555555555555", "07be4000-2222-4333-8444-555555555555"
 MIN = 60
-# Reason: who answers per conversation (who-<native id>) and fails for a native id listed in who-fails; send logs
-# "<to>\t<text>", fails for an address listed in send-fails, and says queued for one listed in queued, else accepted.
+# Reason: each call's verb is logged to reason.log; who answers per conversation (who-<native id>) and fails for a
+# native id listed in who-fails; send takes a second while slow exists, logs "<to>\t<text>", fails for an address
+# listed in send-fails, and says queued for one listed in queued, else accepted.
 REASON = r"""#!/bin/sh
+echo "$1" >>{t}/reason.log
 case "$1" in
   who) grep -qxF "$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID" {t}/who-fails 2>/dev/null && exit 1
        f="{t}/who-$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID"
        if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "the-human", "sessions": []}}'; fi ;;
-  send) printf '%s\t%s\n' "$2" "$3" >>{t}/sent
+  send) [ ! -e {t}/slow ] || sleep 1
+        printf '%s\t%s\n' "$2" "$3" >>{t}/sent
         grep -qxF "$2" {t}/send-fails 2>/dev/null && exit 1
         if grep -qxF "$2" {t}/queued 2>/dev/null; then
           echo "→ $2: queued: last seen 5s ago; unread mail is dropped after about 23h if it stays offline"
@@ -90,12 +97,22 @@ class Watchdog(unittest.TestCase):
         self.addCleanup(shutil.rmtree, t)
         bin_ = t / "bin"
         bin_.mkdir()
-        stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
+        # Each call's arguments are logged to ledger.log; ledger show fails while show-fails exists, ledger rung
+        # fails once while rung-fails exists, and answers its item first while rung-closes exists.
+        stub(bin_, "ledger", f'echo "$*" >>{t}/ledger.log; '
+                             f'[ "$1" = show ] && [ -e {t}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
+                             f'[ "$1" = rung ] && [ -e {t}/rung-fails ] && {{ rm {t}/rung-fails; '
+                             f'echo "rung refused" >&2; exit 1; }}; '
+                             f'[ "$1" = rung ] && [ -e {t}/rung-closes ] && "$0" answer "$2" "read meanwhile" >/dev/null; '
+                             f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'cat {t}/workers.json')
         # rex --autostart=false block call -s <session> -b <block> <method>: that block's <method> file.
         stub(bin_, "rex", f'[ -e {t}/$7.$8 ] && exec cat {t}/$7.$8; exit 1')
         stub(bin_, "reason-network", REASON.format(t=t))
+        # The watchdog calls neither: a call is logged and fails.
+        for name in ("gh", "claude"):
+            stub(bin_, name, f'echo "$*" >>{t}/{name}.log; exit 1')
         self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
         self.restate.prs, self.restate.sent, self.restate.fail = {}, [], set()
         threading.Thread(target=self.restate.serve_forever, daemon=True).start()
@@ -460,6 +477,172 @@ class Watchdog(unittest.TestCase):
         self.assertIn(f"cos-x/a: {self.PR} needs conflict and no session can take its wake: "
                       "would file it for its chief and ring it", out)
         self.assertEqual((self.restate.sent, self.sent(), self.items()), ([], [], []))
+
+    # Pending rings: an item filed with --ring (cos tell's) whose ring reached no chief is rung again, once.
+
+    def cos(self, *args):
+        """`cos <args>` from lead a's shell, in cos-x, outside any repo: its output."""
+        code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; "
+                f"sys.exit(cli.main({list(args)!r}))")
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=self.tmp, env=dict(
+            os.environ, LEDGER_DIR=str(self.dir), LEDGER_AS="a", CLAUDE_CODE_SESSION_ID=SID,
+            REASON_NETWORK=str(self.tmp / "bin/reason-network")))
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        return got.stdout
+
+    def tell(self, message):
+        """`cos tell` from lead a's shell, in cos-x: its output."""
+        return self.cos("tell", message)
+
+    def rings(self):
+        """(n, ring) of each open inbox item."""
+        out = subprocess.run(["ledger", "inbox", "--all", "--json"], capture_output=True, text=True, check=True,
+                             env=dict(os.environ, LEDGER_DIR=str(self.dir))).stdout
+        return [(i["n"], i["ring"]) for i in json.loads(out)]
+
+    def answer(self, n):
+        subprocess.run(["ledger", "answer", str(n), "read it"], check=True, capture_output=True,
+                       env=dict(os.environ, LEDGER_DIR=str(self.dir)))
+
+    def calls(self, name):
+        f = self.tmp / name
+        return f.read_text().splitlines() if f.exists() else []
+
+    def told_later(self):
+        """A tell, #3, filed while cos-x's chief is offline, which then comes back at CHIEF_AT."""
+        (self.tmp / "who-chief-1").unlink()
+        self.tell("DONE: x")
+        self.online("chief-1", CHIEF_AT)
+
+    def pass_out(self):
+        """The output of one cos watchdog --auto pass, which may say failed, unlike tick's."""
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watchdog.main(["--auto"]), 0)
+        return out.getvalue()
+
+    def waits_while_its_chief_has_no_address(self, file_item):
+        """Runs file_item, a cos tell or cos flag that files #3 in cos-x while cos-x's chief, a Claude Code one in this
+        test's own process whose registry names NATIVE, has no Reason address, its conversation before a /clear
+        (OTHER, chief.json's previous) and cos-y's chief live at addresses of their own: no pass marks it rung or sends
+        anything. Then NATIVE comes online at an address of its own, and the next pass sends it once, there; its
+        text."""
+        other = self.tmp / "state/cos-y"
+        other.mkdir()
+        (other / "events.jsonl").write_text("")
+        rec = json.loads((self.dir / "chief.json").read_text())
+        (other / "chief.json").write_text(json.dumps(dict(rec, conv="chief-y")))
+        (self.tmp / "claude/sessions").mkdir(parents=True)
+        (self.tmp / f"claude/sessions/{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(),
+                                                                                  "sessionId": NATIVE}))
+        (self.dir / "chief.json").write_text(json.dumps(dict(rec, harness="claude", conv=NATIVE, previous=OTHER)))
+        self.online(OTHER, "me/chief-0@m")
+        self.online("chief-y", "me/chief-y@m")
+        self.assertEqual(file_item(), "filed #3 in cos-x; no live chief reached, so the next cos watchdog --auto pass "
+                                      "that reads this ledger rings its chief\n")
+        for _ in range(2):
+            self.assertEqual(self.tick(MIN), "cos-x: inbox #3: no live chief reached, rung again next pass\n")
+        self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending")]))
+        self.online(NATIVE, "me/chief-2@m")
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
+        self.assertEqual(self.tick(MIN), "")
+        self.assertEqual((self.to(), self.rings()), (["me/chief-2@m"], [(3, "rung")]))
+        return self.sent()[0][1]
+
+    def test_a_tell_is_never_rung_or_sent_while_its_chief_has_no_address_and_is_rung_once_at_its_new_one(self):
+        self.assertEqual(self.waits_while_its_chief_has_no_address(lambda: self.tell("DONE: x")),
+                         "a: DONE: x (inbox #3)")
+
+    def test_a_flag_is_never_rung_or_sent_while_its_chief_has_no_address_and_is_rung_once_at_its_new_one(self):
+        text = self.waits_while_its_chief_has_no_address(lambda: self.cos("flag", "cos-x", "x breaks"))
+        self.assertTrue(text.startswith("FLAG from ") and text.endswith(": x breaks (inbox #3)"), text)
+
+    def test_an_item_rung_at_tell_time_or_answered_before_a_chief_is_reached_is_never_rung_again(self):
+        self.assertEqual(self.tell("DONE: x"), "filed #3 in cos-x; rang its chief\n")
+        (self.tmp / "who-chief-1").unlink()
+        self.assertIn("filed #5 in cos-x; no live chief reached", self.tell("QUESTION: y?"))
+        self.answer(5)
+        self.online("chief-1", CHIEF_AT)
+        self.assertEqual(self.tick() + self.tick(MIN), "")
+        # A ring that read the inbox before the answer finds the item closed under its lock.
+        self.assertEqual(watchdog.review_queue.ring_item(str(self.dir), 5), (False, "not rung: #5 is answered"))
+        self.assertEqual(self.sent(), [(CHIEF_AT, "a: DONE: x (inbox #3)")])
+
+    def test_two_rings_of_one_item_at_once_send_it_once(self):
+        self.told_later()
+        (self.tmp / "slow").touch()  # a second per send: with no lock both rings would read the ring pending
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
+                f"print(review_queue.ring_item({str(self.dir)!r}, 3)[1])")
+        env = dict(os.environ, REASON_NETWORK=str(self.tmp / "bin/reason-network"))
+        both = [subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, env=env)
+                for _ in range(2)]
+        self.assertEqual(sorted(p.communicate(timeout=60)[0] for p in both),
+                         ["its chief was rung with it already\n", "rang its chief\n"])
+        self.assertEqual(self.to(), [CHIEF_AT])
+
+    def test_a_ring_reason_fails_says_so_and_the_next_pass_rings_again(self):
+        (self.tmp / "who-fails").write_text("chief-1\n")
+        self.assertEqual(self.tell("DONE: x"), "filed #3 in cos-x; Reason failed, so the next cos watchdog --auto pass "
+                                               "that reads this ledger rings its chief\n")
+        self.assertEqual(self.pass_out(), "cos-x: inbox #3: Reason failed, rung again next pass\n")
+        self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending")]))
+        (self.tmp / "who-fails").unlink()
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
+        self.assertEqual(self.to(), [CHIEF_AT])
+
+    def test_a_ring_whose_ledger_read_or_rung_fails_says_so_with_its_cause_and_the_next_pass_rings_again(self):
+        self.told_later()
+        (self.tmp / "show-fails").touch()
+        self.assertEqual(self.pass_out(), "cos-x: inbox #3: ledger show #3 failed: show refused, rung again next pass\n")
+        self.assertEqual(self.sent(), [])
+        (self.tmp / "show-fails").unlink()
+        (self.tmp / "rung-fails").touch()
+        self.assertEqual(self.pass_out(), "cos-x: inbox #3: rang its chief, but ledger rung 3 failed: rung refused, "
+                                          "rung again next pass\n")
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
+        self.assertEqual(self.tick(MIN), "")
+        self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
+
+    def test_an_item_answered_between_its_send_and_its_rung_counts_as_rung(self):
+        self.told_later()
+        (self.tmp / "rung-closes").touch()
+        self.assertEqual(self.tick(), "cos-x: inbox #3: rang its chief\n")
+        self.assertEqual((self.tick(MIN), self.to(), self.rings()), ("", [CHIEF_AT], []))
+
+    def test_a_pass_over_open_items_with_no_ring_pending_makes_no_call_for_them(self):
+        self.tell("DONE: x")  # rung at once
+        subprocess.run(["ledger", "ask", "-", "plain", "--to", "driver"], check=True, capture_output=True,
+                       env=dict(os.environ, LEDGER_DIR=str(self.dir)))
+        (self.tmp / "who-chief-1").unlink()
+        self.tell("QUESTION: y?")
+        self.answer(6)
+        self.assertEqual([ring for _, ring in self.rings()], ["rung", None])
+        for name in ("ledger.log", "reason.log"):
+            (self.tmp / name).unlink()
+        self.assertEqual(self.tick(), "")
+        self.assertEqual([self.calls(name) for name in ("ledger.log", "reason.log", "gh.log", "claude.log")],
+                         [["board --all --json", "inbox --all --json"], [], [], []])
+
+    def test_cos_watchdog_prints_each_pending_ring_and_sends_nothing(self):
+        self.told_later()
+        self.assertEqual(self.tick(argv=()), "cos-x: inbox #3: its ring is pending: would ring its chief\n")
+        self.assertEqual((self.sent(), self.rings()), ([], [(3, "pending")]))
+
+    def test_a_pass_never_waits_for_a_deliver_lock_another_run_holds(self):
+        self.told_later()
+        held = open(self.dir / "deliver.lock", "a")  # its own open file, so flock refuses this process's next one
+        self.addCleanup(held.close)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        # Let go in any case, so a pass that waits on the lock ends and fails the test rather than hang it.
+        release = threading.Timer(15, fcntl.flock, (held, fcntl.LOCK_UN))
+        release.start()
+        self.addCleanup(release.cancel)
+        began = time.monotonic()
+        out = self.tick()
+        self.assertLess(time.monotonic() - began, 10, out)
+        self.assertEqual((out, self.sent()), ("cos-x: inbox #3: its ledger's deliver.lock is held, rung again next "
+                                              "pass\n", []))
+        fcntl.flock(held, fcntl.LOCK_UN)
+        self.assertEqual(self.tick(MIN), "cos-x: inbox #3: rang its chief\n")
 
     # Its record: a told mark goes with its task or its ledger, and an older cos's entry loads.
 

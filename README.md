@@ -148,7 +148,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos revive [--all] [--dry-run]` | Reopens the leads a Rex kill or restart halted |
 | `cos restart-stale [--dry-run] [--name <worker>] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
 | `cos restart-me [--force] ["<note>"] \| --fresh "<handoff>"` | Has your own Claude Code session restarted in place, then continues from the note; `--fresh` starts a chief on a new conversation with the handoff |
-| `cos watchdog [--auto]` | Keeps each PR task's lead on its PR's wakes, and brings the chief a PR wake no session takes |
+| `cos watchdog [--auto]` | Keeps each PR task's lead on its PR's wakes, and brings the chief a PR wake no session takes or a message whose ring missed it |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
 | `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, audits its units by that tip's runner and records the verdict |
@@ -711,6 +711,7 @@ cos, its prompts and its leads call it as `ledger <verb>`.
   A request moves from `todo` to `active`, `done` or `dropped`, from `active` to `done` or `dropped`, from `done` to `active`, and from `dropped` to `todo` or `active`.
   `ledger set` refuses other moves (`bad_transition`); setting the current state again is allowed.
 - Inbox: `ask` opens an item for a name (`driver` by default, `human` for you); `answer` closes it, and the answer shows once in the asker's inbox.
+  `ask --ring` files its ring to the chief `pending`, which `cos watchdog --auto` rings until `rung` records it `rung` (see The inbox).
   Ending a task closes its items.
 
 ```sh
@@ -725,7 +726,9 @@ ledger channel [--last N] [text] [--json]           # recent posts, optionally f
 ledger ask login "Postgres or SQLite?"              # opens item #N; the answer arrives in your inbox
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
+ledger ask - "ana: DONE: login" --ring              # its ring pending: what cos tell and cos flag file
 ledger answer 4 "merge"                             # --as human
+ledger rung 5 --as cos                              # its chief was reached (cos alone): else not_cos, item_closed, not_pending or unknown_item
 ledger inbox [--for human | --all]                  # ends with "head: SEQ"
 ledger board [--all]
 ledger show login | ledger show 4
@@ -881,7 +884,7 @@ Each held start's rerun line keeps a `COS_QUEUE_MAX`, `COS_LEADS_MAX` or `COS_LO
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
 Two things supervise a lead.
-`cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes and brings its chief a wake no session takes.
+`cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes, brings its chief a wake no session takes, and rings its chief again with each `cos tell` item no chief took (The inbox).
 Auto-close closes it once its PR ends.
 Nothing nudges a quiet lead with no PR: the chief reads `cos board`, which marks a pane with no Rex status update for `COS_HUNG_MIN` minutes hung.
 Past that, cos does not chase a quiet lead, and `cos queue` lists a ready PR whether or not `cos evidence` passed.
@@ -1408,7 +1411,9 @@ The new conversation has the terms, the shared memory folder and the ledger (`co
 
 **PR tasks.** `cos watchdog --auto` keeps each lead with a PR on its PR's wakes and brings the chief a wake no live session takes.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.
-`cos watchdog` alone prints the subscribe or item each PR task would get; it writes and sends nothing.
+Each pass then rings the chief again with each inbox item whose ring is pending (The inbox), a line each; a ledger with none makes no call for it.
+It never waits for a ledger's `deliver.lock`: while another ring holds it, the item prints `its ledger's deliver.lock is held, rung again next pass`.
+`cos watchdog` alone prints the subscribe or item each PR task would get, and each pending ring as `would ring its chief`; it writes and sends nothing.
 A pass that cannot read `rex-agents status --all` subscribes and files nothing: it prints `cos watchdog: rex-agents status --all failed` and exits 1.
 Each pass reads each open PR task's `PR` object through the ingress (`PR.get` on `COS_RESTATE_INGRESS`), so it runs on every machine, not only the orchestrator whose admin API binds `127.0.0.1`; a task whose read fails gets one line and the pass goes on to the next.
 It covers each open task whose PR its `PR` object has not read merged or closed; one never read counts, so a PR that merged unseen is subscribed, then told of its end and reaped.
@@ -1451,7 +1456,7 @@ A PR term reads the PR's object, which exists only once a session subscribed to 
 A request whose `when` has not fired since it was set reads `held`, owned by `cos`, on `cos board`, with `when <terms>` after its title, where it would read `pending` for the chief; an open ask or a live child task still comes first, and a done child still closes it.
 `cos promises --auto` reads each held promise in every ledger here.
 Once every term holds, it runs `ledger fire`, which files one item on the request for the driver, from `cos` and keyed `fired:<req>`: `FIRED req-<n>: <text> (when <terms>)`, the text cut at 2000 characters, which the ledger composes from the request as it writes.
-Then it rings the ledger's live chief at its address now with that text and `(inbox #<n>)`, as `cos tell` does; with none the item waits in `ledger inbox`, which the chief reads at its next start.
+Then it rings the ledger's live chief at its address now with that text and `(inbox #<n>)`, once; with none the item waits in `ledger inbox`, which the chief reads at its next start.
 The request then reads `waiting` on the driver until the chief answers the item, and `pending` for the chief after.
 `ledger fire` checks and writes in one ledger write,
 under the ledger's own lock: it files the item only while the set the pass judged still arms the request's `when`,
@@ -1514,11 +1519,35 @@ A record's `updated_at` is when its last report arrived; it does not track progr
 A task the chief owns itself (`ledger new` with no `--lead`) has no lead: `cos board` shows it `worker=chief`, `cos revive` skips it as `no lead: the chief owns it`, `cos watchdog` files no no-pane item for its PR, and `cos decide` tells the chief.
 `cos start` on such a task sets `lead=<lead>`, and refuses a task that names another lead.
 
-**The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver`), so its parent, or a session that opens the ledger after it ends, reads it there.
+**The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver --ring`), so its parent, or a session that opens the ledger after it ends, reads it there.
 `cos tell` then rings the ledger's live chief at the Reason address it has at that moment, never the address `cos start` gave the lead, so a parent that restarts with a new address still gets its leads' messages.
-When no live chief is reached, the lead also sends the message to you with `notify: true`.
 `cos flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]`, from any agent here, files a defect it found in another repo as an open `driver` item on that repo's ledger, naming the sender and each evidence path, and rings its live chief;
 the same issue again, by `--key` or else a hash of the ledger and the issue, finds the open item and rings no one.
+Both file their item with `--ring`: its ring is `pending` until one reaches the ledger's chief, which `ledger rung` records as `rung`.
+A ring holds the ledger's `deliver.lock` from its read of the item to its `ledger rung`,
+and sends only while that read shows the item open and its ring pending,
+so two rings at once send it once and an item answered before that read is never rung (`ledger answer` takes no such lock, so an answer during the send does not stop it).
+Delivery is at least once: a ring whose send went out but whose `ledger rung` failed stays pending, and the next pass sends it again.
+When none reaches the chief,
+they print `no live chief reached` (a send Reason only queued, for a chief gone offline, included) or `Reason failed` (Reason could not be read, or its send failed),
+then `so the next cos watchdog --auto pass that reads this ledger rings its chief`,
+and each pass of `cos watchdog --auto`,
+which `cos serve` runs each minute unless switched off (PR tasks),
+rings the chief with each open item whose ring is pending,
+its text and `(inbox #<n>)`,
+until a ring reaches it or the item closes,
+so a chief that comes back gets it once.
+A `ledger rung` that fails after the send says so and leaves the ring pending, so the next pass sends it again.
+`cos doctor` lists each such item while it waits, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`.
+When no live chief is reached, the lead also sends the message to you with `notify: true`.
+A `cos tell` or `cos flag` item with no `--ring`, one filed before it existed, is never rung again;
+an answer `cos decide` could not deliver (its `decision:` item) still goes again at your next `cos decide` or `cos queue --next` or `--serve`, and an orphan PR wake through the watchdog's own retry (PR tasks).
+A Claude Code chief is rung at the conversation its session registry names, never at the one before its `/clear` (`previous`), which may run elsewhere now.
+Reason Network 0.12.17 keys a session to the conversation it saw at its last Reason tool call,
+so a chief idle after `/clear` has no address for its new conversation until it makes such a call or restarts: until then a `cos tell` or `cos flag` ring stays pending and a `cos decide` answer waits as its `decision:` item,
+and once it has an address the watchdog's next pass rings a `cos tell` or `cos flag` item,
+while a `decision:` item goes at your next `cos decide`,
+`cos queue --next` or `--serve`.
 Reason is the doorbell; the ledger is the mailbox.
 
 **Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR url>` from its own shell: it becomes a subscriber of the PR's Restate object, with its conversation, Reason address and directory, and `cos durable serve` wakes it as Who gets a WAKE says.

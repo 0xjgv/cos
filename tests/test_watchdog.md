@@ -1,6 +1,7 @@
-`tests/test_watchdog.py`: `cos watchdog` (`cos/bin/watchdog.py`) with the package's `ledger`,
+`tests/test_watchdog.py`: `cos watchdog` (`cos/bin/watchdog.py`) with the package's `ledger` behind a stub that logs each call and fails `show` or `rung` on demand,
 stub `rex`,
-`rex-agents` and `reason-network`,
+`rex-agents` and `reason-network` (which logs each verb and can take a second per send),
+`gh` and `claude` stubs that log each call and fail,
 the lead's transcript in a temp config,
 a Codex chief in `chief.json` naming the test's own process,
 a local HTTP server standing in for restate-server's ingress alone (`PR.get` answers each PR's state, and the admin API is a closed port, as on every machine but the orchestrator),
@@ -19,5 +20,24 @@ A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) ge
 its missed wake is filed and rung with no word of a lead: `Take the PR: cos watch <PR> --take.` With no admin API, a missed wake read through the ingress is filed and rung.
 A `PR.get` that fails prints one line for its task and the next task's wake is still filed; a Restate that does not answer prints one line per PR task, and a task with no PR gets nothing.
 `cos watchdog` alone prints, for a PR task, the subscribe or the item for the chief it would send, and writes and sends nothing.
+Pending rings,
+with `cos tell` run from lead `a`'s shell: a tell,
+or a `cos flag`,
+filed while cos-x's chief,
+a Claude Code one in the test's own process,
+has no Reason address for the conversation its registry names,
+its conversation before its `/clear` (`chief.json`'s `previous`) and cos-y's chief live at addresses of their own,
+prints `no live chief reached` with the retry line,
+and two passes print `no live chief reached, rung again next pass`,
+send nothing and leave its ring `pending`;
+once its conversation comes online at an address of its own, the next pass prints `cos-x: inbox #3: rang its chief`, sends it once, to that address, with its text and `(inbox #3)`, and its ring reads `rung`, and the pass after prints nothing;
+a tell rung at once, or answered before a chief is reached, is never rung again, and `review_queue.ring_item` on an answered item says so with no send;
+two `ring_item` processes on one item at once, each send taking a second, send it once;
+a tell whose chief's Reason `who` fails prints `Reason failed` with the retry line, a pass prints `Reason failed, rung again next pass` and sends nothing, and the pass after Reason answers rings it;
+a `ledger show` or `ledger rung` that fails prints its line with the cause (`show refused`, `rung refused`) and `rung again next pass`, and the next pass rings it again and marks it;
+an item answered between its send and its `ledger rung` (refused `item_closed`) counts as rung and is not rung again;
+a pass over open items with no ring pending (one rung, one filed with no ring, a pending one answered) calls `ledger` only for its board and inbox reads, and Reason, `gh` and `claude` not at all;
+`cos watchdog` alone prints `cos-x: inbox #3: its ring is pending: would ring its chief` and sends nothing;
+while another open file holds cos-x's `deliver.lock`, a pass prints `its ledger's deliver.lock is held, rung again next pass`, sends nothing and ends long before the lock's 15 s release, and the next pass rings it.
 The record: a task that ended drops its `told` mark, a ledger that is gone drops its records, and a `watchdog.json` entry an older cos wrote for a quiet lead (`gen`, `nudged`, `incident`) loads, keeps its keys, takes the `told` mark, and its wake is rung once.
 Bad usage is refused.

@@ -4,7 +4,8 @@
 It files "<LEDGER_AS>: <message>" in LEDGER_DIR as an open inbox item to the driver, from the lead and on no task, so it
 stays open after the lead's task ends. Then it rings the ledger's live chief at the Reason address it has now
 (flag.ring, as cos flag does), so a chief that restarted under a new address is reached; Reason names the lead as the
-sender, so the chief can reply. With no live chief the item waits in the inbox, which the chief reads at its next start.
+sender, so the chief can reply. The item is filed with --ring, so with no live chief reached its ring stays pending,
+and cos watchdog --auto rings the chief with it until one is reached.
 Exits 0 once the item is written, 1 when the ledger refuses it, 2 with no message or no LEDGER_DIR and LEDGER_AS.
 
 Runs under the system python3 (3.9); stdlib only."""
@@ -25,7 +26,7 @@ def main(argv):
               file=sys.stderr)
         return 2
     text = f"{me}: {argv[0].strip()}"
-    ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--json")
+    ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--json", "--ring")
     if not ok:
         print(f"cos tell: ledger ask failed: {err.strip()}", file=sys.stderr)
         return 1
