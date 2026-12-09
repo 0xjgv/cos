@@ -1114,7 +1114,8 @@ A green read, another failing check or a new owner starts the count over; pendin
    `You own this wake. Next if you don't answer: <the next candidate's Reason address, or none>.`,
    `Nothing to push? Answer with cos ack <url> "<why>"; add --ask to put a question to your human.` and `cos unwatch <url> stops these.` A lead is a subscriber like any session: its push subscribes it,
    and a wake it does not answer with a push or `cos ack` within `COS_ACK_MIN` passes on as a session's does.
-2. Nobody left: the PR keeps the wake as `missed`, and once per head pops you up with the resume line of each offline subscriber, a pop-up that does not go again at each pass until it goes, even past a read that finds the PR needing nothing; `cos watchdog --auto` files it for the chief (see PR tasks).
+2. Nobody left: the PR keeps the wake as `missed`, and once per head pops you up with the resume line of each offline subscriber, a pop-up that does not go again at each pass while the wake stays missed, and a read that finds the PR needing nothing ends it;
+   `cos watchdog --auto` files it for the chief (see PR tasks).
    A session on the PR's branch that never pushed it runs `cos watch <url>`.
 
 **Answering without a push.** A wake that needs no push (a review with nothing to fix, a check that fails on `main` too, a thread that waits on you) is answered with `cos ack <url> "<why>"` from the session it reached.

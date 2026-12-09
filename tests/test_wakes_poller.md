@@ -34,8 +34,6 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   and while the read's packet is built (the next tick reads it again and sends it);
   a wake a killed pass left unsent sent first by the next pass, before a newer read of its PR replaces it;
   a missed wake's pop-up a killed pass left unsent popped up first by the next pass, before a green read clears the missed wake;
-  one that fails in the first drain, then is cleared by a green read, popped up by the next pass, once;
-  and none once its session came back and a green read found no entry offline, though the session leaves again;
   an ack question (`cos ack --ask`) and a reject (`cos decide`) a killed call left unsent sent once by the first pass 10 minutes after their record, and by no later one;
   and each of those the pass fails to send left unsent, not marked sent to none, and sent by a later pass;
   a reject left unsent whose every subscriber declined recorded told nobody (`""`) and owed no more;
