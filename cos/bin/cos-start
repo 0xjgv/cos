@@ -8,7 +8,7 @@ pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
 usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] [--code-mode] [--after <task>] [--beside <task>]... [--dry-run]
        cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
-q() { local s; s=$(export LC_ALL=C; printf '%q ' "$@"); printf '%s' "${s% }"; }
+q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
 sq() { local r="'\\''"; printf "'%s'" "${1//\'/$r}"; }
 
 case ${1-} in

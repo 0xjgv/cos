@@ -1,5 +1,4 @@
 `tests/cos-start-recover.sh` (it sources `tests/cos-start.bash`, then makes the accounts and Codex plugin the other `tests/cos-start-*.sh` make): `cos start --recover`.
-Its live-worker refusal prints a ledger path that is not ASCII as ASCII escapes, in a UTF-8 locale too.
 The recovered task's brief is out of the spec's shape (`cos/bin/spec.py` refuses it), and `--recover` relaunches it all the same.
 `--recover` refuses a dropped task, a live worker (naming the `husk:` steps), a task whose PR merged (`--dry-run` too) or cannot be read (`--dry-run` still prints the unknown state with `change.py read`'s reason), or whose PR ended between the first read and the relaunch;
 a line `change.py` writes to stderr beside a state it read leaves that state as read (`OPEN`);
