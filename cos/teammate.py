@@ -49,6 +49,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 from .bin import profiles, waiting
+from .bin.waiting import entries
 from .bin.actions import ACCOUNT, account_dir, account_names
 from .bin.identities import SESSION_ENV
 
@@ -349,25 +350,6 @@ def new(name, description, harness, globally=False):
         return 1
     print(f"cos teammate: wrote {path}\nnext: cos teammate ask {name} \"<question>\"")
     return 0
-
-
-def entries(log):
-    """The log's records, each line that holds a JSON object in UTF-8, and how many other non-blank lines it skipped: a
-    line cut short by a killed ask, or any other. cos evidence skips a torn line too, so one lost record never hides
-    the rest from a thread, tidy or the report."""
-    found, skipped = [], 0
-    for line in log.read_bytes().split(b"\n") if log.exists() else []:
-        if not line.strip():
-            continue
-        try:
-            e = json.loads(line.decode())
-        except (ValueError, RecursionError):
-            e = None
-        if isinstance(e, dict):
-            found.append(e)
-        else:
-            skipped += 1
-    return found, skipped
 
 
 def record(log, entry):

@@ -16,13 +16,12 @@ No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first, and, on a task with a check field, cos verify's
-              record at its head passing (verify.judge), its ask and its merge question's title ending
-              (removed in diff: <units>; <n> tests skipped) when that one read of it lists any, and its
-              ask alone with `verified on <default>@<base sha7>`, `, <n> behind` after it while the
-              worktree's origin/<default> is n > 0 commits past that base (verify.verified_on); and, on a
-              task with a brief, its brief check at its head read with no problem (briefcheck.at_head),
-              carrying as rules the UNASKED rules it lists, those that delete data first; one held
+              nothing open), oldest head first, and, on a task with a check or a brief field, its head
+              verified (verify.judge, as cos evidence judges it), its ask ending, on a task with a check,
+              `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
+              origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
+              with a brief, carrying as rules the UNASKED rules its brief check lists, those that
+              delete data first; one held
               by its after field (an open task whose PR has not merged, or a name no task has) names it
               as after and takes no approve until that PR merges; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
@@ -30,9 +29,8 @@ No gh call and no write. Ranked:
               not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first; and at once a ready PR whose
-              task has a check field and no passing cos verify record at its head, as not
-              verified at <sha7>: <why>: <line>, or a brief and a problem in its brief check at its head,
-              as rules not checked at <sha7>: <problem>: <line>, both reasons joined by ; when both fail
+              task has a check or a brief field and a head verify.judge does not verify, as not
+              verified at <sha7>: <its first problem>: <line>
 An open PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
 not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
 PR it names alone, keyed by its change key (keys.change_key: owner and repo in lowercase).
@@ -119,11 +117,9 @@ import time
 from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from stat import S_ISREG
 from urllib.parse import parse_qs, urlsplit
 
 import board
-import briefcheck
 import effects
 import human
 import keys
@@ -154,7 +150,6 @@ MEDIA = {"still": (4, {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "imag
                        ".webp": "image/webp"}),
          "clip": (1, {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".gif": "image/gif"})}
 MEDIA_MAX = 32 << 20  # bytes
-EVIDENCE_MAX = 1 << 20  # bytes
 
 
 def lead_pane(t, live, reads, env=None):
@@ -371,13 +366,13 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 continue
             line = url
             if s:
-                # A review_waived reason leads the title, so the queue and merge question show it whoever set it: cos
-                # evidence alone checks that the chief did.
+                # A review_waived reason leads the title, so the queue and merge question show it whoever set it:
+                # verify.judge alone checks that the chief did.
                 waived = f.get("review_waived")
                 title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
                 line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
-            events = history(t["id"], env)
-            if events is None:
+            shown = show_task(t["id"], env)
+            if shown is None:
                 # Listed rather than hidden, saying why, read of its PR or not: showing the human a PR is safe, and cos
                 # start's queue cap counts it.
                 print(f"cos queue: {name} {t['id']}: its history could not be read; listed as stalled", file=sys.stderr)
@@ -387,32 +382,34 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if not s:
                 continue
             # A decision at this head takes it out.
-            if verdicts(s["sha"], url, events) & {"approve", "reject"}:
+            if verdicts(s["sha"], url, shown["history"]) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
-            # A ready PR reaches the human only once cos verify reproduced its check at that head, and, on a task with a
-            # brief, once a brief check at that head lists the rules its diff adds.
+            # A ready PR of a task with a check or a brief reaches the human only once its head is verified, as cos
+            # evidence judges it.
             ready = s.get("ready")
-            why, r, brief_check = readiness(f, s["sha"]) if ready else ([], None, [])
-            if ready and not why:
-                # What its record passed with that weakens a test, of the read that passed it, ends its ask and its
-                # title, which the merge question shows; the base it was verified on ends its ask alone, since how far
-                # behind it is changes as the base moves, and a question that changes is asked again.
-                notes = verify.notes(r) if r else []
+            g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
+            gated = any(x.get(k) for x in (f, g) for k in ("check", "brief"))
+            moved = g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
+            problems, _, r, brief_check = (
+                (["its task changed while it was read"], [], None, []) if ready and (moved or gated and g != f) else
+                verify.judge(shown, s) if ready and gated else ([], [], None, []))
+            if ready and not problems:
+                # The base it was verified on ends its ask alone, not its title, which the merge question shows: how
+                # far behind it is changes as the base moves, and a question that changes is asked again.
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
-                noted = f" ({'; '.join(notes)})" if notes else ""
-                shown = f" ({'; '.join(notes + [on])})" if on else noted
                 ref = keys.change_ref(url, strict=True)
                 # The UNASKED rules, in the order the merge question shows them: those that delete data first.
                 unasked_rules = sorted((ev for ev in brief_check if ev[0] == "unasked"),
                                        key=lambda ev: ev[3] != "deletes data")
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
-                    f"merge {line}" + (f" after {after}" if after else "") + shown, sha=s["sha"],
-                    held=held(f, s["sha"]), title=title + noted, after=after, base=s.get("base") or "",
+                    f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else ""),
+                    sha=s["sha"], held=held(f, s["sha"]), title=title, after=after, base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
                     rules=[ev[2] for ev in unasked_rules])
-            elif why:
-                add("stalled", t["id"], t, s.get("updated_at"), f"{'; '.join(why)}: {line}", sha=s["sha"])
+            elif problems:
+                add("stalled", t["id"], t, s.get("updated_at"),
+                    f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -467,51 +464,20 @@ def held(fields, sha):
     return at_head(fields.get("held") or "", sha)
 
 
-def readiness(fields, sha):
-    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR: (why, record, brief_check), why
-    one reason per gate it fails (none: ready). With a check field, no passing cos verify record of it at sha fails
-    (`not verified at <sha7>: ...`); with a brief, a brief check at sha that reads with a problem (`rules not checked
-    at <sha7>: ...`). record is the pass verify.judge read (None without one), and brief_check the brief check's events
-    ([] with no brief)."""
-    unverified, record = verify.judge(sha, fields["check"]) if fields.get("check") else (None, None)
-    brief_check = briefcheck.at_head(fields.get("brief"), fields.get("worktree"), sha) or []
-    problem = next((ev[1] for ev in brief_check if ev[0] == "problem"), None)
-    why = [f"not verified at {sha[:7]}: {unverified}"] if unverified is not None else []
-    why += [f"rules not checked at {sha[:7]}: {problem}"] if problem is not None else []
-    return why, record, brief_check
-
-
-def read_regular(p, limit, follow=False):
-    """p's bytes, when p is a regular file of at most limit bytes as opened, its last part no symlink unless follow;
-    else OSError. The open never blocks, so a FIFO named p is refused, not waited on."""
-    fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
-    try:
-        st, data = os.fstat(fd), b""
-        if S_ISREG(st.st_mode) and st.st_size <= limit:
-            while len(data) <= limit:  # one byte past limit: grown since fstat
-                chunk = os.read(fd, limit + 1 - len(data))
-                if not chunk:
-                    return data
-                data += chunk
-    finally:
-        os.close(fd)
-    raise OSError(f"{p}: not a regular file of at most {limit} bytes")
-
-
 def media(fields, sha):
     """A ready item's media: [{kind, path}] of each capture its lead's evidence file (the task's evidence field, under
-    its worktree unless absolute, else .cos/evidence.json there; read_regular following symlinks, at most EVIDENCE_MAX bytes) lists at
-    head sha (at_head), whose path, symlinks resolved, is UTF-8 and a regular file under <worktree>/.cos/captures/ of
-    at most MEDIA_MAX bytes with an extension its kind takes (MEDIA): the first of each kind MEDIA allows, in listed
-    order, each path resolved. No worktree, or an evidence file that cannot be read so, gives []; an entry that
-    cannot be read so is left out."""
+    its worktree unless absolute, else .cos/evidence.json there; verify.read_regular following symlinks, at most
+    verify.EVIDENCE_MAX bytes) lists at head sha (at_head), whose path, symlinks resolved, is UTF-8 and a regular
+    file under <worktree>/.cos/captures/ of at most MEDIA_MAX bytes with an extension its kind takes (MEDIA): the first
+    of each kind MEDIA allows, in listed order, each path resolved. No worktree, or an evidence file that cannot be
+    read so, gives []; an entry that cannot be read so is left out."""
     wt, got = fields.get("worktree"), []
     if not isinstance(wt, str) or not wt:  # Path("") is the chief's own directory
         return got
     try:
         captures = Path(wt).resolve() / ".cos/captures"
-        listed = json.loads(read_regular(Path(wt, fields.get("evidence") or ".cos/evidence.json"), EVIDENCE_MAX,
-                                         follow=True)) \
+        listed = json.loads(verify.read_regular(Path(wt, fields.get("evidence") or ".cos/evidence.json"),
+                                                verify.EVIDENCE_MAX, follow=True)) \
             .get("captures") or []
     except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
         return got
@@ -619,12 +585,6 @@ def show_task(task, env):
     revision; None when it cannot be read, which is not no events: its caller waits or skips the task."""
     return read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list), "ledger", "show", task,
                      "--json", env=env)
-
-
-def history(task, env):
-    """The task's ledger events (show_task); None when they cannot be read."""
-    shown = show_task(task, env)
-    return None if shown is None else shown["history"]
 
 
 def verdicts(sha, pr, events):
@@ -1394,7 +1354,7 @@ class Page(BaseHTTPRequestHandler):
             p = (parse_qs(url.query).get("p") or [""])[0]
             f, kind = Path(p), self.media.get(p)
             try:
-                data = read_regular(f, MEDIA_MAX) if kind and f.resolve() == f else None
+                data = verify.read_regular(f, MEDIA_MAX) if kind and f.resolve() == f else None
             except (OSError, ValueError, RuntimeError):
                 data = None
             if data is not None:

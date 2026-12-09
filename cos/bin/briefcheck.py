@@ -1,10 +1,6 @@
-#!/usr/bin/env python3
-"""The brief check's file, <worktree>/.cos/brief-check/<head>.md, read one way for cos queue and cos evidence.
+"""The brief check's file, <worktree>/.cos/brief-check/<head>.md, read one way for verify.judge, which cos evidence
+and cos queue ask.
 
-  briefcheck.py <brief> <worktree> <head>
-
-<brief> and <worktree> are the task's fields as JSON values (null when unset), so the CLI decides on what cos queue
-sees.
 A task with a brief (its brief field set) is held to that file at its PR head; one with none is not (at_head()).
 The file is a `# sha: <head>` line, then `## Rules`, `## Writers` and `## Deleting paths`, in that order. Rules holds
 `(none)` alone, or lines `- R<n>: <rule> | asked by: "<line>"`, `- R<n>: <rule> | UNASKED` and
@@ -13,23 +9,19 @@ sections go unread but for their headings. Each line loses its trailing ASCII bl
 control character but tab (no NUL, no terminal escape), and its rule text and citation each need a character one can
 see (visible()).
 
-It prints, in the file's order, one event a line, its fields split by \\x1f:
-  unheld, the only event when the task has no brief
-  problem <a sentence that starts with what it is about: the worktree, or the file's path>; the only event when the
-    task names no worktree, the worktree is gone, the file cannot be read, or it names another head
-  asked <id>
-  unasked <id> <rule> <deletes data, or nothing>
-  end <how many events came before it>, always last, so a reader knows it read the whole report
-Exit 0, or 2 on a usage error (an argument that is no JSON included). review_queue.py imports at_head().
+Its events, in the file's order:
+  ("problem", <a sentence that starts with what it is about: the worktree, or the file's path>), the only event when
+    the task names no worktree, the worktree is gone, the file cannot be read, or it names another head
+  ("asked", <id>)
+  ("unasked", <id>, <rule>, <"deletes data", or "">)
+A sentence holds the file's text as it is: its reader escapes it before it is shown.
 
 Runs under the system python3 (3.9); stdlib only.
 """
 import contextlib
-import json
 import os
 import re
 import stat
-import sys
 
 HEADERS = ("## Rules", "## Writers", "## Deleting paths")
 BLANKS = " \t\r\n\v\f"
@@ -127,31 +119,3 @@ def parse(data, head):
     elif none and rows:
         events.append(("problem", "'s Rules hold (none) beside rule lines"))
     return events
-
-
-def no_constant(name):
-    """json.loads' parse_constant: NaN and Infinity are no JSON, so no brief either."""
-    raise ValueError(name)
-
-
-def main(argv):
-    if len(argv) != 3:
-        print("usage: briefcheck.py <brief> <worktree> <head>", file=sys.stderr)
-        return 2
-    try:
-        brief, worktree = (json.loads(a, parse_constant=no_constant) for a in argv[:2])
-    except ValueError:
-        print("briefcheck.py: <brief> and <worktree> are JSON values, as the task stores them", file=sys.stderr)
-        return 2
-    events = at_head(brief, worktree, argv[2])
-    events = [("unheld",)] if events is None else events
-    events.append(("end", str(len(events))))
-    for event in events:  # UTF-8 bytes whatever the locale; a control character or a byte that is no UTF-8 shows
-        # escaped, so no NUL reaches bash and no terminal escape reaches the human through a reason it is shown
-        line = "\x1f".join(re.sub(CONTROL, lambda m: f"\\x{ord(m[0]):02x}", f) for f in event)
-        sys.stdout.buffer.write((line + "\n").encode("utf-8", "backslashreplace"))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

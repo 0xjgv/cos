@@ -101,7 +101,7 @@ def head(pr):
 def github_facts(pr):
     """The FACTS of a PR's GraphQL node, parsed and judged nowhere: derive makes its state from them. number may be
     None; changes_on_head is whether a review requested changes on the head (each reviewer's latest opinion, else
-    the PR's review decision); base_oid is GitHub's baseRefOid, which covers.py takes as the base of cos evidence.
+    the PR's review decision); base_oid is GitHub's baseRefOid, the base verify.judge reads a review's patch id on.
     ValueError for a node check_facts refuses (no lifecycle, say)."""
     author = (pr.get("author") or {}).get("login")
     commit = (((pr.get("commits") or {}).get("nodes") or [{}])[0] or {}).get("commit") or {}
