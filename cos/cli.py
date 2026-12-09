@@ -882,12 +882,10 @@ HELP = (
             "malformed list fails",
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
-            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit H whose change on "
-            "the PR's base commit has the head's patch id (`git patch-id --verbatim` of the diff, every option "
-            "pinned, from the one merge-base of that base and each head, in the worktree; an empty one keeps "
-            "nothing), printed "
-            "as `independent review: <teammate> <thread> (<model>) at <sha7>` (README's Independent review); git "
-            "failing on that judgment fails as `independent review: could not judge the answer at <sha7>: <why>`",
+            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit whose diff on the "
+            "PR's base commit has the head's `git patch-id --verbatim` (README's Independent review), printed as "
+            "`independent review: <teammate> <thread> (<model>) at <sha7>`; git failing on that judgment fails as "
+            "`independent review: could not judge the answer at <sha7>: <why>`",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
             "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
             "the task needs the fields pr, worktree and evidence; it reads the evidence file once, judging every "

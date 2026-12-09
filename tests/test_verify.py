@@ -215,9 +215,10 @@ class Verify(unittest.TestCase):
         why = f"conflicts with main@{tip[:7]}: tests/test_b.py"
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (1, [why]))
         rec = self.record(sha)
-        self.assertEqual({k: rec[k] for k in ("sha", "base", "merged", "exit", "verdict", "why", "log")},
+        self.assertEqual({k: rec[k] for k in ("sha", "base", "merged", "exit", "verdict", "why", "log", "units",
+                                              "skipped")},
                          {"sha": sha, "base": tip, "merged": None, "exit": None, "verdict": "fail", "why": [why],
-                          "log": None})
+                          "log": None, "units": None, "skipped": None})
         self.assertEqual(list((self.tmp / "state/verify").glob("*.log")), [])
         self.assertEqual(self.judge(sha), why)
 
@@ -866,6 +867,41 @@ class Evidence(Fixture, unittest.TestCase):
             self.evidence(pr=spelled)
             self.assertEqual(self.cos(), want, spelled)
 
+    def test_an_evidence_file_over_the_limit_or_no_regular_file_is_refused_as_such_and_a_missing_one_as_missing(self):
+        self.ev.write_bytes(b" " * verify.EVIDENCE_MAX + b"{}")
+        self.refuses(f"cos-evidence: a: {self.ev}: not a regular file of at most 1048576 bytes")
+        self.ev.unlink()
+        self.ev.mkdir()
+        self.refuses(f"cos-evidence: a: {self.ev}: not a regular file of at most 1048576 bytes")
+        self.ev.rmdir()
+        self.refuses(f"cos-evidence: a: no evidence file {self.ev}")
+
+    def test_a_git_that_fails_to_read_the_head_is_no_verdict_and_one_that_finds_no_commit_leaves_it_unverified(self):
+        real = shutil.which("git")
+
+        def log_fails(line):  # git log alone fails, with line its last
+            stub(self.tmp / "bin/git", f'for a; do [ "$a" = log ] && {{ echo "{line}" >&2; exit 128; }}; done\n'
+                                       f'exec {real} "$@"')
+
+        log_fails("fatal: unable to read 1234: Permission denied")
+        failed = "git log failed: fatal: unable to read 1234: Permission denied"
+        with mock.patch.dict(os.environ, PATH=self.env["PATH"]):
+            with self.assertRaisesRegex(verify.Refused, f"^{failed}$"):
+                verify.committed(str(self.wt), HEAD)
+            self.refuses(f"cos-evidence: a: could not judge: Refused: {failed}")
+            log_fails("fatal: bad revision 'x'")
+            self.assertIsNone(verify.committed(str(self.wt), HEAD))
+
+    def test_a_reader_that_closed_stdout_fails_it_without_a_traceback(self):
+        r, w = os.pipe()
+        os.close(r)
+        try:
+            done = subprocess.run([str(VERIFY), "a"], env=self.env, cwd=self.tmp, stdout=w, stderr=subprocess.PIPE,
+                                  text=True, timeout=120)
+        finally:
+            os.close(w)
+        self.assertEqual((done.returncode, set(done.stderr.splitlines())), (1, {"[Errno 32] Broken pipe"}))
+
     def test_it_refuses_a_task_it_cannot_judge(self):
         # An old ledger's bare PR number names no PR: GitHub is never asked which repository's it is.
         self.task(pr="1")
@@ -1276,6 +1312,17 @@ class PatchId(unittest.TestCase):
         base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
         self.assertTrue(self.keeps(base, self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})},
                                                      self.head, base)))
+
+    def test_the_diff_reads_attributes_from_the_base_commit_alone(self):
+        # f -diff in the lead's worktree, or in its attributes file, would diff f whole as binary and void the keep.
+        base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
+        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})}, self.head, base)
+        attributes = self.tmp / "repo/.gitattributes"
+        attributes.write_text("f -diff\n")
+        self.assertTrue(self.keeps(base, merged))
+        attributes.rename(self.tmp / "attributes")
+        self.git("config", "core.attributesFile", str(self.tmp / "attributes"))
+        self.assertTrue(self.keeps(base, merged))
 
     def test_a_base_change_inside_the_changes_context_voids_though_git_merges_it_cleanly(self):
         base = self.commit({b"f": self.text({7: "main's\n"})}, self.fork)

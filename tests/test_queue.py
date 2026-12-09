@@ -353,6 +353,22 @@ class Queue(unittest.TestCase):
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(rows()["cos-x:stalled:r"], stalled("verify: running; run cos verify"))
 
+    def test_a_ready_pr_is_judged_by_the_task_fields_the_board_listed_it_by(self):
+        # r verified with check make test; ledger show, read after the board, finds make ci there.
+        self.verified(self.tmp / "wt r")
+        self.append(kind="set", task="r", fields={"check": "make test"})
+        verify = self.tmp / "state/verify"
+        verify.mkdir()
+        (verify / f"{'1' * 40}.running").touch()  # the marker a run makes before its record
+        (verify / f"{'1' * 40}.json").write_text(json.dumps({"sha": "1" * 40, "command": "make test", "exit": 0,
+                                                            "verdict": "pass", "why": []}))
+        bin_ = self.tmp / "bin"
+        (bin_ / "ledger").rename(bin_ / "ledger-real")
+        stub(bin_, "ledger", f'[ "$1" = show ] || exec {bin_}/ledger-real "$@"\n'
+                             f'{bin_}/ledger-real "$@" | sed "s/make test/make ci/g"')
+        ready = {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout) if i["task"] == "r"}
+        self.assertEqual(ready["cos-x:ready:r"], "merge #1 PR 1 (review APPROVED, checks SUCCESS)")
+
     def test_a_ready_pr_whose_task_has_a_brief_is_stalled_until_a_brief_check_at_its_head_lists_its_rules(self):
         def rows():
             return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)

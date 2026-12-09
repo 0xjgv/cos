@@ -41,9 +41,8 @@ interrupt).
 
 read is the one reader of a record file, for checked, which judge asks, and cos/cli.py's doctor, which reads wall_s.
 
-cos evidence <task> judges the open task's PR head, read from GitHub (change.read), and prints judge's lines, exit 0,
-else each problem on stderr as `cos-evidence: <task>: <problem>`, exit 1: also for bad usage, no open task, a task
-without the fields pr, worktree and evidence, and a PR it cannot read.
+cos evidence <task> prints judge's lines on the open task's PR head, read from GitHub (change.read), exit 0, else
+each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, no open task or no PR read.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -263,12 +262,9 @@ def needs(t):
 
 
 def judge(t, pr):
-    """The verdict on task t's PR head, t as ledger show --json gives it (its fields and history), pr the PR's state
-    as change.read gives it (its sha, url and base_oid): (problems, lines, record, brief_check). problems, each
-    escaped, are why the head is not verified, none when it is; lines, each escaped, what cos evidence prints then;
-    record, the passing cos verify record (checked) of a task with a check field, else None; brief_check, the brief
-    check's events at the head (briefcheck.at_head), [] for a task with no brief. It never raises: a failure is a
-    problem naming it."""
+    """(problems, lines, record, brief_check) on task t's PR head: t as ledger show --json gives it, pr as change.read
+    does. No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None,
+    brief_check briefcheck.at_head's events or []. It never raises: a failure is a problem naming it."""
     try:
         return verdict(t, pr)
     except Exception as e:  # a judge that cannot finish verifies nothing

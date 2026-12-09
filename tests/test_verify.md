@@ -22,7 +22,7 @@ in that order,
 as GitHub merges the head into main;
 `c.sh` ran, a rerun makes the same merge, and `checked` passes.
 A head that adds `tests/d.sh`, which reads `tests/a.sh`'s text, fails once main changes that text, though each passes alone: `the check exited 2`; merged with main and fixed, it passes, `merged` the head.
-A head and main that each append to `tests/test_b.py` conflict: the head fails `conflicts with main@<tip7>: tests/test_b.py` with no check run, its record's `merged`, `exit` and `log` null, no log written, and `checked` reads the conflict.
+A head and main that each append to `tests/test_b.py` conflict: the head fails `conflicts with main@<tip7>: tests/test_b.py` with no check run, its record's `merged`, `exit`, `log`, `units` and `skipped` null, no log written, and `checked` reads the conflict.
 With `u.txt` set `merge=union` on both sides, main and the head each add a line after its first: a check that wants main's line before the head's, and the tip as `HEAD^1`, passes, `merged`'s parents the tip, then the head.
 A head that alone marks `tests/test_b.py` `merge=union` in `.gitattributes`, each side appending to it, fails `conflicts with main@<tip7>: tests/test_b.py` all the same: the merge reads the tip's attributes, not the lead's checkout's.
 The merge's author and committer date is a second after its newer parent's committer date: `2000000001` under a tip dated `2000000000` and a head dated now, then `2100000001` under a head dated `2100000000`.
@@ -89,6 +89,10 @@ An absolute evidence path is read as is.
 With a `check` field it needs `cos verify`'s pass at the head: no record, a fail, another command, another head and a run in progress each refuse `verify: <why>; run cos verify`, and a pass prints `verify: make test passed at <head7> (<record>)`.
 It refuses a review of another shape, a failing criterion, a missing file, a file that is not one JSON object (cut short, or two objects), a file lacking a field, and evidence for another PR, and takes any spelling of the task PR's key;
 it refuses an old bare PR number (`change: 1 is no change key`), a PR it cannot read (`change: no read of <pr>`), a task lacking `evidence` or with a `worktree` that is no string, a done or unknown task (`no open task`), and any argument list but one task (the usage line).
+An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
+A `git log` of the head that fails with `fatal: unable to read 1234: Permission denied` makes `verify.committed` raise `verify.Refused` naming that line, and `cos evidence` refuses with the one problem `could not judge: Refused: git log failed: <that line>`;
+one that fails with `fatal: bad revision 'x'` is no such commit (`None`).
+With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr only `[Errno 32] Broken pipe` lines, no traceback.
 `EvidenceRules`, for a task with a brief: each UNASKED rule of the brief check's file at the head must be carried in the evidence's rules by its id, never its text, and prints `rules: <n> asked, <n> unasked` and `unasked: <id> (<decision>): <rule>` as the file words it, 200 rules included;
 a rule `removed` in the evidence that the file still names is refused, `UNASKED, deletes data` is no part of a rule's text and ends a line alone;
 `(none)` holds no rule and a line's trailing blanks are dropped;
@@ -119,3 +123,4 @@ a path is its bytes, one holding a newline and one holding `\xff` keeping throug
 once the base holds the head only an answer at that head stands;
 an answer at no commit voids, and a base that is none, empty or no commit is no verdict (`verify.Refused`).
 In a blobless partial clone the diff fails as no verdict and fetches nothing, the clone's packs unchanged.
+The diff reads attributes from the base commit alone: `f -diff` in the repo's uncommitted `.gitattributes`, or in the file `core.attributesFile` names, leaves a far base merge kept.
