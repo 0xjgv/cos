@@ -154,7 +154,7 @@ eval "set -- ${got##*then: }"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
 COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
-rm "$tmp/state/wakes.db" "$tmp/board"
+rm "$HOME/.local/state/cos/wakes.db" "$tmp/board"  # the machine state root: COS_STATE is unset here
 
 # A start holds while COS_LEADS_MAX (5 by default) open tasks of this ledger have a lead, the board's leads, which the
 # promise's leads<N reads too; the queue is empty and the load 0 here, so only this cap can hold it.

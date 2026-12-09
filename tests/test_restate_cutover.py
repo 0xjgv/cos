@@ -327,6 +327,7 @@ class MergeTests(Cutover, unittest.TestCase):
                 tx.put(kind, key, doc)
         done = self.cutover(self.admin(old)[1])
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
+        self.t = max(self.t, time.time())  # a pass runs after the cutover, never before the times it stamped
         return wakes.read()
 
     def test_each_record_of_both_stays_so_a_reject_still_refuses_an_approve(self):
