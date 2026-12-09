@@ -60,7 +60,7 @@ verdict, reason, the PR head sha, time), then acts:
   watch:ready      approve merges as above; every verdict is recorded in the PR's doc
                    (wakes.decide, once per head: approve or reject, and each distinct note), which sends a
                    reject's reason to its owner, else the next active subscriber (none reached, or
-                   who was told not recorded, which the loop then sends again an ack delay on: exit 1)
+                   who was told not recorded, which the loop then sends again 10 minutes on: exit 1)
   ready            approve tells the task's lead it merged
   ready, stalled   reject sends the reason to the task's lead. One approve or reject per item and
                    head: either leaves the queue until the PR's head moves
@@ -1009,7 +1009,7 @@ def act_watch(item, qid, verdict, reason):
         lines.append(f"told {got['told']}")
     if got.get("unmarked"):
         lines.append(f"cos decide: who was told is not recorded ({got['unmarked']}), so cos serve's loop sends the "
-                     "rejection again an ack delay on")
+                     f"rejection again {wakes.CLAIM_S // 60} minutes on")
         code = 1
     return code, "\n".join(lines)
 

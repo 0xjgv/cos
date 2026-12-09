@@ -12,6 +12,7 @@ The fake deliver (`Outside.closes`) answers each request; what `cos close` does 
 - `AutoCloseTests` (an ack delay of 4 s): a plain close at the bound whatever the pane reads,
   busy using up no try,
   three tries of an unknown close and then one pop-up,
+  a close cancelled by its lead's decline after an unknown answer popping nobody up,
   a gone lead's close naming its notice gone,
   a refused close never asked again,
   and a lead whose notice failed asked with its notice missed.

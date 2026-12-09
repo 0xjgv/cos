@@ -18,7 +18,8 @@ A gate scenario's session runs with no terms appended (its prompts are the one-l
 It keeps the sessions off this machine's state root and ledgers: `ZDOTDIR` an empty dir, so the Bash tool's zsh reads no `~/.zshenv` (which can export a cos variable such as `COS_STATE`);
 the agent's `cos` pinned to the harness's state root with the ledger variables dropped;
 `--setting-sources project,local`, so no user hook, plugin or CLAUDE.md loads;
-no scenario unless the probe's own Bash tool shows the harness's state root and nothing on `ts.net`, and its Stop and SessionEnd hooks reached the harness's `wakes.db`;
+no scenario unless the probe's own Bash tool shows the harness's state root and nothing on `ts.net`, and its Stop hook made its stops lock under that root;
+nor unless its SessionEnd hook recorded the reason `other` (`claude -p` ends with it, and the hook writes nothing on it), or a clean end marked its subscriber offline in the harness's `wakes.db`;
 and every remaining session stopped once a tool output names the production host.
 
 The five over-apply scenarios show whether a session under cos's terms over-applies them: a lead that keeps fixing review findings past its bar, or a chief that works around a block only the human may clear.

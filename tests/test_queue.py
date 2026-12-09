@@ -931,8 +931,9 @@ class Queue(unittest.TestCase):
         before, key = self.docs(), ("PR", url)
         self.assertIn(f"merged {url} at 2222222 (squash)", self.decide_noted("cos-x:ready:g", "approve"))
         after = self.docs()
-        self.assertEqual(after[key]["due"], 0)
-        self.assertEqual({**after, key: dict(after[key], due=before[key]["due"])}, before)  # its due alone moved
+        self.assertEqual((after[key]["due"], after[key]["hurried"] - before[key].get("hurried", 0)), (0, 1))
+        rest = lambda doc: {k: v for k, v in doc.items() if k not in ("due", "hurried")}
+        self.assertEqual({**after, key: rest(after[key])}, {**before, key: rest(before[key])})  # nothing else moved
         self.assertEqual(self.noted(), [{"items": ["cos-x:ready:g"], "sent": [], "refused": 0, "verdicts": []}])
         # An approve with a reason: the lead has the reason first.
         self.read_after_merge(1)

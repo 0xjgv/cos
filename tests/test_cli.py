@@ -1037,6 +1037,13 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())],
                          [f"PROBLEM PR {PR7}: its next read"])
 
+    def test_a_read_due_at_0_hides_no_overdue_end_notice_of_its_pr(self):
+        key = "loop-stuck:" + hashlib.sha256(f"PR {PR7}".encode()).hexdigest()[:16]
+        self.passed(30)
+        self.prs({PR7: {"due": 0, "telling": {"claude-code:x": wakes.iso(time.time() - 1000)}}})
+        got = self.doctor("--alert")
+        self.assertEqual((got.stdout.split(" was due")[0], self.alerted()), (f"PROBLEM PR {PR7}: its end notice", [key]))
+
     def test_a_pr_subscribed_since_the_last_pass_is_not_stuck(self):
         """cos watch, or a push, leaves a PR for the next pass to read: until that pass it is not stuck."""
         self.passed(30)
@@ -1661,6 +1668,14 @@ class LaunchdTests(unittest.TestCase):
         self.assertNotIn("/Users/juan", body)
         self.assertEqual(subprocess.run(["plutil", "-lint", str(path)], capture_output=True).returncode, 0)
 
+    def test_launchd_job_reads_no_such_domain_as_no_job_and_any_other_exit_as_unknown(self):
+        # 112: no such domain, as a gui domain with no screen login; 113: no such job.
+        for code, want in ((0, True), (112, None), (113, None),
+                           (5, "`launchctl print gui/501/x` exited 5 (Could not find it.)")):
+            stub(self.root / "bin", "launchctl", f'echo "Could not find it." >&2; exit {code}')
+            with mock.patch.dict(os.environ, PATH=f"{self.root / 'bin'}:/usr/bin:/bin"):
+                self.assertEqual(cli._launchd_job("gui/501", "x"), want, code)
+
     def test_every_machine_gets_cos_serve_and_its_doctor_and_no_restate_server(self):
         root, uid = self.root, os.getuid()
         got = self.install()
@@ -2119,6 +2134,22 @@ class WatchTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stdout),
                          (0, acked + "; the pop-up to your human failed, so ask them another way\n"))
         self.assertEqual(self.doc()["acks"][-1]["popped"], False)
+
+    def test_ack_ask_whose_pop_up_goes_unrecorded_says_the_ack_and_the_pop_up_went_and_exits_1(self):
+        self.subscribe(self.ME, "me/fix-login")
+        self.deliver("k1")
+        locked = wakes.Error(f"{self.state / 'wakes.db'}: database is locked")
+        fx = mock.Mock(popup=mock.Mock(return_value=True))
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(cli, "_wakes", return_value=wakes), \
+                mock.patch.object(wakes, "Effects", return_value=fx), mock.patch.object(wakes, "marked", side_effect=locked), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main(["ack", "--ask", self.URL, "merge", "now?"])
+        self.assertEqual((code, out.getvalue(), err.getvalue()), (1, (
+            f"acked the wake on {self.URL}: the same state does not wake this session again; your human got the "
+            "question\n"), (f"cos ack: whether the pop-up went is not recorded ({locked}), so cos serve's loop pops your "
+                            "human up with the question again 10 minutes on\n")))
+        self.assertEqual([(r["key"], r["popped"]) for r in self.doc()["acks"]], [("k1", None)])
+        self.assertNotIn("pending", self.doc())
 
     def test_ack_exits_1_when_nothing_is_held_or_no_session_runs_it(self):
         self.subscribe(self.ME, "me/fix-login")

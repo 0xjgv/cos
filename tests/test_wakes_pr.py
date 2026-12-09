@@ -321,7 +321,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         def reopen(r):  # the PR reopens while its end notice is out
             if r.get("fyi") and "telling" in self.state(293):
                 self.fx.during = None
-                wakes.observed(url, pr_facts(293), None, None, self.clock, self.fx)
+                wakes.observed(url, pr_facts(293), None, None, self.t, self.clock, self.fx)
         self.fx.during = reopen
         self.observe(293, "c1", state="CLOSED", flags=())
         st = self.state(293)
@@ -497,6 +497,15 @@ class BackoffTests(Wakes, unittest.TestCase):
         self.observe(510, "c2")
         self.assertEqual((len(self.deliveries(510)), len(self.popups(510))), (1, 2))
         self.assertEqual(self.state(510)["notified"], {"aaaaaaa1": True})
+
+    def test_a_pass_tries_a_failing_pop_up_once(self):
+        self.subscribe(511, 1)
+        self.live(511, 1, live=False)
+        self.fx.failing.add("--notify")
+        self.observe(511)
+        self.assertEqual(len(self.popups(511)), 1)
+        self.run_pass()
+        self.assertEqual(len(self.popups(511)), 2, "a pass with no read tries it once, in its first drain alone")
 
     def test_a_long_run_of_misses_stays_at_the_cap(self):
         self.subscribe(512, 1)
@@ -831,6 +840,30 @@ class PRAckTests(Wakes, unittest.TestCase):
         self.assertEqual(("pending" in st, st["acks"][0]["popped"]), (False, False), "the ack holds without its pop-up")
         self.assertEqual(len(self.popups(155)), 1)
 
+    def test_an_ack_whose_pop_up_goes_unrecorded_says_so_apart_from_the_ack_and_the_pop_up(self):
+        self.subscribe(157, 1)
+        s = self.observe(157)
+        locked = wakes.Error(f"{wakes.db_path()}: database is locked")
+        with mock.patch.object(wakes, "marked", side_effect=locked):
+            got = self.ack(157, 1, "may I skip it?", ask=True)
+        self.assertEqual(got, {"acked": True, "key": s["wake_key"], "popped": True, "unmarked": str(locked)})
+        st = self.state(157)
+        self.assertEqual((len(self.popups(157)), "pending" in st, st["acks"][-1]["popped"]), (1, False, None))
+
+    def test_an_ack_question_left_unshown_is_kept_past_the_last_20_acks_until_it_goes(self):
+        self.subscribe(158, 1)
+        s = self.observe(158)
+        row = {"conv": conv(158, 1), "popped": None, "at": wakes.iso(self.t)}
+        self.put(158, lambda st: st.update(acks=[dict(row, key="k0", reason="may I skip it?", ask=True),
+                                                 *(dict(row, key=f"k{i}", reason="done", ask=False)
+                                                   for i in range(1, wakes.KEPT + 1))]))
+        self.assertEqual(self.ack(158, 1)["key"], s["wake_key"])
+        acks = self.state(158)["acks"]
+        self.assertEqual((len(acks), acks[0]["key"], acks[-1]["key"]), (wakes.KEPT, "k0", s["wake_key"]))
+        self.later(600)
+        [pop] = self.popups(158)
+        self.assertIn("a158/s1 asks you: may I skip it?", pop)
+
     def test_a_bad_ack_raises_and_writes_nothing(self):
         self.subscribe(156, 1)
         self.observe(156)
@@ -1132,6 +1165,16 @@ class RecheckTests(Wakes, unittest.TestCase):
         self.run_pass({URL.format(n): pr_facts(n, flags=(), review="APPROVED", rerequest=["alice"]) for n in (145, 146)})
         self.assertEqual((len(self.gh_posts(145)), len(self.popups(145))), (1, 1))
         self.assertEqual((self.gh_posts(146), self.popups(146)), ([], []))
+
+    def test_a_re_request_whose_last_subscriber_declines_while_it_fails_pops_up_nothing(self):
+        self.subscribe(150, 1)
+
+        def declining(url, number, who):
+            wakes.decline(url, conv(150, 1), now=self.t)
+            return False
+        self.fx.rerequest = declining
+        self.observe(150, flags=(), rerequest=["alice"])
+        self.assertEqual((self.popups(150), self.state(150)["rerequested"]), ([], {"alice": "aaaaaaa1"}))
 
     def test_a_newer_read_that_is_not_stored_runs_no_duty_of_the_older_read(self):
         self.subscribe(147, 1)
@@ -1837,6 +1880,13 @@ class StoreTests(Wakes, unittest.TestCase):
         self.assertEqual(path.stat().st_size, 0)
         self.subscribe(605, 1)
         self.assertEqual([s["conv"] for s in self.state(605)["subscribers"]], [conv(605, 1)])
+
+    def test_a_pass_over_idle_prs_decodes_each_doc_a_few_times_not_each_doc_for_each_step(self):
+        for n in range(700, 750):
+            wakes.subscribe(URL.format(n), sub(n, 1), now=self.t)
+        with mock.patch.object(wakes.json, "loads", wraps=json.loads) as loads:
+            self.run_pass()
+        self.assertLess(loads.call_count, 10 * 50)
 
     def test_a_second_pass_while_one_runs_does_nothing(self):
         self.subscribe(602, 1)

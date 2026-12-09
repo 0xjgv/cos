@@ -95,6 +95,7 @@ no pass for 2 × COS_POLL_S, or none yet with `cos serve` started longer ago, wh
 no lag and no stuck PR when the machine slept since the last pass, or `cos serve` started since, until the bound passes again on `serve.uptime()`;
 with a fresh pass, a PR whose ack or retry timer is 13 minutes past due one `loop-stuck:<hash of its kind and key>` problem naming the PR and the timer, popped up once, one 5 minutes past due none, a branch whose key holds control and format characters named escaped, and an old pass the lag instead;
 an ended PR's close 49 minutes past due the lag with a pass 50 minutes old, and with a fresh pass one `loop-stuck` naming its close, then its unsent end notice, and a PR's stuck next read named though a missed wake's pop-up is owed;
+an end notice 1,000 s past due named though its PR's next read is due at 0;
 a PR subscribed since the last pass none;
 a wakes.db that does not read (a directory) one `wakes` problem naming the file and the cause;
 and no wakes.db made where none is),
@@ -168,6 +169,7 @@ the other jobs refreshed,
 no `wakes.db` made,
 and exit 1 with one stderr line naming why and the fix (`python3 scripts/restate_cutover.py` from a cos checkout, then `cos install-launchd --refresh`);
 with the import there, the job kept too, with exit 1 and one line naming the cause, while `launchctl print` fails for it or its `bootout` fails and leaves it loaded;
+`launchctl print` exiting 112 (no such domain) read as no job, as 113 is, and any other exit as unknown;
 with no gui domain the two jobs staged in `<state root>/boot/` as daemons running as this user with its HOME,
 USER and LOGNAME (and the shell's SSH_AUTH_SOCK for `com.0xjgv.cos` alone),
 a staged retired job removed,
@@ -192,6 +194,7 @@ nobody active;
 a failed `gh` read exit 1 with nothing written),
 `cos ack` (the wake this session holds answered: its row in the PR's acks with the key, the conversation, the reason as every word after the URL and `ask`, the wake no longer pending;
 its line for an ack, and for `--ask` before or after the reason with the pop-up sent (`reason-network send --notify` to `who`'s person, naming the session's address, the question and its resume line) or failed, a `/files` URL taken as the PR's;
+with the pop-up's record failing after it went, that line, then one on stderr naming the cause and the pass's pop-up 10 minutes on, and exit 1;
 exit 1 with nothing on stdout and nothing written when this session holds no delivered wake (its line naming the usual cause, a newer state of the PR that replaced the wake), and with no conversation id;
 usage refused with no reason, a blank one, `--ask` and a URL alone, or an issue URL),
 `cos watch`,

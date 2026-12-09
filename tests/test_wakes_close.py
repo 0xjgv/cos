@@ -227,6 +227,16 @@ class AutoCloseTests(Closes, unittest.TestCase):
         self.later(4)
         self.assertEqual(len(self.popups(804)), 1)
 
+    def test_a_close_cancelled_by_a_decline_after_an_unknown_answer_pops_up_nothing(self):
+        self.answers(806, "close_idle", "unknown: a ledger board could not be read")
+        self.ended(806, 1)
+        self.assertEqual((self.close(806)["result"], self.close(806)["try"]), ("unknown", 2))
+        self.decline(806, 1)
+        for _ in range(3):
+            self.later(4)
+        self.assertEqual((self.kinds(806), self.close(806)["result"], self.close(806)["due"], self.popups(806)),
+                         ([("close_idle", "unknown")], "cancelled", None, []))
+
     def test_a_live_lead_its_end_notice_did_not_reach_goes_to_the_driver_unclosed(self):
         url = URL.format(805)
         why = (f"{conv(805, 1)} did not get the end notice of {url}; look at what it is doing, then run cos close t805 "

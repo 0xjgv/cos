@@ -164,7 +164,7 @@ class Wakes:
         lock.parent.mkdir(parents=True, exist_ok=True)
         with open(lock, "a") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            wakes.apply(reads or {}, {}, self.clock, self.fx)
+            wakes.apply(reads or {}, {}, self.clock, self.fx, {}, self.t)
 
     def later(self, seconds):
         """The clock moves seconds on, and a pass fires what is due."""

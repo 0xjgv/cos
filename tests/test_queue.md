@@ -59,6 +59,7 @@ with no live chief the driver's inbox item and exit 1;
 a ready PR's approve with no reason merged and recorded with no send and no delivery item, one with a reason told to the lead with the merge, and a stalled PR's approve told to the lead, an unreachable lead's item open with exit 1;
 a merge leaving its PR's doc due a read at once (due 0),
 from a due at its next poll,
+its hurried count one more,
 and nothing else in `wakes.db` changed,
 marked (`wakes.hurry`) only once the ledger holds the decision and,
 for an approve with a reason,

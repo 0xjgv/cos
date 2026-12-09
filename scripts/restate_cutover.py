@@ -52,8 +52,9 @@ missed a wake is offered it at once), an Owner's close (a close the end notice t
 delivery and nudged records, which nothing reads.
 
 With no admin answering it exits 0 with a line only when wakes.db holds the import or Restate never ran here:
-launchctl says it has no com.0xjgv.restate-server job (exit 113, as cos install-launchd reads it; none on a machine
-with no launchctl), and its data dir (RESTATE_BASE_DIR in that job's plist, else <state root>/.restate) is absent.
+launchctl says it has no com.0xjgv.restate-server job (exit 113, or 112 for a domain it lacks, such as a gui domain
+with no screen login, as cos install-launchd reads them; none on a machine with no launchctl), and its data dir
+(RESTATE_BASE_DIR in that job's plist, else <state root>/.restate) is absent.
 Else, launchctl saying neither loaded nor absent included, it exits 1 naming why. It never deletes or moves that data
 dir.
 
@@ -116,7 +117,8 @@ def base_dir(plist):
 
 def ran_here():
     """Why Restate may have run here, or None: launchd has its job loaded, launchctl does not say whether it has (it
-    answers neither loaded, 0, nor no such job, 113, as cos install-launchd reads it), or its data dir is present."""
+    answers neither loaded, 0, nor no such job, 113, nor no such domain, 112, as cos install-launchd reads them), or
+    its data dir is present."""
     for domain in (f"gui/{os.getuid()}", "system"):
         try:
             done = subprocess.run(["launchctl", "print", f"{domain}/{LABEL}"], capture_output=True, text=True,
@@ -127,7 +129,7 @@ def ran_here():
             return f"whether Restate ran here is unknown (`launchctl print {domain}/{LABEL}` failed: {e})"
         if done.returncode == 0:
             return f"Restate ran here (launchd has {domain}/{LABEL} loaded)"
-        if done.returncode != 113:
+        if done.returncode not in (112, 113):  # 112: no such domain (no screen login), 113: no such job
             return (f"whether Restate ran here is unknown (`launchctl print {domain}/{LABEL}` exited {done.returncode}: "
                     f"{' '.join(done.stderr.split())[-200:] or 'no message'})")
     plists = [Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist", LAUNCH_DAEMONS / f"{LABEL}.plist"]

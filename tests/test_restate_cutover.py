@@ -468,6 +468,14 @@ class NoAdminTests(Cutover, unittest.TestCase):
         self.assertEqual(self.launchctl(), [f"print gui/{os.getuid()}/{LABEL}", f"print system/{LABEL}"])
         self.assertFalse(self.db().exists())
 
+    def test_restate_never_ran_on_a_mac_with_no_screen_login(self):
+        # launchctl has no gui domain for this user (exit 112) and no system job (113).
+        launchctl = self.bin / "launchctl"
+        launchctl.write_text(launchctl.read_text().replace("exit 113\n", 'case $2 in gui/*) echo "Could not find domain '
+                                                                           'for port identifier" >&2; exit 112;; esac\n'
+                                                                           "exit 113\n"))
+        self.test_restate_never_ran_here()
+
     def test_its_launchd_job_loaded(self):
         (self.dir / "loaded").touch()
         self.refused(f"Restate ran here (launchd has gui/{os.getuid()}/{LABEL} loaded)")

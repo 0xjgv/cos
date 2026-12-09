@@ -703,7 +703,9 @@ HELP = (
             "more with those alone, unless the PR still keeps a delivery of that state's wake (its last 20)",
             "`--ask` also pops your human up once with the reason as its question and the session's resume line",
             "exits 1 when this session holds no delivered wake on the PR, or wakes.db cannot be written, and "
-            "outside an agent session, where it sends nothing (README's Answering without a push)")),
+            "outside an agent session, where it sends nothing (README's Answering without a push); with `--ask` "
+            "also when the pop-up's outcome cannot be recorded, which cos serve's loop then sends again 10 minutes "
+            "on")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
          ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
             "from any agent on this machine, for a defect it found in another repo's code, cos's own included",
@@ -1352,6 +1354,10 @@ def ack(args):
     asked = {True: "; your human got the question",
              False: "; the pop-up to your human failed, so ask them another way"}.get(got.get("popped"), "")
     print(f"acked the wake on {url}: the same state does not wake this session again{asked}")
+    if got.get("unmarked"):
+        print(f"cos ack: whether the pop-up went is not recorded ({got['unmarked']}), so cos serve's loop pops your "
+              f"human up with the question again {wakes.CLAIM_S // 60} minutes on", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -1390,8 +1396,9 @@ def _loop_problems():
     the file unread (wakes); no pass finished, its ("Loop", "pass") stamp, for 2 x COS_POLL_S while a key waits on
     one (loop-lag); and, while the loop passes, each PR or branch whose next read, or a PR whose ack or retry timer or
     an effect it owes (wakes.owed: a send or a close), was that far past due at the last pass (loop-stuck:<hash of its
-    kind and key>), a step of it failing each pass. A key written due at 0, never read yet, counts toward the lag
-    alone: the next pass reads it; a missed wake's pop-up, owed at 0 too, counts as its PR's next read. The lag counts by
+    kind and key>), a step of it failing each pass, the oldest of its deadlines but 0. A key written due at 0, never
+    read yet, counts toward the lag alone: the next pass reads it, and it hides no other deadline of its key; a missed
+    wake's pop-up, owed at 0 too, counts as its PR's next read. The lag counts by
     serve.uptime(), as _sweep_problems does, from the later of the last pass and cos serve's start (its serve.lock), so
     neither a sleep nor a restart is a lag before the next pass; a stamp from before a boot counts from the boot."""
     wakes = _wakes()
@@ -1410,7 +1417,7 @@ def _loop_problems():
         if kind == "PR":
             found += [(what, due) for what, due, _ in wakes.owed(doc) if due]
         if kind in ("PR", "Branch") and found:
-            dues[(kind, key)] = min(found, key=lambda what: what[1])
+            dues[(kind, key)] = min(found, key=lambda what: (not what[1], what[1]))  # a 0 only when all are
     stamp, up = docs.get(("Loop", "pass")) or {}, serve_loop.uptime()
     try:
         started = float((profile_config.state_root() / "serve.lock").read_text())
@@ -2069,12 +2076,13 @@ def _daemon(text, home):
 
 # shortcut: delete once no machine runs restate-server
 def _launchd_job(domain, label):
-    """True while launchd has label's job loaded in domain, None while it has none, else why launchctl did not say."""
+    """True while launchd has label's job loaded in domain, None while it has none (no such job, or no such domain: a
+    gui domain with no screen login), else why launchctl did not say."""
     try:
         done = subprocess.run(["launchctl", "print", f"{domain}/{label}"], capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired) as e:
         return f"`launchctl print {domain}/{label}` failed: {e}"
-    if done.returncode in (0, 113):  # 113: no such job
+    if done.returncode in (0, 112, 113):  # 112: no such domain, 113: no such job
         return done.returncode == 0 or None
     return (f"`launchctl print {domain}/{label}` exited {done.returncode} "
             f"({' '.join(done.stderr.split())[-200:] or 'no message'})")

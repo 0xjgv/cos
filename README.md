@@ -895,7 +895,8 @@ for `cos pr` (from its doc's `last`, `no_checks` and `acks`),
 `python3 cos/bin/change.py read <key> [--timeout N]` prints one state as JSON;
 when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason (`change: no read of <PR>`).
 Each PR is read every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while it has checks running, a fresh head or a wake to confirm, by its own state alone; a pushed branch with no PR yet is read every `COS_POLL_HOT_S` for 30 minutes after its newest push, then every `COS_POLL_S`.
-A pushed branch with no PR yet is also read in the same call as each PR of its repo, so a PR that reads merged at the branch's push takes that pusher on before it ends.
+Each delay counts from when the read began, and a pass reads each PR or branch due within 5 seconds of its start (half `COS_POLL_HOT_S` at most), so one read every `COS_POLL_HOT_S` (60) is read at each pass, however long a read takes or late a pass starts.
+A pushed branch with no PR yet is also read in the same call as each PR of its repo, so a PR that reads merged at the branch's push takes that pusher on and tells it the end, even when every subscriber the PR had was told or had declined.
 A read that fails is never stored as a PR's facts: the PR or branch is left unread for that read, and what its doc last read stands.
 GitHub answers a query it could run in part with `data` and `errors`,
 each error's `path` starting at the alias of the PR or branch it belongs to: a field it could not read is `null` in a PR that reads whole beside it,
@@ -913,8 +914,10 @@ A failed read changes nothing in the doc but its `unread` and its next read, so 
 A pass holds `<state root>/wakes.lock`, so a second one at once does nothing and says so.
 In order, it first runs each effect a doc already asks for (one an earlier pass left unsent before a newer read can replace it), applies each PR's read, then each branch's, which moves the branch's subscribers onto the PR it finds among this pass's reads;
 fires each timer due (an ack or retry timer, an ended PR's row a week after its end, a branch's a week after its last push);
-runs each effect a doc asks for (a wake to offer, an end notice, a close, a missed wake's pop-up, and an ack's question or a reject's message once an ack delay has passed since its record),
+runs each effect a doc asks for (a wake to offer, an end notice, a close, a missed wake's pop-up, and an ack's question or a reject's message once 10 minutes have passed since its record, the time its `cos ack` or `cos decide` has to send it),
 each outside any transaction on its doc read again just before it,
+each tried once a pass,
+so one that does not go stays asked for and goes again at the next pass,
 sent only while that doc still asks for it (a wake only to a target that has not declined, an end notice or a close only to an entry not declined),
 and recorded only while its doc still asks for it;
 then runs the duties (a re-request, and the ready and close pop-ups) of each PR whose read this pass stored, each on its doc read again just before it, and stamps its end in the file's `("Loop", "pass")` row, which `cos doctor` reads.
@@ -1115,7 +1118,7 @@ A green read, another failing check or a new owner starts the count over; pendin
    `You own this wake. Next if you don't answer: <the next candidate's Reason address, or none>.`,
    `Nothing to push? Answer with cos ack <url> "<why>"; add --ask to put a question to your human.` and `cos unwatch <url> stops these.` A lead is a subscriber like any session: its push subscribes it,
    and a wake it does not answer with a push or `cos ack` within `COS_ACK_MIN` passes on as a session's does.
-2. Nobody left: the PR keeps the wake as `missed`, and once per head pops you up with the resume line of each offline subscriber; `cos watchdog --auto` files it for the chief (see PR tasks).
+2. Nobody left: the PR keeps the wake as `missed`, and once per head pops you up with the resume line of each offline subscriber, a pop-up that does not go again at each pass until it goes, even past a read that finds the PR needing nothing; `cos watchdog --auto` files it for the chief (see PR tasks).
    A session on the PR's branch that never pushed it runs `cos watch <url>`.
 
 **Answering without a push.** A wake that needs no push (a review with nothing to fix, a check that fails on `main` too, a thread that waits on you) is answered with `cos ack <url> "<why>"` from the session it reached.
@@ -1133,8 +1136,12 @@ Only an ack row of the head, with `pr-comments` in its key's flags, that names a
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
 A push of another head than the missed wake's from the session it was delivered to, as `cos claim-hook` sends it through the branch (not one a branch's move onto its PR carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
-`cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line, after its row is written (`popped` null until then), so a `cos ack` killed in between leaves the pop-up to the first pass an ack delay on.
-The PR's doc keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one).
+`cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line,
+after its row is written (`popped` null until then),
+so a `cos ack` killed in between leaves the pop-up to the first pass 10 minutes on,
+and a pass whose pop-up does not go leaves it to the next;
+when the record of whether the pop-up went fails, `cos ack` says the ack and the pop-up's outcome, names the cause and exits 1, and the pass pops you up with it again 10 minutes on.
+The PR's doc keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), and an older one whose question has not gone.
 
 The pass delivers each packet on its own machine, in process (`deliver.act`), since Reason resolves a conversation's address only on the session's machine and each `wakes.db` holds only its machine's sessions.
 Each hook records where its session runs on the PR entry: `cos claim-hook`'s push and `SessionStart` (`resume`) and `cos watch` send `pane` (`REX_BLOCK`) and `cwd` (the session's real one), and a later reading replaces them.
@@ -1152,9 +1159,11 @@ Delivery needs `cos serve` (`com.0xjgv.cos`) running on the session's machine: a
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the loop stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
-A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) makes the PR due a read at once (`wakes.hurry`), so the next pass, within a minute, reads it and that line does not wait for the poll.
+A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) makes the PR due a read at once (`wakes.hurry`), so the next pass, within a minute, reads it and that line does not wait for the poll, even when a read of it was out as you merged.
 Your approve of a ready PR with no reason tells no one, since the PR's end notice tells its lead it merged; an approve with a reason, and every reject, tells the ledger task's lead (the chief for a task it owns), while a `watch:ready:` PR's reject alone goes to its subscriber.
-That reject is recorded (`told` null) before it goes, so a `cos decide` killed in between leaves it to the first pass an ack delay on, and then `told` names who got it, `""` for no one; when that last record fails, `cos decide` says the reject went, names the cause and exits 1.
+That reject is recorded (`told` null) before it goes, so a `cos decide` killed in between leaves it to the first pass 10 minutes on, which tries it again each pass until it reaches someone or no active subscriber is left, and then `told` names who got it, `""` for no one;
+when that last record fails, `cos decide` says the reject went, names the cause and exits 1.
+It goes to the owner first, then each other active subscriber, each tried only while it has not declined the PR, and the PR's doc keeps the last 20 decisions and an older reject that has not gone.
 That move goes on every way the decision ends after the merge, its exit status unchanged: after the decision is recorded, or its record failed, and after any delivery of its reason to the lead was attempted; when `wakes.db` cannot be written, the merge stands and the next poll finds it.
 The pass puts `fyi: <the PR>` on that line's deliver request, and deliver sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
 Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read within 20 seconds of the request (the send takes up to 60 more, while the pass waits).
@@ -1187,6 +1196,7 @@ nor again for a close already answered delivered or failed at that end: deliver 
 conversation and end (`deliveries.json`),
 so a retry after a pass that died before recording it gets it again without acting.
 A close deliver cannot answer (`unknown`: an unreadable ledger, a deliver that raised, a reply a close does not take) goes again at the bound, or from the bound on an ack delay later, three times in all (a `busy` answer counts toward none), then pops you up.
+A close the PR no longer asks for (it reopened, or its lead declined it) is cancelled and pops nobody up.
 The PR's doc keeps the reply as `sessions[<conv>].close`.
 Fast-forwarding the root checkout, recording lessons and starting waiting work stay with the chief, as does a task no reap reached, which `cos board` keeps showing `next: close`.
 The chief learns the PR ended from that item, read at its next wake (`cos board --delta` counts it on its `inbox:` line).
@@ -1279,7 +1289,7 @@ for the PR's duty subscriber (its owner while active, else the first active one,
 once per (sha, reviewer),
 and keeps the marks in the PR's doc (`rerequested`).
 Leads never re-request.
-A failure is one pop-up for you per (sha, reviewers), not tried again at that head.
+A failure is one pop-up for you per (sha, reviewers), not tried again at that head, and none once every subscriber has declined the PR.
 
 **Lead accounts.** A lead starts on its `--account` and keeps it: the task's `account` field records it, and `cos start --recover` relaunches on it.
 An account is a Claude Code config dir: `<name>` is `~/.claude-<name>`, known while it holds `.claude.json`, and `default` is no `CLAUDE_CONFIG_DIR` at all, so Claude Code reads `~/.claude` and `~/.claude.json` (`CLAUDE_CONFIG_DIR=~/.claude` would read `~/.claude/.claude.json` and lose the login).

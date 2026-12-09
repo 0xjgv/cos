@@ -254,7 +254,7 @@ class PollerTests(Polled, unittest.TestCase):
     def test_a_failed_read_of_a_doc_out_of_the_reads_keeps_no_unread(self):
         # The cause lives on the key's own doc, and only while it is due a read: a doc gone before its failed read is
         # applied gets no row back.
-        wakes.observed(URL.format(9), None, "gh timed out after 60 s", None, self.clock, self.fx)
+        wakes.observed(URL.format(9), None, "gh timed out after 60 s", None, self.t, self.clock, self.fx)
         self.assertEqual(self.docs(), {})
 
     def test_a_failed_read_of_a_pr_whose_stored_last_holds_no_checks_keeps_its_cause(self):
@@ -262,7 +262,8 @@ class PollerTests(Polled, unittest.TestCase):
         wakes.subscribe(URL.format(9), sub(9, 1), now=self.t)
         self.put(9, lambda doc: doc.update(last={"state": "OPEN", "sha": "s9", "url": URL.format(9)}))
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            wakes.apply({URL.format(9): None}, {URL.format(9): "gh timed out after 60 s"}, self.clock, self.fx)
+            wakes.apply({URL.format(9): None}, {URL.format(9): "gh timed out after 60 s"}, self.clock, self.fx, {},
+                        self.t)
         self.assertEqual(err.getvalue(), "")
         self.assertEqual((self.state(9)["unread"]["why"], self.state(9)["due"]), ("gh timed out after 60 s",
                                                                                   self.t + wakes.POLL))
@@ -408,9 +409,10 @@ class CadenceTests(Polled, unittest.TestCase):
         self.subscribe(2, 1)
         self.tick()
         self.assertEqual((self.due_in(self.state(1)), self.due_in(self.state(2))), (60, 60))
-        self.t += 59
+        self.t += 60 - wakes.DRIFT_S - 1
         self.tick()
-        self.t += 1
+        self.assertEqual(self.reads(), [["1", "2"]])
+        self.t += 1  # within DRIFT_S of its due
         self.tick()
         self.assertEqual(self.reads(), [["1", "2"], ["1", "2"]])
 
@@ -419,12 +421,29 @@ class CadenceTests(Polled, unittest.TestCase):
         self.subscribe(1, 1)
         self.tick()
         self.assertEqual(self.due_in(self.state(1)), 330)
-        self.t += 329
+        self.t += 330 - wakes.DRIFT_S - 1
         self.tick()
         self.assertEqual(self.reads(), [["1"]])
         self.t += 1
         self.tick()
         self.assertEqual(self.reads(), [["1"], ["1"]])
+
+    def test_a_hot_pr_is_read_at_each_pass_however_long_its_read_takes_or_late_its_pass_starts(self):
+        # Passes a minute apart, each starting a little late or early, and a read that takes 10 s: the next read is due
+        # 60 s after the read began, and a pass reads a key due within DRIFT_S of its start.
+        self.fixture("pr-o-r-1", node(1, **checks({"name": "e2e", "status": "IN_PROGRESS"})))
+        self.subscribe(1, 1)
+        start = self.t
+
+        def slow(keys):
+            got = prstate.read(keys)
+            self.t += 10
+            return got
+        for at in (0.3, 60.1, 120.2):
+            self.t = start + at
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertTrue(wakes.tick(self.clock, self.fx, slow))
+        self.assertEqual(self.reads(), [["1"]] * 3)
 
     def test_a_branch_with_no_pr_reads_at_the_hot_delay_only_while_its_push_is_fresh(self):
         self.push(1, 1, "a", int(self.t), branch="fresh")
@@ -443,11 +462,25 @@ class CadenceTests(Polled, unittest.TestCase):
         self.subscribe(5, 9)
         self.tick()
         self.assertEqual(self.branch("feat"), {"pr": {"url": URL.format(5), "at": int(self.t) - 100 - 33 * 60}})
-        self.t += 330
-        self.tick()
-        self.assertEqual(self.reads(), [["feat"], ["5", "feat"], ["5"]])
         self.assertEqual(sorted(r["request"]["conv"] for r in self.deliveries(5)), [conv(5, 1), conv(5, 9)])
         self.assertIn("ended", self.state(5))
+        self.t += 330
+        self.tick()
+        self.assertEqual(self.reads(), [["feat"], ["5", "feat"]], "both told in that pass, the PR is read no more")
+
+    def test_a_pusher_promoted_into_a_pr_the_same_pass_ended_is_told_and_closed(self):
+        # PR 5's one watcher, session 9, declined, so the read that finds it merged ends it at once; the same pass then
+        # moves session 1's push at the merged head onto it: session 1 gets the end notice and its close.
+        self.fixture("pr-o-r-5", node(5, state="MERGED", sha="x"))
+        self.fixture("branch-o-r-feat", [])
+        self.push(5, 1, "x", int(self.t))
+        self.subscribe(5, 9)
+        self.decline(5, 9)
+        self.tick()
+        self.assertEqual(self.reads(), [["5", "feat"]])
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(5)], [conv(5, 1)])
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(5, close=True)], [conv(5, 1)])
+        self.assertEqual((list(self.state(5)["told"]), "ended" in self.state(5)), ([conv(5, 1)], True))
 
     def test_a_merge_while_a_read_is_out_keeps_the_read_it_asked_for(self):
         # cos queue merges PR 6 while the pass's read of it, taken open just before, is out: its end goes out at the
@@ -466,6 +499,23 @@ class CadenceTests(Polled, unittest.TestCase):
         self.fixture("pr-o-r-6", node(6, state="MERGED"))
         self.tick()
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(6)], [conv(6, 1)])
+
+    def test_a_merge_while_the_first_read_of_a_pr_due_at_once_is_out_keeps_the_read_it_asked_for(self):
+        # PR 7, subscribed since the last pass, is due at 0; cos queue merges it while that first read, taken open, is
+        # out, and asks for a read at 0 again: its end goes out at the next pass, not a cold delay on.
+        self.fixture("pr-o-r-7", node(7))
+        self.subscribe(7, 1)
+        self.assertEqual(self.state(7)["due"], 0)
+
+        def merging(keys):
+            review_queue.read_now({"pr": URL.format(7)})
+            return prstate.read(keys)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(wakes.tick(self.clock, self.fx, merging))
+        self.assertEqual(self.state(7)["due"], 0)
+        self.fixture("pr-o-r-7", node(7, state="MERGED"))
+        self.tick()
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(7)], [conv(7, 1)])
 
     def test_a_wake_held_to_settle_gets_its_confirming_read_at_the_hot_delay(self):
         self.fixture("pr-o-r-1", node(1, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""})))
@@ -635,7 +685,7 @@ class CrashTests(Wakes, unittest.TestCase):
         self.assertIn("needs ci-failed and no subscriber can take it", pop)
         self.assertEqual(("missed" in self.state(908), self.state(908)["notified"]), (False, {"aaaaaaa1": True}))
 
-    def test_an_ack_question_a_killed_cos_ack_left_unshown_pops_up_an_ack_delay_on_once(self):
+    def test_an_ack_question_a_killed_cos_ack_left_unshown_pops_up_10_minutes_on_once(self):
         self.subscribe(909, 1)
         self.observe(909)
         self.fx.popup = kill
@@ -651,7 +701,22 @@ class CrashTests(Wakes, unittest.TestCase):
         self.assertIn("a909/s1 asks you: may I skip it?", pop)
         self.assertEqual(self.state(909)["acks"][-1]["popped"], True)
 
-    def test_a_reject_a_killed_cos_decide_left_unsent_goes_an_ack_delay_on_once(self):
+    def test_an_ack_question_the_pass_fails_to_pop_up_stays_owed_until_it_goes(self):
+        self.subscribe(911, 1)
+        self.observe(911)
+        self.fx.popup = kill
+        with self.assertRaises(Killed):
+            wakes.ack(URL.format(911), conv(911, 1), "may I skip it?", True, fx=self.fx, now=self.t)
+        del self.fx.popup
+        self.fx.failing.add("--notify")
+        self.later(600)
+        self.assertEqual((len(self.popups(911)), self.state(911)["acks"][-1]["popped"]), (1, None))
+        self.fx.failing.discard("--notify")
+        self.later(60)
+        self.later(60)
+        self.assertEqual((len(self.popups(911)), self.state(911)["acks"][-1]["popped"]), (2, True))
+
+    def test_a_reject_a_killed_cos_decide_left_unsent_goes_10_minutes_on_once(self):
         self.subscribe(910, 1)
         self.fx.send = kill
         with self.assertRaises(Killed):
@@ -666,6 +731,31 @@ class CrashTests(Wakes, unittest.TestCase):
         self.assertTrue(sent.startswith(f"send a910/s1 cos decide: the human rejected your PR {URL.format(910)} @ "
                                         "ddddddd: split it\n"), sent)
         self.assertEqual(self.state(910)["decisions"][-1]["told"], "a910/s1")
+
+    def test_a_reject_the_pass_fails_to_send_stays_owed_until_it_goes(self):
+        self.subscribe(912, 1)
+        self.fx.send = kill
+        with self.assertRaises(Killed):
+            wakes.decide(URL.format(912), "d" * 40, "reject", "split it", fx=self.fx, now=self.t)
+        del self.fx.send
+        self.fx.failing.add("a912/s1")
+        self.later(600)
+        self.assertEqual((len(self.sends(912)), self.state(912)["decisions"][-1]["told"]), (1, None))
+        self.fx.failing.discard("a912/s1")
+        self.later(60)
+        self.later(60)
+        self.assertEqual((len(self.sends(912)), self.state(912)["decisions"][-1]["told"]), (2, "a912/s1"))
+
+    def test_a_reject_left_unsent_whose_every_subscriber_declined_is_recorded_told_nobody(self):
+        self.subscribe(914, 1)
+        self.fx.send = kill
+        with self.assertRaises(Killed):
+            wakes.decide(URL.format(914), "d" * 40, "reject", "split it", fx=self.fx, now=self.t)
+        del self.fx.send
+        self.decline(914, 1)
+        self.later(600)
+        self.assertEqual((self.sends(914), self.state(914)["decisions"][-1]["told"],
+                          list(wakes.owed(self.state(914)))), ([], "", []))
 
     def test_a_pass_killed_while_a_reads_packet_is_built_sends_it_at_the_next_read(self):
         # Before the read is written: its doc is still due, so the next tick reads it again and wakes for it.

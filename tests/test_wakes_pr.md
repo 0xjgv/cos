@@ -24,9 +24,12 @@ A wait is a pass at a later clock (`later`).
   re-requests once per head,
   the prune a week after the end,
   and a reopen waking again.
-- `BackoffTests`, `BackoffFailoverTests`: an unreachable or unread target's doubling backoff from the hot delay to the cap, per wake key, reset by a push, a resume or an ack; an unread target holds the wake, a failed one is skipped, a failover reaches either, and the human gets one pop-up per head.
+- `BackoffTests`, `BackoffFailoverTests`: an unreachable or unread target's doubling backoff from the hot delay to the cap, per wake key, reset by a push, a resume or an ack;
+  an unread target holds the wake, a failed one is skipped, a failover reaches either, and the human gets one pop-up per head, one that fails tried once a pass.
 - `AckTests`: the ack timer's failover and its retry when the deliver cannot be read, the owner's push answering, nobody left (missed, one pop-up per head), a late `cos ack`, and a push of another head answering the missed wake it was given.
-- `PRAckTests`: only the session holding a delivered wake acks it, once, with its optional pop-up, and bad arguments raise `ValueError` and write nothing.
+- `PRAckTests`: only the session holding a delivered wake acks it, once, with its optional pop-up, and bad arguments raise `ValueError` and write nothing;
+  an ack whose pop-up's record fails returns the ack and the pop-up's outcome with the cause apart (`unmarked`);
+  and a question left unshown is kept past the last 20 acks until a pass pops it up.
 - `SessionTests`: a clean SessionEnd hands the wake on,
   a resume takes a missed or unacked wake (the packet the hook prints),
   a new pane is recorded and kept by a later subscribe that read none,
@@ -43,6 +46,7 @@ A wait is a pass at a later clock (`later`).
   a lead declined while another lead's close is out gets no close;
   a watcher declined while another PR's duties go gets no re-request and no ready pop-up;
   a newer read that is not stored runs none of the older read's duties;
+  a re-request whose last subscriber declines while it fails pops up nothing;
   and a missed wake answered while another PR's pop-up goes pops up nothing.
 - `StopGateTests`, `StopRecordTests`: `wakes.stop`, a read, owes each delivered wake the session holds unanswered and the hook has not named, and gives a reason only while `machine.json`'s `stop_gate` is `block`.
 - `SettleRuleTests`, `AckRuleTests`: `prstate`'s settle and ack rules.
@@ -54,5 +58,7 @@ A wait is a pass at a later clock (`later`).
 - `StoreTests`: a write that raises writes nothing,
   a file that is no database raises `wakes.Error` naming it,
   a read of a file a first create left empty writes nothing and the next writer makes its shape,
+  a pass over 50 idle PRs decodes each doc a few times,
+  not each doc for each PR's steps,
   a second pass while one runs does nothing,
   and `tick` reads each due key once with one `github` call (`prstate.read`'s facts and causes).

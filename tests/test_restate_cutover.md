@@ -39,6 +39,6 @@ An ended PR keeps its decisions and acks, so a reopen at its head still refuses 
 Told and telling cover the entries of both, so the end notice goes to each entry neither told, and the PR ends after.
 A decline that names no machine stays when this machine's branch entry holds its conversation, so the branch's promotion wakes nobody.
 machine.json with no person exits 1 naming it and writes nothing.
-With no admin answering: Restate never ran here exits 0 with one line after asking launchd for the gui and system jobs, and creates no `wakes.db`;
-its launchd job loaded, `launchctl print` exiting neither 0 nor 113, `<state root>/.restate` present, or the data dir a LaunchAgent or LaunchDaemon plist names present exits 1 naming why;
+With no admin answering: Restate never ran here exits 0 with one line after asking launchd for the gui and system jobs, and creates no `wakes.db`, on a Mac with no screen login (no gui domain, exit 112) too;
+its launchd job loaded, `launchctl print` exiting neither 0, 112 nor 113, `<state root>/.restate` present, or the data dir a LaunchAgent or LaunchDaemon plist names present exits 1 naming why;
 the import already in `wakes.db` exits 0 even with the job loaded.
