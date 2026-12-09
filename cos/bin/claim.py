@@ -54,10 +54,37 @@ CONTINUED = re.compile(COMMENT + r"|(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
 # --dangerously-skip-permissions.
-# The guard denies a command whose text names a merge or a deploy (HUMAN_GATED) unless each command it runs, a command
-# substitution's included, is inert (INERT): a grep, a commit message or a ledger note that only names one runs.
-# shortcut: a file such a command writes (a script, a git hook or config) runs later, by a command that names nothing,
-# and a quote the reading gets wrong (bash's $'...') can hide a command; read them when an agent merges that way.
+# The guard denies a command whose text names a merge or a deploy (pr_merge(), api_merge(), MUTATION, deploys()) unless
+# each command it runs, a command substitution's included, is inert (INERT): a grep, a commit message or a ledger note
+# that only names one runs. It denies a command whose words run a deploy script too (runs_deploy()).
+# It is a filter over one Bash command's text that stops a mistake, not a boundary: nothing here stops a session that
+# sets out to merge, which pushes with the human's own token.
+# shortcut: a file such a command writes (a script, a git hook or config) runs later, by a command that names nothing;
+# a variable, an alias or an escape in bash's $'...' ($'\x6derge') spells a name the text does not hold; and a quote
+# the reading gets wrong ($'it\'s') can hide a command. Read them when an agent merges that way.
+# What bash's quoting adds to a word of one piece: a backslash before a character that is no blank, and the quotes
+# around text that holds none, with the $ of $'...' and $"...". The guard reads a command's text with and without
+# them, so quoting in a merge's own words (gh pr 'merge', "gh" pr mer\ge) names it too, while a quoted text of several
+# words stays one argument (gh issue create --title 'the pr' --body 'merge it').
+ESCAPE = re.compile(r"\\(?=\S)")
+QUOTED = re.compile(r"\$?(?:'([^'\s]*)'|\"([^\"\s]*)\")")
+# gh pr merge: gh's flags may come before pr and pr's before merge (gh -R o/r pr merge, gh pr -R o/r merge). pr starts
+# in gh's own command (no ; & | or newline between) and within 300 characters of it.
+GH = re.compile(r"\bgh\b")
+GH_ARGS = re.compile(r"[^;&|\n]{0,300}")
+PR = re.compile(r"\bpr(?=\s)")
+# pr and each flag after it, a flag's value included unless it is merge, then merge when it comes next.
+PR_FLAGS = re.compile(r"pr\s+(?:-\S+\s+(?:(?!-|merge\b)\S+\s+)?)*(merge\b)?")
+# A gh api merge, on one line after gh api: a PUT to pulls/<n>/merge (<n> may be a variable), or the merges endpoint
+# (repos/<owner>/<repo>/merges), which only merges one branch into another.
+GH_API = re.compile(r"\bgh\s+api\b", re.IGNORECASE)
+PUT = re.compile(r"(?:-X|--method)[\s=]*PUT\b", re.IGNORECASE)
+PULL_MERGE = re.compile(r"\bpulls/[^/\s]+/merge\b", re.IGNORECASE)
+MERGES = re.compile(r"\brepos/[^/\s]+/[^/\s]+/merges\b", re.IGNORECASE)
+API_MERGE = re.compile(f"{PULL_MERGE.pattern}|{MERGES.pattern}", re.IGNORECASE)
+# A GraphQL mutation that merges a PR, now or once its checks pass (auto-merge, the merge queue). It counts in a
+# heredoc's body too.
+MUTATION = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b")
 # A command's start: past any blanks, the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
 # next word (then, do, else, exec, env, time, sudo, eval); or right after a quote (sh -c 'python3 deploy_web.py'), so a
 # closing quote's blank does not count (rg "x" deploy_web.py).
@@ -67,15 +94,14 @@ PYTHON = r"python(?:3(?:\.\d+)?)?"
 # take a value), from a folder that may be quoted and hold a space.
 RUNNER = rf"(?:(?:(?:\S*/)?{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
 FOLDER = r"(?:\S*/|['\"][^'\"\n]*/)?"
-# A merge anywhere in the command, or a deploy script in run position. gh's flags may come before pr and pr's before
-# merge (gh -R o/r pr merge, gh pr -R o/r merge); the scan stops at 300 characters, so a long command costs linear
-# time, not quadratic. A mergePullRequest mutation counts in a heredoc's body too.
-HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+(?:-\S+\s+(?:(?!-)\S+\s+)?)*merge\b"),
-               re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
-               re.compile(r"\bmergePullRequest\b"),
-               re.compile(STARTS + RUNNER + FOLDER + r"(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
-                          re.M),
-               re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?" + FOLDER + r"all_wave_deployments\.sh\b", re.M))
+# A deploy script's name, and the script in run position. A name is found first and its command's start looked for in
+# the 300 characters before it: a search from each start costs quadratic time in a long word or a run of blank lines.
+# A command that holds a name is also read by its words (runs_deploy()), which the text's rule cannot: past its
+# variable assignments and wrappers (AWS_PROFILE=prod nohup python3 deploy_web.py).
+PY_DEPLOY, SH_DEPLOY = r"(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b", r"all_wave_deployments\.sh\b"
+DEPLOY = re.compile(rf"\b(?:{PY_DEPLOY}|{SH_DEPLOY})")
+DEPLOY_RUN = (re.compile(STARTS + RUNNER + FOLDER + PY_DEPLOY, re.M),
+              re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?" + FOLDER + SH_DEPLOY, re.M))
 # Commands that run no other program, by their first word or two (git's past --no-pager or -P), each to its options
 # that run one or open an editor or a prompt (option_in()). Not git grep, whose -O runs one, nor printf, whose -v sets a
 # variable a later command runs (EDITOR).
@@ -558,19 +584,70 @@ def inert(words):
     return name in INERT and not any(option_in(w, INERT[name]) for w in args)
 
 
+def pr_merge(text):
+    """Whether text names gh pr merge. A pr whose flags end at a word that is no merge names none, and neither does a
+    pr among those flags, since its own flags end at that same word: read skips them, so the cost is linear in text."""
+    read = 0
+    for gh in GH.finditer(text):
+        for pr in PR.finditer(text, max(gh.end(), read), GH_ARGS.match(text, gh.end()).end() + 3):
+            if pr.start() >= read:
+                flags = PR_FLAGS.match(text, pr.start())
+                if flags[1]:
+                    return True
+                read = flags.end()
+    return False
+
+
+def api_merge(text):
+    """Whether a line of text names a gh api merge. Each line that holds an endpoint is read once."""
+    end = 0
+    for endpoint in API_MERGE.finditer(text):
+        if endpoint.start() >= end:
+            end = text.find("\n", endpoint.end())
+            end = len(text) if end < 0 else end
+            api = GH_API.search(text, text.rfind("\n", 0, endpoint.start()) + 1, end)
+            if api and (MERGES.search(text, api.end(), end)
+                        or PULL_MERGE.search(text, api.end(), end) and PUT.search(text, api.end(), end)):
+                return True
+    return False
+
+
+def deploys(text):
+    """Whether text holds a deploy script in run position: its command starts in the 300 characters before its name."""
+    return any(run.search(text, max(name.start() - 300, 0), name.end())
+               for name in DEPLOY.finditer(text) for run in DEPLOY_RUN)
+
+
+def runs_deploy(words):
+    """Whether a command's words run a deploy script, from the program they run on (program()): past its variable
+    assignments and each wrapper with its options (sudo -u root, nohup, timeout 60, xargs). Each word is quoted again,
+    so a folder that holds a space reads as it does in a command's text."""
+    line = " ".join(map(shlex.quote, program(words)))
+    return any(run.match(line) for run in DEPLOY_RUN)
+
+
+def readings(command):
+    """command's text as the rules read it: as it stands, with its continued lines joined (bash keeps a \\ newline in
+    quotes), and each without the quoting of its one-piece words (ESCAPE, QUOTED)."""
+    texts = [command, joined(command)]
+    texts += [QUOTED.sub(lambda m: m[1] or m[2] or "", ESCAPE.sub("", text)) for text in texts]
+    return list(dict.fromkeys(texts))
+
+
 def gated(command):
     """The PreToolUse guard's reason to deny command, else None."""
     if not isinstance(command, str):
         return None
-    text = joined(command)
-    named = any(p.search(command) or p.search(text) for p in HUMAN_GATED)  # bash keeps a \ newline in quotes
-    if not named and "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
+    texts = readings(command)
+    named = any(rule(text) for text in texts for rule in (pr_merge, api_merge, MUTATION.search, deploys))
+    lexed = named or "kill" in command  # pkill, killall and kill all hold it: most commands skip the lex
+    if not lexed and not any(map(DEPLOY.search, texts)):  # a deploy script's name: its command's words may run it
         return None
     try:
         found = list(commands(command))
-    except Exception:  # text it cannot read (nested too deep, say): deny, the safe side
-        return GATED_REASON
-    if named and not (found and all(map(inert, found))):
+    except Exception:  # text it cannot read (nested too deep, say): deny, the safe side, unless it only holds a name
+        return GATED_REASON if lexed else None
+    if named and not (found and all(map(inert, found))) or any(map(runs_deploy, found)):
         return GATED_REASON
     found = list(filter(None, map(program, found)))
     names = {os.path.basename(words[0]) for words in found}

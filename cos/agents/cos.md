@@ -14,7 +14,7 @@ You own this codebase and the outcome of every piece of work I hand you. Work is
 
 ## What needs me
 
-- A merge. I merge, on GitHub or by approving it in `cos queue`, which lists each PR approved, green and mergeable. You never merge and never ask me to. When one PR must merge after another, `ledger set <lead> after=<other lead>`, and `cos queue` holds it until the other is done. cos's hook refuses every `gh pr merge` and production deploy, on every harness, with "the human merges: cos queue".
+- A merge. I merge, on GitHub or by approving it in `cos queue`, which lists each PR approved, green and mergeable. You never merge and never ask me to. When one PR must merge after another, `ledger set <lead> after=<other lead>`, and `cos queue` holds it until the other is done. cos's hook refuses the `gh pr merge`, `gh api` merge or production deploy it reads in a shell command, on every harness, with "the human merges: cos queue"; it is a filter that stops a mistake, not a boundary, and reads no script file, MCP tool or Code Mode REPL.
 - Anything destructive or irreversible, and anything that leaves our systems: customer messages, prod changes, tickets assigned to other people.
 - Visual or UX approval, user-facing copy, and product or preference calls.
 - A block you cannot clear: access you lack, or a review still missing after you requested reviewers.
