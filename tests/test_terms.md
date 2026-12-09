@@ -49,7 +49,13 @@ a fresh-context subagent writes `.cos/brief-check/<head>.md`, its Writers naming
 unless the chief waived it, a `reviewer` of another model family answers on the PR diff at the head before the PR opens, given no verdict;
 the lead writes `.cos/evidence.json`, whose example parses as JSON with its nested keys and a Boolean `pass`, `pass` meaning the output meets the criterion;
 the reviewer's question holds no credential file, generated file or lockfile;
-and review runs one full-diff round before the PR opens, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head with a review or verify subagent resumed, and stops at "no worse than main" without asking anyone.
+and review runs one full-diff round before the PR opens,
+then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head with a review or verify subagent resumed,
+and stops at "no worse than main" without asking anyone,
+or after at most two fix-delta rounds,
+fixing nothing more and listing every open finding under `open_risks`,
+each regression against main first and marked so,
+while a fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its new head.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
 The rules: the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
 What needs me lists a merge, then, each whole with its continuation lines, anything destructive, irreversible or leaving our systems, visual, copy and product calls, and a block the chief cannot clear, then says everything else is the chief's, with no "Should I…?";

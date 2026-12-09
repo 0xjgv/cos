@@ -300,7 +300,16 @@ class LeadRuleTests(Fixture):
         for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head",
                        "a review or verify subagent of yours gets the fix delta too, resumed rather than started anew",
                        'The bar is "no worse than main": stop once no finding is a regression against main',
-                       "list the rest under `open_risks`, and ask no one."):
+                       "report `DONE:`, and ask no one."):
+            self.assertIn(phrase, self.text)
+
+    def test_review_stops_after_two_fix_delta_rounds_and_a_fix_after_done_gets_one_more(self):
+        for phrase in ("and at most two fix-delta rounds before `DONE:`",
+                       "or the second fix-delta round has answered at your head, then fix nothing more, whatever its "
+                       "severity, list every open finding under `open_risks`, each regression against main first and "
+                       "marked so,",
+                       "A fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its "
+                       "new head."):
             self.assertIn(phrase, self.text)
 
 
