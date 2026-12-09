@@ -1019,7 +1019,9 @@ class Ledger(unittest.TestCase):
 
     def test_fire_refuses_a_stored_when_holding_a_term_this_cos_refuses(self):
         # An earlier cos filed PR and <ledger>/<task> terms, its own ledger's name too; leads<9 holds with no lead,
-        # so only the retired term keeps each from firing.
+        # so only the retired term keeps each from firing: build is dropped, so ledger/build read as a task holds too.
+        self.run_l("new", "build", "Build it")
+        self.run_l("set", "build", "state=dropped")
         events = self.repo / ".git/ledger/events.jsonl"
         for n, term in enumerate(("https://github.com/o/r/pull/7", "ledger/build", "cos-y/qa")):
             with self.subTest(term):
