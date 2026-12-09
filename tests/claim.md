@@ -58,7 +58,7 @@ each of them with quoting in its own words too (`gh pr 'merge'`, `"merge"`, `mer
 an `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation,
 a `gh api` call of `repos/<owner>/<repo>/merges` (with `{owner}/{repo}` and `--method POST` too),
 a PUT to `pulls/$n/merge` or `pulls/${n}/merge`,
-and a deploy script after variable assignments (`AWS_PROFILE=prod python3 ...`, `A=1 B=2 ./all_wave_deployments.sh`, `bash -c 'A=1 python3 deploy_web.py'`),
+and a deploy script after variable assignments (`AWS_PROFILE=prod python3 ...`, `A=1 B=2 ./all_wave_deployments.sh`, `bash -c 'A=1 python3 deploy_web.py'`, a value that quotes an apostrophe or a blank),
 while their neighbours run: `gh issue create --title 'the pr' --body 'merge it'` (a quoted text of several words is one argument),
 a GET of `pulls/<n>/merge`,
 a PUT to `pulls/<n>/update-branch`,

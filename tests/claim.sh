@@ -572,7 +572,8 @@ for cmd in "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input
            "gh api --method POST /repos/{owner}/{repo}/merges -f base=main -f head=feat" \
            'gh api -X PUT repos/o/r/pulls/$n/merge' 'gh api -X PUT "repos/o/r/pulls/${n}/merge"' \
            "AWS_PROFILE=prod python3 scripts/deploy_web.py" "cd r && A=1 B=2 ./all_wave_deployments.sh" \
-           "bash -c 'A=1 python3 deploy_web.py'"; do
+           "bash -c 'A=1 python3 deploy_web.py'" "AWS_PROFILE=\"it's\" python3 deploy_web.py" \
+           "A='a b' ./deploy_web.py"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 # Their neighbours run: a quoted text of several words is one argument, a GET of pulls/<n>/merge asks whether it
