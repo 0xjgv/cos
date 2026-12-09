@@ -136,7 +136,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as Restate last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
-| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, repairs |
+| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes; and every task with `repairs` in the ledger |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |

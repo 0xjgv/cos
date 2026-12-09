@@ -61,17 +61,21 @@ def ledger(*args):
     raise Unread(f"ledger {' '.join(args)} failed: {(done.stderr.strip() or done.stdout.strip() or 'no output')}")
 
 
-def merged_at(task):
-    """When task last moved into state done: a repeated set of done moves nothing, a reopened task's next done does.
-    Unread when ledger show names something else (a task named all digits reads as an inbox item)."""
-    shown_task, state, at = ledger("show", task), "todo", ""
+def merged_at(task, url):
+    """When task first moved into state done while its pr was url's PR: a reopened task closed again on that PR merged
+    once, and one merged again on another PR merged then. Unread when ledger show names something else (a task named
+    all digits reads as an inbox item)."""
+    shown_task, state, pr, key = ledger("show", task), "todo", None, keys.change_key(url)
     if shown_task.get("id") != task or not isinstance(shown_task.get("history"), list):
         raise Unread(f"ledger show {task} names no task {task}, so its merge time is unknown")
     for e in shown_task["history"]:
-        new = e.get("fields", {}).get("state") if e.get("kind") == "set" else None
-        if new and new != state:
-            state, at = new, (e["at"] if new == "done" else at)
-    return at
+        fields = e.get("fields", {}) if e.get("kind") == "set" else {}
+        pr = keys.change_key(fields["pr"]) if fields.get("pr") else pr
+        if fields.get("state") and fields["state"] != state:
+            state = fields["state"]
+            if state == "done" and pr == key:
+                return e["at"]
+    return ""
 
 
 def asks(tasks, errors):
@@ -79,8 +83,7 @@ def asks(tasks, errors):
     read; a label for the line: how many logs could not be read, or that there is none)."""
     root, seen, unread, read = profiles.state_root() / "teammates", set(), 0, 0
     try:
-        names = sorted(d.name for d in root.iterdir()
-                       if (d.name == "reviewer" or d.name.startswith("reviewer-")) and not d.is_file())
+        names = sorted(d.name for d in root.iterdir() if d.name == "reviewer" or d.name.startswith("reviewer-"))
     except FileNotFoundError:
         names = []
     except OSError as e:
@@ -90,6 +93,8 @@ def asks(tasks, errors):
     for name in names:
         log = root / name / "requests.jsonl"
         try:
+            if (root / name).is_file():
+                continue
             st = log.stat()
             if (st.st_dev, st.st_ino) in seen:
                 continue
@@ -154,9 +159,9 @@ def report(days):
     tasks = ledger("board", "--all")["tasks"]
     errors, merged, unknown = [], [], []
     for t in tasks:
-        if t["state"] == "done" and t["fields"].get("pr") and t["updated"] >= since:
+        if t["state"] == "done" and keys.is_pr(t["fields"].get("pr")) and t["updated"] >= since:
             try:
-                merged.append((merged_at(t["id"]), t))
+                merged.append((merged_at(t["id"], t["fields"]["pr"]), t))
             except Unread as e:
                 errors.append(str(e))
                 unknown.append(t["id"])

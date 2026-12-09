@@ -49,11 +49,13 @@ EVENTS = [
     ("hotel", 3, "new", {"title": "Hotel"}),
     ("juliet", 3, "new", {"title": "Juliet"}),
     ("lima", 3, "new", {"title": "Lima"}),
-    ("lima", 3, "set", {"fields": {"pr": COMPARE}}),
+    ("lima", 3, "set", {"fields": {"pr": COMPARE, "state": "done"}}),  # done on a change key, which is no PR
     ("kilo", 4, "set", {"fields": {"state": "active"}}),
     ("kilo", 3, "set", {"fields": {"pr": pr(21), "state": "done"}}),  # reopened, then merged on another PR
     ("echo", 3, "say", {"text": "note: still watching"}),  # its updated falls in the window, its merge before it
     ("echo", 3, "set", {"fields": {"state": "done"}}),  # a repeated done is no second merge
+    ("echo", 3, "set", {"fields": {"state": "active"}}),
+    ("echo", 3, "set", {"fields": {"state": "done"}}),  # nor is a reopened task closed again on its PR
     ("alpha", 2, "set", {"fields": {"state": "done"}}),
     ("alpha", 2, "say", {"text": "lesson: [missed-caller] grep every caller"}),
     ("foxtrot", 2, "set", {"fields": {"state": "done"}}),
@@ -77,7 +79,8 @@ LOGS = {
         {"from": "alpha", "outcome": "lesson"}, {"from": "bravo", "outcome": "answered"},
         {"from": "charlie", "outcome": "error"}, {"outcome": "tidy"}, {"from": "echo", "outcome": "answered"}],
     "reviewer-g": [{"from": "alpha", "outcome": "answered"}] * 2 + [
-        {"from": "bravo via other-machine", "outcome": "answered"}, {"from": "golf", "outcome": "answered"}],
+        {"from": "bravo via other-machine", "outcome": "answered"}, {"from": "golf", "outcome": "answered"}]
+    + [{"from": "kilo", "outcome": "answered"}] * 3,
     "design-advisor": [{"from": "delta", "outcome": "answered"}] * 4,
     "reviewers": [{"from": "charlie", "outcome": "answered"}] * 5,
 }
@@ -96,10 +99,10 @@ merged: 5 tasks
   kilo https://github.com/acme/widgets/pull/21 Kilo
   alpha https://github.com/acme/widgets/pull/11 Alpha fix
   bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"
-reviewer asks per merged task: median 1, max 5
+reviewer asks per merged task: median 2, max 5
   alpha 5
+  kilo 3
   bravo 2
-  charlie 1
 tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5): median 2.6M, max 2.6M
   alpha 2.6M
   not in reach: bravo, charlie, delta, kilo
@@ -146,7 +149,7 @@ class Report(unittest.TestCase):
         code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; "
                 "sys.exit(main())")
         ledger = bin_dir / "ledger"
-        ledger.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -c {shlex.quote(code)} \"$@\"\n")
+        ledger.write_text(f"#!/bin/sh\nexport PYTHONPYCACHEPREFIX={shlex.quote(str(self.state / "pycache"))}\nexec {shlex.quote(sys.executable)} -c {shlex.quote(code)} \"$@\"\n")
         ledger.chmod(0o755)
         # The runner's closed Restate ports, Reason path and TMPDIR stay, so a network call would fail here too.
         kept = ("TMPDIR", "COS_RESTATE_INGRESS", "COS_RESTATE_ADMIN", "REASON_NETWORK")
@@ -207,7 +210,7 @@ class Report(unittest.TestCase):
     def test_since_widens_the_window(self):
         done = self.run_report("--since", "30")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.splitlines()[:8], [
+        self.assertEqual(done.stdout.splitlines()[:9], [
             "cos report: ledger led, the last 30 days",
             "merged: 6 tasks",
             "  echo https://github.com/acme/widgets/pull/15 Echo",
@@ -215,7 +218,8 @@ class Report(unittest.TestCase):
             "  charlie https://github.com/acme/widgets/pull/13 Charlie",
             "  kilo https://github.com/acme/widgets/pull/21 Kilo",
             "  alpha https://github.com/acme/widgets/pull/11 Alpha fix",
-            '  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"'])
+            '  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"',
+            "reviewer asks per merged task: median 1.5, max 5"])  # six tasks: the mean of the middle two
 
     def test_a_folder_with_no_ledger_exits_1(self):
         empty = self.tmp / "empty"
@@ -250,7 +254,8 @@ class Report(unittest.TestCase):
         self.addCleanup(log.chmod, 0o644)
         done = self.run_report()
         self.assertEqual(done.returncode, 1)
-        self.assertIn("reviewer asks per merged task (1 logs unread): median 0, max 2\n  alpha 2\n  bravo 1\n", done.stdout)
+        self.assertIn("reviewer asks per merged task (1 logs unread): median 1, max 3\n  kilo 3\n  alpha 2\n  bravo 1\n",
+                      done.stdout)
         self.assertEqual(done.stderr, f"cos report: {log}: [Errno 13] Permission denied: '{log}'\n")
 
     @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
@@ -261,6 +266,22 @@ class Report(unittest.TestCase):
         done = self.run_report()
         self.assertEqual(done.returncode, 1)
         self.assertIn("\nreviewer asks per merged task: not counted, 2 logs unread\ntokens", done.stdout)
+
+    def test_a_task_named_as_an_inbox_item_is_named_and_left_unknown(self):
+        ask = subprocess.run(["ledger", "ask", "juliet", "q", "--to", "human", "--as", "driver", "--json"], capture_output=True, text=True,
+                             env=self.env)
+        self.assertEqual(ask.returncode, 0, ask.stderr + ask.stdout)
+        item = json.loads(ask.stdout)["seq"]
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with open(self.led / "events.jsonl", "a") as fh:
+            for seq, (kind, fields) in enumerate((("new", {"title": "Digits", "lead": None}),
+                                                  ("set", {"fields": {"pr": pr(31), "state": "done"}})), item + 1):
+                fh.write(json.dumps({"v": 3, "seq": seq, "actor": "driver", "task": str(item), "kind": kind, "at": at,
+                                     **fields}) + "\n")
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"merged: 5 tasks, and 1 done whose merge time is unknown: {item}\n", done.stdout)
+        self.assertEqual(done.stderr, f"cos report: ledger show {item} names no task {item}, so its merge time is unknown\n")
 
     def test_a_task_whose_history_names_something_else_is_named_and_left_unknown(self):
         # A task named all digits: ledger show 123 reads it as inbox item #123, which does not exist.
