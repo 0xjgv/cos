@@ -1,7 +1,5 @@
 `tests/test_covers.py`: `cos/bin/covers.py`, the rule `cos evidence` takes an independent review at an earlier head by, on real git repos (a bare origin whose PR head lives at `refs/pull/1/head` as on GitHub, a clone that moves main, and task a's worktree).
-`covers.py <H> <H'>` from a lead's shell (agent markers, no terminal, restate-server unreachable, no ledger),
-in the repo it runs in: `keep:` and exit 0 for H itself,
-a clean merge of main (H as 7 characters, H' as `HEAD`, the base as a ref or an oid) and a merge that resolves a conflict beside the PR's change keeping both;
+`covers.py <H> <H'>` from a lead's shell (agent markers, no terminal, no ledger), in the repo it runs in: `keep:` and exit 0 for H itself, a clean merge of main (H as 7 characters, H' as `HEAD`, the base as a ref or an oid) and a merge that resolves a conflict beside the PR's change keeping both;
 `void:` and exit 1 for the evil merge,
 a merge that rewrites the PR's change to resolve a conflict,
 a commit of the lead's own (also once the PR merged into main, and one a replace ref in the lead's repo dresses as a clean merge of main),

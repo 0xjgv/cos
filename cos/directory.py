@@ -91,7 +91,7 @@ def observed_state(entry, unavailable):
 
 
 def observations(objects):
-    """{change_key: {state, checked_at}} from each PR object's last read (a full or a lifecycle-only one)."""
+    """{change_key: {state, checked_at}} from each PR doc's last read (a full or a lifecycle-only one)."""
     seen = {}
     for (kind, key), state in (objects or {}).items():
         last = state.get("last") if kind == "PR" else None
@@ -140,7 +140,7 @@ def ledger_section(ledger, target, archive, objects):
     return section
 
 
-def restate_section(sections, objects, error, target, archive):
+def wakes_section(sections, objects, error, target, archive):
     """Subscribers of the PR and branch docs in wakes.db (objects, each doc's subscribers as wakes.subscribers reads
     them): the PRs of the matched tasks, or one PR, or all. A PR is ended when its doc says so or its last read on
     GitHub is closed or merged."""
@@ -222,7 +222,7 @@ def subscriber_line(person):
     return " · ".join(parts)
 
 
-def human(sections, target, archive, restate):
+def human(sections, target, archive, subscribed):
     lines = []
     for section in sections:
         if target and not section["entries"] and not section["errors"]:
@@ -240,12 +240,12 @@ def human(sections, target, archive, restate):
             lines.append(f"    {person_line(owner)}")
             if len(entry["history"]) > 1:
                 lines.extend(f"    {a['at']} #{a['event']} {person_line(a)}" for a in entry["history"][:-1])
-    if restate["error"]:
-        lines.append(f"restate: {restate['error']}")
-    for pr in restate["prs"]:
-        lines.append(f"restate {pr['object']} {pr['key']}")
+    if subscribed["error"]:
+        lines.append(f"wakes: {subscribed['error']}")
+    for pr in subscribed["prs"]:
+        lines.append(f"wakes {pr['object']} {pr['key']}")
         lines.extend(f"  {subscriber_line(person)}" for person in pr["subscribers"])
-    if not any(s["entries"] for s in sections) and not restate["prs"]:
+    if not any(s["entries"] for s in sections) and not subscribed["prs"]:
         lines.append("No archived PRs match." if archive else "No tasks or working PRs match.")
     if not lines:
         lines.append("No ledgers found.")
@@ -275,9 +275,9 @@ def main(argv):
         sections, errors = [], [str(exc)]
     if args.target:
         sections = [s for s in sections if s["entries"] or s["errors"]]
-    restate = restate_section(sections, objects, error, args.target, args.archive)
+    subscribed = wakes_section(sections, objects, error, args.target, args.archive)
     if args.json:
-        print(json.dumps({"ledgers": sections, "errors": errors, "restate": restate}, indent=2))
+        print(json.dumps({"ledgers": sections, "errors": errors, "wakes": subscribed}, indent=2))
     else:
-        print("\n".join(errors) if errors else human(sections, args.target, args.archive, restate))
+        print("\n".join(errors) if errors else human(sections, args.target, args.archive, subscribed))
     return int(bool(errors or any(s["errors"] for s in sections)))

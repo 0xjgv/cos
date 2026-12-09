@@ -51,8 +51,7 @@ class Promises(unittest.TestCase):
                                          f'send) shift; echo "$*" >>{shlex.quote(str(t))}/sent ;; esac')
         self.state = t / "state"
         self.env = {"COS_STATE": str(self.state), "PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(t / "home"),
-                    "XDG_STATE_HOME": str(t / "xdg"), "REASON_NETWORK": str(self.bin / "reason-network"),
-                    "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9"}
+                    "XDG_STATE_HOME": str(t / "xdg"), "REASON_NETWORK": str(self.bin / "reason-network")}
         env = mock.patch.dict(os.environ, self.env)
         env.start()
         self.addCleanup(env.stop)

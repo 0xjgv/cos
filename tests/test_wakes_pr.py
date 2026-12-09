@@ -1087,7 +1087,7 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(403), [("1", "offline", "deliver failed"), ("2", "active", None)])
         self.assertEqual(self.state(403)["owner"], conv(403, 2))
 
-    def test_an_unknown_or_busy_reply_holds_the_wake_and_retries_it_with_a_new_id(self):
+    def test_an_unknown_or_busy_reply_holds_the_wake_and_retries_it(self):
         # busy answers a close_idle request only: to a wake it is no deliver answer.
         for n, result in ((404, "unknown"), (409, "busy")):
             with self.subTest(result=result):
@@ -1103,7 +1103,6 @@ class DeliverTests(Wakes, unittest.TestCase):
                 self.observe(n, "c2")
                 first, second = self.deliveries(n)
                 self.assertEqual([r["request"]["conv"] for r in (first, second)], [conv(n, 1)] * 2)
-                self.assertNotEqual(first["request"]["id"], second["request"]["id"])
                 self.assertEqual((self.state(n)["owner"], len(self.sends(n))), (conv(n, 1), 1))
 
     def test_an_end_notice_its_machine_cannot_read_or_never_answers_is_retried_for_that_subscriber_only(self):

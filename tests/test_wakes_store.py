@@ -35,7 +35,7 @@ class Store(unittest.TestCase):
         reason.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "REX_BLOCK", "CLAUDECODE",
-                                 "CLAUDE_CODE_SESSION_ID", "COS_RESTATE_INGRESS", "COS_RESTATE_ADMIN")}
+                                 "CLAUDE_CODE_SESSION_ID")}
         self.env.update(COS_STATE=str(self.state), PYTHONPATH=f"{BIN}{os.pathsep}{ROOT}", REASON_NETWORK=str(reason),
                         HOME=str(self.root))
 

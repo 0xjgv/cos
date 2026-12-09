@@ -753,7 +753,7 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None, saw=None):
             read_now(item)
 
 
-def restate():
+def wake_docs():
     """The wakes docs (wakes.read), or None when wakes.db cannot be read."""
     try:
         return wakes.read()
@@ -769,7 +769,7 @@ def askable(i):
 
 def waiting(ledger, objects):
     """The decisions ledger holds for the human that the asker asks (askable), as cos queue ranks them, read without
-    Rex and by objects, the wakes docs restate() returned; with wakes.db unread (None), its asks alone; None when
+    Rex and by objects, the wakes docs wake_docs() returned; with wakes.db unread (None), its asks alone; None when
     the ledger could not be read. Another ledger that could not be read does not count, though a ledger named watch
     reads them all while wakes.db reads."""
     items, problems, _, _ = queue(only=Path(ledger).name, read=(None, objects))

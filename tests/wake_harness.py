@@ -1,5 +1,6 @@
 """Tests of cos/bin/wakes.py: a scratch state root per test, a clock the test sets, and Outside, a fake of what a pass
-reaches (deliver, pop-ups, re-requests, Reason sends), which logs each send as the old reason-network stub did."""
+reaches (deliver, pop-ups, re-requests, Reason sends), which logs each send as the old reason-network stub did; and
+seed, which the tests of wakes.db's readers (board, cli, directory, queue, watches) write their docs with."""
 import json
 import os
 import re
@@ -22,6 +23,16 @@ URL = "https://github.com/o/r/pull/{}"
 UNIT, E2E = {"name": "unit", "url": ""}, {"name": "e2e", "url": ""}
 THREAD = {"id": "T1", "seen": "", "path": "a.py", "line": 3, "author": "rev", "body": "rename this", "url": "u1"}
 COMMENT = {"kind": "comment", "id": "C1", "author": "rev", "body": "and add a test", "url": "u2", "bot": False}
+
+
+def seed(root, docs):
+    """docs ({(kind, key): doc}) written to root's wakes.db as the loop and the hooks write them; an empty doc deletes
+    its row."""
+    with mock.patch.dict(os.environ, {"COS_STATE": str(root)}):
+        os.environ.pop("LEDGER_DIR", None)  # wakes takes the state root from LEDGER_DIR first; the runner's is junk
+        with wakes.write() as tx:
+            for (kind, key), doc in docs.items():
+                tx.put(kind, key, doc)
 
 
 def conv(n, k):

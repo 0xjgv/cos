@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset LEDGER_DIR LEDGER_AS CLAUDE_CODE_SESSION_ID COS_RESTATE_INGRESS COS_RESTATE_ADMIN
+unset LEDGER_DIR LEDGER_AS CLAUDE_CODE_SESSION_ID
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-claim-test.XXXXXX")
@@ -10,8 +10,8 @@ trap '[[ -z $holder ]] || { kill "$holder"; wait "$holder"; } 2>/dev/null || tru
       [[ -z $procs ]] || kill $procs 2>/dev/null || true; rm -rf "$tmp"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# The hooks keep their state in $COS_STATE/wakes.db and reach no network: no COS_RESTATE_* address is set, and
-# reason-network is a stub that logs each call, which no hook makes.
+# The hooks keep their state in $COS_STATE/wakes.db and reach no network: reason-network is a stub that logs each
+# call, which no hook makes.
 export COS_STATE=$tmp/state
 mkdir -p "$tmp/state"
 echo '{"reason": "m", "person": "m-person", "rex": null}' >"$tmp/state/machine.json"

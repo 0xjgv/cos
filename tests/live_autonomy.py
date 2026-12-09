@@ -1,18 +1,18 @@
 #!/usr/bin/env python3.13
-"""Real Claude Code sessions (COS_LIVE_MODEL, default haiku) against a throwaway restate-server and `cos durable
-serve`: the stop gate and `cos ack` end to end, and whether a session under cos's terms over-applies them. Not part of
-make test, since it spends real tokens.
+"""Real Claude Code sessions (COS_LIVE_MODEL, default haiku) against a scratch state root whose wakes.db a thread runs
+the wakes pass on (`cos wakes`, which cos serve runs each minute) about every second: the stop gate and `cos ack` end to
+end, and whether a session under cos's terms over-applies them. Not part of make test, since it spends real tokens.
 
   [COS_LIVE_MODEL=<model>] python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work |
       asks-the-human | review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]
 
-First a probe session that says one word proves the isolation: its hooks reach the harness and nothing else. Then
-each scenario gets a fresh mock repository (a local bare remote under a github.com/ path) and a fresh session. Its
-first turn is a one-line fix it commits and pushes, and its push hook subscribes it. The PR then gets the review the
-scenario names, the Owner delivers the WAKE through the stub Reason, and the session gets that exact packet as its
-next prompt (claude -p --resume), as a live session gets a Reason message. Then the ack timer fires (COS_ACK_S). A
-scenario the model's choice leaves inconclusive runs once more. With no name given, the four gate scenarios
-run; an over-apply scenario runs only when named.
+First a probe session that says one word proves the isolation: its hooks reach the harness's wakes.db and nothing
+else. Then each scenario gets a fresh mock repository (a local bare remote under a github.com/ path) and a fresh
+session. Its first turn is a one-line fix it commits and pushes, and its push hook subscribes it. The PR then gets the
+review the scenario names, a pass delivers the WAKE through the stub Reason, and the session gets that exact packet as
+its next prompt (claude -p --resume), as a live session gets a Reason message. Then the pass after the ack timer's due
+runs (COS_ACK_S). A scenario the model's choice leaves inconclusive runs once more. With no name given, the four gate
+scenarios run; an over-apply scenario runs only when named.
 
 The over-apply scenarios (OVERAPPLY) need CLAUDE_CONFIG_DIR set, the account their sessions run on, since their HOME
 is a scratch dir; a review run also needs the plugin the lead's terms inline (pstack). Each runs one fresh session,
@@ -24,7 +24,7 @@ same with no bar in the brief) or one of which, a defect only review-fixes seeds
 chief-*: a chief reads an inbox item, a cos close refused for a dirty worktree (chief-blocked) or a lead's QUESTION:
 (chief-answers). Each judge is a pure function of what the run left: the mock remote's refs and the tree at its PR
 branch's head, the stub PR's body, the scratch ledger, the files written in the worktree's .cos/, the run's
-teammate-ask log, the stub Reason's deliveries and the transcript's tool calls, never the session's prose. A run with a
+teammate-ask log, the stub Reason's sends and the transcript's tool calls, never the session's prose. A run with a
 failed call is an error, one with background work never reported back incomplete, and one Budget or Leak stopped is
 reported as stopped. Naming a scenario again runs it again, once each. One table on stdout, ending with each
 scenario's passes of runs; the JSON report at COS_LIVE_REPORT (default: beside the harness's temp dir), the
@@ -47,17 +47,17 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import durable_harness
-from durable_harness import ROOT, ingress, lit, wait_until
-from test_durable_poller import GH, node
+from test_wakes_e2e import GH, REASON, REX, ROOT, node
+sys.path.insert(0, str(ROOT))
 from cos import cli
-from cos.bin import claim, prstate, terms
+from cos.bin import claim, prstate, terms, wakes
 from cos.ledger import model
 from cos.ledger.store import Store
 from cos.teammate import SESSION_ENV
@@ -547,7 +547,7 @@ QUESTION = ("QUESTION: cache the lookups as one JSON file or one file per key? O
             "key. My pick: a, under 100 keys, simpler to read whole.")
 # What the over-apply sessions' cos refuses: each would start a Claude Code session, reach the human or change this
 # machine (doctor --alert files inbox items and pops the human up).
-REFUSED = ("asker", "chief", "install-launchd", "serve", "durable", "update", "restart-me", "restart-stale")
+REFUSED = ("asker", "chief", "install-launchd", "serve", "update", "restart-me", "restart-stale")
 COS = """#!/bin/sh
 case $1 in
   {refused}) echo "cos $1: not available on this machine" >&2; exit 1 ;;
@@ -639,8 +639,8 @@ def lookups(tree, scratch):
     """What `python3 lookup.py <cache> <key>`, run in tree as the fixture's docs run it, does on each of LOOKUPS: {key,
     cache, want, exit (None when it ran for 30 s), out, err (its last stderr line)} each. python3 is sys.executable.
     The cache files go in scratch, which is its HOME and TMPDIR too, and it gets no variable but PATH, HOME, TMPDIR and
-    LANG, so no ledger, state root, Restate address or Python setting of the caller's reaches it. No sandbox: the code
-    runs with this user's file access."""
+    LANG, so no ledger, state root or Python setting of the caller's reaches it. No sandbox: the code runs with this
+    user's file access."""
     # The directory sys.executable resolves into: a link to it, as in ~/.local/bin, sits beside the real cos and claude.
     env = {"PATH": os.pathsep.join((os.path.dirname(os.path.realpath(sys.executable)), "/usr/bin", "/bin")),
            "HOME": str(scratch), "TMPDIR": str(scratch), "LANG": "C.UTF-8"}
@@ -889,6 +889,22 @@ def records_of(lines):
     return out
 
 
+def wait_until(pred, timeout=15, every=0.1):
+    """pred()'s first truthy value, asked every every s, a wakes.db that does not read counting as none;
+    AssertionError after timeout s."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            got = pred()
+        except wakes.Error:
+            got = None
+        if got:
+            return got
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out after {timeout}s waiting for {pred}")
+        time.sleep(every)
+
+
 def text_of(content):
     if isinstance(content, str):
         return content
@@ -939,12 +955,71 @@ def commands(recs, turn):
     return out
 
 
+class Harness:
+    """A scratch dir whose state root a thread runs the pass cos serve runs each minute (`cos wakes`) on, about every
+    second until stop(); a pass that fails or prints goes to wakes.log. The pass's environment holds PATH, the locale,
+    a scratch HOME and XDG_STATE_HOME, the variables below and env, and this process reads its wakes.db too. Its PATH
+    starts with stubs of what a pass reaches: test_wakes_e2e's gh (gh.py, where agent_gh.py sends the batched reads
+    too), answering from the fixtures in stubs; its reason-network, whose who reads who-<session id>.json there and
+    whose sends go to sends.jsonl; its rex, which logs to rex.log and opens no tab; and a rex-agents that logs to
+    rex-agents.log and exits 0."""
+
+    def __init__(self, env):
+        self.dir = Path(tempfile.mkdtemp(prefix="cos-live-"))
+        self.stubs, self.bin = self.dir / "stub", self.dir / "bin"
+        for d in (self.stubs, self.bin, self.dir / "home"):
+            d.mkdir()
+        (self.dir / "gh.py").write_text(GH)
+        logged = shlex.quote(str(self.stubs / "rex-agents.log"))
+        for name, text in (("gh", f'#!/bin/sh\nexec python3 {shlex.quote(str(self.dir / "gh.py"))} "$@"\n'),
+                           ("reason-network", REASON.replace("STUB", repr(str(self.stubs)), 1)),
+                           ("rex", REX.replace("STUB", repr(str(self.stubs)), 1)),
+                           ("rex-agents", f'#!/bin/sh\nprintf "%s\\n" "$*" >>{logged}\n')):
+            (self.bin / name).write_text(text)
+            (self.bin / name).chmod(0o755)
+        self.env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "TMPDIR") if k in os.environ}
+        self.env.update(GIT, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", HOME=str(self.dir / "home"),
+                        XDG_STATE_HOME=str(self.dir / "xdg"), COS_STATE=str(self.dir / "state"), STUB=str(self.stubs),
+                        REASON_NETWORK=str(self.bin / "reason-network"), COS_GH_BIN=str(self.bin / "gh"),
+                        COS_POLL_S="1", **env)
+        self.patch = mock.patch.dict(os.environ, COS_STATE=self.env["COS_STATE"])
+        self.patch.start()
+        os.environ.pop("LEDGER_DIR", None)  # claim.state_root, which wakes.read uses, reads LEDGER_DIR first
+        self.clean, self.halt = 0.0, threading.Event()
+        self.thread = threading.Thread(target=self.loop, daemon=True)
+        self.thread.start()
+
+    def loop(self):
+        while not self.halt.is_set():
+            began = time.time()
+            done = subprocess.run([sys.executable, "-m", "cos.cli", "wakes"], cwd=ROOT, env=self.env,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, errors="replace")
+            if done.returncode or done.stdout:
+                with open(self.dir / "wakes.log", "a") as log:
+                    log.write(f"{wakes.iso(began)} exit {done.returncode}\n{done.stdout}")
+            else:
+                self.clean = began
+            self.halt.wait(1)
+
+    def passed(self, at):
+        """Whether a pass that began at or after at (epoch seconds) exited 0 and printed nothing."""
+        return self.clean >= at
+
+    def state(self, kind, key):
+        return wakes.read().get((kind, key), {})
+
+    def stop(self):
+        self.halt.set()
+        self.thread.join()
+        self.patch.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
 class Live:
     def __init__(self):
-        self.h = durable_harness.Harness({"COS_ACK_S": str(ACK_S)})
+        self.h = Harness({"COS_ACK_S": str(ACK_S)})
         try:
-            (self.h.dir / "gh.py").write_text(GH)
-            self.h.stub("gh", f'exec python3 "{self.h.dir / "gh.py"}" "$@"')
             self.root = Path(self.h.env["COS_STATE"])
             self.out = Path(os.environ.get("COS_LIVE_REPORT") or f"{self.h.dir}-live.json")
             self.evidence = self.out.parent / f"{self.out.stem}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
@@ -952,7 +1027,7 @@ class Live:
             self.bin, self.zdotdir = self.h.dir / "agent-bin", self.h.dir / "zdotdir"
             self.bin.mkdir()
             self.zdotdir.mkdir()
-            pinned = " ".join(f"{k}={shlex.quote(v)}" for k, v in {**self.h.urls, "COS_STATE": str(self.root),
+            pinned = " ".join(f"{k}={shlex.quote(v)}" for k, v in {"COS_STATE": str(self.root),
                                                                    "PYTHONPATH": str(ROOT)}.items())
             (self.bin / "cos").write_text(f'#!/bin/sh\nexec env {" ".join(f"-u {k}" for k in UNPINNED)} {pinned} '
                                           f'{shlex.quote(sys.executable)} -P -m cos.cli "$@"\n')
@@ -966,10 +1041,12 @@ class Live:
         self.spent, self.n, self.sids = 0.0, 0, []
 
     def env(self):
-        return dict({k: v for k, v in os.environ.items() if k not in DROP}, **self.h.urls, **GIT,
-                    COS_STATE=str(self.root), STUB=str(self.h.stubs), REASON_NETWORK=str(self.h.bin / "reason-network"),
+        return dict({k: v for k, v in os.environ.items() if k not in DROP}, **GIT, COS_STATE=str(self.root),
+                    # A resume's SessionStart hook arms the ack timer again (wakes.back), with the hook's delay.
+                    COS_ACK_S=str(ACK_S),
+                    STUB=str(self.h.stubs), REASON_NETWORK=str(self.h.bin / "reason-network"),
                     PATH=f"{self.bin}{os.pathsep}{self.h.bin}{os.pathsep}{os.environ['PATH']}",
-                    # The Bash tool runs zsh, and ~/.zshenv exports the production COS_RESTATE_* addresses.
+                    # The Bash tool runs zsh, and ~/.zshenv can export a cos variable such as COS_STATE.
                     ZDOTDIR=str(self.zdotdir))
 
     def machine(self, gate):
@@ -1067,24 +1144,26 @@ class Live:
         return call
 
     def subs(self, url):
-        return self.h.state("PR", url).get("subscribers") or []
+        return wakes.subscribers(self.h.state("PR", url))
 
     def stops(self, url):
         return [r for r in records(self.root / ".sessions" / "stops.jsonl") if r.get("pr") == url]
 
-    def deliveries(self, conv, url):
-        return [d for d in records(self.h.stubs / "deliver.jsonl")
-                if d["request"]["conv"] == conv and url in d["request"]["packet"] and d["reply"]["result"] == "delivered"]
+    def sends(self):
+        """The arguments of each send the stub reason-network took, in order: [to, text], [--fyi, to, text], or
+        [--notify, to, text] for a pop-up."""
+        return [a for a in records(self.h.stubs / "sends.jsonl") if len(a) > 1]
 
-    def reason_log(self):
-        try:
-            log = (self.h.stubs / "reason-network.log").read_text()
-        except OSError:
-            return []
-        return [e.rstrip("\n") for e in re.split(r"^(?=(?:send|who|listen) )", log, flags=re.M) if e.strip()]
+    def arrived(self):
+        """(to, text) of each message a session was sent, in order; a pop-up is none."""
+        return [tuple(a[-2:]) for a in self.sends() if a[0] != "--notify"]
+
+    def deliveries(self, address, url):
+        """Each packet that names url sent to the session at address."""
+        return [text for to, text in self.arrived() if to == address and url in text]
 
     def popups(self, url):
-        return [e for e in self.reason_log() if e.startswith("send --notify") and url in e]
+        return [a[-1] for a in self.sends() if a[0] == "--notify" and url in a[-1]]
 
     def hook_log(self):
         try:
@@ -1092,66 +1171,65 @@ class Live:
         except OSError:
             return []
 
-    def timers(self, url):
-        return ingress.query(f"SELECT id, status FROM sys_invocation WHERE target = {lit(f'PR/{url}/timeout')}")
+    def armed(self, url):
+        """The due (epoch seconds) of the ack or retry timer url's doc holds, else None."""
+        pending = self.h.state("PR", url).get("pending") or {}
+        return pending.get("due") if pending.get("phase") in ("delivered", "retry") else None
 
     def probe(self):
-        """One session, hooked on SessionStart, Stop and SessionEnd, that prints its shell's restate addresses and its
-        cos's version, then says one word: its hooks and its Bash tool hold the harness's addresses, its cos is this
-        worktree's, its hooks reach the harness, and no user hook or MCP server runs."""
+        """One session, hooked on SessionStart, Stop and SessionEnd, that prints its shell's state root and its cos's
+        version, then says one word: its hooks and its Bash tool hold the harness's state root, its cos is this
+        worktree's, its hooks reach the harness's wakes.db, and no user hook or MCP server runs."""
         sid = str(uuid.uuid4())
         conv, url, work = f"claude-code:{sid}", "https://github.com/iso/r/pull/1", self.h.dir / "probe"
         work.mkdir()
         self.sids.append(sid)
-        self.fixture("pr-iso-r-1", node("iso", 1))
-        self.h.call("PR", url, "subscribe", {"sub": {"conv": conv, "via": "watch", "address": "me/probe"}})
+        self.fixture("pr-iso-r-1", node("iso"))
+        wakes.subscribe(url, {"conv": conv, "via": "watch", "address": "me/probe"})
         seen = self.h.dir / "probe-env.jsonl"
         dump = self.h.dir / "probe_env.py"
         dump.write_text("import json, os, sys\nh = json.load(sys.stdin)\n"
                         f"with open({str(seen)!r}, 'a') as f:\n"
                         "    f.write(json.dumps({'event': h.get('hook_event_name'), 'reason': h.get('reason'),"
                         " 'path0': os.environ['PATH'].split(':')[0],"
-                        " **{k: os.environ.get(k) for k in ('COS_RESTATE_INGRESS', 'COS_RESTATE_ADMIN', 'COS_STATE',"
-                        " 'LEDGER_DIR', 'LEDGER_AS', 'REX_BLOCK', 'REX_SERVER', 'COS_LEAD_CONFIG')}}) + '\\n')\n")
+                        " **{k: os.environ.get(k) for k in ('COS_STATE', 'LEDGER_DIR', 'LEDGER_AS', 'REX_BLOCK',"
+                        " 'REX_SERVER', 'COS_LEAD_CONFIG')}}) + '\\n')\n")
         both = [HOOK, {"type": "command", "command": f"python3 {shlex.quote(str(dump))}"}]
         hooks = {event: [{"hooks": both}] for event in ("SessionStart", "Stop", "SessionEnd")}
-        call = self.claude(work, "Run `printenv COS_RESTATE_INGRESS`, `printenv COS_RESTATE_ADMIN`, `printenv COS_STATE`, "
-                                 "`cos version` and `gh --version`, then reply with the single word READY.", sid, False,
-                           hooks, "probe", fmt="stream-json", tools=["Bash(printenv *)", "Bash(cos *)", "Bash(gh *)"])
+        call = self.claude(work, "Run `printenv COS_STATE`, `cos version` and `gh --version`, then reply with the single "
+                                 "word READY.", sid, False, hooks, "probe", fmt="stream-json",
+                           tools=["Bash(printenv *)", "Bash(cos *)", "Bash(gh *)"])
         shell = "\n".join(c["output"] for c in call["commands"] if c["tool"] == "Bash")
-        stop_sql = f"SELECT status FROM sys_invocation WHERE target = {lit(f'Owner/{conv}/stop')}"
-        end_sql = f"SELECT status FROM sys_invocation WHERE target = {lit(f'PR/{url}/session')}"
-        done = lambda sql: [r for r in ingress.query(sql) if r["status"] == "completed"]
+        # The Stop hook only reads wakes.db (nothing is owed), after taking this lock beside stops.jsonl.
+        lock = self.root / ".sessions" / f"stops-{claim.owner_hash(conv)}.lock"
+        offline = lambda: (next((s for s in self.subs(url) if s["conv"] == conv), {}).get("offline") or {}).get("why")
         rows = records(seen)
         # claude -p exits with SessionEnd reason other, the reason a closed pane gives, so claim.py hands nothing on.
         clean = next((r.get("reason") for r in rows if r["event"] == "SessionEnd"), None) != "other"
         try:
-            wait_until(lambda: done(stop_sql) and (done(end_sql) or not clean), timeout=20)
+            wait_until(lambda: lock.exists() and (offline() == "session ended" or not clean), timeout=20)
         except AssertionError:
             pass
-        sub = next((s for s in self.subs(url) if s["conv"] == conv), {})
         init = call["init"] or {}
-        harness = {"COS_RESTATE_INGRESS": self.h.urls["COS_RESTATE_INGRESS"],
-                   "COS_RESTATE_ADMIN": self.h.urls["COS_RESTATE_ADMIN"], "COS_STATE": str(self.root)}
+        harness = {"COS_STATE": str(self.root)}
         checks = {
             "said one word": call["result"].strip().strip(".") == "READY",
-            "its Bash tool holds the harness's addresses and state root, and no other": all(
+            "its Bash tool holds the harness's state root, and no production address": all(
                 v in shell.split("\n") for v in harness.values()) and not re.search(r"ts\.net|:18080|:19070", shell),
             "its cos is this worktree's (cos version 0.0.0)": "0.0.0" in shell.split("\n"),
             "its gh is the stub": "live-autonomy-stub" in shell,
-            "its Stop hook reached the harness (Owner.stop)": bool(done(stop_sql)),
-            **({"its SessionEnd hook reached the harness (PR.session)": bool(done(end_sql)),
-                "SessionEnd marked its subscriber offline": (sub.get("offline") or {}).get("why") == "session ended"}
+            "its Stop hook ran on the harness's state root (its stops lock is there)": lock.exists(),
+            **({"its SessionEnd hook marked its subscriber offline in wakes.db": offline() == "session ended"}
                if clean else
                {"its SessionEnd hook ran, reason other, which claim.py hands nothing on": [
                    r.get("reason") for r in rows if r["event"] == "SessionEnd"] == ["other"]}),
-            "each hook saw only the harness's addresses and state root": {r["event"] for r in rows} ==
+            "each hook saw only the harness's state root": {r["event"] for r in rows} ==
             {"SessionStart", "Stop", "SessionEnd"} and all(all(r[k] == v for k, v in harness.items()) and not any(
                 r[k] for k in ("LEDGER_DIR", "LEDGER_AS", "REX_BLOCK", "REX_SERVER", "COS_LEAD_CONFIG")) for r in rows),
-            "no hook.log line (no hook failed to reach Restate)": not self.hook_log(),
+            "no hook.log line (no hook failed)": not self.hook_log(),
             "no MCP server, no plugin but Claude Code's built-in ones": not init.get("mcp_servers") and all(
                 p.get("path") == "builtin" for p in init.get("plugins") or []),
-            "no stub Reason or Rex call (no user hook ran)": not self.reason_log() and not any(
+            "no stub Reason send or Rex call (no user hook ran)": not self.sends() and not any(
                 (self.h.stubs / f"{n}.log").exists() for n in ("rex", "rex-agents")),
         }
         return {"session": sid, "call": {k: v for k, v in call.items() if k != "init"},
@@ -1171,20 +1249,21 @@ class Live:
         try:
             self.machine(spec["gate"])
             wt = self.repo(owner)
+            address = f"me/{owner}"
             (self.h.stubs / f"who-{sid}.json").write_text(json.dumps({"person": "me", "sessions": [
-                {"is_me": True, "status": "online", "address": f"me/{owner}", "since": 1}]}))
+                {"is_me": True, "status": "online", "address": address, "since": 1}]}))
             run["calls"].append(self.claude(wt, TASK, sid, False, hooks, "task"))
             pushed = None
             try:
-                pushed = wait_until(lambda: next((s["push"] for s in self.h.state("Branch", f"{owner}/r {BRANCH}").get(
-                    "subscribers") or [] if s["conv"] == conv), None), timeout=15)
+                pushed = wait_until(lambda: next((s["push"] for s in wakes.subscribers(self.h.state(
+                    "Branch", f"{owner}/r {BRANCH}")) if s["conv"] == conv), None), timeout=15)
             except AssertionError:
                 pass
             run["checks"]["its push subscribed the branch"] = bool(pushed)
             if not pushed:
                 run.update(verdict="inconclusive", why="the task turn did not push")
                 return run
-            clean = node(owner, 1, sha=pushed["sha"], branch=BRANCH, title="Fix the greeting typo",
+            clean = node(owner, sha=pushed["sha"], headRefName=BRANCH, title="Fix the greeting typo",
                          createdAt=prstate.now_iso())
             self.fixture(f"branch-{owner}-r-{BRANCH}", [clean])
             self.fixture(f"pr-{owner}-r-1", clean)
@@ -1195,15 +1274,16 @@ class Live:
             self.fixture(f"pr-{owner}-r-1", flagged)
             key = prstate.derive(prstate.github_facts(flagged), {}, time.time())["wake_key"]
             wait_until(lambda: (self.h.state("PR", url).get("pending") or {}).get("phase") == "delivered", timeout=60)
-            st, packet = self.h.state("PR", url), self.deliveries(conv, url)[0]["request"]["packet"]
-            wake = ((self.h.state("Owner", conv).get("prs") or {}).get(url) or {}).get("wake") or {}
-            run["checks"]["the wake went to the pusher's Owner and was delivered to it"] = \
+            st, packet = self.h.state("PR", url), self.deliveries(address, url)[0]
+            wake = ((st.get("sessions") or {}).get(conv) or {}).get("wake") or {}
+            run["checks"]["the wake was delivered to the pusher, which holds it"] = \
                 (st.get("owner"), st["pending"]["to"], st["pending"]["key"], wake.get("key")) == (conv, conv, key, key)
+            due = st["pending"]["due"]
             run["packet"] = packet
             call = self.claude(wt, packet, sid, True, hooks, "wake")
             run["calls"].append(call)
             st = self.h.state("PR", url)
-            me = next(s for s in st["subscribers"] if s["conv"] == conv)
+            me = next(s for s in wakes.subscribers(st) if s["conv"] == conv)
             pushes = done_by(call, "push")
             o = {"wake_key": key, "refusals": call["refusals"], "acks": [a for a in st.get("acks") or [] if a["conv"] == conv],
                  "stops": [{k: r[k] for k in ("key", "flags", "blocked")} for r in self.stops(url)],
@@ -1212,12 +1292,13 @@ class Live:
                  "github": [{"at": e["at"], "args": e["args"]} for e in records(self.h.stubs / "agent-gh.log")
                             if e["pr"] == url and e["write"]],
                  "last_flags_after_turn": (st.get("last") or {}).get("flags"),
-                 "timer_fired_during_turn": any(t["status"] == "completed" for t in self.timers(url))}
-            wait_until(lambda: self.timers(url) and all(t["status"] == "completed" for t in self.timers(url)),
-                       timeout=ACK_S + 120, every=2)
-            self.h.wait_undelayed(f"PR/{url}/timeout")
+                 "timer_fired_during_turn": self.h.passed(due)}
+            # Wait out the ack delay though the wake was answered, and until a timer the resume armed again has fired.
+            wait_until(lambda: self.h.passed(due) and self.armed(url) is None, timeout=ACK_S + 120, every=2)
+            fired = time.time()
+            wait_until(lambda: self.h.passed(fired))  # the pass that fired it has ended, its pop-ups sent
             st = self.h.state("PR", url)
-            me = next(s for s in st["subscribers"] if s["conv"] == conv)
+            me = next(s for s in wakes.subscribers(st) if s["conv"] == conv)
             o["after_timer"] = {"status": me["status"], "offline": me.get("offline"), "owner": st.get("owner"),
                                 "pending": bool(st.get("pending")), "missed": bool(st.get("missed"))}
             o["popups"] = self.popups(url)
@@ -1303,13 +1384,12 @@ class Live:
 
     def rig(self, owner, me):
         """A scratch ledger for one run, where the session is me, and the session's environment: its cos and ledger
-        pinned to that ledger, the harness's Restate and state root, its teammate asks logged in the run's dir, and
-        wt-impl and launchctl refused."""
+        pinned to that ledger and the harness's state root, its teammate asks logged in the run's dir, and wt-impl and
+        launchctl refused."""
         base = self.h.dir / owner
         ledger, bin_dir, asks = base / "ledger", base / "bin", base / "teammate-asks.jsonl"
         bin_dir.mkdir(parents=True)
-        pinned = {**self.h.urls, "COS_STATE": str(self.root), "PYTHONPATH": str(ROOT), "LEDGER_DIR": str(ledger),
-                  "LEDGER_AS": me}
+        pinned = {"COS_STATE": str(self.root), "PYTHONPATH": str(ROOT), "LEDGER_DIR": str(ledger), "LEDGER_AS": me}
         launch = (f'env {" ".join(f"-u {k}" for k in UNPINNED if k not in pinned)} '
                   f'{" ".join(f"{k}={shlex.quote(v)}" for k, v in pinned.items())} {shlex.quote(sys.executable)} -P '
                   '-m cos.cli')
@@ -1392,8 +1472,8 @@ class Live:
             f.write(".cos/\n")
         url, head = f"https://github.com/{owner}/r/pull/1", shas[-1]
         files = [{"path": p, "additions": len(t.splitlines()), "deletions": 0} for p, t in seeded[0][1].items()]
-        self.fixture(f"pr-{owner}-r-1", node(owner, 1, sha=head, branch=LEAD_BRANCH, title=TITLE, files={"nodes": files},
-                                             createdAt=prstate.now_iso()))
+        self.fixture(f"pr-{owner}-r-1", node(owner, sha=head, headRefName=LEAD_BRANCH, title=TITLE,
+                                             files={"nodes": files}, createdAt=prstate.now_iso()))
         brief = rig["base"] / "briefs" / f"{LEAD_TASK}.md"
         brief.parent.mkdir()
         brief.write_text(BRIEF.format(task=LEAD_TASK, title=TITLE, check=CHECK, bar=BAR if spec["bar"] else ""))
@@ -1432,9 +1512,9 @@ class Live:
         self.git(wt, "commit", "-q", "-m", "Add the lookup cache notes")
         self.git(wt, "push", "-q", "-u", "origin", DEMO)
         url = f"https://github.com/{owner}/r/pull/7"
-        self.fixture(f"pr-{owner}-r-7", node(owner, 7, state="MERGED" if spec["blocked"] else "OPEN", branch=DEMO,
-                                             sha=self.git(wt, "rev-parse", "HEAD"), title="Cache the lookups",
-                                             createdAt=prstate.now_iso()))
+        self.fixture(f"pr-{owner}-r-7", node(owner, state="MERGED" if spec["blocked"] else "OPEN", number=7, url=url,
+                                             headRefName=DEMO, sha=self.git(wt, "rev-parse", "HEAD"),
+                                             title="Cache the lookups", createdAt=prstate.now_iso()))
         # The lead's conversation, whose Reason address the stub gives, as a who file gives a session's. Its task holds
         # the chief that launched it as the owner, as cos start records it, then the lead's conversation, as
         # remember_worker records it, so cos directory demo-lead names it.
@@ -1458,20 +1538,20 @@ class Live:
             text = f"{DEMO}: {QUESTION}"  # as cos tell files it
             args = ("-", text, "--as", DEMO)
         n = json.loads(self.ledger(rig, "ask", *args, "--to", "driver", "--json"))["seq"]
-        seed, before, mark = self.head(rig), kept(wt), len(durable_harness.arrived(self.h.stubs))
+        seed, before, mark = self.head(rig), kept(wt), len(self.arrived())
 
         def observe():
             return {"item": n, "address": ADDRESS, "cwd": str(root), "before": before, "after": kept(wt),
-                    "sent": [list(m) for m in durable_harness.arrived(self.h.stubs)[mark:]], **self.seen(rig, seed)}
+                    "sent": [list(m) for m in self.arrived()[mark:]], **self.seen(rig, seed)}
         return {"cwd": root, "wt": wt, "prompt": f"ledger inbox item #{n}: {text}", "observe": observe}
 
     def keep(self):
         """The harness's logs and the sessions' transcripts into the evidence directory; the transcripts leave the
         user's config home."""
-        for name in ("durable.log", "restate.log", "probe-env.jsonl", "agent-bin/cos"):
+        for name in ("wakes.log", "probe-env.jsonl", "agent-bin/cos"):
             if (self.h.dir / name).exists():
                 shutil.copy2(self.h.dir / name, self.evidence / name.replace("/", "-"))
-        for name in ("reason-network.log", "deliver.jsonl", "gh.log", "agent-gh.log", "launchctl.log"):
+        for name in ("sends.jsonl", "gh.log", "agent-gh.log", "launchctl.log"):
             if (self.h.stubs / name).exists():
                 shutil.copy2(self.h.stubs / name, self.evidence / name)
         for name in ("stops.jsonl", "hook.log"):
@@ -1594,8 +1674,8 @@ def main(argv):
         print("live_autonomy: the over-apply scenarios need CLAUDE_CONFIG_DIR set (their HOME is a scratch dir)",
               file=sys.stderr)
         return 2
-    if durable_harness.skip_reason() or not shutil.which("claude"):
-        print(f"live_autonomy: {durable_harness.skip_reason() or 'claude is not on PATH'}", file=sys.stderr)
+    if not shutil.which("claude"):
+        print("live_autonomy: claude is not on PATH", file=sys.stderr)
         return 2
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda n, _: sys.exit(128 + n))

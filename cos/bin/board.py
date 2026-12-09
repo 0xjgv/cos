@@ -245,7 +245,7 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
         now = time.time()
         late = [f"; {t['id']} {why}" for t, *_ in rows if keys.change_key((t.get("fields") or {}).get("pr"))
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
-        print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
+        print(f"wakes: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
     in_flight = teammate_waits.live(Path(env["LEDGER_DIR"]).parent)
     for t, *_ in rows:

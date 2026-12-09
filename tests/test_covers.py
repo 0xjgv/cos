@@ -116,9 +116,9 @@ class Covers(unittest.TestCase):
         return self.git(self.main, "commit-tree", tree, *(x for p in parents for x in ("-p", p)), "-m", "empty/")
 
     def test_covers_says_keep_or_void_from_git_alone_for_an_approved_head_and_a_later_one(self):
-        # A lead's shell: agent markers, no terminal, no restate-server, no ledger; the repo is the one it runs in.
+        # A lead's shell: agent markers, no terminal, no ledger; the repo is the one it runs in.
         lead = dict(self.env, CLAUDECODE="1", LEDGER_AS="a", COS_ROLE="lead", FAKE_PS_TTY="??",
-                    COS_RESTATE_ADMIN="http://127.0.0.1:9", LEDGER_DIR="/nonexistent/x",
+                    LEDGER_DIR="/nonexistent/x",
                     GIT_CEILING_DIRECTORIES=str(self.tmp))
         wt, c = self.tmp / "a", self.head
 

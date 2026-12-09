@@ -1,6 +1,6 @@
 `tests/claim.sh`: `cos claim-hook` (`cos/bin/claim.py`) on a real repo,
 a bare remote under a `github.com/` path and a scratch state root,
-with no `COS_RESTATE_*` address set and a `reason-network` stub that no hook runs: `cd <wt> && git push origin <branch>` from another cwd and `git -C <wt> push` (the session id from the environment) each write the session's entry to the `o/r <branch>` row of `wakes.db` (repo lowercased from the push URL's path,
+with a `reason-network` stub that no hook runs: `cd <wt> && git push origin <branch>` from another cwd and `git -C <wt> push` (the session id from the environment) each write the session's entry to the `o/r <branch>` row of `wakes.db` (repo lowercased from the push URL's path,
 branch case kept) with the conversation,
 the worktree,
 `via: push`,

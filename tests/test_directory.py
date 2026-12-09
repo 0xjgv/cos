@@ -6,22 +6,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
-import wakes  # noqa: E402
+from wake_harness import seed  # noqa: E402
 
 PR = "https://github.com/Owner/Repo/pull/17"
-
-
-def seed(root, docs):
-    """docs ({(kind, key): doc}) written to root's wakes.db as the loop writes them; an empty doc deletes its row."""
-    with mock.patch.dict(os.environ, {"COS_STATE": str(root)}):
-        os.environ.pop("LEDGER_DIR", None)  # wakes resolves the state root from LEDGER_DIR first; the runner sets it to junk
-        with wakes.write() as tx:
-            for (kind, key), doc in docs.items():
-                tx.put(kind, key, doc)
 
 
 def last(state, read_at="2026-11-25T10:00:00Z", url="https://github.com/owner/repo/pull/17", **extra):
@@ -349,7 +339,7 @@ print(dest)
         section, = self.listing("--all", "--archive")
         self.assertEqual(section["entries"], [])
 
-    def test_restate_subscribers_show_with_resolved_addresses(self):
+    def test_wakes_subscribers_show_with_resolved_addresses(self):
         key = "https://github.com/owner/repo/pull/17"
         self.wakes({("PR", key): {"owner": "claude-code:new-lead", "pending": {"key": "k", "to": "claude-code:new-lead"},
                                   "subscribers": [subscriber("claude-code:new-lead"),
@@ -359,7 +349,7 @@ print(dest)
                     ("Loop", "pass"): {"at": "2026-11-25T12:00:00Z"}})
         got = json.loads(self.run_cos("directory", "--json", PR))
         self.assertEqual(got["ledgers"], [])
-        pr, = got["restate"]["prs"]
+        pr, = got["wakes"]["prs"]
         self.assertEqual(pr, {"object": "PR", "key": key, "pending": {"key": "k", "to": "claude-code:new-lead"},
                               "subscribers": pr["subscribers"]}, "no timeline link")
         self.assertEqual([(p["conversation"]["id"], p["owner"], p["status"], p["reason"], p["address"], p["recorded_address"])
@@ -367,14 +357,14 @@ print(dest)
                          [("new-lead", True, "active", "live", "me/new-lead", "me/recorded"),
                           ("gone", False, "declined", "offline", None, "me/recorded")])
         text = self.run_cos("directory", PR)
-        self.assertIn(f"restate PR {key}\n", text)
+        self.assertIn(f"wakes PR {key}\n", text)
         self.assertIn("  owner · claude-code:new-lead · active", text)
         self.assertNotIn("No tasks or working PRs match.", text)
-        self.assertEqual(len(json.loads(self.run_cos("directory", "--json"))["restate"]["prs"]), 3,
+        self.assertEqual(len(json.loads(self.run_cos("directory", "--json"))["wakes"]["prs"]), 3,
                          "the PRs and the branch, not the loop's own row")
-        self.assertEqual(json.loads(self.run_cos("directory", "--json", "--archive"))["restate"]["prs"], [])
+        self.assertEqual(json.loads(self.run_cos("directory", "--json", "--archive"))["wakes"]["prs"], [])
 
-    def test_a_pr_confirmed_closed_or_merged_is_archived_when_restate_has_no_ended(self):
+    def test_a_pr_confirmed_closed_or_merged_is_archived_when_its_doc_has_no_ended(self):
         merged, closed = "https://github.com/owner/repo/pull/17", "https://github.com/owner/repo/pull/18"
         subs = [subscriber("claude-code:new-lead")]
         self.wakes({("PR", merged): dict(last("MERGED", url=merged), subscribers=subs),
@@ -382,27 +372,27 @@ print(dest)
                     ("PR", "https://github.com/owner/repo/pull/19"): {"subscribers": subs}})
 
         def keys(*args):
-            return [p["key"] for p in json.loads(self.run_cos("directory", "--json", *args))["restate"]["prs"]]
+            return [p["key"] for p in json.loads(self.run_cos("directory", "--json", *args))["wakes"]["prs"]]
         self.assertEqual(keys(), ["https://github.com/owner/repo/pull/19"])
         self.assertEqual(keys(PR), [])
         self.assertEqual(keys("--archive"), [merged, closed])
         self.assertEqual(keys("--archive", PR), [merged])
 
-    def test_a_task_target_shows_the_restate_subscribers_of_its_pr(self):
+    def test_a_task_target_shows_the_wakes_subscribers_of_its_pr(self):
         self.new_task("task")
         self.set("task", f"pr={PR}", "owner=codex:assigner", "lead_conversation=codex:one")
         self.wakes({("PR", "https://github.com/owner/repo/pull/17"): {"subscribers": [subscriber("claude-code:other")]}})
         got = json.loads(self.run_cos("directory", "--json", "task"))
-        self.assertEqual([p["subscribers"][0]["conversation"]["id"] for p in got["restate"]["prs"]], ["other"])
+        self.assertEqual([p["subscribers"][0]["conversation"]["id"] for p in got["wakes"]["prs"]], ["other"])
 
     def test_an_unreadable_wakes_db_is_shown_beside_the_ledger_entries_without_failing_them(self):
         self.new_task("task")
         self.unreadable()
         got = json.loads(self.run_cos("directory", "--json", "task"))
         cause = f"{self.root / 'wakes.db'}: file is not a database"
-        self.assertEqual(got["restate"], {"error": cause, "prs": []})
+        self.assertEqual(got["wakes"], {"error": cause, "prs": []})
         self.assertEqual(len(got["ledgers"][0]["entries"]), 1)
-        self.assertIn(f"\nrestate: {cause}\n", self.run_cos("directory", "task"))
+        self.assertIn(f"\nwakes: {cause}\n", self.run_cos("directory", "task"))
 
 
 if __name__ == "__main__":

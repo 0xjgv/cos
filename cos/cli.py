@@ -50,8 +50,9 @@ KICK = (f"`launchctl kickstart -k gui/{os.getuid()}/{COS_LABEL}` "
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
+RESTATE_LABEL = "com.0xjgv.restate-server"
 RETIRED_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.cos-teammates", "com.0xjgv.cos-durable",
-                  "com.0xjgv.restate-server")
+                  RESTATE_LABEL)
 # The help, one entry per command under the stage of work it serves:
 # (name, arguments shown in the index, summary, tags, usage lines, hints).
 # Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
@@ -168,6 +169,9 @@ HELP = (
             "file that runs this cos and is not one of these, and each retired job's whatever it runs "
             "(com.0xjgv.distill, cos-durable, cos-teammates, cos-heartbeat and restate-server, whose state dir stays); "
             "a job loaded with the same file keeps running, a disabled one stays off",
+            "a loaded restate-server stays while <state root>/wakes.db holds no import of its state: the other jobs "
+            "are refreshed and it exits 1 naming the fix, `python3 scripts/restate_cutover.py` from a cos checkout, "
+            "then `cos install-launchd --refresh`",
             "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
             "installs the jobs with their PATH and REX_SERVER, and restarts `cos serve` on the new code",
             "with no screen login (no gui/<uid> domain, as on the mini) no LaunchAgent loads, so it writes the jobs "
@@ -589,7 +593,7 @@ HELP = (
             "one row per PR, and why: a ledger task, or a subscriber in its PR doc, or its branch's doc before the "
             "PR opens (how it subscribed, from `cos watch` or a push), from one read of this machine's wakes.db; it "
             "marks the owner, shows each subscriber's subscription status, session liveness and the pending wake",
-            "a wakes.db that cannot be read leaves those rows out, sets the JSON `restate` field to "
+            "a wakes.db that cannot be read leaves those rows out, sets the JSON `wakes` field to "
             "`unread: <reason>` and exits 1, as any failed read does",
             "each watcher's session: conversation, Reason address, live, gone or unknown (from "
             "`rex-agents status --all` for a lead's pane and `reason-network who` for the conversation; a failed "
@@ -882,8 +886,8 @@ HELP = (
             "`<subagent_type> <file>:<line>`, else `none in <transcript>` and exit 1; cos evidence asks it for the "
             "brief check")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
-            "the poller runs it on the lead's machine right after the lead's end notice when the lead's pane, as "
-            "`cos board` reads it, does not read working; for a working, hung or unreadable pane the machine "
+            "the wakes loop (`cos help wakes`) runs it right after the lead's end notice when the lead's pane, as "
+            "`cos board` reads it, does not read working; for a working, hung or unreadable pane deliver "
             "answers busy and is asked again every 60 s until COS_ACK_MIN minutes (15) after the notice, when it runs whatever the pane "
             "reads (README's Auto-close)",
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree, and when "
@@ -2061,6 +2065,23 @@ def _daemon(text, home):
     return job
 
 
+# shortcut: delete once no machine runs restate-server
+def _unimported_restate(domain):
+    """Why install-launchd keeps domain's loaded restate-server job, else None: wakes.db holds no ("Cutover",
+    "restate") row, so retiring it now would leave its state uncarried (`cos update`'s refresh runs no cutover)."""
+    if _output("launchctl", "print", f"{domain}/{RESTATE_LABEL}") is None:
+        return None
+    wakes = _wakes()
+    try:
+        if ("Cutover", "restate") in wakes.read():
+            return None
+        why = "wakes.db holds no import of its state"
+    except wakes.Error as e:
+        why = f"{e}, so whether its state was imported is unknown"
+    return (f"kept {domain}/{RESTATE_LABEL} loaded: {why}; run `python3 scripts/restate_cutover.py` from a cos "
+            "checkout, then `cos install-launchd --refresh`")
+
+
 def install_launchd(args):
     if args not in ([], ["--refresh"]):
         print(usage("install-launchd"), file=sys.stderr)
@@ -2102,6 +2123,9 @@ def install_launchd(args):
         env.update((key, value) for key, value in saved.items() if refresh or not env.get(key))
     # A retired label's job goes whatever it runs: restate-server's runs no cos.
     retired = sorted(set(mine) - labels | {label for label in RETIRED_LABELS if (folder / f"{label}.plist").exists()})
+    kept = RESTATE_LABEL in retired and _unimported_restate(domain)
+    if kept:
+        retired.remove(RESTATE_LABEL)
     if gui:
         for label in retired:
             agent = folder / f"{label}.plist"
@@ -2164,6 +2188,9 @@ def install_launchd(args):
             failed = True
             continue
         print(f"Loaded {job} ({what})")
+    if kept:
+        print(f"cos install-launchd: {kept}", file=sys.stderr)
+        failed = True
     if gui:
         return int(failed)
     for label in RETIRED_LABELS:

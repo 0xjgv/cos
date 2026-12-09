@@ -1,0 +1,23 @@
+One SQLite file per machine, `<state root>/wakes.db`, and a one-minute pass in `cos serve` replace Restate: restate-server, the `restate-sdk` dependency, `cos durable` and the orchestrator are gone, and every wake rule stays.
+The wheel has no dependency and no server runs beside `cos serve`.
+A hook writes only this machine's file, so a push, a session's end or resume and a stop no longer wait on a server, another machine's included.
+Measured on the mini, 20 runs each against a scratch state: a Stop hook's median went from 181 ms to 75 ms, a SessionEnd's from 147 to 103 and a resume's from 254 to 99.
+Each machine reads and wakes its own sessions' PRs.
+A pass reads each PR and pushed branch whose read is due (every `COS_POLL_S`, or every `COS_POLL_HOT_S` by that PR's own state), fires its timers, delivers its wakes, end notices and closes through this machine's deliver, and makes its re-requests and pop-ups.
+A wake a hook hands on (a clean session end, a `cos watch --take`) and the end notice of a merge you approve in `cos queue` go at a later pass of the loop, not at once.
+`cos board`, `cos queue`, `cos watches`, `cos directory`, `cos pr`, the doctor's PR checks and `queue<N` read this machine's `wakes.db`, so they work on every machine and show the PRs of that machine's sessions.
+On the machine that ran restate-server, update with `make install` from a checkout of this build.
+It runs `scripts/restate_cutover.py` first, which reads restate-server's admin API once and writes into `wakes.db`, in one transaction, each PR not ended that has an entry of this machine (its Reason person is `machine.json`'s) and each branch's entries of this machine.
+It ends with a `("Cutover", "restate")` row holding the counts it prints.
+A wake pending at the cutover is offered again or has its ack timer armed, so none is left that no timer ends.
+Then the installer's `cos install-launchd --refresh` retires `com.0xjgv.restate-server`, and the Restate data dir stays where it was.
+With no admin answering, the cutover exits 1 where Restate ran (its job loaded or its data dir present) and `wakes.db` holds no import, so `make install` stops before the retire: start restate-server, then run `make install` again.
+`cos update` on that machine installs the new cos, then stops at its refresh: `cos install-launchd` leaves a loaded restate-server job in place and exits 1 while `wakes.db` holds no cutover row.
+It names the fix: `python3 scripts/restate_cutover.py` from a checkout, then `cos install-launchd --refresh`.
+Another machine gets no wakes until it installs this build, and each of its sessions comes back on its PRs by its next push, `cos watch` or `cos watchdog --auto`.
+`cos durable` is gone and `cos wakes` runs one pass by hand.
+`cos machine --write --orchestrator` is refused as a usage error, and an old `machine.json`'s `orchestrator` is dropped.
+`cos serve --host-only` changes nothing, so an older `com.0xjgv.cos` still starts, and `cos install-launchd` copies no `COS_RESTATE_INGRESS` into its jobs.
+`cos teammate host` runs no deliver requests: its cos-actions session logs the pop-ups another machine sends here and acts on none.
+`cos doctor` drops its Restate and orchestrator checks and adds `wakes` (a `wakes.db` that does not read), `loop-lag` (no pass finished for 2 × `COS_POLL_S` while a read waits) and `loop-stuck:<hash>` (a PR or branch past due while the loop passes), which `--alert` pops up.
+`cos board`'s `restate:` line reads `wakes:`, `cos watches` shows `wakes:<via>` and its JSON field `restate` is `wakes`, and `cos directory`'s `restate` lines and JSON section are `wakes`.

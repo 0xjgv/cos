@@ -1,7 +1,6 @@
 # test_wakes_poller.py
 
 Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as `cos serve`'s loop reads it, through `prstate.read`, `cos-gh` and a stub `gh` that answers its batched GraphQL from fixtures (and GitHub's errors beside a reply, or gh's stderr), and the pass killed mid-wake.
-Each class keeps the class and method names of the `tests/test_durable_poller.py` case it ports, so one rule reads the same in both files.
 
 - `PollerTests`: each due PR read once a pass and stored as `prstate.derive` makes it from `github_facts` with the viewer,
   a pass whose every read fails (it changes no doc but each key's next read and the cause it keeps, promotes no branch, runs no duty of a read, and says so on stderr with the cause),

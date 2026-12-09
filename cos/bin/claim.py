@@ -799,7 +799,7 @@ def cleared(kind, conv, hook):
     import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
     # Whole: a swapped description or a multiSelect would show the human another question than cos's. A ledger read
     # that failed (None) lists none, so each is denied before asked below is pruned.
-    objects = review_queue.restate()
+    objects = review_queue.wake_docs()
     live = [q for i in review_queue.waiting(ledger, objects) or [] for q in review_queue.questions([i])]
     if any(q not in live for q in given["questions"]):
         return EDITED
@@ -818,9 +818,9 @@ def cleared(kind, conv, hook):
 
 
 def still_asked(asked, live, objects):
-    """Each of asked that still waits (in live, the questions waiting by objects, review_queue.restate's), so the asker
-    hands every one before any again, and one that left the queue and came back is asked again; with wakes.db unread
-    (None), which hides the ready PRs, every one."""
+    """Each of asked that still waits (in live, the questions waiting by objects, as review_queue.wake_docs reads
+    them), so the asker hands every one before any again, and one that left the queue and came back is asked again;
+    with wakes.db unread (None), which hides the ready PRs, every one."""
     return [q for q in asked if objects is None or q in live]
 
 

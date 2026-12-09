@@ -959,7 +959,7 @@ def offer_wake(url, doc, pending, clock, fx):
     to, key, last = pending["to"], pending["key"], doc.get("last") or {}
     entry, mine = sub_of(doc, to) or {}, (doc.get("sessions") or {}).get(to) or {}
     ci = effects.ci_round(mine.get("ci"), url, to, last) if last.get("wake_key") == key else None
-    result, _, *_ = fx.deliver({"id": pending["gen"], "conv": to, "pane": entry.get("pane") or None,
+    result, _, *_ = fx.deliver({"conv": to, "pane": entry.get("pane") or None,
                                 "cwd": entry.get("cwd") or "", "resume": True,
                                 "packet": wake_text(url, with_round(doc["wake"]["packet"], ci), pending["next"])})
     got = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(result, "unread")
@@ -976,7 +976,7 @@ def tell_end(url, doc, who, at, clock, fx):
     entry = sub_of(doc, who) or {}
     text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "
             "Carry on with what waited on it, if anything.")
-    result, _, *more = fx.deliver({"id": new_id(), "conv": who, "pane": entry.get("pane") or None,
+    result, _, *more = fx.deliver({"conv": who, "pane": entry.get("pane") or None,
                                    "cwd": entry.get("cwd") or "", "packet": text, "resume": False, "fyi": url})
     notice = "delivered" if result == "delivered" else "gone" if more and more[0].get("gone") is True else "missed"
     with editing("PR", url) as doc:
@@ -989,7 +989,7 @@ def reap(url, doc, who, close, clock, fx):
     last, idle, result = doc.get("last") or {}, clock() < close["by"], None
     if last.get("state") in ("MERGED", "CLOSED") and (doc.get("told") or {}).get(who) == close["told"]:
         kind, entry = "close_idle" if idle else "close", sub_of(doc, who) or {}
-        result, why, *_ = fx.deliver({"id": new_id(), "conv": who, kind: url, "notice": close["notice"],
+        result, why, *_ = fx.deliver({"conv": who, kind: url, "notice": close["notice"],
                                       "pane": entry.get("pane") or None, "end": close["told"]})
         result = result if result in CLOSE_REPLIES[kind] else "unknown"
     with editing("PR", url) as doc:

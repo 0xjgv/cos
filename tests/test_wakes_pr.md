@@ -1,10 +1,9 @@
 # test_wakes_pr.py
 
 Covers `cos/bin/wakes.py`: the wake rules a PR's doc keeps in `<state root>/wakes.db` and the pass that applies reads, timers and effects.
-Each class keeps the class and method names of the `tests/test_durable_pr.py` case it ports, so one rule reads the same in both files.
 `tests/wake_harness.py` gives each test a scratch `COS_STATE`, a clock the test moves (`self.t`, passed to `wakes.run` as `lambda: self.t`), and `Outside`, a fake of what a pass reaches.
 `Outside` answers each deliver from the session's settings (live address, resumable, a forced result, a close result), logs each Reason send and pop-up as `send <to> <text>`, and logs each re-request's gh arguments.
-A wait in the durable test is a pass at a later clock here (`later`), and a Restate call is the wakes function it became.
+A wait is a pass at a later clock (`later`).
 
 - `PRWakeTests`: who a wake goes to (the first subscriber, the owner again for a new key, the next after a failed send, an offline entry the walk reaches),
   what the packet's footer names,
@@ -36,12 +35,10 @@ A wait in the durable test is a pass at a later clock here (`later`), and a Rest
   and the CI round shows from 2.
 - `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up.
 - `StopGateTests`, `StopRecordTests`: `wakes.stop`, a read, owes each delivered wake the session holds unanswered and the hook has not named, and gives a reason only while `machine.json`'s `stop_gate` is `block`.
-- `SettleRuleTests`, `AckRuleTests`: `prstate`'s settle and ack rules, unchanged from the durable file.
+- `SettleRuleTests`, `AckRuleTests`: `prstate`'s settle and ack rules.
   A check that fails as the others finish counts as the same burst, though which checks failed is in the key.
   An ack row answers a `ci-failed` key with its `ci:` part, after a conflict's base too, or one an earlier build wrote without it, but not a `ci:` part with no `ci-failed` flag, in capitals or before a conflict's base.
 - `SettleTests`, `SettleAckTests`: the settle across reads, the settle kept after a failed send even while a check reruns, the hot delay for a held wake or a running check and the cold one for an idle PR, and a settling key retiring the pending wake.
 - `BranchPushTests`: a branch's pushes kept per conversation until a tree read promotes them to the PR, later pushes forwarded to it until it ends, and the branch pruned a week after its last push.
 - `AckAnswersCommentsTests`: an ack answers the comments its key named at its head, and an ack that lands while a read's packet is built outside the transaction is read with that read.
 - `StoreTests`: a write that raises writes nothing, a file that is no database raises `wakes.Error` naming it, a second pass while one runs does nothing, and `tick` reads each due key once with one `github` call (`prstate.read`'s facts and causes).
-
-`.cos/sqlite/port-pr.md` lists each durable method this file does not carry by name, with its rule and why.

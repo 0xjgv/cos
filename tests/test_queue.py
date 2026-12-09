@@ -23,6 +23,7 @@ from cos.bin import prstate
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import wakes  # noqa: E402
+from wake_harness import seed  # noqa: E402
 
 ME = "claude-code:me"
 
@@ -57,15 +58,6 @@ def at(root):
     with mock.patch.dict(os.environ, {"COS_STATE": str(root)}):
         os.environ.pop("LEDGER_DIR", None)
         yield
-
-
-def seed(root, docs):
-    """root's wakes.db holding docs ({(kind, key): doc}) alone, written as cos serve's loop writes them."""
-    for name in ("wakes.db", "wakes.db-wal", "wakes.db-shm"):
-        (root / name).unlink(missing_ok=True)
-    with at(root), wakes.write() as tx:
-        for (kind, key), doc in docs.items():
-            tx.put(kind, key, doc)
 
 
 def watched(n, ready=True, subs=("active",), decisions=(), via="watch", last=None):
@@ -211,6 +203,8 @@ class Queue(unittest.TestCase):
                 docs[url] = doc
                 self.on_github(doc["last"]["number"], doc["last"]["base"], doc["last"]["sha"])
         due = time.time() + prstate.POLL_S
+        for name in ("wakes.db", "wakes.db-wal", "wakes.db-shm"):  # these docs alone
+            (self.tmp / "state" / name).unlink(missing_ok=True)
         seed(self.tmp / "state", {("PR", url): dict(doc, due=due) for url, doc in docs.items()})
 
     def on_github(self, n, base, sha):
@@ -620,7 +614,7 @@ class Queue(unittest.TestCase):
         (self.tmp / "state/watch/events.jsonl").write_text(json.dumps(ask) + "\n")
         (self.tmp / "state/cos-y/events.jsonl").write_text("not json\n")
         with mock.patch.dict(os.environ, self.env, clear=True):
-            objects = review_queue.restate()
+            objects = review_queue.wake_docs()
             self.assertIsNotNone(objects)  # with none, a ledger named watch reads no other ledger
             self.assertEqual([i["id"] for i in review_queue.waiting(str(self.tmp / "state/watch"), objects)],
                              ["watch:ask:#1"])
@@ -1602,7 +1596,7 @@ class Queue(unittest.TestCase):
         """Every question of the decisions waiting now, in queue order, as `cos asker --wait` prints them one at a
         time."""
         code = (f"import json, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
-                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}, review_queue.restate()) "
+                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}, review_queue.wake_docs()) "
                 "for q in review_queue.questions([i])]))")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -2058,7 +2052,7 @@ class Queue(unittest.TestCase):
         self.assertIsNone(self.ask("PreToolUse", [last], "t2"))
         self.sync()
         code = (f"import json, os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, review_queue; "
-                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.restate())))")
+                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.wake_docs())))")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
         self.assertEqual((r.returncode, r.stdout), (0, "[]\n"), r.stderr)
 
@@ -2189,7 +2183,7 @@ class Queue(unittest.TestCase):
         self.assertIsNone(self.ask("PreToolUse", [first], "t1"))
         (self.tmp / "board-fails").touch()
         code = (f"import json, os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, review_queue; "
-                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.restate())))")
+                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.wake_docs())))")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
         self.assertEqual((r.returncode, r.stdout), (0, "[]\n"), r.stderr)
         self.assertFalse((self.tmp / "board-fails").exists(), "the read failed")

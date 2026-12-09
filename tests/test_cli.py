@@ -33,6 +33,7 @@ from cos import __version__, cli  # noqa: E402
 from cos.bin import waiting  # noqa: E402
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import wakes  # noqa: E402
+from wake_harness import seed  # noqa: E402
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -54,14 +55,6 @@ def state_root(state):
     with mock.patch.dict(os.environ, COS_STATE=str(state)):
         os.environ.pop("LEDGER_DIR", None)
         yield
-
-
-def seed(state, docs):
-    """docs ({(kind, key): doc}) written to <state>/wakes.db as the loop and the hooks write them; an empty doc deletes
-    its row."""
-    with state_root(state), wakes.write() as tx:
-        for (kind, key), doc in docs.items():
-            tx.put(kind, key, doc)
 
 
 def stored(state):
@@ -1659,10 +1652,8 @@ class LaunchdTests(unittest.TestCase):
     def test_a_loaded_job_with_the_same_file_keeps_running_and_a_refresh_restarts_cos_serve_at_once(self):
         self.assertEqual(self.install().returncode, 0)
         self.loaded("cos-doctor", "cos")
-        # An admin API that never answers, which a drain before the restart would wait on and name.
-        env = dict(self.env, COS_RESTATE_ADMIN="http://127.0.0.1:9", COS_DELIVER_S="1")
         for args, unchanged in (([], 2), (["--refresh"], 1)):
-            got = self.install(*args, env=env)
+            got = self.install(*args)
             self.assertEqual((got.returncode, got.stderr), (0, ""))
             self.assertEqual(got.stdout.count("Unchanged "), unchanged, got.stdout)
         self.assertIn(f"Restarted {self.agents}/com.0xjgv.cos.plist ({self.SERVE})", got.stdout)
@@ -1703,6 +1694,7 @@ class LaunchdTests(unittest.TestCase):
                                 {"RESTATE_BASE_DIR": f"{self.root}/state/.restate"})]
         (self.root / "state/.restate/db").mkdir(parents=True)
         self.loaded("restate-server")
+        seed(self.root / "state", {("Cutover", "restate"): {"prs": 1}})
         other = self.old_job(self.agents, "ssh-keys", ["/usr/bin/ssh-add"])
         doctor = self.old_job(self.agents, "cos-doctor", [cos_path, "doctor", "--alert"], shell_env)
         shell = dict(self.env, PATH=f"{self.root / 'bin'}:/usr/bin:/bin:/lead/shims", REX_SERVER="unix:///elsewhere",
@@ -1731,6 +1723,38 @@ class LaunchdTests(unittest.TestCase):
         got = self.install("--refresh", argv0=self.root / "trial/cos", env=shell)
         self.assertEqual((got.returncode, got.stdout, self.calls()), (0, "", []), got.stderr)
 
+    def test_a_loaded_restate_server_stays_until_wakes_db_holds_its_import(self):
+        # cos update's refresh, on a machine whose restate-server state the cutover has not carried into wakes.db.
+        uid, state = os.getuid(), self.root / "state"
+        self.old_job(self.agents, "cos-doctor", [str(self.root / "tools/cos"), "doctor", "--alert"])
+        job = self.old_job(self.agents, "restate-server", ["/opt/homebrew/bin/restate-server"])
+        self.loaded("restate-server")
+        fix = "; run `python3 scripts/restate_cutover.py` from a cos checkout, then `cos install-launchd --refresh`\n"
+        kept = f"cos install-launchd: kept gui/{uid}/com.0xjgv.restate-server loaded: "
+        got = self.install("--refresh")
+        self.assertEqual((got.returncode, got.stderr), (1, kept + "wakes.db holds no import of its state" + fix))
+        self.assertTrue(job.exists())
+        self.assertFalse((state / "wakes.db").exists())
+        self.assertNotIn("restate-server", got.stdout)
+        self.assertEqual([c for c in self.calls() if c.startswith("boot")],
+                         [f"bootout gui/{uid} {self.agents}/com.0xjgv.cos-doctor.plist",
+                          f"bootstrap gui/{uid} {self.agents}/com.0xjgv.cos-doctor.plist",
+                          f"bootout gui/{uid} {self.agents}/com.0xjgv.cos.plist",
+                          f"bootstrap gui/{uid} {self.agents}/com.0xjgv.cos.plist"])
+        # A wakes.db that does not read cannot show the import either.
+        (state / "wakes.db").write_text("not a database\n" * 100)
+        got = self.install("--refresh")
+        self.assertEqual((got.returncode, got.stderr), (1, kept + f"{state / 'wakes.db'}: file is not a database, so "
+                                                           "whether its state was imported is unknown" + fix))
+        self.assertTrue(job.exists())
+        (state / "wakes.db").unlink()
+        seed(state, {("Cutover", "restate"): {"prs": 1}})
+        got = self.install("--refresh")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertFalse(job.exists())
+        self.assertIn(f"Removed {job}: cos no longer ships it", got.stdout)
+        self.assertIn(f"bootout gui/{uid} {job}", self.calls())
+
     def test_with_no_screen_login_it_stages_daemons_and_prints_the_admin_commands(self):
         (self.root / "gui").unlink()
         cos_path = str(self.root / "tools/cos")
@@ -1742,6 +1766,7 @@ class LaunchdTests(unittest.TestCase):
         self.old_job(self.daemons, "restate-server", ["/opt/homebrew/bin/restate-server"],
                      {"RESTATE_BASE_DIR": f"{self.root}/kept/.restate"})
         self.loaded("restate-server", "cos-durable", "cos-doctor", "distill")
+        seed(self.root / "state", {("Cutover", "restate"): {"prs": 1}})
         before = {p: p.read_bytes() for p in self.daemons.iterdir()}
         got = self.install(env=dict(self.env, SSH_AUTH_SOCK="/agent.sock"))
         self.assertEqual(got.returncode, 0, got.stderr)

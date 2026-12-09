@@ -1,4 +1,4 @@
-`tests/test_wakes_store.py`: `wakes.db` as processes of their own share it, on a temp state root with no Restate address set and a stub `reason-network`.
+`tests/test_wakes_store.py`: `wakes.db` as processes of their own share it, on a temp state root with a stub `reason-network`.
 While another connection holds the file's write lock,
 six SessionStart resume hooks (`cos claim-hook`) for subscribers of one PR,
 four `cos watch` runs on four other PRs and one pass (`wakes.tick`, its GitHub reads all failing, its outside reaching nothing) queue on it,

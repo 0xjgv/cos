@@ -2,7 +2,6 @@
 
 Covers the lead auto-close `cos/bin/wakes.py` runs once a session was told its PR ended: the close request, when it goes, what is kept of its answer, and the human's pop-up.
 The fake deliver (`Outside.closes`) answers each request; what `cos close` does with it is `tests/test_deliver.py`'s.
-Each class keeps the class and method names of the `tests/test_durable_two_machines.py` case it ports.
 
 - `CloseAtOnceTests`: a close_idle right after the end notice, to the lead and the watcher alike, with the notice, pane and end it names;
   busy asked again a minute later and kept nowhere;

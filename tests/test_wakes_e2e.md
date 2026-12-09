@@ -1,5 +1,5 @@
 `tests/test_wakes_e2e.py`: the processes a session runs (`cos claim-hook`, `cos watch`, `cos unwatch`, `cos ack`) and the pass `cos serve` runs each minute (`cos wakes`), end to end on a scratch state root.
-Each test runs `cos` from PATH, as a session does, in an environment of `PATH`, the locale and what the test sets: its own `COS_STATE`, `HOME` and `XDG_STATE_HOME`, and no ledger, role, Rex pane or Restate address of the runner's.
+Each test runs `cos` from PATH, as a session does, in an environment of `PATH`, the locale and what the test sets: its own `COS_STATE`, `HOME` and `XDG_STATE_HOME`, and no ledger, role or Rex pane of the runner's.
 It sets a one-second read delay (`COS_POLL_S`), a 600 s ack delay and no settle wait.
 Stubs on PATH answer what the code reaches outside it.
 `gh` answers the batched GraphQL of `prstate.states` and `prstate.state` from the test's fixtures and logs each read.

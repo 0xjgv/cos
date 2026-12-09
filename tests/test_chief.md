@@ -14,8 +14,7 @@ and the ledger session-start hook for channel context,
 `PreCompact` among those events,
 its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
 over an inherited one,
-and no `asks` in its `chief.json`),
-and `cos chief` sending nothing to a stub ingress.
+and no `asks` in its `chief.json`).
 Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME` of its own, since a chief makes its repo's memory folder under the state root.
 A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-r` for a repo whose `origin` is `git@github.com:o/r.git`, `https://github.com/o/r` or `ssh://git@github.com:22/o/r.git/`, and `<COS_STATE>/memory/cos-<repo dir>` for a repo with no remote, and the folder exists;
 a chief in a linked worktree of a repo with no `origin` names `<COS_STATE>/memory/cos-<main checkout dir>`, the folder its leads read, not one named for its worktree.

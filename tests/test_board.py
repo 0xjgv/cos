@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "cos/bin"))
 import board  # noqa: E402
 import prstate  # noqa: E402
 import waiting  # noqa: E402
-import wakes  # noqa: E402
+from wake_harness import seed  # noqa: E402
 
 ME = "claude-code:me"
 H = hashlib.sha256(ME.encode()).hexdigest()[:16]
@@ -93,14 +93,6 @@ class Board(unittest.TestCase):
         (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         return d
 
-    def seed(self, docs):
-        """docs ({(kind, key): doc}) written whole to the state root's wakes.db, as cos serve's loop writes them."""
-        with mock.patch.dict(os.environ, {"COS_STATE": str(self.tmp / "state")}):
-            os.environ.pop("LEDGER_DIR", None)  # wakes takes the state root from LEDGER_DIR first; the runner's is junk
-            with wakes.write() as tx:
-                for (kind, key), doc in docs.items():
-                    tx.put(kind, key, doc)
-
     def unreadable(self):
         """wakes.db made bytes that are not SQLite; returns what cos board then prints on stderr."""
         self.db.write_bytes(b"not a database\n")
@@ -108,7 +100,7 @@ class Board(unittest.TestCase):
 
     def fixture(self):
         # Each task's PR as the loop last read it; a's PR doc also holds a session's wake, which the board never shows.
-        self.seed({
+        seed(self.tmp / "state", {
             ("PR", URL.format(1)): {"last": last(1, read_s=120, ci="FAILURE", review="REVIEW_REQUIRED"),
                                     "sessions": {"codex:o": {"wake": {"key": "x@y", "at": int(time.time()) - 5}}}},
             ("PR", URL.format(2)): {"last": last(2)},
@@ -173,7 +165,7 @@ class Board(unittest.TestCase):
         got = self.cos("board", env={"LEDGER_DIR": str(self.ledger), "CLAUDE_CODE_SESSION_ID": "c-1"})
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout.splitlines(), [
-            "restate: oldest PR read 2m ago; e never read",
+            "wakes: oldest PR read 2m ago; e never read",
             "inbox: human 1",
             "needs the human:",
             "  1 ask for the human, oldest 10m: Which port?; run: cos queue --next",
@@ -235,7 +227,7 @@ class Board(unittest.TestCase):
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         wait = f"waiting on reviewer since {time.strftime('%H:%M', time.gmtime(since))}Z (queue 0)"
         self.assertEqual(got.stdout.splitlines(), [
-            "restate: oldest PR read never",
+            "wakes: oldest PR read never",
             "inbox: empty",
             "leads stuck:",
             "  bea - active no PR worker=working (no Rex status update for 30+ min) next: lead hung",
@@ -259,17 +251,17 @@ class Board(unittest.TestCase):
             f"  u - active {URL.format(5)} (not read yet) worker=chief next: -",
         ])
 
-    def test_the_restate_line_names_each_open_task_whose_pr_is_not_read(self):
+    def test_the_wakes_line_names_each_open_task_whose_pr_is_not_read(self):
         self.fixture()
-        self.seed({("PR", URL.format(1)): {"last": last(1, read_s=3 * 330)}})  # read 3 polls ago
+        seed(self.tmp / "state", {("PR", URL.format(1)): {"last": last(1, read_s=3 * 330)}})  # read 3 polls ago
         got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(got.stdout.splitlines()[0], "restate: oldest PR read 16m ago; a not read 16m; e never read")
+        self.assertEqual(got.stdout.splitlines()[0], "wakes: oldest PR read 16m ago; a not read 16m; e never read")
         # An earlier build's lifecycle-only read (no sha) of e's PR, merged.
-        self.seed({("PR", URL.format(5)): {"last": {"url": URL.format(5), "state": "MERGED", "read_at": iso(5),
-                                                    "full": False}}})
+        seed(self.tmp / "state", {("PR", URL.format(5)): {"last": {"url": URL.format(5), "state": "MERGED",
+                                                                   "read_at": iso(5), "full": False}}})
         got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
-        self.assertEqual(got.stdout.splitlines()[0], "restate: oldest PR read 16m ago; a not read 16m")
+        self.assertEqual(got.stdout.splitlines()[0], "wakes: oldest PR read 16m ago; a not read 16m")
 
     def test_a_state_root_with_no_wakes_db_reads_each_pr_as_never_read_and_creates_none(self):
         # Before cos serve's loop first writes it.
@@ -277,7 +269,7 @@ class Board(unittest.TestCase):
         got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout.splitlines()[0],
-                         "restate: oldest PR read never; a never read; b never read; e never read; m never read")
+                         "wakes: oldest PR read never; a never read; b never read; e never read; m never read")
         self.assertEqual(sorted(p.name for p in self.db.parent.iterdir()), ["cos-x"])
 
     def test_an_undelivered_answer_and_a_dash_ask_show_with_no_open_task(self):
@@ -432,7 +424,7 @@ class Board(unittest.TestCase):
         self.fixture()
         bare = dict(node(1), commits={"nodes": [{"commit": {"committedDate": iso(3600), "statusCheckRollup": None}}]})
         closed, wait = dict(last(1, state="CLOSED"), sha="9" * 40), {"sha": "1" * 40, "no_checks_since": iso(3600)}
-        self.seed({("PR", URL.format(1)): {"last": closed, "no_checks": wait}})
+        seed(self.tmp / "state", {("PR", URL.format(1)): {"last": closed, "no_checks": wait}})
         (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": bare if n == 1 else node(n)}
                                                                     for i, n in enumerate((1, 2, 5, 7))}}))
         got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
@@ -448,7 +440,7 @@ class Board(unittest.TestCase):
         # closed, then open: it reopened, and shows open.
         self.fixture()
         merged, closed = last(2, read_s=3600, state="MERGED"), last(1, read_s=3600, state="CLOSED")
-        self.seed({("PR", URL.format(1)): {"last": closed}, ("PR", URL.format(2)): {"last": merged}})
+        seed(self.tmp / "state", {("PR", URL.format(1)): {"last": closed}, ("PR", URL.format(2)): {"last": merged}})
         (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": node(n)}
                                                                     for i, n in enumerate((1, 2, 5, 7))}}))
         got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
@@ -463,8 +455,8 @@ class Board(unittest.TestCase):
         # e's PR doc holds an earlier build's merged read, its lifecycle alone (no sha), then GitHub reads it open:
         # the merged read stays, as wakes.observe keeps it, so e's gone lead is closed, not resumed.
         self.fixture()
-        self.seed({("PR", URL.format(5)): {"last": {"url": URL.format(5), "state": "MERGED", "read_at": iso(3600),
-                                                    "full": False}}})
+        seed(self.tmp / "state", {("PR", URL.format(5)): {"last": {"url": URL.format(5), "state": "MERGED",
+                                                                   "read_at": iso(3600), "full": False}}})
         (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": node(n)}
                                                                     for i, n in enumerate((1, 2, 5, 7))}}))
         got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
@@ -504,8 +496,8 @@ class Board(unittest.TestCase):
         self.assertEqual((second.returncode, second.stderr), (0, ""))
         self.assertEqual(second.stdout.splitlines(), needs + [f"8 tasks and 2 requests unchanged since {since}"])
         # a's PR got a review thread and a request came in: only those rows, each under its group or owner.
-        self.seed({("PR", URL.format(1)): {"last": last(1, read_s=120, ci="FAILURE", review="REVIEW_REQUIRED",
-                                                        threads=("t-1",))}})
+        seed(self.tmp / "state", {("PR", URL.format(1)): {"last": last(1, read_s=120, ci="FAILURE",
+                                                                        review="REVIEW_REQUIRED", threads=("t-1",))}})
         new = self.run_ledger("request", "--", "Rename the flag")["task"]
         board, since = self.plain(), self.since("c-1")
         third = self.delta("c-1")
@@ -520,7 +512,7 @@ class Board(unittest.TestCase):
         self.fixture()
         self.delta("c-1")
         # m's PR merged and its task is done: it leaves leads working for the ended PRs, at the next read only.
-        self.seed({("PR", URL.format(7)): {"last": last(7, state="MERGED")}})
+        seed(self.tmp / "state", {("PR", URL.format(7)): {"last": last(7, state="MERGED")}})
         self.run_ledger("set", "m", "state=done")
         board, since = self.plain(), self.since("c-1")
         needs = board[:board.index("leads stuck:")]
@@ -542,7 +534,7 @@ class Board(unittest.TestCase):
         # prints under the ended PRs instead.
         for task in ("d", docs, "m"):
             self.run_ledger("set", task, "state=done")
-        self.seed({("PR", URL.format(7)): {"last": last(7, state="MERGED")}})
+        seed(self.tmp / "state", {("PR", URL.format(7)): {"last": last(7, state="MERGED")}})
         board, since = self.plain(), self.since("c-1")
         needs = board[:board.index("leads stuck:")]
         self.assertEqual(self.delta("c-1").stdout.splitlines(), needs + [
@@ -552,7 +544,8 @@ class Board(unittest.TestCase):
         self.assertEqual(self.delta("c-1").stdout.splitlines(),
                          needs + [f"7 tasks and 1 request unchanged since {since}"])
         # A day on, f's merge leaves the board: its line said so when it ended, so it is not named again.
-        self.seed({("PR", URL.format(6)): {"last": dict(last(6, state="MERGED"), read_at=iso(prstate.SINCE_S + 60))}})
+        seed(self.tmp / "state", {("PR", URL.format(6)): {"last": dict(last(6, state="MERGED"),
+                                                                       read_at=iso(prstate.SINCE_S + 60))}})
         since = self.since("c-1")
         self.assertEqual(self.delta("c-1").stdout.splitlines(),
                          needs + [f"6 tasks and 1 request unchanged since {since}"])
@@ -635,7 +628,7 @@ class Board(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         x, y = got.stdout.split("== cos-y")
         self.assertEqual(x.splitlines()[-2], f"8 tasks and 0 requests unchanged since {since[0]}")
-        self.assertEqual(y.splitlines()[1:], ["restate: oldest PR read never", "inbox: empty",
+        self.assertEqual(y.splitlines()[1:], ["wakes: oldest PR read never", "inbox: empty",
                                               f"1 task and 0 requests unchanged since {since[1]}"])
         # A cursor it cannot write: the board still prints, with one line on why.
         broken = self.make("cos-w", [("w", {})])

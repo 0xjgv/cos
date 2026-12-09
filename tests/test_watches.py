@@ -8,13 +8,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import reaper
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
-import wakes  # noqa: E402
+from wake_harness import seed  # noqa: E402
 
 ME = "claude-code:me"
 URL = "https://github.com/o/r/pull/{}"
@@ -37,15 +36,6 @@ def snap(n, branch, state="OPEN", flags=()):
             "checks": {"rollup": "SUCCESS", "pass": 1, "failed": [], "pending": []}, "cycle": "1",
             "updated_at": "2026-11-25T10:00:00Z", "committed_at": "2026-11-25T09:00:00Z",
             "checked_at": iso(60)}
-
-
-def seed(root, docs):
-    """docs ({(kind, key): doc}) written to root's wakes.db as the loop writes them; an empty doc deletes its row."""
-    with mock.patch.dict(os.environ, {"COS_STATE": str(root)}):
-        os.environ.pop("LEDGER_DIR", None)  # wakes resolves the state root from LEDGER_DIR first; the runner sets it to junk
-        with wakes.write() as tx:
-            for (kind, key), doc in docs.items():
-                tx.put(kind, key, doc)
 
 
 def lasts(*snaps):
@@ -143,14 +133,14 @@ class Watches(unittest.TestCase):
         r = self.cos("watches", "--json")
         return r, json.loads(r.stdout)
 
-    def test_rows_from_tasks_and_restate_subscribers(self):
+    def test_rows_from_tasks_and_wakes_subscribers(self):
         r, d = self.data()
         self.assertEqual(r.returncode, 1, "the flaky owner's failed Reason read is a problem")
         self.assertEqual(d["problems"], ["reason-network who failed for claude-code:flaky: its watchers show unknown"])
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(sorted(rows), ["o/r#1", "o/r#2", "o/r#4", "o/r#5", "o/r:c6"])
         self.assertEqual(rows["o/r#1"]["how"], "ledger task")
-        self.assertEqual([rows[n]["how"] for n in ("o/r#4", "o/r#5", "o/r:c6")], ["restate:push"] * 3)
+        self.assertEqual([rows[n]["how"] for n in ("o/r#4", "o/r#5", "o/r:c6")], ["wakes:push"] * 3)
         a = rows["o/r#1"]["watch"][0]
         self.assertEqual((a["status"], a["address"], a["conv"], a["worktree"], a["task"]),
                          ("live", "me/conv-a@m", "claude-code:conv-a", "/w/a", "a"))
@@ -216,7 +206,7 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#5"]["flags"], [], "a PR no session gets the wakes of is not watched")
         self.assertEqual((rows["o/r:old"]["watch"][0]["status"], rows["o/r:old"]["flags"]), ("gone", []),
                          "a pushed branch with no PR wakes no one")
-        self.assertIn("o/r#11  NEVER READ  restate:watch", self.cos("watches").stdout)
+        self.assertIn("o/r#11  NEVER READ  wakes:watch", self.cos("watches").stdout)
 
     def test_an_open_pr_any_subscriber_follows_is_held_to_two_polls_and_a_merged_read_never_is(self):
         # Task b's PR as an earlier build kept it merged: a lifecycle-only read, with no sha.
@@ -237,7 +227,7 @@ class Watches(unittest.TestCase):
         self.assertEqual((one["watch"][0]["status"], one["watch"][0]["detail"]), ("live", "pane live, no Reason session"))
         self.assertEqual(one["flags"], ["ledger task owner has no Reason session"])
 
-    def test_restate_subscribers_are_rows(self):
+    def test_wakes_subscribers_are_rows(self):
         live, other, gone = "claude-code:live", "claude-code:other", "claude-code:gone"
         self.docs = {
             ("PR", URL.format(4)): {"owner": live, "subscribers": [subscriber(live), subscriber(other, "declined")],
@@ -251,12 +241,12 @@ class Watches(unittest.TestCase):
             ("PR", URL.format(12)): {"owner": "claude-code:live"},
             ("Loop", "pass"): {"at": "2026-11-25T12:00:00Z"}}
         r, d = self.data()
-        self.assertEqual(d["restate"], "ok")
+        self.assertEqual(d["wakes"], "ok")
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(sorted(rows), sorted([f"o/r#{n}" for n in (1, 2, 5, 4, 11)] + ["o/r:new-branch"]),
                          "an ended PR, a PR with no subscribers and the loop's own row are no row")
         four = rows["o/r#4"]
-        self.assertEqual(four["how"], "restate:push")
+        self.assertEqual(four["how"], "wakes:push")
         self.assertEqual([(w["conv"], w["status"], w["subscription"], w["owner"], w["woken"], w["address"])
                           for w in four["watch"]],
                          [(live, "live", "active", True, True, "me/live@m"), (other, "gone", "declined", False, False, None)])
@@ -264,20 +254,20 @@ class Watches(unittest.TestCase):
                          "the last wake the PR doc keeps for that session")
         self.assertNotIn("owner_wake", four["watch"][1], "a session the PR doc keeps nothing for")
         self.assertEqual(rows["o/r#5"]["watch"][0].get("owner_wake"), None)
-        self.assertEqual(four["durable"], [{"owner": live, "pending": {"key": "k1", "to": live}, "object": "PR",
+        self.assertEqual(four["docs"], [{"owner": live, "pending": {"key": "k1", "to": live}, "object": "PR",
                                             "key": URL.format(4)}])
         text = self.cos("watches").stdout
-        self.assertIn(f"restate:push (owner) active live {live} me/live@m", text)
+        self.assertIn(f"wakes:push (owner) active live {live} me/live@m", text)
         self.assertIn(f"PR pending k1 to {live}", text)
         self.assertNotIn("timeline", text)
-        self.assertEqual(rows["o/r#11"]["how"], "restate:watch")
-        self.assertEqual(rows["o/r#11"]["flags"], ["restate:watch owner gone", "never read"],
+        self.assertEqual(rows["o/r#11"]["how"], "wakes:watch")
+        self.assertEqual(rows["o/r#11"]["flags"], ["wakes:watch owner gone", "never read"],
                          "an active subscriber that is gone")
-        self.assertEqual([w["how"] for w in rows["o/r#5"]["watch"]], ["restate:push"])
+        self.assertEqual([w["how"] for w in rows["o/r#5"]["watch"]], ["wakes:push"])
         two = rows["o/r#2"]
-        self.assertEqual((two["how"], two["flags"][-1]), ("ledger task + restate:push", "restate:push owner unknown"),
+        self.assertEqual((two["how"], two["flags"][-1]), ("ledger task + wakes:push", "wakes:push owner unknown"),
                          "a lead's pushed Branch lands on its task's PR row")
-        self.assertEqual((two["durable"][0]["object"], two["durable"][0]["key"]), ("Branch", "o/r b"))
+        self.assertEqual((two["docs"][0]["object"], two["docs"][0]["key"]), ("Branch", "o/r b"))
         self.assertEqual(rows["o/r:new-branch"]["key"], "https://github.com/o/r/tree/new-branch")
         self.assertEqual(rows["o/r:new-branch"]["watch"][0]["conv"], other)
 
@@ -299,7 +289,7 @@ class Watches(unittest.TestCase):
         rows = {x["label"]: x for x in d["rows"]}
         self.assertNotIn("o/r#7", rows)
         self.assertEqual([(w["how"], w["conv"]) for w in rows["o/r#6"]["watch"]],
-                         [("restate:push", "claude-code:other"), ("restate:push", "claude-code:live")])
+                         [("wakes:push", "claude-code:other"), ("wakes:push", "claude-code:live")])
         self.assertEqual(rows["o/r#6"]["state"], "OPEN")
         self.docs = {("Branch", "o/r c9"): {"subscribers": [
             subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)]}}
@@ -313,7 +303,7 @@ class Watches(unittest.TestCase):
         r, d = self.data()
         self.assertEqual(r.returncode, 1)
         cause = f"{self.state / 'wakes.db'}: file is not a database"
-        self.assertEqual(d["restate"], f"unread: {cause}")
+        self.assertEqual(d["wakes"], f"unread: {cause}")
         self.assertIn(f"{cause}: its subscribers and PR states are not shown", d["problems"])
         self.assertEqual([(x["label"], x["state"]) for x in d["rows"]], [("o/r#2", ""), ("o/r#1", "")])
         self.assertIn(f"cos watches: {cause}: its subscribers and PR states are not shown", r.stderr)

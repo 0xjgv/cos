@@ -23,7 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # A unit's whole environment is base() and a temp HOME of its own: only these of the runner's variables, then junk
-# where a forgotten stub would reach real state (a chief's ledger, this machine's restate-server, Reason's pop-ups).
+# where a forgotten stub would reach real state (a chief's ledger, the admin of this machine's restate-server, which
+# scripts/restate_cutover.py reads, Reason's pop-ups).
 PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR")
 JUNK = {"LEDGER_AS": "leaked-ledger-as", "LEDGER_DIR": "/nonexistent/leaked-ledger-dir",
         "COS_RESTATE_ADMIN": "http://127.0.0.1:9",

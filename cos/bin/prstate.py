@@ -58,7 +58,7 @@ MAX_THREADS = 10
 SINCE_S = 24 * 3600
 NO_CHECKS_S = int(os.environ.get("COS_NO_CHECKS_S") or 120)
 SETTLE_MAX_S = float(os.environ.get("COS_SETTLE_MAX_MIN") or 10) * 60
-POLL_S = max(1, int(os.environ.get("COS_POLL_S") or 330))  # seconds between the poller's reads of an owner's PRs
+POLL_S = max(1, int(os.environ.get("COS_POLL_S") or 330))  # seconds between the wakes loop's reads of a PR
 PR_STATES = ("OPEN", "CLOSED", "MERGED")
 CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
 OSC = r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)"
@@ -480,7 +480,7 @@ def ago(seconds):
 
 def stale(s, now):
     """Why a PR's last read s (its PR doc's last as stored; None for none) is not current: "never read" (a
-    lifecycle-only read, with no sha, is no full read), or "not read <age>" once it is two of the poller's reads
+    lifecycle-only read, with no sha, is no full read), or "not read <age>" once it is two of the loop's reads
     (POLL_S) old; None while current or once a read, a lifecycle-only one included, found it merged or closed."""
     if (s or {}).get("state") in ("MERGED", "CLOSED"):
         return None
@@ -585,7 +585,7 @@ def wake_key(s, last=None):
     (ci:, then 12 hex digits of the SHA-256 of each one's name and URL) and each comment no ack answered. A run that
     fails again at one head is a new key, since GitHub's rollup holds each check's latest run alone and a job run again
     has a URL of its own; a read of the same failed run again is the same key.
-    With last, the state stored before s (a PR object's last), s keeps the key last was stored with when today's key of
+    With last, the state stored before s (a PR doc's last), s keeps the key last was stored with when today's key of
     last is s's: a key an earlier build wrote in another form stands for as long as its state does, so the stored keys
     it is compared with (delivered, pending, missed) still match and an upgrade wakes nobody again."""
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"

@@ -24,7 +24,7 @@ together, never one at a time: a base change that a later base commit reverts af
 of its own.
 
 It runs in the repo of the current directory, --base (a ref or oid, origin/HEAD unless given) as B, from
-git alone (no restate-server, ledger or human check), in a bare repo of its own, deleted after, whose objects are that
+git alone (no ledger or human check), in a bare repo of its own, deleted after, whose objects are that
 repo's: no system, global or lead config, no hooks, no system attributes file, no info/attributes, attributes from the
 empty tree, so nothing of the lead's picks a merge driver or shapes a diff. It prints keep: or void: and why, and exits
 0 to keep, 1 to void, 2 on bad usage, a git failure or a merge of H' with B that conflicts (one stderr line); it writes

@@ -149,21 +149,26 @@ whatever an old `machine.json` names or with none,
 though restate-server is on PATH and COS_RESTATE_INGRESS in the shell: no `--host-only`,
 no `RESTATE` variable and no `.restate` dir;
 the doctor job `cos doctor --alert` every 900 s (StartInterval, no KeepAlive or RunAtLoad) with PATH and REX_SERVER and its own log, `com.0xjgv.cos` with PATH and REX_SERVER;
-a loaded job with the same file not reloaded, an unloaded one reloaded, and `--refresh` restarting `com.0xjgv.cos` with `launchctl kickstart -k` at once, with no wait on an admin API that does not answer;
+a loaded job with the same file not reloaded, an unloaded one reloaded, and `--refresh` restarting `com.0xjgv.cos` with `launchctl kickstart -k` at once;
 a disabled job skipped and a failed bootstrap not stopping the next;
 a `--refresh` removing the retired distill,
 heartbeat,
 teammate host,
-durable and restate-server jobs (restate-server's loaded LaunchAgent booted out first, its state dir kept) and one this cos never shipped,
+durable and restate-server jobs (restate-server's loaded LaunchAgent booted out first once `wakes.db` holds its `("Cutover", "restate")` row, its state dir kept) and one this cos never shipped,
 keeping another program's,
 rewriting its old doctor job in place,
 and installing `com.0xjgv.cos` with PATH and REX_SERVER from the retired jobs (the distill job's PATH never winning, a durable job without REX_SERVER getting the teammate host's);
 another cos's refresh calling no `launchctl`;
+a loaded restate-server LaunchAgent kept while `wakes.db` holds no such row,
+or cannot be read: its file left and no `bootout` of it,
+the other jobs refreshed,
+no `wakes.db` made,
+and exit 1 with one stderr line naming why and the fix (`python3 scripts/restate_cutover.py` from a cos checkout, then `cos install-launchd --refresh`);
 with no gui domain the two jobs staged in `<state root>/boot/` as daemons running as this user with its HOME,
 USER and LOGNAME (and the shell's SSH_AUTH_SOCK for `com.0xjgv.cos` alone),
 a staged retired job removed,
 nothing written to `/Library/LaunchDaemons` and no launchctl call but `print`,
-and the admin's commands printed in order (bootout and rm of each loaded retired daemon, restate-server's among them, rm alone for a restate-server daemon not loaded, then bootout of a loaded changed one, install and bootstrap);
+and the admin's commands printed in order (bootout and rm of each loaded retired daemon, restate-server's among them once `wakes.db` holds its import, rm alone for a restate-server daemon not loaded, then bootout of a loaded changed one, install and bootstrap);
 a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names and an unchanged doctor daemon left alone, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
 a plain install from a shell with no SSH_AUTH_SOCK keeping the installed daemon's and reporting it unchanged, with no admin commands;
 this install's retired commands and heartbeat loops stopped, `--once`, `--owned`, other installs' and checkouts' kept),

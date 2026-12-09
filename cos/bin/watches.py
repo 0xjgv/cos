@@ -8,21 +8,21 @@ cos sent.
 One row per PR, from the ledgers and this machine's wakes.db; no gh call and no write. How it is watched:
   ledger task  an open task with a pr field in a ledger (its lead is woken; a task with no lead, the chief's own,
                reads chief and is not woken)
-  restate      a subscriber in wakes.db's PR doc (or its branch's doc before the PR exists), from cos watch
-               or a push (cos claim-hook): restate:<how it subscribed>, the owner marked, each subscriber's
+  wakes        a subscriber in wakes.db's PR doc (or its branch's doc before the PR exists), from cos watch
+               or a push (cos claim-hook): wakes:<how it subscribed>, the owner marked, each subscriber's
                subscription (active, declined, offline) and session liveness, the pending wake, and the last
                wake that subscriber got for that PR
 The owner is the session woken: the PR doc's owner. A subscriber is woken when the walk reaches it: the first
 candidate, or one behind offline ones only. A lead is a session like any other: its push subscribes its
 conversation.
 The subscriber rows and each PR's state (its PR doc's last read) come from one read of wakes.db (wakes.read); when
-it cannot be read they are left out, the JSON `restate` field says "unread: <reason>", and the exit is 1, as for any
+it cannot be read they are left out, the JSON `wakes` field says "unread: <reason>", and the exit is 1, as for any
 other failed read.
 Live or gone comes from rex-agents status --all for a lead's pane and reason-network who as the conversation
 for its address; a failed read shows unknown.
 A PR row is flagged when a session woken for it, open or unread, is gone or unknown, or is a lead whose pane is
 live with no Reason session (cos cannot reach it), and when a ledger task or a subscriber that has not declined
-follows it, open or unread, and its PR object's last read is missing (never read) or two polls (COS_POLL_S) old
+follows it, open or unread, and its PR doc's last read is missing (never read) or two polls (COS_POLL_S) old
 (not read <age>). A pushed branch with no PR wakes no one, so its row is never flagged.
 
 Events, newest first: each ledger's wakes.jsonl line (wakes and their outcomes) and each
@@ -172,7 +172,7 @@ def outcome_text(r):
 
 
 def new_row(key, url):
-    return {"key": key, "url": url, "watch": [], "snapshot": None, "durable": []}
+    return {"key": key, "url": url, "watch": [], "snapshot": None, "docs": []}
 
 
 def walked_to_first_active(subs, owner):
@@ -181,7 +181,7 @@ def walked_to_first_active(subs, owner):
     return {s["conv"] for s in order[:stop]}
 
 
-def read_restate(rows, snaps, contacts, objects):
+def read_docs(rows, snaps, contacts, objects):
     for (kind, key), state in sorted(objects.items()):
         if kind not in ("PR", "Branch"):
             continue
@@ -201,12 +201,12 @@ def read_restate(rows, snaps, contacts, objects):
             continue
         row = rows.setdefault(row_key, new_row(row_key, snap["url"] if snap and kind == "Branch" else url))
         row["snapshot"] = row["snapshot"] or snap
-        row["durable"].append(dict({k: state[k] for k in ("owner", "pending", "ended", "missed") if k in state},
-                                   object=kind, key=key))
+        row["docs"].append(dict({k: state[k] for k in ("owner", "pending", "ended", "missed") if k in state},
+                                object=kind, key=key))
         for s in subs:
             via, subscription = s["via"], s["status"]
             mine = (state.get("sessions") or {}).get(s["conv"])
-            row["watch"].append(dict(contacts.session(s["conv"]), how=f"restate:{via}" if via else "restate",
+            row["watch"].append(dict(contacts.session(s["conv"]), how=f"wakes:{via}" if via else "wakes",
                                      subscription=subscription, conv=s["conv"], worktree=s["worktree"],
                                      owner=s["conv"] == state.get("owner"),
                                      woken=s["conv"] in reached if kind == "PR" else subscription == "active",
@@ -221,16 +221,16 @@ def report():
     if live is None:
         problems.append("rex-agents status --all failed: leads show unknown")
     try:
-        objects, restate = wakes.read(), "ok"
+        objects, wakes_read = wakes.read(), "ok"
     except wakes.Error as exc:
-        objects, restate = None, f"unread: {exc}"
+        objects, wakes_read = None, f"unread: {exc}"
         problems.append(f"{exc}: its subscribers and PR states are not shown")
     contacts = Contacts(live, problems)
     for ledger in found:
         read_ledger(ledger, contacts, rows, events, problems, objects)
     if objects is not None:
         snaps = [s for kind, key in objects if kind == "PR" and (s := board.last(objects, key))]
-        read_restate(rows, snaps, contacts, objects)
+        read_docs(rows, snaps, contacts, objects)
     last = {}
     outcomes = {e["wake"]: e for e in events if e["kind"] == "outcome"}
     for e in events:
@@ -245,7 +245,7 @@ def report():
         out.append(finish(row, last.get(key), alerts.get(key) or [], objects))
     out.sort(key=lambda r: (not r["flags"], not r["state"], r["label"].lower()))
     events.sort(key=lambda e: e["at"], reverse=True)
-    return out, events, problems, restate
+    return out, events, problems, wakes_read
 
 
 def finish(row, wake, alerts, objects):
@@ -272,7 +272,7 @@ def finish(row, wake, alerts, objects):
         "sha": s.get("sha") or "", "state": s.get("state") or "", "checked_at": s.get("read_at") or "",
         "checks": (s.get("checks") or {}).get("rollup") or "", "review": s.get("review") or "",
         "mergeable": s.get("mergeable") or "", "flags_pr": s.get("flags") or [], "threads": len(s.get("threads") or []),
-        "watch": row["watch"], "durable": row["durable"], "how": " + ".join(dict.fromkeys(hows)),
+        "watch": row["watch"], "docs": row["docs"], "how": " + ".join(dict.fromkeys(hows)),
         "push": {"sha": s.get("sha") or "", "at": s.get("committed_at") or ""},
         "wake": wake, "alerts": alerts, "flags": flags,
     }
@@ -293,7 +293,7 @@ def line(r):
     if r["wake"]:
         parts.append(f"last {r['wake']['text']} at {r['wake']['at']} ({r['wake']['outcome']})")
     parts += [f"alert {a}" for a in r["alerts"]]
-    parts += [f"{d['object']} pending {d['pending']['key']} to {d['pending']['to']}" for d in r["durable"]
+    parts += [f"{d['object']} pending {d['pending']['key']} to {d['pending']['to']}" for d in r["docs"]
               if d.get("pending")]
     return "  ".join(parts)
 
@@ -419,10 +419,10 @@ class Page(review_queue.Page):
             return self.reply(200, PAGE.replace("(INTERVAL)", str(INTERVAL_S)).encode(), "text/html; charset=utf-8")
         if url.path == "/data":
             try:
-                rows, events, problems, restate = report()
+                rows, events, problems, wakes_read = report()
             except Exception as exc:  # bad state must show on the page, not drop the connection
                 return self.reply(500, {"ok": False, "message": f"cos watches failed: {exc!r}"})
-            return self.reply(200, {"rows": rows, "events": events, "problems": problems, "restate": restate,
+            return self.reply(200, {"rows": rows, "events": events, "problems": problems, "wakes": wakes_read,
                                     "interval": INTERVAL_S})
         self.reply(404, {"ok": False, "message": "not found"})
 
@@ -450,9 +450,9 @@ def main(argv):
     a = p.parse_args(argv)
     if a.serve:
         return serve(a.port)
-    rows, events, problems, restate = report()
+    rows, events, problems, wakes_read = report()
     if a.json:
-        print(json.dumps({"rows": rows, "events": events, "problems": problems, "restate": restate}, indent=2))
+        print(json.dumps({"rows": rows, "events": events, "problems": problems, "wakes": wakes_read}, indent=2))
     else:
         print("\n".join(line(r) for r in rows) or "no watched PRs")
     for problem in problems:

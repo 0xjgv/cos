@@ -1,5 +1,5 @@
 """The one live read of a change's state: its facts from their source (prstate.states, GitHub's), then
-prstate.derive, the one derivation the PR object's observe runs too.
+prstate.derive, the one derivation the wakes loop's observe runs too.
 
   python3 change.py read <key> [--timeout N]   print the key's state as JSON; exit 1 with one line on stderr when it
                                                cannot be read (no change key, or a compare key: nothing reads one
@@ -24,7 +24,7 @@ def read(keys, priors=None, now=None, timeout=60):
     for it as its prior (prstate.prior's; {} for none) at now (epoch seconds, the clock's once the facts are read by
     default); None for a key unread, or one whose facts derive no state, which stderr names. gh waits timeout seconds
     for each read."""
-    # Here, not at load: prstate's import reads the poller's settings, which `change.py key` never needs.
+    # Here, not at load: prstate's import reads the wakes loop's settings, which `change.py key` never needs.
     try:
         from . import prstate
     except ImportError:
