@@ -1,0 +1,1033 @@
+"""The wakes of the PRs and branches this machine's sessions watch, kept in <state root>/wakes.db, and the pass cos
+serve runs each minute (tick).
+
+The file's one reader and writer. A PR's doc holds its subscribers, the wake it offers, its last read and the marks
+that keep each duty once per head; a branch's doc holds its pushes until a read finds its PR. Each effect runs outside
+any transaction, asked for by a field a committed one wrote, and is recorded only while its doc still asks for it.
+"""
+import contextlib
+import fcntl
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+import claim
+import prstate
+from identities import conversation
+from keys import change_key, change_ref, is_pr
+
+PRUNE_S = 7 * 86400
+BACKOFF_MAX_S = 3600
+POLL = prstate.POLL_S
+HOT = min(POLL, max(1, int(os.environ.get("COS_POLL_HOT_S") or 60)))
+FRESH_S = 30 * 60
+KEPT = 20
+REAPS = 3  # a close its machine cannot answer is asked this many times, then the human is popped up
+BUSY_S = 60  # a close_idle answered busy is asked again this much later, until the bound
+WHERE = ("pane", "cwd")
+DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "cwd": "", "status": "active", "since": "",
+            "push": None, "offline": None}
+CLOSE_REPLIES = {"close": ("delivered", "failed", "unknown"), "close_idle": ("delivered", "failed", "unknown", "busy")}
+VERDICTS = ("approve", "reject", "note")
+REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
+            "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
+BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
+SCHEMA = ("CREATE TABLE IF NOT EXISTS docs (kind TEXT NOT NULL, key TEXT NOT NULL, doc TEXT NOT NULL, "
+          "PRIMARY KEY (kind, key)); PRAGMA user_version = 1;")
+
+
+class Error(Exception):
+    """A locked, unwritable or corrupt file: the message names the path and the cause."""
+
+
+def db_path():
+    return Path(claim.state_root()) / "wakes.db"
+
+
+def connect(timeout):
+    path = db_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(str(path), timeout=timeout, isolation_level=None)
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            shape = db.execute("PRAGMA user_version").fetchone()[0]
+            if shape == 0:
+                db.executescript(SCHEMA)
+            elif shape != 1:
+                raise sqlite3.DatabaseError(f"shape {shape}, which this cos does not read")
+        except BaseException:
+            db.close()
+            raise
+        return db
+    except (OSError, sqlite3.Error) as e:
+        raise Error(f"{path}: {e}") from None
+
+
+def read(timeout=5):
+    """{(kind, key): doc} for every row, from one snapshot."""
+    db = connect(timeout)
+    try:
+        db.execute("BEGIN")
+        rows = db.execute("SELECT kind, key, doc FROM docs").fetchall()
+        db.execute("COMMIT")
+    except sqlite3.Error as e:
+        raise Error(f"{db_path()}: {e}") from None
+    finally:
+        db.close()
+    return {(kind, key): json.loads(doc) for kind, key, doc in rows}
+
+
+class Tx:
+    """One write transaction's reads and writes of whole docs; an empty doc deletes its row."""
+
+    def __init__(self, db):
+        self.db = db
+
+    def get(self, kind, key):
+        row = self.db.execute("SELECT doc FROM docs WHERE kind = ? AND key = ?", (kind, key)).fetchone()
+        return json.loads(row[0]) if row else {}
+
+    def put(self, kind, key, doc):
+        if doc:
+            self.db.execute("INSERT OR REPLACE INTO docs (kind, key, doc) VALUES (?, ?, ?)",
+                            (kind, key, json.dumps(doc, sort_keys=True)))
+        else:
+            self.db.execute("DELETE FROM docs WHERE kind = ? AND key = ?", (kind, key))
+
+    def all(self, kind):
+        return {key: json.loads(doc) for key, doc in self.db.execute("SELECT key, doc FROM docs WHERE kind = ?", (kind,))}
+
+
+@contextlib.contextmanager
+def write(timeout=5):
+    """A Tx inside BEGIN IMMEDIATE, committed when the block ends and rolled back when it raises."""
+    db = connect(timeout)
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        yield Tx(db)
+        db.execute("COMMIT")
+    except sqlite3.Error as e:
+        raise Error(f"{db_path()}: {e}") from None
+    finally:
+        db.close()
+
+
+@contextlib.contextmanager
+def editing(kind, key):
+    """key's doc in its own write, written back when the block ends."""
+    with write() as tx:
+        doc = tx.get(kind, key)
+        yield doc
+        tx.put(kind, key, doc)
+
+
+def iso(seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+
+
+def new_id():
+    return os.urandom(8).hex()
+
+
+def need(ok, what):
+    if not ok:
+        raise ValueError(what)
+
+
+def pr_key(url):
+    need(is_pr(url) and change_key(url) == url, f"{url!r} is not a PR's change key")
+
+
+def ack_delay():
+    """Seconds a delivered wake waits for its answer: COS_ACK_S, else COS_ACK_MIN minutes (15)."""
+    try:
+        seconds = os.environ.get("COS_ACK_S")
+        return float(seconds) if seconds else int(os.environ.get("COS_ACK_MIN") or 15) * 60
+    except ValueError:
+        return 15 * 60
+
+
+def subscribers(doc):
+    """doc's entries, one per conversation, each with every field."""
+    return [dict(DEFAULTS, **s) for s in doc.get("subscribers") or []]
+
+
+def subscriber(sub, since):
+    """sub, the entry a hook or the CLI sends, as stored; ValueError when a field has the wrong type."""
+    push, fields = sub.get("push"), ("address", "worktree", "via", *WHERE)
+    need(conversation(sub.get("conv")) and (push is None or isinstance(push, dict) and isinstance(push.get("sha"), str)
+                                            and bool(push["sha"]) and isinstance(push.get("at"), int))
+         and all(isinstance(sub.get(k) or "", str) for k in fields), f"not a subscriber: {sub!r}")
+    return dict(DEFAULTS, conv=sub["conv"], **{k: sub.get(k) or "" for k in fields}, since=since,
+                push=push and {"sha": push["sha"], "at": push["at"]})
+
+
+def sub_of(doc, conv):
+    return next((s for s in subscribers(doc) if s["conv"] == conv), None)
+
+
+def session_of(doc, conv):
+    return doc.setdefault("sessions", {}).setdefault(conv, {})
+
+
+def where(new, old):
+    """The session's pane and cwd: new's when its hook read them (it names a cwd), else old's."""
+    return {k: (new if new.get("cwd") else old).get(k) or "" for k in WHERE}
+
+
+def merge(subs, new, take=False):
+    """subs with new merged in, or None when that changes nothing. An entry keeps its place (a take moves it first),
+    its newest push and its decline until a take; a blank address or worktree keeps the old."""
+    i = next((i for i, s in enumerate(subs) if s["conv"] == new["conv"]), None)
+    if i is None:
+        entry, rest = new, subs
+    else:
+        old, rest = subs[i], subs[:i] + subs[i + 1:]
+        push = new["push"] if new["push"] and (old["push"] or {}).get("at", -1) <= new["push"]["at"] else old["push"]
+        declined = old["status"] == "declined" and not take
+        entry = dict(old, address=new["address"] or old["address"], worktree=new["worktree"] or old["worktree"],
+                     **where(new, old), push=push, status="declined" if declined else "active",
+                     via="watch" if new["via"] == "watch" else old["via"], offline=old["offline"] if declined else None)
+    merged = [entry, *rest] if take else subs[:i] + [entry] + subs[i + 1:] if i is not None else [*rest, entry]
+    return None if merged == subs else merged
+
+
+def walk(subs, owner, tried=(), first=None):
+    """The entries to offer a wake, in order: not declined nor tried, offline ones too, first first, then the owner."""
+    found = [s for s in subs if s["conv"] not in tried and s["status"] != "declined"]
+    return sorted(found, key=lambda s: (s["conv"] != first, not (s["conv"] == owner and s["status"] == "active")))
+
+
+def mark(subs, conv, **fields):
+    return [dict(s, **fields) if s["conv"] == conv else s for s in subs]
+
+
+def offline(subs, conv, why, at):
+    return [dict(s, status="offline", offline={"why": why, "at": at}) if s["conv"] == conv and s["status"] != "declined"
+            else s for s in subs]
+
+
+def keep(marks, value, *keys):
+    """marks with each of keys set to value, newest last, the last KEPT kept."""
+    return dict(list({**{k: v for k, v in (marks or {}).items() if k not in keys},
+                      **dict.fromkeys(keys, value)}.items())[-KEPT:])
+
+
+def pr_label(url):
+    ref = change_ref(url)
+    return "{}/{}#{}".format(*ref[1]) if ref and ref[0] == "pr" else url
+
+
+def footer_next(rest):
+    return (rest[0]["address"] or rest[0]["conv"]) if rest else "none"
+
+
+def wake_text(url, base, nxt):
+    return (f"{base}\nYou own this wake. Next if you don't answer: {nxt}.\n"
+            f'Nothing to push? Answer with cos ack {url} "<why>"; add --ask to put a question to your human.\n'
+            f"cos unwatch {url} stops these.")
+
+
+def with_round(packet, ci):
+    if not ci or ci["round"] < 2:
+        return packet
+    head, _, rest = packet.partition("\n")
+    return "\n".join([head, prstate.round_line(ci["round"]), *([rest] if rest else [])])
+
+
+def held(doc, me):
+    """me's entry when it owns the PR, is active and was delivered the pending wake; else None."""
+    pending, entry = doc.get("pending") or {}, sub_of(doc, me)
+    return entry if entry and entry["status"] == "active" and doc.get("owner") == me and pending.get("to") == me \
+        and pending.get("phase") == "delivered" else None
+
+
+def hurry(doc, now):
+    if "due" in doc:
+        doc["due"] = min(doc["due"], now + HOT)
+
+
+def back_off(doc, key, who, now):
+    """who missed wake key: it is offered that key again no sooner than HOT seconds on, doubling to BACKOFF_MAX_S."""
+    b = doc.get("backoff") or {}
+    to = b["to"] if b.get("key") == key else {}
+    n = (to.get(who) or {}).get("n", 0) + 1
+    doc["backoff"] = {"key": key, "to": {**to, who: {"n": n, "until": now + min(HOT * 2 ** min(n - 1, 20),
+                                                                              BACKOFF_MAX_S)}}}
+
+
+def forgive(doc, who):
+    """who answered or showed up live: its next offer goes at once."""
+    b = doc.get("backoff")
+    if b and who in b["to"]:
+        to = {k: v for k, v in b["to"].items() if k != who}
+        if to:
+            doc["backoff"] = dict(b, to=to)
+        else:
+            doc.pop("backoff")
+
+
+def backed_off(doc, key, who, now):
+    b = doc.get("backoff") or {}
+    return b.get("key") == key and (b["to"].get(who) or {}).get("until", 0) > now
+
+
+def offer(url, doc, wake, now, tried=(), failover=False, first=None):
+    """Offers wake to the first of walk, skipping an offline one backed off from it; an active one backed off holds it
+    but in a failover, which never holds (no later read would try a delivered key). True when it offered."""
+    subs = subscribers(doc)
+    found = [s for s in walk(subs, doc.get("owner"), tried, first)
+             if s["conv"] == first or s["status"] == "active" or not backed_off(doc, wake["key"], s["conv"], now)]
+    if not found:
+        return nobody(doc, wake)
+    if not failover and found[0]["conv"] != first and backed_off(doc, wake["key"], found[0]["conv"], now):
+        doc.pop("pending", None)
+        return False
+    doc["wake"] = wake
+    doc["pending"] = {"key": wake["key"], "to": found[0]["conv"], "at": iso(now), "gen": new_id(), "phase": "offered",
+                      "tried": list(tried), "next": footer_next(found[1:]), **({"failover": True} if failover else {})}
+    return True
+
+
+def nobody(doc, wake):
+    """No subscriber takes wake: it is missed, which pops the human up, and the PR has no owner."""
+    doc.pop("owner", None)
+    doc.pop("pending", None)
+    if doc.get("missed") != wake:
+        doc["missed"], doc["wake"] = dict(wake), dict(wake)
+    return False
+
+
+def assign(doc, to, pending, now):
+    """to holds pending's wake: it owns the PR, the key is delivered to it, and its ack timer is armed."""
+    doc["owner"] = to
+    doc["delivered"] = keep(doc.get("delivered"), to, pending["key"])
+    doc["pending"] = dict(pending, due=now + ack_delay())
+    doc.pop("missed", None)
+
+
+def settled(doc, s, now):
+    """Whether s's wake is due (prstate.wake_due), kept due until delivered; one held hurries the next read."""
+    settle = doc.get("settle")
+    sticky = bool(settle and settle.get("due"))
+    if sticky and settle["key"] == s["wake_key"]:
+        return True
+    due, record = prstate.wake_due(s, None if sticky else settle, now)
+    doc["settle"] = dict(record, due=True) if due else record
+    if not due:
+        hurry(doc, now)
+    return due
+
+
+def end(doc, now):
+    """A merged or closed read: each entry not declined nor told is being told, and nothing is pending."""
+    told, telling = doc.get("told") or {}, dict(doc.get("telling") or {})
+    for s in subscribers(doc):
+        if s["status"] != "declined" and s["conv"] not in told and s["conv"] not in telling:
+            telling[s["conv"]] = iso(now)
+    if telling:
+        doc["telling"] = telling
+    for k in ("pending", "missed", "backoff"):
+        doc.pop(k, None)
+    close(doc, now)
+
+
+def close(doc, now):
+    """The PR ends once every entry not declined was told: it leaves the poll set, to be pruned a week on."""
+    told = doc.get("told") or {}
+    if not doc.get("telling") and all(s["status"] == "declined" or s["conv"] in told for s in subscribers(doc)):
+        doc["ended"] = {"at": iso(now)}
+        doc.pop("due", None)
+
+
+def hot(s, now):
+    return s["state"] == "OPEN" and (prstate.pending(s) or now - (prstate.epoch(s.get("committed_at")) or 0) < FRESH_S)
+
+
+def needs_packet(doc, s):
+    """Whether observe may offer s's wake with no packet doc holds (a reopen forgets what was delivered)."""
+    delivered = {} if any(doc.get(k) for k in ("ended", "told", "telling")) else doc.get("delivered") or {}
+    return s["state"] == "OPEN" and bool(s["flags"]) and s["wake_key"] not in delivered \
+        and (doc.get("wake") or {}).get("key") != s["wake_key"]
+
+
+def observe(url, doc, s, base, now):
+    """Stores the read s and acts on it; base is s's packet, built outside the transaction (needs_packet)."""
+    if "due" in doc:
+        doc["due"] = now + (HOT if hot(s, now) else POLL)
+    if prstate.superseded(doc.get("last"), s):
+        return
+    doc["last"] = dict(s, read_at=iso(now))
+    # The head's no-checks wait: an open read with no checks keeps it (a new head's starts over), one with checks ends
+    # it, and a merged or closed read leaves it, so a PR reopened at its head resumes it.
+    if s["state"] == "OPEN" and "no_checks_since" in s:
+        doc["no_checks"] = {"sha": s["sha"], "no_checks_since": s["no_checks_since"]}
+    elif s["state"] == "OPEN":
+        doc.pop("no_checks", None)
+    if s["state"] == "OPEN" and not s["flags"]:
+        doc.pop("settle", None)
+    if s["state"] in ("MERGED", "CLOSED"):
+        doc.pop("ready", None)
+        if doc.get("ended"):
+            doc.pop("due", None)
+        else:
+            end(doc, now)
+        return
+    if any(doc.get(k) for k in ("ended", "told", "telling")):
+        for k in ("ended", "told", "telling", "delivered"):
+            doc.pop(k, None)
+    ready(doc, s)
+    duty = duty_session(doc)
+    mine = (doc.get("sessions") or {}).get(duty["conv"]) if duty else None
+    if mine and mine.get("ci") and s["checks"]["rollup"] == "SUCCESS":
+        del mine["ci"]
+    if not s["flags"]:
+        for k in ("missed", "pending", "backoff"):
+            doc.pop(k, None)
+        return
+    key = s["wake_key"]
+    if (doc.get("backoff") or {}).get("key", key) != key:
+        doc.pop("backoff")
+    if key in (doc.get("delivered") or {}):
+        return
+    pending = doc.get("pending")
+    same = pending is not None and pending["key"] == key
+    if same and pending["phase"] == "offered":
+        return
+    doc.pop("pending", None)
+    if settled(doc, s, now):
+        wake = doc.get("wake")
+        offer(url, doc, {"key": key, "packet": wake["packet"] if wake and wake["key"] == key else base}, now,
+              pending["tried"] if same else [], same and pending.get("failover", False))
+
+
+def ready(doc, s):
+    """The ready record cos queue reads, while s reads ready."""
+    if s.get("ready") is not True:
+        doc.pop("ready", None)
+        return
+    doc["ready"] = {"sha": s["sha"], "number": s.get("number"), "title": s.get("title") or "",
+                    "review": s.get("review") or "", "checks": (s.get("checks") or {}).get("rollup") or "",
+                    "at": s.get("committed_at") or s.get("updated_at") or "", "diff": s.get("diff")}
+
+
+def duty_session(doc):
+    """The entry the PR's duties are for: the owner while active, else the first active, else the first not declined."""
+    subs = subscribers(doc)
+    live = [x for x in subs if x["status"] == "active"]
+    return next((x for x in live if x["conv"] == doc.get("owner")), None) or next(iter(live), None) \
+        or next((x for x in subs if x["status"] != "declined"), None)
+
+
+def subscribed(url, doc, new, take, branch, now):
+    """new joins or updates its entry (merge); its push may answer the wake it holds or, forwarded by a branch, the
+    missed one it was given; a take hands it the wake. {"changed"}, and "ended" when a forward finds no live PR."""
+    subs, ended, me = subscribers(doc), doc.get("ended"), new["conv"]
+    if branch and (not subs or ended):
+        return {"changed": False, "ended": True}
+    # cos watchdog's subscribe only fills a gap: its read may be older than the entry's own push or watch.
+    if new["via"] == "ledger" and any(s["conv"] == me for s in subs):
+        return {"changed": False}
+    forgive(doc, me)
+    merged, owner, pending, missed = merge(subs, new, take), doc.get("owner"), doc.get("pending"), doc.get("missed")
+    owns = take and owner != me
+    before = next((s["push"]["at"] for s in subs if s["conv"] == me and s["push"]), -1)
+    pushed = bool(new["push"]) and new["push"]["at"] > before
+    acks = pushed and owner == me and pending is not None and pending["phase"] != "offered"
+    # The session the missed wake went to answers it with a push of another head: it worked on it past its ack timer.
+    # Only the push a hook sends as it happens (a branch's forward) counts; one a promote carries may predate the wake.
+    answered = pushed and branch and bool(missed) and missed["key"].split("/", 1)[0] != new["push"]["sha"] \
+        and (doc.get("delivered") or {}).get(missed["key"]) == me
+    # An ended PR left the poll set: a subscribe reads it again, in case it reopened.
+    if merged is None and not owns and not acks and not missed and not ended:
+        return {"changed": False}
+    if merged is not None:
+        doc["subscribers"] = merged
+    if answered:
+        doc.pop("missed")
+        # An offer of the answered wake to another subscriber goes too, so its answer hands it to nobody.
+        if pending is not None and pending["key"] == missed["key"]:
+            doc.pop("pending")
+            pending = None
+        missed = None
+    if owns:
+        doc["owner"] = me
+    if acks or owns and pending is not None and pending["to"] != me:
+        doc.pop("pending", None)
+    wake = doc.get("wake")
+    if owns and pending is not None and pending["to"] != me and wake and wake["key"] == pending["key"]:
+        offered = offer(url, doc, wake, now, first=me)
+    else:
+        offered = bool(missed) and pending is None and offer(url, doc, missed, now, first=me)
+    if merged is None and not owns and not acks and not offered and not ended:
+        return {"changed": False}
+    doc.setdefault("due", 0)
+    return {"changed": True}
+
+
+def declined(doc, conv, now):
+    """conv's entry, or every entry for conv None, is declined and gives up the PR; a stranger's adds a declined one.
+    Whether doc changed."""
+    subs = subscribers(doc)
+    out = [dict(s, status="declined") if conv in (None, s["conv"]) else s for s in subs]
+    if conv and not any(s["conv"] == conv for s in subs):
+        out.append(dict(subscriber({"conv": conv, "via": "unwatch"}, iso(now)), status="declined"))
+    if out == subs:
+        return False
+    doc["subscribers"] = out
+    if any(s["conv"] == doc.get("owner") and s["status"] == "declined" for s in out):
+        doc.pop("owner")
+    return True
+
+
+def report(url, doc, who, key, gen, result, started, now):
+    """Applies who's answer to offer gen of wake key: delivered assigns it, failed marks it offline and offers the next,
+    unread backs off (a failover retries at an ack delay). An answer to any other offer changes nothing."""
+    pending, wake = doc.get("pending"), doc.get("wake")
+    if not pending or (pending["key"], pending["gen"], pending["to"], pending["phase"]) != (key, gen, who, "offered") \
+            or not wake or wake["key"] != key:
+        return
+    subs, entry = subscribers(doc), sub_of(doc, who)
+    tried, failover = [*pending["tried"], who], pending.get("failover", False)
+    if entry is None or entry["status"] == "declined":
+        offer(url, doc, wake, now, tried, failover)
+    elif result == "delivered":
+        doc["subscribers"] = mark(subs, who, status="active", offline=None)
+        forgive(doc, who)
+        assign(doc, who, dict(pending, phase="delivered", **({"started": True} if started else {})), now)
+    elif result == "failed":
+        doc["subscribers"] = offline(subs, who, "deliver failed", iso(now))
+        back_off(doc, key, who, now)
+        offer(url, doc, wake, now, tried, failover)
+    else:
+        back_off(doc, key, who, now)
+        if failover:
+            doc["pending"] = dict(pending, phase="retry", due=now + ack_delay())
+        else:
+            doc.pop("pending")
+
+
+def end_report(doc, who, at, ok, notice, now):
+    """Applies the answer to who's end notice of the end at: ok makes it told and arms its reap at once, bound an ack
+    delay on; not ok leaves it to the next read."""
+    telling = dict(doc.get("telling") or {})
+    if telling.pop(who, None) != at:
+        return
+    doc["telling"] = telling
+    if not telling:
+        doc.pop("telling")
+    if ok:
+        doc["told"] = {**(doc.get("told") or {}), who: iso(now)}
+        session_of(doc, who)["close"] = {"told": iso(now), "notice": notice, "by": now + ack_delay(), "due": now,
+                                         "try": 1, "busy": 0}
+    close(doc, now)
+
+
+def timeout(url, doc, now):
+    """An ack timer sets its holder offline (no ack) and offers the wake on; a retry timer offers it again, target
+    first."""
+    pending, wake = doc["pending"], doc.get("wake")
+    if not wake or wake["key"] != pending["key"]:
+        return
+    tried = pending["tried"]
+    if pending["phase"] == "delivered":
+        doc["subscribers"] = offline(subscribers(doc), pending["to"], "no ack", iso(now))
+        tried = [*tried, pending["to"]]
+    offer(url, doc, wake, now, tried, failover=True, first=pending["to"] if pending["phase"] == "retry" else None)
+
+
+def gone(url, doc, conv, now):
+    """A clean SessionEnd: conv's entry goes offline, gives up the PR and hands on a wake it holds."""
+    entry = sub_of(doc, conv)
+    if not entry or entry["status"] == "declined":
+        return
+    pending, wake = doc.get("pending"), doc.get("wake")
+    if entry["status"] == "active":
+        doc["subscribers"] = offline(subscribers(doc), conv, "session ended", iso(now))
+    if doc.get("owner") == conv:
+        doc.pop("owner")
+    if pending and pending["to"] == conv and wake and wake["key"] == pending["key"]:
+        offer(url, doc, wake, now, [*pending["tried"], conv], failover=True)
+
+
+def back(url, doc, conv, at, now):
+    """A SessionStart resume at at's pane and cwd: conv is active again there and takes a missed wake nobody owns, or
+    again the unacked one it holds, its last process having maybe died unread. The packet its hook prints, else None."""
+    entry = sub_of(doc, conv)
+    if not entry or entry["status"] not in ("active", "offline"):
+        return None
+    forgive(doc, conv)
+    at, subs = where(at, entry), subscribers(doc)
+    if entry["status"] == "offline" or any(at[k] != entry[k] for k in WHERE):
+        doc["subscribers"] = subs = mark(subs, conv, status="active", offline=None, **at)
+    missed, pending, wake = doc.get("missed"), doc.get("pending"), doc.get("wake")
+    again = bool(held(doc, conv)) and not pending.get("started") and bool(wake) and wake["key"] == pending["key"]
+    if not again and (not missed or doc.get("owner")):
+        return None
+    nxt, wake = footer_next(walk(subs, conv, tried=[conv])), wake if again else missed
+    doc["wake"] = wake
+    assign(doc, conv, dict(pending, at=iso(now), gen=new_id(), started=True) if again else {
+        "key": missed["key"], "to": conv, "at": iso(now), "gen": new_id(), "phase": "delivered", "tried": [],
+        "started": True}, now)
+    session_of(doc, conv)["wake"] = {"key": wake["key"], "at": int(now)}
+    return wake_text(url, wake["packet"], nxt)
+
+
+def unanswered(doc, me):
+    """The key of the wake me holds that the PR's open read still flags and me has not pushed since, or None."""
+    pending, last, entry = doc.get("pending") or {}, doc.get("last") or {}, held(doc, me)
+    if not entry or pending.get("key") != last.get("wake_key") or last.get("state") != "OPEN" or not last.get("flags"):
+        return None
+    push = entry["push"]
+    return None if push and push["at"] >= prstate.epoch(pending["at"]) else pending["key"]
+
+
+def subscribe(url, sub, take=False, now=None, branch=False):
+    """A hook's or the CLI's subscribe of sub to the PR url (subscribed)."""
+    now = time.time() if now is None else now
+    pr_key(url)
+    new = subscriber(sub, iso(now))
+    with editing("PR", url) as doc:
+        return subscribed(url, doc, new, take, branch, now)
+
+
+def push(repo, branch, sub, now=None):
+    """sub's push of branch in repo, kept on the branch (newest per conversation) for the read that finds its PR, and
+    forwarded to that PR once found until it ends. {"changed"}."""
+    now = time.time() if now is None else now
+    key = f"{repo} {branch}"
+    need(BRANCH_KEY.fullmatch(key) and repo == repo.lower(), f"{key!r} is not 'owner/repo branch' in lowercase")
+    new = subscriber(sub, iso(now))
+    need(new["push"], f"{sub!r} has no push")
+    with write() as tx:
+        b, forwarded = tx.get("Branch", key), False
+        promoted = b.get("pr")
+        if promoted:
+            doc = tx.get("PR", promoted["url"])
+            got = subscribed(promoted["url"], doc, new, False, True, now)
+            tx.put("PR", promoted["url"], doc)
+            forwarded = got["changed"]
+            if got.get("ended"):
+                b.pop("pr")
+            elif new["push"]["at"] > promoted["at"]:
+                b["pr"] = dict(promoted, at=new["push"]["at"])
+        subs = subscribers(b)
+        old = next((s["push"] for s in subs if s["conv"] == new["conv"] and s["push"]), None)
+        merged = None if old and (old == new["push"] or old["at"] > new["push"]["at"]) else merge(subs, new)
+        if merged is not None:
+            b["subscribers"] = merged
+            b.setdefault("due", 0)
+        tx.put("Branch", key, b)
+    return {"changed": forwarded or merged is not None}
+
+
+def decline(url, conv, now=None):
+    """cos unwatch (declined): {"changed"}."""
+    now = time.time() if now is None else now
+    pr_key(url)
+    need(conv is None or conversation(conv), f"{conv!r} is no conversation")
+    with editing("PR", url) as doc:
+        return {"changed": declined(doc, conv, now)}
+
+
+def session(conv, live, pane="", cwd="", now=None):
+    """A session's SessionEnd (live False, gone) or SessionStart resume (back) on each PR it is listed on; [(url,
+    packet)] for its hook to print."""
+    now = time.time() if now is None else now
+    need(conversation(conv) and isinstance(live, bool), f"{conv!r} is no conversation or {live!r} no bool")
+    printed = []
+    with write() as tx:
+        for url, doc in tx.all("PR").items():
+            if any(s["conv"] == conv for s in subscribers(doc)):
+                text = back(url, doc, conv, {"pane": pane, "cwd": cwd}, now) if live else gone(url, doc, conv, now)
+                printed += [(url, text)] if text else []
+                tx.put("PR", url, doc)
+    return printed
+
+
+def stop(conv, seen, timeout=5):
+    """The Stop hook's read: {owed, reason} for each wake conv leaves unanswered that seen ([{pr, key}]) lacks; reason
+    only while machine.json's stop_gate is block."""
+    named = {(w["pr"], w["key"]) for w in seen}
+    owed = []
+    for (kind, url), doc in sorted(read(timeout).items()):
+        key = kind == "PR" and ((doc.get("sessions") or {}).get(conv) or {}).get("wake") and unanswered(doc, conv)
+        if key and (url, key) not in named:
+            owed.append({"pr": url, "key": key, "flags": doc["last"]["flags"]})
+    if not owed:
+        return {"owed": [], "reason": None}
+    import machine
+    wakes = "; ".join(f"{o['pr']} ({'+'.join(o['flags'])})" for o in owed)
+    reason = (f"cos: the WAKE packet above for {wakes} is not answered.\n"
+              "If you already handled it on GitHub, stop again; otherwise push once, or answer with "
+              'cos ack <PR url> "<why>" (--ask to put a question to your human), then stop.')
+    return {"owed": owed, "reason": reason if (machine.read() or {}).get("stop_gate") == "block" else None}
+
+
+def ack(url, conv, reason, ask, fx=None, now=None):
+    """cos ack: conv answers the wake it holds, or the one its ack timer set missed, with no push; it stays the owner
+    and the row in acks answers the comments the key names. ask pops the human up after the row is written."""
+    now = time.time() if now is None else now
+    pr_key(url)
+    need(conversation(conv) and isinstance(reason, str) and reason.strip() and isinstance(ask, bool),
+         f"{conv!r} is no conversation, {reason!r} no non-blank text or {ask!r} no bool")
+    with editing("PR", url) as doc:
+        pending, entry = doc.get("pending"), held(doc, conv)
+        missed = None if entry or pending else doc.get("missed")
+        if missed and (doc.get("delivered") or {}).get(missed["key"]) == conv:
+            entry = next((s for s in subscribers(doc) if s["conv"] == conv and s["status"] != "declined"), None)
+        if not entry:
+            return {"acked": False}
+        if missed:
+            doc["subscribers"] = mark(subscribers(doc), conv, status="active", offline=None)
+            doc["owner"] = conv
+            doc.pop("missed")
+        else:
+            doc.pop("pending")
+        forgive(doc, conv)
+        row = {"key": (missed or pending)["key"], "conv": conv, "reason": reason, "ask": ask, "popped": None,
+               "at": iso(now), **({"late": True} if missed else {})}
+        doc["acks"] = [*(doc.get("acks") or []), row][-KEPT:]
+        hurry(doc, now)
+    popped = None
+    if ask:
+        import effects
+        hint = effects.resume_hint({"fields": {"owner": conv, "cwd": entry["worktree"]}})
+        popped = (fx or Effects()).popup(f"cos {url}: {entry['address'] or conv} asks you: {reason} (its session: {hint})")
+        with editing("PR", url) as doc:
+            for r in doc.get("acks") or []:
+                if r == row:
+                    r["popped"] = popped
+    return {"acked": True, "key": row["key"], "popped": popped}
+
+
+def decide(url, sha, verdict, reason, fx=None, now=None):
+    """cos decide: the human's verdict on the PR at head sha, one per head (a note once per reason); a reject first
+    goes to the first active subscriber Reason reaches, the owner first."""
+    now, fx = time.time() if now is None else now, fx or Effects()
+    pr_key(url)
+    need(isinstance(sha, str) and sha and verdict in VERDICTS and isinstance(reason, str)
+         and (verdict == "approve" or reason.strip()), f"{(sha, verdict, reason)!r} is no verdict (reject and note need a reason)")
+    same = lambda doc: next((d for d in doc.get("decisions") or [] if d["sha"] == sha and (
+        d["verdict"] != "note" and verdict != "note" or (d["verdict"], d["reason"]) == (verdict, reason))), None)
+    doc = read().get(("PR", url)) or {}
+    if same(doc):
+        return {"recorded": False, "decided": same(doc)}
+    told = None
+    if verdict == "reject":
+        text = REJECTED.format(url=url, sha=sha[:7], reason=reason)
+        for target in sorted((s for s in subscribers(doc) if s["status"] == "active"),
+                             key=lambda s: s["conv"] != doc.get("owner")):
+            address = fx.address(target["conv"]) or target["address"]
+            if address and fx.send(address, text):
+                told = address
+                break
+    with editing("PR", url) as doc:
+        if same(doc):
+            return {"recorded": False, "decided": same(doc)}
+        doc["decisions"] = [*(doc.get("decisions") or []), {"sha": sha, "verdict": verdict, "reason": reason,
+                                                            "at": iso(now), "told": told}][-KEPT:]
+    return {"recorded": True, "told": told}
+
+
+@contextlib.contextmanager
+def passing():
+    """Whether this process holds <state root>/wakes.lock, which one pass at a time holds."""
+    root = Path(claim.state_root())
+    root.mkdir(parents=True, exist_ok=True)
+    with open(root / "wakes.lock", "a") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held = True
+        except BlockingIOError:
+            held = False
+        yield held
+
+
+def tick(clock=time.time, fx=None, states=prstate.states):
+    """One pass of cos serve's loop on every due key, read with one states call. False when another pass runs."""
+    with passing() as held:
+        if held:
+            apply(due_reads(clock(), states), clock, fx or Effects())
+        return held
+
+
+def run(reads, clock=time.time, fx=None):
+    """One pass on reads ({PR change key or tree URL: facts or None}). False when another pass runs."""
+    with passing() as held:
+        if held:
+            apply(reads, clock, fx or Effects())
+        return held
+
+
+def due_reads(now, states):
+    """{key: facts or None} for each PR and pushed branch due a read; all None when every PR read failed."""
+    keys = [key if kind == "PR" else "https://github.com/{}/tree/{}".format(*key.split(" ", 1))
+            for (kind, key), doc in read().items()
+            if doc.get("due", now + 1) <= now and (kind == "PR" or doc.get("subscribers"))]
+    got = states(keys) if keys else {}
+    if any(is_pr(k) for k in keys) and not any(got.get(k) for k in keys if is_pr(k)):
+        return dict.fromkeys(keys)
+    return got
+
+
+def guarded(kind, key, clock, step, *args):
+    """step(*args); an exception costs that step alone: a stderr line naming key, whose next read moves on."""
+    try:
+        step(*args)
+    except Exception as exc:
+        print(f"cos wakes: {kind} {key}: {step.__name__}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        try:
+            with editing(kind, key) as doc:
+                if "due" in doc:
+                    doc["due"] = clock() + POLL
+        except Error as e:
+            print(f"cos wakes: {kind} {key}: its next read did not move on: {e}", file=sys.stderr, flush=True)
+
+
+def apply(reads, clock, fx):
+    """reads applied, PRs then branches, then the timers due, the effects asked for and the duties."""
+    for key, facts in reads.items():
+        if is_pr(key):
+            guarded("PR", key, clock, observed, key, facts, clock, fx)
+    for key, facts in reads.items():
+        if not is_pr(key):
+            guarded("Branch", key, clock, branch_read, key, facts, clock)
+    for (kind, key), doc in read().items():
+        if fired(kind, doc, clock()):
+            guarded(kind, key, clock, fire, kind, key, clock)
+    drain(clock, fx)
+    for (kind, url), doc in read().items():
+        if kind == "PR":
+            guarded("PR", url, clock, duties, url, doc, clock, fx)
+
+
+def observed(key, facts, clock, fx):
+    """Applies a read of PR key (observe), its packet built first from the doc as read and used while that doc's
+    prior holds; facts None move its next read on."""
+    doc = read().get(("PR", key)) or {}
+    for _ in range(3):
+        now = clock()
+        s = facts and prstate.derive(prstate.check_facts(facts), prstate.object_prior(doc), now)
+        if s and "viewer" in facts:
+            s["viewer"] = facts["viewer"]
+        base = fx.packet(s, None) if s and needs_packet(doc, s) else None
+        with write() as tx:
+            fresh = tx.get("PR", key)
+            if s and (prstate.object_prior(fresh) != prstate.object_prior(doc) or base is None and needs_packet(fresh, s)):
+                doc = fresh
+                continue
+            if s:
+                observe(key, fresh, s, base, now)
+            elif "due" in fresh:
+                last = fresh.get("last")
+                fresh["due"] = now + (HOT if last and last.get("state") and hot(last, now) else POLL)
+            tx.put("PR", key, fresh)
+            return
+    raise RuntimeError("its doc changed under each of 3 reads")
+
+
+def branch_read(url, facts, clock):
+    """A read of a branch's tree URL (facts: its first open PR's head, or None) promotes the branch to the PR find_pr
+    picks at its newest push."""
+    from watches import find_pr  # shortcut: watches.py holds it until prstate.py does
+    m = prstate.TREE.fullmatch(url)
+    if not m:
+        return
+    repo = f"{m[1]}/{m[2]}".lower()
+    key, now = f"{repo} {m[3]}", clock()
+    with write() as tx:
+        b = tx.get("Branch", key)
+        subs = subscribers(b)
+        if not subs:
+            return
+        newest = max((s["push"] for s in subs if s["push"]), key=lambda p: p["at"], default=None)
+        b["due"] = now + (HOT if now - (newest["at"] if newest else 0) < FRESH_S else POLL)
+        found = find_pr([d["last"] for d in tx.all("PR").values() if d.get("last")] + ([facts] if facts else []),
+                        repo, m[3], newest and newest["sha"])
+        if found and is_pr(found.get("url")):
+            url = change_key(found["url"])
+            doc = tx.get("PR", url)
+            for s in subs:
+                subscribed(url, doc, subscriber(s, iso(now)), False, False, now)
+                if s["status"] == "declined":
+                    declined(doc, s["conv"], now)
+            doc.setdefault("due", 0)
+            tx.put("PR", url, doc)
+            # Later pushes go straight to this PR until it ends (push); the branch is pruned a week after the last.
+            b = {"pr": {"url": url, "at": max(s["push"]["at"] for s in subs)}}
+        tx.put("Branch", key, b)
+
+
+def fired(kind, doc, now):
+    """Whether doc has a timer due at now: an ack or retry timer, or a prune a week after a PR's end or a branch's last
+    push."""
+    if kind == "Branch":
+        ats = [s["push"]["at"] for s in subscribers(doc) if s["push"]] + ([doc["pr"]["at"]] if doc.get("pr") else [])
+        return bool(ats) and max(ats) + PRUNE_S <= now
+    pending = doc.get("pending") or {}
+    return pending.get("phase") in ("delivered", "retry") and pending["due"] <= now or \
+        bool(doc.get("ended")) and prstate.epoch(doc["ended"]["at"]) + PRUNE_S <= now
+
+
+def fire(kind, key, clock):
+    with editing(kind, key) as doc:
+        now = clock()
+        if fired(kind, doc, now):
+            if kind == "Branch" or doc.get("ended"):
+                doc.clear()
+            else:
+                timeout(key, doc, now)
+
+
+def drain(clock, fx):
+    """Runs each effect a PR doc asks for (asked), each at most once a pass, until none is left."""
+    ran = set()
+    while True:
+        todo = {}
+        for (kind, url), doc in read().items():
+            for job in asked(doc, clock()) if kind == "PR" else ():
+                name = json.dumps([url, job[0].__name__, *job[1:]], sort_keys=True)
+                if name not in ran:
+                    todo[name] = (url, doc, job)
+        if not todo:
+            return
+        for name, (url, doc, (step, *args)) in todo.items():
+            ran.add(name)
+            guarded("PR", url, clock, step, url, doc, *args, clock, fx)
+
+
+def asked(doc, now):
+    """The effects doc asks for: the offer pending, each end notice being told, each close due."""
+    if (doc.get("pending") or {}).get("phase") == "offered":
+        yield offer_wake, doc["pending"]
+    for who, at in (doc.get("telling") or {}).items():
+        yield tell_end, who, at
+    for who, mine in (doc.get("sessions") or {}).items():
+        if (mine.get("close") or {}).get("due") is not None and mine["close"]["due"] <= now:
+            yield reap, who, mine["close"]
+
+
+def offer_wake(url, doc, pending, clock, fx):
+    """Delivers the offered wake (resuming a gone session), its CI round from 2 and its footer naming the next, and
+    reports the answer."""
+    import effects
+    to, key, last = pending["to"], pending["key"], doc.get("last") or {}
+    entry, mine = sub_of(doc, to) or {}, (doc.get("sessions") or {}).get(to) or {}
+    ci = effects.ci_round(mine.get("ci"), url, to, last) if last.get("wake_key") == key else None
+    result, _, *_ = fx.deliver({"id": pending["gen"], "conv": to, "pane": entry.get("pane") or None,
+                                "cwd": entry.get("cwd") or "", "resume": True,
+                                "packet": wake_text(url, with_round(doc["wake"]["packet"], ci), pending["next"])})
+    got = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(result, "unread")
+    with editing("PR", url) as doc:
+        now = clock()
+        if doc:
+            if got == "delivered":
+                session_of(doc, to).update(wake={"key": key, "at": int(now)}, **({"ci": ci} if ci else {}))
+            report(url, doc, to, key, pending["gen"], got, result == "resumed", now)
+
+
+def tell_end(url, doc, who, at, clock, fx):
+    """Tells who its PR ended, never resuming it, and reports the answer: failed (gone or elsewhere) is given up."""
+    entry = sub_of(doc, who) or {}
+    text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "
+            "Carry on with what waited on it, if anything.")
+    result, _, *more = fx.deliver({"id": new_id(), "conv": who, "pane": entry.get("pane") or None,
+                                   "cwd": entry.get("cwd") or "", "packet": text, "resume": False, "fyi": url})
+    notice = "delivered" if result == "delivered" else "gone" if more and more[0].get("gone") is True else "missed"
+    with editing("PR", url) as doc:
+        end_report(doc, who, at, result in ("delivered", "resumed", "failed"), notice, clock())
+
+
+def reap(url, doc, who, close, clock, fx):
+    """Closes the task who leads on the ended PR, while it reads ended and who told: close_idle before the bound (busy
+    asks again BUSY_S on), close from it; an unknown answer asks again, REAPS times in all."""
+    last, idle, result = doc.get("last") or {}, clock() < close["by"], None
+    if last.get("state") in ("MERGED", "CLOSED") and (doc.get("told") or {}).get(who) == close["told"]:
+        kind, entry = "close_idle" if idle else "close", sub_of(doc, who) or {}
+        result, why, *_ = fx.deliver({"id": new_id(), "conv": who, kind: url, "notice": close["notice"],
+                                      "pane": entry.get("pane") or None, "end": close["told"]})
+        result = result if result in CLOSE_REPLIES[kind] else "unknown"
+    with editing("PR", url) as doc:
+        now, mine = clock(), (doc.get("sessions") or {}).get(who) or {}
+        if mine.get("close") != close:
+            return
+        if result is None:
+            mine["close"] = dict(close, due=None)
+        elif idle and result == "busy":
+            mine["close"] = dict(close, busy=close["busy"] + 1, due=min(now + BUSY_S, close["by"]))
+        else:
+            again = result == "unknown" and close["try"] < REAPS
+            mine["close"] = dict(close, result=result, why=why, at=int(now), **{"try": close["try"] + again},
+                                 due=(close["by"] if idle else now + ack_delay()) if again else None)
+
+
+def duties(url, doc, clock, fx):
+    """The once-per-head effects doc asks for, each marked in its own write: re-request reviewers past the head (a
+    failure pops up), pop up a ready watched PR, a missed wake with each offline resume line, and a close left unknown."""
+    import effects
+    last, subs, label = doc.get("last") or {}, subscribers(doc), pr_label(url)
+    if last.get("state") == "OPEN" and duty_session(doc):
+        who = [r for r in last.get("rerequest") or [] if (doc.get("rerequested") or {}).get(r) != last["sha"]]
+        if who:
+            if not fx.rerequest(url, last["number"], who):
+                fx.popup(f"cos {label}: re-requesting review from {', '.join(who)} on {url} failed; request it yourself")
+            marked(url, lambda d: d.update(rerequested=keep(d.get("rerequested"), last["sha"], *who)))
+        watched = any(s["via"] == "watch" and s["status"] != "declined" for s in subs)
+        if last.get("ready") is True and watched and last["sha"] not in (doc.get("popped") or {}):
+            checks = (last.get("checks") or {}).get("rollup") or ""
+            if fx.popup(f"cos {label}: {last.get('title') or ''} {url} is ready to merge (review "
+                        f"{last.get('review') or ''}, {'no checks' if checks == 'NONE' else prstate.blocked(last) or 'checks green'}"
+                        "); cos queue lists it"):
+                marked(url, lambda d: d.update(popped=keep(d.get("popped"), iso(clock()), last["sha"])))
+    missed, notified = doc.get("missed"), doc.get("notified") or {}
+    gone = sorted((s for s in subs if s["status"] == "offline"), key=lambda s: -((s["push"] or {}).get("at") or 0))
+    sha, flags = (missed or {"key": "//"})["key"].split("/")[:2]
+    if missed and gone and sha not in notified:
+        hints = "; ".join(effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone)
+        if fx.popup(f"cos {url} needs {flags.replace('+', ' ')} and no subscriber can take it. Reopen one: {hints}"):
+            marked(url, lambda d: d.update(notified=keep(d.get("notified"), True, sha)))
+    for who, mine in (doc.get("sessions") or {}).items():
+        c = mine.get("close") or {}
+        if c.get("result") == "unknown" and c.get("due") is None and not c.get("popped") and fx.popup(
+                f"cos {label}: {url} ended, and the task {who} leads on it was not closed here: {c['why']}; "
+                "run cos close <task> by hand"):
+            marked(url, lambda d, who=who: session_of(d, who)["close"].update(popped=True))
+
+
+def marked(url, change):
+    """change applied to url's doc in its own write, unless the doc is gone."""
+    with editing("PR", url) as doc:
+        if doc:
+            change(doc)
+
+
+class Effects:
+    """The outside a pass reaches: this machine's deliver, the human's pop-up, GitHub's reviewers, the WAKE packet and
+    Reason."""
+
+    def __init__(self):
+        import deliver
+        import effects
+        self.host, self.effects, self.popup, self.packet = deliver, effects, deliver.popup, effects.packet
+
+    def deliver(self, request):
+        try:
+            return self.host.act(request)
+        except Exception as e:  # as cos teammate host answered: unknown now, and the pass goes on
+            return "unknown", f"deliver failed here: {type(e).__name__}: {e}"
+
+    def rerequest(self, url, number, who):
+        return self.effects.request_reviewers(url, number, who, timeout=60)
+
+    def address(self, conv):
+        found = self.effects.conversation_address(conv, timeout=60)
+        return found if isinstance(found, str) else ""
+
+    def send(self, address, text):
+        return self.effects.run(self.effects.REASON, "send", address, text, timeout=60)[0]
