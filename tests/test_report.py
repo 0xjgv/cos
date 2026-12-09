@@ -17,6 +17,7 @@ UUID = "0b6f6c3e-1111-4222-8333-444455556666"
 GONE = "9a9a9a9a-1111-4222-8333-444455556666"  # a conversation with no transcript on this machine
 USAGE = "usage: cos report [--since <days>]\n"
 ESC = "x\n\x1b[2J\u061c"
+COMPARE = "https://github.com/acme/widgets/compare/main...feat#led/lima"  # a change key, and no PR
 
 
 def pr(n):
@@ -28,6 +29,8 @@ EVENTS = [
     ("echo", 12, "new", {"title": "Echo"}),
     ("echo", 10, "set", {"fields": {"pr": pr(15), "state": "done"}}),
     ("india", 12, "new", {"title": "India"}),
+    ("kilo", 12, "new", {"title": "Kilo"}),
+    ("kilo", 10, "set", {"fields": {"pr": pr(20), "state": "done"}}),
     ("india", 9, "set", {"fields": {"repairs": pr(99)}}),  # set before the window, listed all the same
     ("alpha", 9, "new", {"title": "Alpha fix", "lead": "lead-a"}),
     ("alpha", 9, "say", {"text": "lesson: [stale-base] rebased too late"}),
@@ -45,12 +48,17 @@ EVENTS = [
     ("golf", 3, "new", {"title": "Golf"}),
     ("hotel", 3, "new", {"title": "Hotel"}),
     ("juliet", 3, "new", {"title": "Juliet"}),
+    ("lima", 3, "new", {"title": "Lima"}),
+    ("lima", 3, "set", {"fields": {"pr": COMPARE}}),
+    ("kilo", 4, "set", {"fields": {"state": "active"}}),
+    ("kilo", 3, "set", {"fields": {"pr": pr(21), "state": "done"}}),  # reopened, then merged on another PR
     ("echo", 3, "say", {"text": "note: still watching"}),  # its updated falls in the window, its merge before it
     ("echo", 3, "set", {"fields": {"state": "done"}}),  # a repeated done is no second merge
     ("alpha", 2, "set", {"fields": {"state": "done"}}),
     ("alpha", 2, "say", {"text": "lesson: [missed-caller] grep every caller"}),
     ("foxtrot", 2, "set", {"fields": {"state": "done"}}),
     ("foxtrot", 2, "say", {"text": "lesson: no slug here"}),
+    ("foxtrot", 2, "say", {"text": "lesson: see [docs] for details"}),
     ("golf", 2, "set", {"fields": {"pr": pr(17), "state": "done"}}),
     ("golf", 2, "set", {"fields": {"state": "active"}}),
     ("golf", 2, "set", {"fields": {"state": "dropped"}}),  # done in the window, then dropped
@@ -58,7 +66,9 @@ EVENTS = [
     ("bravo", 1, "set", {"fields": {"pr": pr(12), "state": "done"}}),
     ("bravo", 1, "say", {"text": f"lesson: [missed-caller] {ESC}"}),
     ("hotel", 1, "set", {"fields": {"repairs": "https://github.com/Acme/Widgets/pull/11"}}),
-    ("juliet", 1, "set", {"fields": {"repairs": "#11"}}),
+    ("juliet", 1, "set", {"fields": {"repairs": COMPARE}}),
+    ("hotel", 1, "say", {"text": "lesson: [handoff]"}),
+    ("juliet", 1, "say", {"text": "lesson: [handoff]"}),
 ]
 
 # Each teammate's log: alpha 3 + 2, bravo 1 + 1, charlie 1, delta 0 from the reviewer logs.
@@ -80,26 +90,30 @@ A_LAST = {**A, "output_tokens": 100_000}  # msg_a's last streamed record, 2.0M u
 
 EXPECTED = """\
 cos report: ledger led, the last 7 days
-merged: 4 tasks
+merged: 5 tasks
   delta https://github.com/acme/widgets/pull/14 Delta
   charlie https://github.com/acme/widgets/pull/13 Charlie
+  kilo https://github.com/acme/widgets/pull/21 Kilo
   alpha https://github.com/acme/widgets/pull/11 Alpha fix
   bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"
-reviewer asks per merged task: median 1.5, max 5
+reviewer asks per merged task: median 1, max 5
   alpha 5
   bravo 2
   charlie 1
 tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5): median 2.6M, max 2.6M
   alpha 2.6M
-  not in reach: bravo, charlie, delta
-lessons: 6 recorded, 2 with no class
+  not in reach: bravo, charlie, delta, kilo
+lessons: 9 recorded, 3 with no class
+  [handoff] on 2 tasks: hotel, juliet
+    hotel: [handoff]
+    juliet: [handoff]
   [missed-caller] on 2 tasks: alpha, bravo
     alpha: [missed-caller] grep every caller
     bravo: "[missed-caller] x\\n\\u001b[2J\\u061c"
 repairs: 3 tasks
   hotel repairs https://github.com/Acme/Widgets/pull/11, built by alpha
   india repairs https://github.com/acme/widgets/pull/99, built by no task on this ledger
-  juliet repairs #11, no PR URL
+  juliet repairs https://github.com/acme/widgets/compare/main...feat#led/lima, no PR URL
 """
 
 
@@ -109,13 +123,13 @@ def lines(path, records):
 
 
 def snapshot(*roots):
-    """(path, bytes or None for a folder, mtime_ns) of every file and folder under roots, but Library/: macOS's python3
-    caches its own startup modules there before any line of the script runs."""
+    """(path, bytes or None for a folder, mtime_ns) of every file and folder under roots, but skip/: macOS's python3
+    caches its own startup modules in HOME/Library before any line of the script runs."""
     found = []
-    for root in roots:
+    for root, skip in roots:
         for top, dirs, files in os.walk(root):
             if top == str(root):
-                dirs[:] = [d for d in dirs if d != "Library"]
+                dirs[:] = [d for d in dirs if d != skip]
             found.append((top, None, os.stat(top).st_mtime_ns))
             found += [(p, Path(p).read_bytes(), os.stat(p).st_mtime_ns) for p in (os.path.join(top, f) for f in files)]
     return sorted(found)
@@ -132,7 +146,7 @@ class Report(unittest.TestCase):
         code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; "
                 "sys.exit(main())")
         ledger = bin_dir / "ledger"
-        ledger.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -B -c {shlex.quote(code)} \"$@\"\n")
+        ledger.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -c {shlex.quote(code)} \"$@\"\n")
         ledger.chmod(0o755)
         # The runner's closed Restate ports, Reason path and TMPDIR stay, so a network call would fail here too.
         kept = ("TMPDIR", "COS_RESTATE_INGRESS", "COS_RESTATE_ADMIN", "REASON_NETWORK")
@@ -153,6 +167,7 @@ class Report(unittest.TestCase):
                                                            {"message": {"id": "msg_a", "usage": A}}])
 
         (self.state / "teammates/reviewer-alias").symlink_to("reviewer")  # one log under two names counts once
+        (self.state / "teammates/reviewer-notes.md").write_text("a file beside the logs is no log\n")
 
     def log(self, name):
         return self.state / "teammates" / name / "requests.jsonl"
@@ -179,9 +194,9 @@ class Report(unittest.TestCase):
 
     def test_it_writes_nothing(self):
         (self.home / "Library").mkdir()  # where python3 caches its startup modules, which snapshot leaves out
-        before = snapshot(self.state, self.home)
+        before = snapshot((self.state, None), (self.home, "Library"))
         self.assertEqual(self.run_report().returncode, 0)
-        self.assertEqual(snapshot(self.state, self.home), before)
+        self.assertEqual(snapshot((self.state, None), (self.home, "Library")), before)
 
     def test_outside_text_prints_escaped_on_one_line(self):
         out = self.run_report().stdout
@@ -192,12 +207,13 @@ class Report(unittest.TestCase):
     def test_since_widens_the_window(self):
         done = self.run_report("--since", "30")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.splitlines()[:7], [
+        self.assertEqual(done.stdout.splitlines()[:8], [
             "cos report: ledger led, the last 30 days",
-            "merged: 5 tasks",
+            "merged: 6 tasks",
             "  echo https://github.com/acme/widgets/pull/15 Echo",
             "  delta https://github.com/acme/widgets/pull/14 Delta",
             "  charlie https://github.com/acme/widgets/pull/13 Charlie",
+            "  kilo https://github.com/acme/widgets/pull/21 Kilo",
             "  alpha https://github.com/acme/widgets/pull/11 Alpha fix",
             '  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"'])
 
@@ -234,8 +250,31 @@ class Report(unittest.TestCase):
         self.addCleanup(log.chmod, 0o644)
         done = self.run_report()
         self.assertEqual(done.returncode, 1)
-        self.assertIn("reviewer asks per merged task (1 logs unread): median 0.5, max 2\n  alpha 2\n  bravo 1\n", done.stdout)
+        self.assertIn("reviewer asks per merged task (1 logs unread): median 0, max 2\n  alpha 2\n  bravo 1\n", done.stdout)
         self.assertEqual(done.stderr, f"cos report: {log}: [Errno 13] Permission denied: '{log}'\n")
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_no_readable_reviewer_log_prints_no_counts(self):
+        for name in ("reviewer", "reviewer-g"):
+            self.log(name).chmod(0)
+            self.addCleanup(self.log(name).chmod, 0o644)
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("\nreviewer asks per merged task: not counted, 2 logs unread\ntokens", done.stdout)
+
+    def test_a_task_whose_history_names_something_else_is_named_and_left_unknown(self):
+        # A task named all digits: ledger show 123 reads it as inbox item #123, which does not exist.
+        n = len(EVENTS)
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with open(self.led / "events.jsonl", "a") as fh:
+            for seq, (kind, fields) in enumerate((("new", {"title": "Digits", "lead": None}),
+                                                  ("set", {"fields": {"pr": pr(30), "state": "done"}})), n + 1):
+                fh.write(json.dumps({"v": 3, "seq": seq, "actor": "driver", "task": "123", "kind": kind, "at": at,
+                                     **fields}) + "\n")
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("merged: 5 tasks, and 1 done whose merge time is unknown: 123\n", done.stdout)
+        self.assertTrue(done.stderr.startswith("cos report: ledger show 123 failed: "), done.stderr)
 
     def test_usage_errors_exit_2(self):
         for args in (["--since", "0"], ["--since", "x"], ["--since"], ["--since", "7", "extra"], ["extra"]):

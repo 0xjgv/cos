@@ -9,7 +9,7 @@ For the ledger LEDGER_DIR names and the last <days> days (7 by default) it print
 `reviewer` or `reviewer-<x>` teammate's log here whose `from` is the task (or `<task> via <machine>`) and whose outcome is not `lesson`; tokens
 per merged task, from its `lead_conversation`'s transcript and its subagents', one call per message id; the lessons
 recorded, and each class (the slug a lesson opens with, `lesson: [<class>] ...`) seen on two or more tasks; and each
-task with `repairs`, whenever set, the PR it repairs and the task whose `pr` is that PR.
+task with `repairs`, in the whole ledger whatever the window, the PR it repairs and the task whose `pr` is that PR.
 It calls no model and no network and writes nothing. A source it cannot read is named with its cause on stderr, and
 the run exits 1; a usage error exits 2.
 
@@ -32,7 +32,7 @@ import profiles
 from waiting import entries
 
 USAGE = "usage: cos report [--since <days>]"
-CLASS = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9-]*)\]\s")
+CLASS = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9-]*)\](?:\s|$)")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 
 
@@ -62,22 +62,30 @@ def ledger(*args):
 
 
 def merged_at(task):
-    """When the first set of state=done on task landed: a later one repeats it."""
-    return min((e["at"] for e in ledger("show", task)["history"]
-                if e.get("kind") == "set" and e.get("fields", {}).get("state") == "done"), default="")
+    """When task last moved into state done: a repeated set of done moves nothing, a reopened task's next done does.
+    Unread when ledger show names something else (a task named all digits reads as an inbox item)."""
+    shown_task, state, at = ledger("show", task), "todo", ""
+    if shown_task.get("id") != task or not isinstance(shown_task.get("history"), list):
+        raise Unread(f"ledger show {task} names no task {task}, so its merge time is unknown")
+    for e in shown_task["history"]:
+        new = e.get("fields", {}).get("state") if e.get("kind") == "set" else None
+        if new and new != state:
+            state, at = new, (e["at"] if new == "done" else at)
+    return at
 
 
 def asks(tasks, errors):
-    """{task: its reviewer asks} from every reviewer log under the state root, each file once; None when there is no
-    log, and a label saying how many logs could not be read."""
-    root, seen, unread = profiles.state_root() / "teammates", set(), 0
+    """({task: its reviewer asks} from every reviewer log under the state root, each file once, None when no log was
+    read; a label for the line: how many logs could not be read, or that there is none)."""
+    root, seen, unread, read = profiles.state_root() / "teammates", set(), 0, 0
     try:
-        names = sorted(d.name for d in root.iterdir() if d.name == "reviewer" or d.name.startswith("reviewer-"))
+        names = sorted(d.name for d in root.iterdir()
+                       if (d.name == "reviewer" or d.name.startswith("reviewer-")) and not d.is_file())
     except FileNotFoundError:
         names = []
     except OSError as e:
         errors.append(f"{root}: {e}")
-        return None, ""
+        return None, ": not counted, its folder unread"
     found = dict.fromkeys(tasks, 0)
     for name in names:
         log = root / name / "requests.jsonl"
@@ -93,20 +101,23 @@ def asks(tasks, errors):
             errors.append(f"{log}: {e}")
             unread += 1
             continue
+        read += 1
         if skipped:
             errors.append(f"{log}: {skipped} lines skipped, each no JSON object")
         for e in lines:
             asker = str(e.get("from")).partition(" via ")[0]  # an ask relayed from another machine, as verify.judge reads it
             if asker in found and e.get("outcome") != "lesson":
                 found[asker] += 1
-    return (found if seen else None), (f" ({unread} logs unread)" if unread else "")
+    if not read:
+        return None, f": not counted, {unread} logs unread" if unread else f": no reviewer log under {root}"
+    return found, (f" ({unread} logs unread)" if unread else "")
 
 
 def tokens(fields, errors):
     """The units of the lead transcript fields name and its subagents', or None when it is not on this machine."""
     account = fields.get("account", "")
     path = actions.transcript(fields.get("lead_conversation", ""),
-                              *([account] if os.path.isabs(account) and os.path.isdir(account) else []))
+                              *([account] if account != "default" and os.path.isdir(account) else []))
     if not path:
         return None
     calls = {}
@@ -141,19 +152,21 @@ def report(days):
         raise Unread(f"no ledger at {shown(root)}: it holds no events.jsonl")
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
     tasks = ledger("board", "--all")["tasks"]
-    errors, merged = [], []
+    errors, merged, unknown = [], [], []
     for t in tasks:
         if t["state"] == "done" and t["fields"].get("pr") and t["updated"] >= since:
             try:
                 merged.append((merged_at(t["id"]), t))
-            except Unread as e:  # a task named all digits reads as an inbox item
+            except Unread as e:
                 errors.append(str(e))
+                unknown.append(t["id"])
     merged = [t for at, t in sorted(merged, key=lambda m: (m[0], m[1]["id"])) if at >= since]
-    out = [f"cos report: ledger {shown(Path(root).name)}, the last {days} days", f"merged: {len(merged)} tasks"]
+    out = [f"cos report: ledger {shown(Path(root).name)}, the last {days} days", f"merged: {len(merged)} tasks"
+           + (f", and {len(unknown)} done whose merge time is unknown: {', '.join(map(shown, unknown))}" if unknown else "")]
     out += [f"  {shown(t['id'])} {shown(t['fields']['pr'])} {shown(t['title'])}" for t in merged]
     counts, partial = asks([t["id"] for t in merged], errors)
     out += ranked("reviewer asks per merged task" + partial, counts) if counts is not None else \
-        [f"reviewer asks per merged task: no reviewer log under {profiles.state_root() / 'teammates'}"]
+        ["reviewer asks per merged task" + partial]
     units = {t["id"]: tokens(t["fields"], errors) for t in merged}
     gone = sorted(task for task, n in units.items() if n is None)
     out += ranked("tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5)",
@@ -174,7 +187,7 @@ def report(days):
     fixes = [t for t in tasks if t["fields"].get("repairs")]
     out.append(f"repairs: {len(fixes)} tasks")
     for t in sorted(fixes, key=lambda t: t["id"]):
-        key = keys.change_key(t["fields"]["repairs"])
+        key = keys.change_key(t["fields"]["repairs"]) if keys.is_pr(t["fields"]["repairs"]) else None
         built = sorted(o["id"] for o in tasks if key and o["id"] != t["id"] and o["fields"].get("pr")
                        and keys.change_key(o["fields"]["pr"]) == key)
         out.append(f"  {shown(t['id'])} repairs {shown(t['fields']['repairs'])}, "

@@ -346,7 +346,7 @@ HELP = (
             "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
             "file or directory the lead changes, split by spaces or commas, continued on indented lines up to a "
             "fence, outside a fenced block; none absolute, `.`, with `..` or a glob or placeholder character `*?<>`, "
-            "while `[id]` names a route), or whose `## Scope` has a `repairs:` line naming no PR URL: a line per "
+            "while `[id]` names a route), or whose `## Scope` has a `repairs:` line naming no PR URL or two `repairs:` lines: a line per "
             "problem, then the template; `--recover` relaunches a task whatever its brief holds",
             "a `## Scope` line `repairs: <PR URL>`, outside a fenced block, names the merged PR the work repairs; "
             "the task records it as `repairs=`",
@@ -596,8 +596,8 @@ HELP = (
             "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "
             "`reviewer-<x>` teammate's log here from the task (or `<task> via <machine>`) whose outcome is not `lesson`, `(<n> logs unread)` when a log cannot be read; tokens per merged task "
             "from its lead transcript and subagents here, or `not in reach`; lessons recorded, and each class "
-            "(`lesson: [<class>] ...`) seen on two or more tasks, with those lessons; each task with `repairs` "
-            "(a brief's `repairs: <PR URL>` line), the PR it repairs and the task that built it",
+            "(`lesson: [<class>] ...`) seen on two or more tasks, with those lessons; from the whole ledger, whatever the window, "
+            "each task with `repairs` (a brief's `repairs: <PR URL>` line), the PR it repairs and the task that built it",
             "calls no model and no network and writes nothing; a source it cannot read is named with its cause and "
             "it exits 1, a usage error 2")),
         ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",
