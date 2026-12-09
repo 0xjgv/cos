@@ -22,7 +22,6 @@ LABEL = "com.0xjgv.restate-server"
 CLOSED = "http://127.0.0.1:9"
 ME, OTHER = "mini-person", "other-person"
 SINCE = "2026-12-01T00:00:00Z"
-NEWER = "2026-12-02T00:00:00Z"
 HEAD = "aaaaaaa1"
 
 
@@ -92,11 +91,7 @@ def fixture(now):
         # A stale pending: its key goes from delivered.
         ("PR", u(7)): {"subscribers": [entry(7, 1)], "pending": pending(7, 1), "last": last(7),
                        "delivered": {last(7)["wake_key"]: conv(7, 1), "k7": conv(7, 1)}},
-        # wakes.db holds 8 and 10 (ImportTests), 10 with a read of its own.
         ("PR", u(8)): {"subscribers": [entry(8, 1), entry(8, 3)], "last": last(8)},
-        ("PR", u(10)): {"subscribers": [entry(10, 1)], "pending": pending(10, 1), "last": last(10),
-                        "wake": {"key": last(10)["wake_key"], "packet": "WAKE 10"}, "acks": [{"key": "k10"}],
-                        "delivered": {last(10)["wake_key"]: conv(10, 1), "k10": conv(10, 1)}},
         # Ended an hour ago: 1's close went unknown once, 2's delivered, 3 is still being told, 4 is another
         # machine's, 5's close went unknown REAPS times.
         ("PR", u(11)): {"subscribers": [entry(11, k, person=OTHER if k == 4 else ME) for k in range(1, 6)],
@@ -191,13 +186,6 @@ class ImportTests(Cutover, unittest.TestCase):
         self.old = fixture(self.t)
         bad = {"service_name": "PR", "service_key": URL.format(1), "key": "junk", "value_utf8": "{not json"}
         self.server, self.url = self.admin(self.old, [bad])
-        with wakes.write() as tx:  # what a hook or this cos's loop wrote before the cutover ran
-            tx.put("PR", URL.format(8), {"subscribers": [stored(8, 1, worktree="/hook")], "owner": conv(8, 1)})
-            self.newer = dict(last(10), read_at=NEWER)
-            tx.put("PR", URL.format(10), {"subscribers": [stored(10, 2)], "last": self.newer, "due": 5})
-            tx.put("Branch", "o/r feat-a", {"subscribers": [stored(9, 3)], "due": 5})
-            tx.put("Branch", "o/r feat-b", {"subscribers": [stored(12, 1)], "due": 5})
-            tx.put("Branch", "o/r feat-d", {"pr": {"url": URL.format(2), "at": int(self.t)}})
         self.before = time.time()
         self.done = self.cutover(self.url)
         self.after = time.time()
@@ -234,13 +222,6 @@ class ImportTests(Cutover, unittest.TestCase):
                          ("delivered", [], True), "a pending with no phase was delivered")
         self.assertNotIn("pending", got[("PR", u(7))], "a pending with no wake of its key")
         self.assertEqual(got[("PR", u(7))]["delivered"], {"k7": conv(7, 1)}, "so the first read offers it again")
-        self.assertEqual(got[("PR", u(8))], {"subscribers": [stored(8, 1, worktree="/hook"), stored(8, 3)],
-                                             "owner": conv(8, 1), "due": 0, "last": self.old[("PR", u(8))]["last"]},
-                         "a doc wakes.db holds keeps its entries and fields and gains the rest")
-        self.assertEqual(got[("PR", u(10))], {"subscribers": [stored(10, 2), stored(10, 1)],
-                                              "last": self.newer, "due": 5, "acks": [{"key": "k10"}],
-                                              "delivered": {"k10": conv(10, 1)}},
-                         "one with a read of its own gains no read's field, and its wake is offered again")
         eleven = got[("PR", u(11))]
         again = eleven["telling"].pop(conv(11, 1))
         self.assertTrue(self.before - 1 <= prstate.epoch(again) <= self.after,
@@ -251,26 +232,27 @@ class ImportTests(Cutover, unittest.TestCase):
             **{k: self.old[("PR", u(11))][k] for k in ("last", "telling", "acks")}, "due": 0,
             "told": {conv(11, k): told for k in (2, 5)}},
             "an end under a week old ends once each entry is told, read until then")
-        self.assertEqual({key for key in got if key[0] == "PR"}, {("PR", u(n)) for n in (1, 2, 5, 6, 7, 8, 10, 11)})
+        self.assertEqual(got[("PR", u(8))], {"subscribers": [stored(8, 1), stored(8, 3)], "due": 0,
+                                             "last": self.old[("PR", u(8))]["last"]})
+        self.assertEqual({key for key in got if key[0] == "PR"}, {("PR", u(n)) for n in (1, 2, 5, 6, 7, 8, 11)})
         self.assertEqual({key: doc for key, doc in got.items() if key[0] == "Branch"}, {
-            ("Branch", "o/r feat-a"): {"subscribers": [stored(9, 3), stored(9, 1, push={"sha": "c" * 7,
-                                                                                         "at": int(self.t) - 60})],
-                                       "due": 5},
-            ("Branch", "o/r feat-b"): dict(self.old[("Branch", "o/r feat-b")], subscribers=[stored(12, 1)], due=5),
-            ("Branch", "o/r feat-d"): {"pr": {"url": u(2), "at": int(self.t)}}})
+            ("Branch", "o/r feat-a"): {"subscribers": [stored(9, 1, push={"sha": "c" * 7, "at": int(self.t) - 60})],
+                                       "due": 0},
+            ("Branch", "o/r feat-b"): self.old[("Branch", "o/r feat-b")],
+            ("Branch", "o/r feat-d"): self.old[("Branch", "o/r feat-d")]})
         marker = got[("Cutover", "restate")]
         self.assertEqual((marker["admin"], marker["person"], marker["imported"], marker["skipped"]), (
             self.url, ME,
-            {"prs": 7, "entries": 14, "sessions": 2, "reoffered": 1, "armed": 2, "handed_on": 1, "ends": 1,
-             "closes": 1, "branches": 3, "pointers": 1, "merged": 5},
-            {"ended": 1, "elsewhere": 1, "other_machine": 5, "no_machine": 1, "unreadable": 2, "stale": 1,
+            {"prs": 6, "entries": 14, "sessions": 2, "reoffered": 1, "armed": 2, "handed_on": 1, "ends": 1,
+             "closes": 1, "branches": 3, "pointers": 2},
+            {"ended": 1, "elsewhere": 1, "kept": 0, "other_machine": 5, "no_machine": 1, "unreadable": 2, "stale": 1,
              "bare_branches": 1, "owners": 1}))
         self.assertTrue(self.before - 1 <= prstate.epoch(marker["at"]) <= self.after)
         self.assertEqual(self.done.stdout.splitlines(), [
-            f"restate_cutover: read 10 PR, 4 Branch and 7 Owner objects from {self.url}",
-            f"restate_cutover: imported into {self.db()}: prs=7 entries=14 sessions=2 reoffered=1 armed=2 handed_on=1 "
-            "ends=1 closes=1 branches=3 pointers=1 merged=5",
-            "restate_cutover: skipped: ended=1 elsewhere=1 other_machine=5 no_machine=1 unreadable=2 stale=1 "
+            f"restate_cutover: read 9 PR, 4 Branch and 7 Owner objects from {self.url}",
+            f"restate_cutover: imported into {self.db()}: prs=6 entries=14 sessions=2 reoffered=1 armed=2 handed_on=1 "
+            "ends=1 closes=1 branches=3 pointers=2",
+            "restate_cutover: skipped: ended=1 elsewhere=1 kept=0 other_machine=5 no_machine=1 unreadable=2 stale=1 "
             "bare_branches=1 owners=1",
             f"restate_cutover: not carried, no entry of this machine: {u(4)} ({OTHER}, none)"])
 
@@ -313,125 +295,69 @@ class ImportTests(Cutover, unittest.TestCase):
         self.assertEqual((len(self.server.queries), wakes.read()), (1, before))
 
 
-class MergeTests(Cutover, unittest.TestCase):
-    """A PR or branch Restate holds, merged over the doc wakes.db already holds for it."""
+class CaseTests(Cutover, unittest.TestCase):
+    """The cutover on one case each, against a fake admin of its own."""
 
     def setUp(self):
         super().setUp()
         self.machine_json(person=ME)
 
     def imported(self, old, held=None):
-        """wakes.read() once the cutover carried old, {(service, key): state}, over held, {(kind, key): doc}."""
+        """(wakes.read(), the lines printed) once the cutover carried old, {(service, key): state}, over held,
+        {(kind, key): doc}."""
         with wakes.write() as tx:
             for (kind, key), doc in (held or {}).items():
                 tx.put(kind, key, doc)
         done = self.cutover(self.admin(old)[1])
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
         self.t = max(self.t, time.time())  # a pass runs after the cutover, never before the times it stamped
-        return wakes.read()
+        return wakes.read(), done.stdout.splitlines()
 
-    def test_each_record_of_both_stays_so_a_reject_still_refuses_an_approve(self):
-        u, other, third = URL.format(20), "bbbbbbb2", "ccccccc3"
-        reject = {"sha": HEAD, "verdict": "reject", "reason": "no", "at": SINCE, "told": f"{ME}/s1"}
-        unheard = {"sha": other, "verdict": "reject", "reason": "no one", "at": SINCE, "told": None}
-        note = {"sha": HEAD, "verdict": "note", "reason": "n", "at": NEWER, "told": None}
-        # A verdict at a sha the other store holds one at too: the first stands, but never an approve over a reject.
-        approve_after = {"sha": other, "verdict": "approve", "reason": "", "at": NEWER, "told": None}
-        approve_before = {"sha": third, "verdict": "approve", "reason": "", "at": SINCE, "told": None}
-        reject_after = {"sha": third, "verdict": "reject", "reason": "no", "at": NEWER, "told": ""}
-
-        def acked(key, at):
-            return {"key": key, "conv": conv(20, 1), "reason": "r", "ask": False, "popped": None, "at": at}
-        got = self.imported({
-            ("PR", u): {"subscribers": [entry(20, 1), entry(20, 2)], "last": last(20),
-                        "decisions": [reject, unheard, approve_before],
-                        "acks": [acked("k1", SINCE)], "rerequested": {"rev1": HEAD, "rev2": other},
-                        "popped": {HEAD: SINCE}, "notified": {HEAD: True}},
-            ("Owner", conv(20, 1)): {"prs": {u: {"ci": ci(20, 1)}}}},
-            {("PR", u): {"subscribers": [stored(20, 1)], "last": dict(last(20), read_at=NEWER),
-                         "decisions": [note, approve_after, reject_after],
-                         "acks": [acked("k2", NEWER)], "sessions": {conv(20, 2): {"wake": {"key": "k2", "at": 2}}},
-                         "rerequested": {"rev1": other, "rev3": other}, "popped": {other: NEWER},
-                         "notified": {other: True}}})[("PR", u)]
-        self.assertEqual(got["decisions"], [reject, dict(unheard, told=""), note, reject_after],
-                         "Restate's null told is a reject that reached no one: no pass sends it again")
-        self.assertEqual(got["acks"], [acked("k1", SINCE), acked("k2", NEWER)])
-        self.assertEqual(got["sessions"], {conv(20, 1): {"ci": ci(20, 1)}, conv(20, 2): {"wake": {"key": "k2", "at": 2}}})
-        self.assertEqual((got["rerequested"], got["popped"], got["notified"]),
-                         ({"rev1": HEAD, "rev2": other, "rev3": other}, {HEAD: SINCE, other: NEWER},
-                          {HEAD: True, other: True}), "a re-request at the head stands over an older one")
-        self.assertEqual(wakes.decide(u, HEAD, "approve", "", self.fx, self.t)["recorded"], False)
-        self.run_pass()
-        self.assertEqual(self.fx.log, [])
-
-    def test_the_newer_read_stands_a_merge_is_never_undone_and_restates_owner_stays(self):
-        u = URL.format
-        found_merged = dict(pr_state(21, state="MERGED", flags=()), read_at=NEWER)
-        got = self.imported({
-            ("PR", u(21)): {"subscribers": [entry(21, 1)], "last": found_merged},
-            ("PR", u(22)): {"subscribers": [entry(22, 1)], "last": dict(last(22), read_at=NEWER)},
-            ("PR", u(23)): {"subscribers": [entry(23, 1)], "last": last(23), "owner": conv(23, 1)},
-            ("PR", u(24)): {"subscribers": [entry(24, 1)], "last": last(24), "owner": conv(24, 1)},
-            ("PR", u(29)): {"subscribers": [entry(29, 1)], "last": dict(last(29), read_at=NEWER)}},
-            {("PR", u(21)): {"subscribers": [stored(21, 2)], "last": last(21), "due": 5},
-             ("PR", u(22)): {"subscribers": [stored(22, 2)], "due": 5,
-                             "last": dict(pr_state(22, state="MERGED", flags=()), read_at=SINCE)},
-             ("PR", u(23)): {"subscribers": [stored(23, 2)], "last": dict(last(23), read_at=NEWER), "due": 5},
-             ("PR", u(24)): {"subscribers": [stored(24, 1, status="declined")], "last": dict(last(24), read_at=NEWER),
-                             "due": 5},
-             ("PR", u(29)): {"subscribers": [stored(29, 2)], "last": last(29), "due": 5, "pending": pending(29, 2),
-                             "delivered": {last(29)["wake_key"]: conv(29, 2), "k29": conv(29, 2)}}})
-        self.assertEqual(got[("PR", u(21))]["last"], found_merged, "Restate's read is newer")
-        self.assertEqual(got[("PR", u(22))]["last"]["state"], "MERGED", "an open read never undoes a merge, newer or not")
-        self.assertEqual(got[("PR", u(23))]["owner"], conv(23, 1), "Restate's owner, while wakes.db's doc names none")
-        self.assertNotIn("owner", got[("PR", u(24))], "unless wakes.db's doc declined it")
-        self.assertEqual((got[("PR", u(29))].get("pending"), got[("PR", u(29))]["delivered"]), (None, {"k29": conv(29, 2)}),
-                         "the wake of the older read's pending, which goes, is offered again")
+    def test_a_key_wakes_db_holds_keeps_its_doc_and_is_named_with_its_loss_while_the_rest_import(self):
+        u, pointer, read = URL.format, {"url": URL.format(20), "at": int(self.t)}, last(21)
+        held = {("PR", u(20)): {"subscribers": [stored(20, 2)], "due": 5},
+                ("Branch", "o/r feat-k"): {"subscribers": [stored(20, 2)], "due": 5}}
+        got, printed = self.imported({
+            ("PR", u(20)): {"subscribers": [entry(20, 1)], "last": last(20), "pending": pending(20, 1),
+                            "wake": {"key": last(20)["wake_key"], "packet": "WAKE 20"}},
+            ("PR", u(21)): {"subscribers": [entry(21, 1)], "last": read},
+            ("Branch", "o/r feat-k"): {"subscribers": [entry(20, 1)]},
+            ("Branch", "o/r feat-p"): {"pr": pointer}}, held)
+        self.assertEqual({key: got[key] for key in held}, held)
+        self.assertEqual((got[("PR", u(21))], got[("Branch", "o/r feat-p")]),
+                         ({"subscribers": [stored(21, 1)], "due": 0, "last": read},
+                          {"pr": pointer}), "a pointer to a PR wakes.db holds is carried")
+        counts = got[("Cutover", "restate")]
+        self.assertEqual([counts[side][k] for side, k in (("imported", "prs"), ("imported", "entries"),
+                                                          ("imported", "branches"), ("skipped", "kept"))], [1, 1, 1, 2])
+        loss = ("(Restate's entries, history, wake and end state for it are lost; its sessions come back by their next "
+                "push, cos watch or the watchdog)")
+        self.assertEqual(printed[3:], [f"restate_cutover: not carried, wakes.db already holds it: {u(20)} {loss}",
+                                       f"restate_cutover: not carried, wakes.db already holds it: o/r feat-k {loss}",
+                                       "restate_cutover: the one supported path is make install from a clean clone "
+                                       "into an absent wakes.db"])
 
     def test_an_ended_pr_keeps_its_decisions_and_acks_so_a_reopen_at_its_head_refuses_an_approve(self):
         u, at = URL.format(25), wakes.iso(self.t - 60)
         reject = {"sha": HEAD, "verdict": "reject", "reason": "no", "at": SINCE, "told": f"{ME}/s1"}
+        unheard = {"sha": "bbbbbbb2", "verdict": "reject", "reason": "no one", "at": SINCE, "told": None}
         acked = {"key": "k25", "conv": conv(25, 1), "reason": "r", "ask": False, "popped": None, "at": SINCE}
         got = self.imported({
             ("PR", u): {"subscribers": [entry(25, 1)], "last": dict(pr_state(25, state="CLOSED", flags=()), read_at=at),
-                        "ended": {"at": at}, "told": {conv(25, 1): at}, "decisions": [reject], "acks": [acked]},
-            ("Owner", conv(25, 1)): {"prs": {u: {"close": {"result": "delivered", "told": at, "try": 1}}}}})[("PR", u)]
+                        "ended": {"at": at}, "told": {conv(25, 1): at}, "decisions": [reject, unheard],
+                        "acks": [acked]},
+            ("Owner", conv(25, 1)): {"prs": {u: {"close": {"result": "delivered", "told": at, "try": 1}}}}})[0][("PR", u)]
         self.assertEqual((got["decisions"], got["acks"], got["ended"], got["told"]),
-                         ([reject], [acked], {"at": at}, {conv(25, 1): at}))
+                         ([reject, dict(unheard, told="")], [acked], {"at": at}, {conv(25, 1): at}),
+                         "Restate's null told is a reject that reached no one: no pass sends it again")
         self.run_pass({u: pr_facts(25)})
         self.assertEqual(wakes.decide(u, HEAD, "approve", "", self.fx, self.t)["recorded"], False)
-
-    def test_the_end_reaches_each_entry_of_both_once(self):
-        u, recent = URL.format, wakes.iso(self.t - 60)
-
-        def merged(n, at):
-            return dict(pr_state(n, state="MERGED", flags=()), read_at=at)
-        got = self.imported({
-            # Restate read 26 open before wakes.db read it merged and told its own entry.
-            ("PR", u(26)): {"subscribers": [entry(26, 1)], "last": last(26)},
-            # Restate still tells 27's entry 2, and wakes.db told its entry 1.
-            ("PR", u(27)): {"subscribers": [entry(27, 2)], "last": merged(27, SINCE), "telling": {conv(27, 2): recent}}},
-            {("PR", u(26)): {"subscribers": [stored(26, 2)], "last": merged(26, NEWER), "ended": {"at": NEWER},
-                             "told": {conv(26, 2): NEWER}},
-             ("PR", u(27)): {"subscribers": [stored(27, 1)], "last": merged(27, NEWER), "ended": {"at": NEWER},
-                             "told": {conv(27, 1): NEWER}}})
-        self.assertEqual([(sorted(got[("PR", u(n))]["telling"]), got[("PR", u(n))]["told"], got[("PR", u(n))]["due"],
-                           "ended" in got[("PR", u(n))]) for n in (26, 27)],
-                         [([conv(26, 1)], {conv(26, 2): NEWER}, 0, False),
-                          ([conv(27, 2)], {conv(27, 1): NEWER}, 0, False)], "an entry not yet told keeps the PR open")
-        self.live(26, 1)
-        self.live(27, 2)
-        self.run_pass()
-        self.assertEqual([r["request"]["conv"] for n in (26, 27) for r in self.deliveries(n)], [conv(26, 1), conv(27, 2)],
-                         "each entry not yet told gets its end notice, and no other")
-        self.assertEqual([sorted(self.state(n)["told"]) for n in (26, 27) if self.state(n).get("ended")],
-                         [[conv(26, 1), conv(26, 2)], [conv(27, 1), conv(27, 2)]], "then the PR ends")
 
     def test_a_decline_naming_no_machine_stays_for_a_conversation_this_machine_pushed_from(self):
         u = URL.format(28)
         got = self.imported({
             ("PR", u): {"subscribers": [dict(entry(28, 1), person="", address="", status="declined")], "last": last(28)},
-            ("Branch", "o/r feat"): {"subscribers": [entry(28, 1, push={"sha": HEAD, "at": int(self.t) - 60})]}})
+            ("Branch", "o/r feat"): {"subscribers": [entry(28, 1, push={"sha": HEAD, "at": int(self.t) - 60})]}})[0]
         self.assertEqual([(s["conv"], s["status"]) for s in wakes.subscribers(got[("PR", u)])], [(conv(28, 1), "declined")])
         self.live(28, 1)
         self.run_pass({"https://github.com/o/r/tree/feat": pr_facts(28)})
