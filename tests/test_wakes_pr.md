@@ -46,7 +46,7 @@ A wait is a pass at a later clock (`later`).
 - `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up;
   a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
-- `RecheckTests`: each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a subscriber declined while another is told the end, or while its own end notice is out, is told nothing and closed by none;
+- `RecheckTests`: each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a subscriber declined while another is told the end is told nothing and closed by none, and one declined while its own end notice is out is closed by none;
   an end notice outstanding for a declined entry is retired unsent;
   a lead declined while another lead's close is out gets no close;
   a watcher declined while another PR's duties go gets no re-request and no ready pop-up;

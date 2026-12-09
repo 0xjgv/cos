@@ -111,7 +111,7 @@ It ends with a `("Cutover", "restate")` row holding the counts it prints, and wi
 With no admin answering, it exits 0 only where Restate never ran (`launchctl` says it has no `com.0xjgv.restate-server` job, and no data dir) or the import is already there;
 else it exits 1, `launchctl` saying neither loaded nor absent included, as it does when `machine.json` names no Reason person, and `make install` stops before the installer retires restate-server.
 The installer's `cos install-launchd --refresh` then retires `com.0xjgv.restate-server` and leaves its data dir in place.
-On a machine with no screen login, where restate-server is a LaunchDaemon, the refresh cannot retire it: it prints the admin's `sudo launchctl bootout` and `sudo rm` lines for it, which an admin runs.
+On a machine with no screen login, where restate-server is a LaunchDaemon, the refresh cannot retire it: it prints the line an admin runs for it, `sudo launchctl bootout system/com.0xjgv.restate-server && sudo rm <its plist>`, or the `sudo rm` alone when launchd says it has no such job.
 `cos update` on that machine installs the new cos,
 but its refresh leaves a loaded restate-server job in place while `wakes.db` holds no `("Cutover", "restate")` row (or while `launchctl` cannot say whether it runs, or its bootout leaves it loaded, each named): it refreshes the other jobs and exits 1 naming the fix,
 `python3 scripts/restate_cutover.py` from a checkout,

@@ -38,5 +38,5 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   an ack question (`cos ack --ask`) and a reject (`cos decide`) a killed call left unsent sent once by the first pass 10 minutes after their record, and by no later one;
   and each of those the pass fails to send left unsent, not marked sent to none, and sent by a later pass;
   a reject left unsent whose every subscriber declined recorded told nobody (`""`) and owed no more;
-  a write that fails for the lock (`wakes.Error`) ending the pass before another effect and its `("Loop", "pass")` stamp, `cos wakes` exiting 1;
+  a write that fails for the lock (`wakes.Error`) ending the pass before another effect and its `("Loop", "pass")` stamp;
   and a step that fails (its deliver raising) whose write moving its next read on finds the lock held ending the pass too, before the stamp, with the step's failure on stderr.

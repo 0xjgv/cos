@@ -31,7 +31,7 @@ a `wakes.db` that cannot be opened (a directory there) costs one `.sessions/hook
 a payload that is not JSON, the one that makes the hook raise, leaves the traceback in `.sessions/hook.log`, and the other bad payloads leave nothing there;
 the hook prints nothing and never stores the command.
 On rows seeded through `wakes.py`: a clean `SessionEnd` marks the session offline (`session ended`) where it is active,
-and on each row where it is not declined gives up owning the PR and hands on a wake it holds,
+and on each row where it is not declined gives up owning the PR,
 so the PR it owns changes while its offline rows (owning and holding nothing),
 its declined row and another conversation's stay as they were;
 `SessionStart` with `source: resume` makes it active again with its pane and real cwd on each PR where it is active or offline (not declined, not another conversation's),

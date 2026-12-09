@@ -19,13 +19,13 @@ an offer in flight is kept to be made again, its footer naming the next;
 a wake another machine's session holds gets its timer due at once;
 a pending with no wake of its key is dropped, and its key leaves delivered.
 Each Owner's wake and CI round land in the PR doc's `sessions` for its entries carried only, and every Owner's re-requests and ready pop-ups, with the PR's own older marks, in `rerequested` (a mark at the head kept over an older one read later) and `popped`.
-An ended PR keeps its last, acks and told and telling of this machine's entries alone, and an entry told whose close its Owner left unanswered or unknown before its last try is being told again from the import, at its old told;
+An ended PR keeps its last, acks and told and telling of this machine's entries alone, and an entry told whose close its Owner left unknown before its last try is being told again from the import, at its old told;
 an entry whose close was delivered or tried REAPS times stays told;
 so the PR, with an entry not yet told, is not ended, keeps Restate's end in `end_at` and is read until each is.
 A branch keeps its entries of this machine, and its pointer only to a PR `wakes.db` holds after the import; a PR that ended a week ago or more, and a PR with only another machine's entries or none naming a machine, are left out.
 The `("Cutover", "restate")` row and the printed lines hold the exact counts, a row with no JSON counted unreadable, and the PR left to another machine is named, then the supported path; the stop gate still owes the session its held wake.
 The first pass makes the offer in flight again with its CI round 2 line and hands the other machine's wake on, while the armed timer waits; a pass past the ack delay sets its holder offline (no ack) and offers the wake to the next, and a wake with no one left goes missed.
-The first pass also tells the ended PR's entry still being told its end, and the entry whose close was unfinished, then asks each one's close before its bound, carrying how its notice went and its old told as the close's end, and the PR ends at Restate's end.
+The first pass also tells the ended PR's entry still being told its end, and the entry whose close was unfinished, then asks each one's close before its bound, carrying how its notice went and its old told or telling as the close's end, and the PR ends at Restate's end.
 A second run exits 0 with one line, sends no query and changes no row.
 `CaseTests` runs the cutover on one case each.
 A PR and a branch `wakes.db` already holds keep their docs as they are and gain nothing from Restate, while a PR and a branch it lacks import, the branch's pointer to the PR `wakes.db` holds included; the row counts the two as kept, and the output names each with its loss, then the supported path.

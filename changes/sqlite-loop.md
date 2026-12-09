@@ -1,7 +1,7 @@
 One SQLite file per machine, `<state root>/wakes.db`, and a one-minute pass in `cos serve` replace Restate: restate-server, the `restate-sdk` dependency, `cos durable` and the orchestrator are gone, and every wake rule stays.
 The wheel has no dependency and no server runs beside `cos serve`.
 A hook writes only this machine's file, so a push, a session's end or resume and a stop no longer wait on a server, another machine's included.
-Measured on the mini, 20 runs each against a scratch state: a Stop hook's median went from 181 ms to 75 ms, a SessionEnd's from 147 to 103 and a resume's from 254 to 99.
+Measured on the mini against a scratch state, 20 runs each before and five sets of 20 after: a Stop hook's median went from 181 ms to 59 ms, a SessionEnd's from 147 to 66 and a resume's from 254 to 62.
 Each machine reads and wakes its own sessions' PRs.
 The stop gate (`cos machine --write --stop-gate block`) now gates only the sessions of the machine whose `machine.json` sets it, where the orchestrator's setting gated every machine's.
 A pass reads each PR and pushed branch whose read is due (every `COS_POLL_S`, or every `COS_POLL_HOT_S` by that PR's own state), fires its timers, delivers its wakes, end notices and closes through this machine's deliver, and makes its re-requests and pop-ups.

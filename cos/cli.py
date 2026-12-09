@@ -180,8 +180,8 @@ HELP = (
             "installs the jobs with their PATH and REX_SERVER, and restarts `cos serve` on the new code",
             "with no screen login (no gui/<uid> domain, as on the mini) no LaunchAgent loads, so it writes the jobs "
             "as LaunchDaemons that run as you (UserName, with your HOME) to <state root>/boot/, changes nothing else, "
-            "and prints the commands an admin runs once: `launchctl bootout` and `rm` of each retired daemon, "
-            "then `install` and `launchctl bootstrap` of each new or changed one; after that, "
+            "and prints the commands an admin runs once: `launchctl bootout` of each retired daemon joined by `&&` "
+            "to the `rm` of its file (the `rm` alone when launchd says it has no such job), then `install` and `launchctl bootstrap` of each new or changed one; after that, "
             "`--refresh` restarts `cos serve` with no sudo while its daemon file is unchanged")),
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
@@ -676,7 +676,8 @@ HELP = (
             "and a reject's reason goes to the owner, else the next active subscriber (each while still active, at "
             "the address Reason resolves, else the one its PR doc holds then); with none reached it exits 1 so you "
             "tell it, and when wakes.db fails after the reject is recorded and before it went, it exits 1 naming the "
-            "cause, and cos serve's loop sends it 10 minutes on",
+            "cause, and cos serve's loop sends it 10 minutes on; when the record of who was told fails after it went, "
+            "it exits 1 naming who and the cause, and the loop sends it again 10 minutes on",
             "only the human decides: it refuses unless you run it in your own terminal (README's Only the human "
             "decides)")),
         ("watch", "<PR url> [--take]", "have the wakes loop wake this session for its PR", "w",
@@ -1020,8 +1021,9 @@ ENV = """the environment cos reads
                           `cos profile` session, unset for the chief
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
                           `cos queue` and `cos board --all` walk, each repo's memory,
-                          each teammate's log (teammates/<name>: profile.json, requests.jsonl)
-  XDG_CONFIG_HOME         your model limits live in ${XDG_CONFIG_HOME:-~/.config}/cos/limits.json, global
+                          each teammate's log (teammates/<name>: profile.json, requests.jsonl),
+                          and this machine's wakes.db, which a LEDGER_DIR elsewhere does not move
+  XDG_CONFIG_HOME        your model limits live in ${XDG_CONFIG_HOME:-~/.config}/cos/limits.json, global
                           teammates in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
