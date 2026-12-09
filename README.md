@@ -1515,7 +1515,10 @@ A task the chief owns itself (`ledger new` with no `--lead`) has no lead: `cos b
 `cos flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]`, from any agent here, files a defect it found in another repo as an open `driver` item on that repo's ledger, naming the sender and each evidence path, and rings its live chief;
 the same issue again, by `--key` or else a hash of the ledger and the issue, finds the open item and rings no one.
 Both file their item with `--ring`: its ring is `pending` until one reaches the ledger's chief, which `ledger rung` records as `rung`.
-A ring holds the ledger's `deliver.lock` from its read of the item to its `ledger rung`, and sends only while that read shows the item open and its ring pending, so two rings at once send it once and an answered item is never rung.
+A ring holds the ledger's `deliver.lock` from its read of the item to its `ledger rung`,
+and sends only while that read shows the item open and its ring pending,
+so two rings at once send it once and an item answered before that read is never rung (`ledger answer` takes no such lock, so an answer during the send does not stop it).
+Delivery is at least once: a ring whose send went out but whose `ledger rung` failed stays pending, and the next pass sends it again.
 When none reaches the chief,
 they print `no live chief reached` (a send Reason only queued, for a chief gone offline, included) or `Reason failed` (Reason could not be read, or its send failed),
 then `so the next cos watchdog --auto pass that reads this ledger rings its chief`,
