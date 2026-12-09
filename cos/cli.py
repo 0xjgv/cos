@@ -573,8 +573,8 @@ HELP = (
             "exits 1 when the ledger read or Rex fails, or when Restate does not answer (one line, after the "
             "requests; `--live` still prints the board)",
             "`--live` reads the open tasks' PRs from GitHub and Rex now instead, and writes nothing",
-            "`--all` prints one board section per ledger beside $LEDGER_DIR (else under ~/.local/state/cos), from "
-            "the same one query, and needs no LEDGER_DIR; with `--live` it reads GitHub for each ledger")),
+            "without LEDGER_DIR, all but `--delta` read the one ledger whose chief works in this repo, else exit 2 "
+            "naming the ledgers; `--all` prints a section per ledger in the state root, from the same one query")),
         ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",
          ("queue [--json]", "queue --next", "queue --serve [--port N]"), (
             "every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks "

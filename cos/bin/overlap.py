@@ -217,15 +217,7 @@ def itself(where, mine):
     put in its folder."""
     top, _, gitdir = git(where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir") \
         .partition("\n")
-    return same(top, where) and same(gitdir.rstrip("\n"), mine)
-
-
-def same(a, b):
-    """Whether paths a and b name one file, whatever their case or links."""
-    try:
-        return os.path.samefile(a, b)
-    except OSError:
-        return False
+    return flag.same(top, where) and flag.same(gitdir.rstrip("\n"), mine)
 
 
 def shared(paths, found):

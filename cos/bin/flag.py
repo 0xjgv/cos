@@ -40,19 +40,23 @@ def chief_cwd(ledger):
     return cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None
 
 
+def same(a, b):
+    """Whether paths a and b name one file, whatever their case or links; False when either is None or missing."""
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, TypeError):
+        return False
+
+
 def repo_ledgers(directory, registered=False):
-    """Each ledger whose chief.json cwd shares directory's main checkout; with registered, also a folder of the state
-    root holding chief.json but no events.jsonl yet, since `cos chief` registers its chief before the ledger's first
-    write (`cos handoff`, which must not tell a thread to build where a chief works); there, when none matches, an OSError
-    naming the first entry whose chief.json it could not stat, since that entry may be the repo's. None when directory is no folder git
-    reads."""
-    main = effects.main_checkout(directory) if os.path.isdir(directory) else None
-    if not main:
+    """Each ledger whose chief.json cwd shares directory's git common directory (a submodule has its own); with
+    registered, also a folder of the state root holding chief.json but no events.jsonl yet, since `cos chief` registers
+    its chief before the ledger's first write (`cos handoff`, which must not tell a thread to build where a chief
+    works); there, when none matches, an OSError naming the first entry whose chief.json it could not stat, since that
+    entry may be the repo's. None when directory is no folder git reads."""
+    if not os.path.isdir(directory) or not effects.main_checkout(directory):
         return None
-    root = effects.state_root()
-    if not registered:
-        dirs = effects.ledgers()[1]
-        return [d for d in dirs if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
+    root, mine = effects.state_root(), effects.git_common(directory)
     try:
         names = sorted(n for n in os.listdir(root) if not n.startswith("."))
     except FileNotFoundError:
@@ -67,9 +71,10 @@ def repo_ledgers(directory, registered=False):
         except OSError as e:
             unread.append(e)
             continue
-        if regular and (cwd := chief_cwd(f"{root}/{n}")) and effects.main_checkout(cwd) == main:
+        if regular and (registered or os.path.exists(f"{root}/{n}/events.jsonl")) \
+                and (cwd := chief_cwd(f"{root}/{n}")) and same(effects.git_common(cwd), mine):
             found.append(f"{root}/{n}")
-    if not found and unread:
+    if registered and not found and unread:
         raise unread[0]
     return found
 

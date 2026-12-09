@@ -573,6 +573,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
 - Ask: `cos teammate ask <name> "<question>"` runs the teammate's harness once in its directory: on claude, `claude -p` reads what is piped to `ask`; codex and agy get nothing on stdin.
   It reads one repo besides its directory: the repo that holds `teammates/`, or for a global teammate the asker's worktree (`git rev-parse --show-toplevel` in the asker's cwd), where a lead's changes live; asked outside a git repo, from `~` say, it reads none.
   A global teammate reads none when `cos teammate host` runs it, since its cwd is not the asker's, and at `tidy` it reads the worktrees its lessons were asked from.
+  A global codex or agy teammate asked here from outside a git work tree is told, after its role, that cos gave it no copy of the asker's directory, that what it reads is its folder and its memory directory, and to ask the asker for a file's text;
+  `ask` prints on stderr `cos teammate: <name> gets no copy of your directory, since you asked from outside a git work tree; to show it files, commit them in a git repo and ask from there, or put their text in the question`.
   On claude it runs one `claude -p`, with `--add-dir` that repo, the profile's model and effort, `cos/agents/teammate.md` then the role as its appended system prompt, its auto-memory in its run's copy of `memory/` (see Run at once), `dontAsk` permissions and credential files denied.
   The teammate's own `.claude/settings.json` rides `--settings`, its grants added to those, because Claude Code ignores a project's settings in a dir nobody trusted, as a global teammate's is.
   The run gets the asker's environment without its agent session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `LEDGER_AS` and the like) and without a lead's `cos/shims` on `PATH`, whose `git` a codex teammate's fence denies.
@@ -597,6 +599,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   git runs with no global config, `--thread` resumes (`codex exec <options> resume <id>`, `agy --conversation <id>`), and neither prints a cost, so the log's `cost_usd` is null.
   It prints the final message, then `thread: <id>`, the run's session (Claude Code's session, Codex's thread or agy's conversation).
   A run that fails prints `cos teammate: <name> could not answer: <why>`, exits 1 and logs an `error`.
+  When agy, asked so, ends with no answer because headless mode denied a `read_file`, the why is `agy was denied a file read and gave no answer`, not agy's own fix, which would lift the fence.
   `PROFILE.md` is read for each question.
   An answer takes minutes, 30 at most: an agent runs it in the background.
   An ask from a lead (`LEDGER_AS` and `LEDGER_DIR` set) records its wait in its own ledger while it runs, wherever the teammate answers: `$LEDGER_DIR/teammate-waits/<name>/<id>.json`, holding the lead (`LEDGER_AS`) and when it started, and nothing in the teammate's own state.
@@ -906,6 +909,8 @@ then the PRs merged or closed in the last 24 hours.
 A lead whose `cos teammate ask` started under an hour ago shows `waiting on <teammate> since <HH:MM>Z (queue <n>)` after its pane's state, and its hung pane reads `working`, so it is not under leads stuck.
 `<n>` counts the earlier recorded lead asks of that teammate still in flight in the ledgers under the same state root, each once, a ledger reached through a symlink too; an ask with no `LEDGER_AS` or `LEDGER_DIR` is not recorded, so none counts it.
 `cos board --live` reads GitHub now, and writes nothing.
+Without `LEDGER_DIR`, `cos board` and `cos board --live` read the one ledger under the state root whose `chief.json` cwd is the repo of the folder it runs in, matched by the file a path names, not its spelling (`flag.repo_ledgers`, as `cos flag` resolves a repo);
+with none or several, and for `--delta` without `--all`, which writes its cursor, it exits 2 with the cause, naming the ledgers there and `--all`.
 
 **Delta.** `cos board --delta` is a chief's wake read.
 It prints the header lines and needs the human in full, then only the other rows that are new or changed since this conversation's last `--delta` read, each under its group or owner heading.
@@ -1340,7 +1345,9 @@ That timeout also marks the restarted lead, still running, offline (`no ack`), s
 The hook renders the session's terms as the installed cos would now: a chief's from `cos/agents/`, a lead's from its task's `parent`, `harness`, `worktree` and `mode` fields (`ledger show --json "$LEDGER_AS"`).
 Matching `COS_TERMS`, it prints nothing.
 Otherwise it writes them to `<state root>/.sessions/terms/<digest>.md` (in one step, and only when that file is missing or differs) and adds a short note to the session's context: read that file in full before anything else; it replaces the launch terms, and where they differ the file wins.
-The note names the file rather than holding the terms, since Claude Code saves a hook's context over about 10 KB to a file and shows a 2 KB preview, and a lead's terms run about 45 KB (measured, Claude Code 2.1.334, where a session followed the note after `/restart` and after `/compact`).
+The note names the file rather than holding the terms,
+since Claude Code saves a hook's context over about 10 KB to a file and shows a 2 KB preview (measured, Claude Code 2.1.334, where a session followed the note after `/restart` and after `/compact`),
+and a lead's terms run about 36 KB (measured 2026-12-08).
 It comes back after each restart or compaction until the session is launched anew; any failure (an unreadable task, a harness that no longer resolves) prints nothing and leaves the launch terms.
 A session launched before this hook and a Codex lead have no reload: their terms change only with a fresh launch.
 

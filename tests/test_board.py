@@ -136,10 +136,10 @@ class Board(unittest.TestCase):
             (self.tmp / f"b-{n}.status").write_text(json.dumps({"records": [
                 {"state": state, "msg": msg, "updated_at": iso(ago_s)}]}))
 
-    def cos(self, *args, env=None, stdout=subprocess.PIPE):
+    def cos(self, *args, env=None, stdout=subprocess.PIPE, cwd=None):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
         return subprocess.run([sys.executable, "-c", code], stdout=stdout, stderr=subprocess.PIPE, text=True,
-                              env=dict(self.env, **(env or {})))
+                              env=dict(self.env, **(env or {})), cwd=cwd)
 
     def on_a_terminal(self, *args, env=None):
         """What cos prints with its stdout on a pseudo-terminal."""
@@ -663,10 +663,79 @@ class Board(unittest.TestCase):
         for args in (("board", "--now"), ("board", "--all", "--all"), ("board", "x")):
             got = self.cos(*args, env={"LEDGER_DIR": str(self.ledger)})
             self.assertEqual((got.returncode, got.stderr), (2, "usage: cos board [--live] [--all] [--delta]\n"), args)
-        got = self.cos("board")
+        got = self.cos("board", cwd=self.tmp)
         self.assertEqual((got.returncode, got.stderr), (
-            2, "cos board: LEDGER_DIR is not set; run it from the chief's shell, or pass --all\n"))
+            2, f"cos board: LEDGER_DIR is not set and not exactly one ledger's chief works in this repo; set it to "
+               f"one in {self.tmp / 'state'} (cos-x), or pass --all\n"))
         self.assertEqual(self.admin.seen, [])
+
+    def chief_in(self, ledger, name):
+        """A git repo named name whose chief.json in ledger records it as its chief's cwd, by its resolved path."""
+        repo = self.tmp / name
+        (repo / "sub").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        (ledger / "chief.json").write_text(json.dumps({"cwd": str(repo.resolve())}))
+        return repo
+
+    def test_without_ledger_dir_a_read_takes_the_ledger_whose_chief_works_in_this_repo(self):
+        self.restate()
+        a, b = self.make("cos-a", [("ta", {})]), self.make("cos-b", [("tb", {})])
+        self.chief_in(a, "a")
+        self.chief_in(b, "b")
+        # b's subfolder, spelled through a link and the temp dir as mkdtemp names it, not as chief.json records it.
+        (self.tmp / "link").symlink_to(self.tmp / "b")
+        here = self.tmp / "link" / "sub"
+        for args in (("board",), ("board", "--live")):
+            got = self.cos(*args, cwd=here)
+            self.assertEqual((got.returncode, got.stderr), (0, ""), args)
+            self.assertIn("  tb - active no PR", got.stdout, args)
+            self.assertNotIn("ta - ", got.stdout, args)
+        self.assertIn("  ta - active no PR", self.cos("board", cwd=self.tmp / "a").stdout)
+        # LEDGER_DIR still decides when set, whatever folder the board runs in.
+        got = self.cos("board", cwd=here, env={"LEDGER_DIR": str(a)})
+        self.assertIn("  ta - active no PR", got.stdout)
+        self.assertNotIn("tb - ", got.stdout)
+        # ... and lists no other ledger: a state root it may search but not list still reads LEDGER_DIR's.
+        (self.tmp / "state").chmod(0o311)
+        self.addCleanup((self.tmp / "state").chmod, 0o755)
+        got = self.cos("board", cwd=here, env={"LEDGER_DIR": str(a)})
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("  ta - active no PR", got.stdout)
+
+    def test_without_ledger_dir_no_one_ledger_and_delta_are_refused(self):
+        a, b = self.make("cos-a", [("ta", {})]), self.make("cos-b", [("tb", {})])
+        self.chief_in(a, "a")
+        self.chief_in(b, "b")
+        (self.tmp / "nowhere").mkdir()
+        two = self.make("cos-b.codex", [("tc", {})])
+        (two / "chief.json").write_text((b / "chief.json").read_text())
+        refusal = (f"cos board: LEDGER_DIR is not set and {{}}; set it to one in {self.tmp / 'state'} "
+                   f"(cos-a, cos-b, cos-b.codex, cos-x), or pass --all\n")
+        none = "not exactly one ledger's chief works in this repo"
+        for cwd, env, why in ((self.tmp / "nowhere", {}, none), (self.tmp / "b", {}, none),
+                              (self.tmp / "a", {"CLAUDE_CODE_SESSION_ID": "c-1"}, "--delta writes its cursor there")):
+            args = ("board", "--delta") if "--delta" in why else ("board",)
+            got = self.cos(*args, cwd=cwd, env=env)
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", refusal.format(why)), cwd)
+        # With no conversation id --delta would write no cursor, and still refuses: only LEDGER_DIR names its ledger.
+        got = self.cos("board", "--delta", cwd=self.tmp / "a")
+        self.assertEqual((got.returncode, got.stdout, got.stderr),
+                         (2, "", refusal.format("--delta writes its cursor there")))
+        self.assertEqual(list(self.tmp.glob("state/*/board-cursor")), [])
+        self.assertEqual(self.admin.seen, [])
+        # Two repos whose git directories share one folder are two repos.
+        self.restate()
+        meta = self.tmp / "meta"
+        meta.mkdir()
+        for name in ("c", "d"):
+            subprocess.run(["git", "init", "-q", f"--separate-git-dir={meta / name}.git", str(self.tmp / name)],
+                           check=True)
+        c = self.make("cos-c", [("tsep", {})])
+        (c / "chief.json").write_text(json.dumps({"cwd": str((self.tmp / "c").resolve())}))
+        self.assertIn("  tsep - active no PR", self.cos("board", cwd=self.tmp / "c").stdout)
+        got = self.cos("board", cwd=self.tmp / "d")
+        self.assertEqual((got.returncode, got.stdout), (2, ""))
+        self.assertIn("not exactly one ledger's chief works in this repo", got.stderr)
 
 
 if __name__ == "__main__":

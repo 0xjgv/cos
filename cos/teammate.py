@@ -975,7 +975,8 @@ def ask(name, question, thread_id=None):
         except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
             print(f"cos teammate: {' '.join(str(e).split())[:300]}", file=sys.stderr)
             return 1
-        return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree())
+        return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree(),
+                           True)
 
 
 def ask_remote(name, machine, machines, question, thread_id):
@@ -1015,9 +1016,11 @@ def ask_remote(name, machine, machines, question, thread_id):
     return reply["rc"]
 
 
-def answer_here(name, path, question, thread_id, asker, asker_dir=None):
+def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=False):
     """ask's work on this machine: the teammate at path answers as itself, logged under asker; a global one reads
-    asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy."""
+    asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy. A
+    local ask with no asker_dir came from outside a git work tree, of which a codex or agy teammate gets no copy: it and
+    the asker are told so, and a read agy was denied there is named as such."""
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
     # The folder itself is flocked from the read of profile.json to its write, so two asks of one name check and
@@ -1049,6 +1052,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
         print(f"cos teammate: thread {thread_id} is unknown or older than {THREAD_DAYS} day; answering fresh",
               file=sys.stderr)
     began, reply, cost, session, err, model = time.monotonic(), None, None, None, "no session returned", None
+    outside = False
     # PROFILE.md is read per question, so an edited role takes effect at the next ask.
     version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
     # The commit the asker's worktree is at when it asks, which cos evidence matches to the PR head; None outside a
@@ -1059,7 +1063,14 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
         head = None
     try:
         _, terms, harness = role(path)
-        model = harness["model"]
+        model, outside = harness["model"], local and not asker_dir and not scope(path) and harness["kind"] != "claude"
+        if outside:
+            print(f"cos teammate: {name} gets no copy of your directory, since you asked from outside a git work tree; "
+                  f"to show it files, commit them in a git repo and ask from there, or put their text in the question",
+                  file=sys.stderr)
+            terms += (f"\n\nThe asker asked from outside a git work tree, so cos gave you no copy of their directory: "
+                      f"what you read is your folder, {path.parent}, and your memory directory. Ask them for a file's "
+                      f"text when you need it.")
         reply, cost, session = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness, asker,
                                       question, resume, [asker_dir] if asker_dir else [])
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
@@ -1069,6 +1080,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
                  "turnaround_s": round(time.monotonic() - began), "cost_usd": cost, "role": version,
                  "session": session, "thread": resume, "model": model, "head": head})
     if not session:
+        if outside and str(err).startswith("agy -p exit") and '"read_file" permission' in str(err):  # agy's fix unfences
+            err = "agy was denied a file read and gave no answer"
         print(f"cos teammate: {name} could not answer: {' '.join(str(err).split())[:300]}", file=sys.stderr)
         return 1
     print(f"{reply}\n\nthread: {session}")

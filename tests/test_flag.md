@@ -4,6 +4,7 @@ A sender outside a ledger, a session and a repo is named by dashes.
 With no live chief the item's ring stays `pending` and the output says, literally, that the next `cos watchdog --auto` pass that reads this ledger rings its chief, with no send; flagged again once a chief is live, it rings no one and its ring stays `pending`.
 The same issue flagged again by another agent, in other case and spacing, finds the open item and rings no one; once the chief answers it, the issue is a new item and rings again; `--key` names the item whatever the issue.
 A target is a ledger's name, `cos-<target>`, a worktree or relative path of the chief's repo, or `owner/repo` in any case or a GitHub URL.
+A repo directory finds the ledger whose chief.json records its chief's cwd through a symlink.
 A repo directory on disk comes before a ledger whose name it shares, and one no chief works in is refused rather than read as that name; where no such directory is, the name finds that ledger.
 An evidence path holding a newline, given whole or relative inside a folder whose name holds one, is refused with exit 2 and writes nothing.
 A repo with two ledgers is refused naming both, and its ledgers stay reachable by name; a target with no ledger here, an empty issue or a missing evidence path is refused with exit 2 and writes nothing; a key the ledger refuses exits 1 with its reason.
