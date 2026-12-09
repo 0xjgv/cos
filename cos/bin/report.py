@@ -64,20 +64,22 @@ def ledger(*args):
 def merged_at(task, url, since):
     """When task first moved into state done while its pr was url's PR: a reopened task closed again on that PR merged
     once, and one merged again on another PR merged then. Unread when ledger show names something else (a task named
-    all digits reads as an inbox item) or when no such move is in the history, unless its last done and its pr were
-    both set before since: then "", a merge older than the window."""
-    shown_task, state, pr, key, last = ledger("show", task), "todo", None, keys.change_key(url), ""
+    all digits reads as an inbox item) or when no such move is in the history, unless its last move into done and its
+    pr's last change both came before since: then "", a merge older than the window."""
+    shown_task, state, pr, key = ledger("show", task), "todo", None, keys.change_key(url)
+    done_at = pr_at = ""
     if shown_task.get("id") != task or not isinstance(shown_task.get("history"), list):
         raise Unread(f"ledger show {task} names no task {task}, so its merge time is unknown")
     for e in shown_task["history"]:
         fields = e.get("fields", {}) if e.get("kind") == "set" else {}
-        pr = (keys.change_key(fields["pr"]) if fields["pr"] else None) if "pr" in fields else pr  # pr= clears it
-        last = e["at"] if "pr" in fields or fields.get("state") == "done" else last
+        new = (keys.change_key(fields["pr"]) if fields["pr"] else None) if "pr" in fields else pr  # pr= clears it
+        pr, pr_at = new, (e["at"] if new != pr else pr_at)
         if fields.get("state") and fields["state"] != state:
             state = fields["state"]
+            done_at = e["at"] if state == "done" else done_at
             if state == "done" and pr == key:
                 return e["at"]
-    if last < since:
+    if done_at < since and pr_at < since:
         return ""
     raise Unread(f"ledger show {task} holds no move into done while its pr was {url}, so its merge time is unknown")
 
