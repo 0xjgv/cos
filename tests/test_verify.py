@@ -574,10 +574,10 @@ PR = "https://github.com/o/r/pull/1"
 HEAD, OTHER, BASE = "1" * 40, "2" * 40, "3" * 40
 DROP = object()  # an evidence or task field left out
 CITES = [{"teammate": "reviewer", "thread": "th-9", "question": "review the diff", "outcome": "fixed one"}]
-SHAPE = ('has a Rules line that is neither (none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | '
-         'UNASKED[, deletes data]: ')
-RULES = ("rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its decision asked <item>, "
-         "assumption or removed")
+# The rows of a reviewer's ## Rules section as cos teammate ask logs them.
+R1 = {"id": "R1", "rule": "a retry waits 2s", "kind": "asked"}
+R2 = {"id": "R2", "rule": "a 404 drops the row", "kind": "unasked"}
+R3 = {"id": "R3", "rule": "a rerun overwrites the cache", "kind": "deletes data"}
 REVIEW = ("review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read "
           "first")
 
@@ -593,6 +593,12 @@ def none(family, head7):
             f"reviewer-<x>) of another model family than {family} answered a consult in this machine's teammate log, "
             "at that head or at an earlier one whose diff on the base has its patch id; ask one here "
             "(cos teammate ask reviewer, or reviewer-<x>) with the diff, or the chief sets review_waived=<reason>")
+
+
+def unparsed(why):
+    """cos evidence's refusal when the counted review, reviewer's on th-9 at the head, logged no rules."""
+    return (f"cos-evidence: a: rules: reviewer th-9 at 1111111 logged no ## Rules section that parses ({why}); ask "
+            "reviewer again on --thread th-9 for its ## Rules section, in the format cos help teammate gives")
 
 
 class Fixture:
@@ -958,205 +964,129 @@ class Evidence(Fixture, unittest.TestCase):
 
 
 class EvidenceRules(Fixture, unittest.TestCase):
-    """The rules list: for a task with a brief, the brief check's file at the PR head names each rule the diff adds or
-    changes, and the evidence carries each UNASKED one by its id."""
+    """The rules: for a task with a brief, the rows the counted review logged (the rules field of its answer in the
+    teammate log, which cos teammate ask writes). Task a has a brief and no waiver; reviewer answers on th-9 by
+    gpt-6.2-astra at the PR head unless a case says otherwise."""
 
     def setUp(self):
         super().setUp()
+        self.unwaive()
         self.retask(brief=str(self.tmp / "brief a.md"))
-        self.bcf = self.wt / f".cos/brief-check/{HEAD}.md"
-        self.bcn = f".cos/brief-check/{HEAD}.md"  # how a problem names it
-        self.bcf.parent.mkdir(parents=True)
+        self.evidence(consults=CITES)
 
-    def brief_check(self, *rows):
-        """The brief check's file at the PR head, with those lines under Rules."""
-        self.write("# sha: " + HEAD, "", "## Rules", *rows, "", "## Writers", "- .fields.state: bin/x:9 now sets done",
-                   "## Deleting paths", "(none)")
+    def answers(self, *entries, teammate="reviewer"):
+        """teammate's log holds these answers to a, in this order, each at 10:00 unless it says its time."""
+        log = self.teammates / teammate / "requests.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("".join(json.dumps({"time": "2026-12-09T10:00:00Z", "from": "a", "outcome": "answered",
+                                           "session": "th-9", "model": "gpt-6.2-astra", "head": HEAD, **e}) + "\n"
+                               for e in entries))
 
-    def write(self, *lines):
-        self.bcf.write_bytes("".join(f"{x}\n" for x in lines).encode(errors="surrogateescape"))
+    def judged(self, *rules, first=("independent review: reviewer th-9 (gpt-6.2-astra) at 1111111",),
+               consults=("consult: reviewer th-9: fixed one",)):
+        """cos evidence's whole result on a pass that prints these rules lines."""
+        return 0, "".join(f"{x}\n" for x in (f"ok a: 2 criteria pass at {HEAD}", *first, *consults, *rules,
+                                             "review: bin/x:12: the retry loop ends on the first error",
+                                             "unproven: not run on Linux")), ""
 
-    def rules(self):
-        """The rules lines of a run that passes."""
-        return [x for x in self.passes() if re.match(r"(unverified: )?(rules|unasked): ", x)]
+    def test_the_counted_reviews_rows_print_each_unasked_rule_in_order(self):
+        self.answers({"rules": [R1, R2, R3]})
+        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 2 unasked", "unasked: R2: a 404 drops the row",
+                                                 "unasked: R3 (deletes data): a rerun overwrites the cache"))
+        self.answers({"rules": []})  # (none)
+        self.assertEqual(self.cos(), self.judged("rules: 0 asked, 0 unasked"))
+        # Rule text is shown escaped, as every line cos evidence prints.
+        self.answers({"rules": [dict(R2, rule="a 404 drops the row\x1b[2J‮")]})
+        self.assertEqual(self.cos(), self.judged("rules: 0 asked, 1 unasked",
+                                                 "unasked: R2: a 404 drops the row\\x1b[2J\\u202e"))
 
-    def malformed(self, row):
-        return f"cos-evidence: a: rules: {self.bcn} {SHAPE}{row}"
+    def test_the_latest_answer_that_keeps_the_head_counts(self):
+        # A second round at the same head, on the thread: its answer counts, not the first.
+        self.answers({"rules": [R1]}, {"time": "2026-12-09T11:00:00Z", "rules": [R1, R2]})
+        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
+        # By its time, whatever its place in the log, and the later in the log of two at one time.
+        self.answers({"time": "2026-12-09T11:00:00Z", "rules": [R1, R2]}, {"rules": [R1]})
+        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
+        self.answers({"rules": [R1]}, {"rules": [R1, R3]})
+        self.assertEqual(self.cos(), self.judged(
+            "rules: 1 asked, 1 unasked", "unasked: R3 (deletes data): a rerun overwrites the cache"))
+        # Across reviewers: a later answer of reviewer-gemini on its own thread counts, and names it.
+        self.answers({"session": "th-5", "model": "gemini-4-neon-xhigh", "time": "2026-12-09T12:00:00Z",
+                      "rules": [R1]}, teammate="reviewer-gemini")
+        self.evidence(consults=[*CITES, dict(CITES[0], teammate="reviewer-gemini", thread="th-5")])
+        self.assertEqual(self.cos(), self.judged(
+            "rules: 1 asked, 0 unasked", first=("independent review: reviewer-gemini th-5 (gemini-4-neon-xhigh) at "
+                                                "1111111",),
+            consults=("consult: reviewer th-9: fixed one", "consult: reviewer-gemini th-5: fixed one")))
+        # A later answer by the lead's own family is no review, so the earlier one still counts.
+        self.evidence(consults=CITES)
+        self.answers({"rules": [R1, R2]}, {"time": "2026-12-09T11:00:00Z", "model": "claude-fable-5-2", "rules": []})
+        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
 
-    def test_each_unasked_rule_is_carried_by_its_id(self):
-        self.brief_check('- R1: a retry waits 2s | asked by: "retry a 503 | once"', "- R2: a 404 drops the row | UNASKED")
-        lack = "cos-evidence: a: rules: the evidence's rules lack UNASKED R2: a 404 drops the row"
-        self.refuses(lack)
-        # Matched by id, never by text.
-        self.evidence(rules=[{"id": "R1", "rule": "a 404 drops the row", "decision": "assumption"}])
-        self.refuses(lack)
-        self.evidence(rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"}])
-        self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", "review waived by driver: doc-only", "rules: 1 asked, 1 unasked",
-            "unasked: R2 (assumption): a 404 drops the row", "review: bin/x:12: the retry loop ends on the first error",
-            "unproven: not run on Linux"])
-        self.brief_check(*(f"- R{i}: rule number {i} of a long brief check | UNASKED" for i in range(1, 201)))
-        self.evidence(rules=[{"id": f"R{i}", "rule": "x", "decision": "assumption"} for i in range(1, 201)])
-        self.assertIn("rules: 0 asked, 200 unasked", self.passes())
+    def test_an_answer_with_no_rules_that_parse_is_refused_with_the_one_step_that_gets_it_through(self):
+        self.answers({})  # logged before cos read a ## Rules section
+        self.refuses(unparsed("logged before cos read one"))
+        self.answers({"rules_error": "the answer has no ## Rules line"})
+        self.refuses(unparsed("the answer has no ## Rules line"))
+        self.answers({"rules_error": "R2 is on more than one Rules line\x1b[2J"})
+        self.refuses(unparsed("R2 is on more than one Rules line\\x1b[2J"))
+        # No counted review and no waiver: the review is missing, and that alone is the problem.
+        (self.teammates / "reviewer/requests.jsonl").unlink()
+        self.refuses(none("claude", "1111111"))
 
-    def test_a_removed_rule_the_brief_check_still_names_is_refused(self):
-        self.brief_check("- R2: a 404 from the API drops the row | UNASKED", "- R3: an empty page ends the sync | UNASKED")
-        self.evidence(rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "asked #12"},
-                             {"id": "R3", "rule": "an empty page ends the sync", "decision": "removed"}])
-        self.refuses("cos-evidence: a: rules: R3 is removed in the evidence, yet the brief check at 1111111 still "
-                     "names it UNASKED: an empty page ends the sync")
-        # The brief check rewords R2: the evidence keeps its id, and the rule prints as the file words it.
-        self.brief_check("- R2: a 404 from the API drops the row | UNASKED")
-        want = ["rules: 0 asked, 1 unasked", "unasked: R2 (asked #12): a 404 from the API drops the row"]
-        self.assertEqual(self.rules(), want)
-        # The deletes data mark is no part of the rule's text, and ends an UNASKED line alone.
-        self.brief_check("- R2: a 404 from the API drops the row | UNASKED, deletes data")
-        self.assertEqual(self.rules(), want)
-        for row in ("- R2: a 404 drops the row | UNASKED, deletes", "- R2: a 404 drops the row | UNASKED,deletes data",
-                    '- R2: a 404 drops the row | asked by: "retry a 503", deletes data'):
-            self.brief_check(row)
-            self.refuses(self.malformed(row))
-        self.brief_check('- R1: a retry waits 2s | asked by: "retry a 503"')
-        self.evidence(rules=[{"id": "R1", "rule": "a retry waits 2s", "decision": "removed"}])
-        self.refuses("cos-evidence: a: rules: R1 is removed in the evidence, yet the brief check at 1111111 still "
-                     "names it")
+    def test_a_waived_review_needs_no_rules(self):
+        self.waive("driver", "doc-only")
+        self.assertEqual(self.cos(), self.judged(
+            "unverified: rules: review waived", first=("review waived by driver: doc-only",),
+            consults=("unverified: consult: reviewer th-9: fixed one (no answer to a on that thread in this "
+                      "machine's teammate log)",)))
+        # An answer that logged no rules is waived with the review; one that logged rules prints them.
+        self.answers({})
+        waived = ("independent review: reviewer th-9 (gpt-6.2-astra) at 1111111", "review waived by driver: doc-only")
+        self.assertEqual(self.cos(), self.judged("unverified: rules: review waived", first=waived))
+        self.answers({"rules": [R2]})
+        self.assertEqual(self.cos(), self.judged("rules: 0 asked, 1 unasked", "unasked: R2: a 404 drops the row",
+                                                 first=waived))
 
-    def test_a_file_of_no_rule_and_one_of_its_trailing_blanks(self):
-        self.brief_check("(none)")
-        self.assertEqual(self.rules(), ["rules: 0 asked, 0 unasked"])
-        self.brief_check("- R2: a 404 drops the row | UNASKED \r")
-        self.evidence(rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"}])
-        self.assertEqual(self.rules(), ["rules: 0 asked, 1 unasked", "unasked: R2 (assumption): a 404 drops the row"])
-
-    def test_the_file_holds_one_rules_heading_first_and_writers_alone_ends_it(self):
-        bcn = self.bcn
-        more = f"cos-evidence: a: rules: {bcn} holds more than one ## Rules line"
-        self.write(f"# sha: {HEAD}", "## Rules", "(none)", "## Writers", "```", "## Rules",
-                   "- R9: an example | UNASKED", "```", "## Deleting paths", "(none)")
-        self.refuses(more)
-        after = f"cos-evidence: a: rules: {bcn}'s heading after Rules is ## Rules, not ## Writers"
-        self.write(f"# sha: {HEAD}", "## Rules", "(none)", "## Rules", "- R2: a 404 drops the row | UNASKED",
-                   "## Writers", "(none)", "## Deleting paths", "(none)")
-        self.refuses(more, after)
-        self.write(f"# sha: {HEAD}", "## Rules ", "(none)", "## Rules", "- R2: a 404 drops the row | UNASKED",
-                   "## Writers", "(none)", "## Deleting paths\r", "(none)")
-        self.refuses(more, after)
-        self.write(f"# sha: {HEAD}", "## Writers", "```", "## Rules", "(none)", "## Writers", "```",
-                   "## Deleting paths", "(none)", "## Rules", "- R2: a 404 drops the row | UNASKED")
-        self.refuses(more, f"cos-evidence: a: rules: {bcn}'s first heading is ## Writers, not ## Rules",
-                     f"cos-evidence: a: rules: {bcn}'s Rules hold neither (none) nor a rule line")
-        self.write(f"# sha: {HEAD}", "## Rules", "(none)", "## Writers\0", "- R2: a 404 drops the row | UNASKED",
-                   "## Writers", "(none)", "## Deleting paths", "(none)")
-        self.refuses(f"cos-evidence: a: rules: {bcn}'s heading after Rules is ## Writers\\x00, not ## Writers")
-        for header in ("## Rules", "## Writers", "## Deleting paths"):
-            self.brief_check("(none)")
-            self.bcf.write_text("".join(x + "\n" for x in self.bcf.read_text().splitlines() if x != header))
-            want = [f"cos-evidence: a: rules: {bcn} lacks its {header} line"]
-            if header == "## Writers":  # with no Writers header, the Writers lines read as more Rules lines
-                want += [self.malformed("- .fields.state: bin/x:9 now sets done"),
-                         f"cos-evidence: a: rules: {bcn}'s heading after Rules is ## Deleting paths, not ## Writers"]
-            self.refuses(*want)
-
-    def test_a_rules_line_that_shows_nothing_or_hides_a_control_character_is_refused_and_shown_escaped(self):
-        # A no-break space or a zero-width space is no text; a NUL or a terminal escape is no text either, and each
-        # character that cannot be shown prints escaped.
-        for row, shown in (('- R2: a 404 drops the row | asked by: "\xa0"', '- R2: a 404 drops the row | asked by: "\\xa0"'),
-                           ("- R2: \xa0 | UNASKED", "- R2: \\xa0 | UNASKED"),
-                           ('- R2: a 404 drops the row | asked by: "\0"', '- R2: a 404 drops the row | asked by: "\\x00"'),
-                           ("- R2: a 404\0 drops the row | UNASKED", "- R2: a 404\\x00 drops the row | UNASKED"),
-                           ('- R2: a 404 drops the row | asked by: "\x1b[0m"',
-                            '- R2: a 404 drops the row | asked by: "\\x1b[0m"'),
-                           ("- R2: \x1b[0m | UNASKED", "- R2: \\x1b[0m | UNASKED"),
-                           ("- R2: ​ | UNASKED", "- R2: \\u200b | UNASKED")):
-            self.brief_check(row)
-            self.refuses(self.malformed(shown))
-        # A citation is a quoted line of the brief or ticket with something in it.
-        for row in ("- R3 an empty page ends the sync | UNASKED", "- R3: an empty page ends the sync", "- R3: | UNASKED",
-                    "- 3: an empty page ends the sync | UNASKED", "none", '- R1: a retry waits 2s | asked by: ""',
-                    '- R1: a retry waits 2s | asked by: " "', "- R1: a retry waits 2s | asked by: intended",
-                    "- R2:    | UNASKED"):
-            self.brief_check(row)
-            self.refuses(self.malformed(row))
-        self.brief_check("- R1: a retry waits 2s | asked by:   ")
-        self.refuses(self.malformed("- R1: a retry waits 2s | asked by:"))
-
-    def test_the_file_is_read_as_utf_8_bytes_in_any_locale(self):
-        bcn = self.bcn
-        self.write(f"# sha: {HEAD}", "## Rules", "- R2: a 404 drops the row | UNASKED", "## Writers", "(none)",
-                   "## Deleting paths\xa0", "(none)")
-        self.evidence(rules=[{"id": "R2", "rule": "x", "decision": "assumption"}])
-        saved, self.env = self.env, dict({k: v for k, v in self.env.items() if k != "LC_ALL"}, LANG="en_US.UTF-8")
-        self.refuses(f"cos-evidence: a: rules: {bcn} lacks its ## Deleting paths line")
-        self.env = saved
-        self.evidence()
-        for lc in ("C", "en_US.UTF-8"):  # a no-break space is no blank, in any locale
-            self.write(f"# sha: {HEAD}", "## Rules", "(none)", "## Rules\xa0", "- R2: a 404 drops the row | UNASKED",
-                       "## Writers", "(none)", "## Deleting paths", "(none)")
-            self.refuses(f"cos-evidence: a: rules: {bcn}'s heading after Rules is ## Rules\\xa0, not ## Writers",
-                         env={"LC_ALL": lc})
-        self.brief_check("(none)")
-        with self.bcf.open("ab") as f:
-            f.write(b"## Writers\n- caf\xe9.py:1 now x\n")
-        self.refuses(f"cos-evidence: a: rules: {bcn} is not UTF-8", env={"LC_ALL": "C"})
-        self.brief_check("- R2: a 404 drops the row \udcf4\udc90\udc80\udc80 | UNASKED")  # past U+10FFFF
-        self.evidence(rules=[{"id": "R2", "rule": "x", "decision": "assumption"}])
-        self.refuses(f"cos-evidence: a: rules: {bcn} is not UTF-8",
-                     self.malformed("- R2: a 404 drops the row \\udcf4\\udc90\\udc80\\udc80 | UNASKED"),
-                     env={"LC_ALL": "C"})
-
-    def test_a_file_for_another_head_or_none_at_all_holds_no_rule(self):
-        self.bcf.unlink(missing_ok=True)
-        self.refuses(f"cos-evidence: a: rules: {self.bcn} is missing")
-        # A worktree that is gone holds no brief check; the evidence, kept outside it, is still read.
-        shutil.copy(self.ev, self.tmp / "evidence.json")
-        self.retask(worktree=str(self.tmp / "gone"), evidence=str(self.tmp / "evidence.json"))
-        self.refuses(f"cos-evidence: a: rules: worktree {self.tmp / 'gone'} is gone")
-        # A worktree that ends in a newline is read whole: never the sibling without it, which holds the file here.
-        self.brief_check("(none)")
-        self.retask(worktree=f"{self.wt}\n", evidence=str(self.ev))
-        self.refuses(f"cos-evidence: a: rules: worktree {self.wt}\\x0a is gone")
-        self.retask(worktree=str(self.wt), evidence=".cos/evidence.json")
-        self.write("# sha: " + OTHER, "", "## Rules", "(none)", "", "## Writers", "## Deleting paths", "(none)")
-        self.refuses(f"cos-evidence: a: rules: {self.bcn} is for another head, not 1111111; rerun the brief check")
-
-    def test_a_rules_section_with_no_line_none_beside_a_rule_or_an_id_twice_is_refused(self):
-        self.brief_check()
-        self.refuses(f"cos-evidence: a: rules: {self.bcn}'s Rules hold neither (none) nor a rule line")
-        self.brief_check("(none)", '- R1: a retry waits 2s | asked by: "retry a 503"')
-        self.refuses(f"cos-evidence: a: rules: {self.bcn}'s Rules hold (none) beside rule lines")
-        self.brief_check('- R1: a retry waits 2s | asked by: "retry a 503 | once"', "- R1: a 404 drops the row | UNASKED")
-        self.evidence(rules=[{"id": "R1", "rule": "a 404 drops the row", "decision": "assumption"}])
-        self.refuses(f"cos-evidence: a: rules: {self.bcn} names R1 on more than one Rules line")
-        self.brief_check("- R2: a 404 drops the row | UNASKED")
-        self.evidence(rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"},
-                             {"id": "R2", "rule": "a 404 drops the row", "decision": "removed"}])
-        self.refuses("cos-evidence: a: rules: the evidence's rules hold R2 more than once")
-
-    def test_a_held_tasks_rules_list_is_checked_for_its_shape(self):
-        self.brief_check("(none)")
-        for bad in ({}, [1], [{"id": "R2", "rule": "x"}], [{"id": 2, "rule": "x", "decision": "assumption"}],
-                    [{"id": "R2", "rule": "x", "decision": "maybe"}], [{"id": "R2", "rule": "x", "decision": "asked"}],
-                    [{"id": "R2", "rule": "x", "decision": "assumption\n"}],
-                    [{"id": "", "rule": "x", "decision": "assumption"}],
-                    [{"id": "r2", "rule": "x", "decision": "assumption"}], None):
-            self.evidence(rules=bad)
-            self.refuses(f"cos-evidence: a: {RULES}")
-
-    def test_a_task_with_no_brief_is_held_to_no_brief_check(self):
-        # No file is read, nor the evidence's rules, which may hold anything; a brief stored as a number is none.
-        self.brief_check("- R2: a 404 drops the row | UNASKED")
-        self.evidence(rules=["legacy note"])
-        for brief in (DROP, 0):
+    def test_a_task_with_no_brief_is_held_to_no_rules(self):
+        # The rows logged are not read; a brief stored as a number is none.
+        self.answers({"rules": [R2]})
+        for brief in (DROP, 0, ""):
             self.retask(drop=["brief"]) if brief is DROP else self.retask(brief=brief)
-            self.assertEqual(self.rules(), ["unverified: rules: a has no brief"])
+            self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
+        self.answers({})
+        self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
         # A brief of one newline holds the task.
-        self.evidence()
         self.retask(brief="\n")
-        self.refuses("cos-evidence: a: rules: the evidence's rules lack UNASKED R2: a 404 drops the row")
+        self.refuses(unparsed("logged before cos read one"))
+
+    def test_a_codex_leads_rules_are_checked_as_a_claude_leads(self):
+        self.retask(model="gpt-6.2-astra", harness="codex:gpt-6.2-astra",
+                    lead_conversation="codex:0b7e3c1a-1111-2222-3333-444455556666")
+        self.answers({"model": "claude-opus-5-5"})
+        self.refuses(unparsed("logged before cos read one"))
+        self.answers({"model": "claude-opus-5-5", "rules": [R1]})
+        self.assertEqual(self.cos(), self.judged(
+            "rules: 1 asked, 0 unasked", first=("independent review: reviewer th-9 (claude-opus-5-5) at 1111111",)))
+
+    def test_a_lead_started_before_the_review_logged_rules_passes_once_it_asks_again(self):
+        # What a lead whose terms predate this writes: the evidence's rules decisions and a brief check's file at
+        # the head; its reviewer, asked in the old words, logged no rules. Both files go unread.
+        self.evidence(consults=CITES, rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"}])
+        check = self.wt / f".cos/brief-check/{HEAD}.md"
+        check.parent.mkdir()
+        check.write_text(f"# sha: {HEAD}\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n(none)\n"
+                         "## Deleting paths\n(none)\n")
+        self.answers({})
+        self.refuses(unparsed("logged before cos read one"))
+        # It asks its reviewer again on th-9 for the section, which logs the rows.
+        self.answers({}, {"time": "2026-12-09T11:00:00Z", "rules": [R1, R3]})
+        self.assertEqual(self.cos(), self.judged(
+            "rules: 1 asked, 1 unasked", "unasked: R3 (deletes data): a rerun overwrites the cache"))
 
 
 class EvidenceGit(Fixture, unittest.TestCase):
-    """The worktree a repo: a codex lead's brief check, cos verify's record end to end, and an answer at an earlier
+    """The worktree a repo: a fix-delta round's rules, cos verify's record end to end, and an answer at an earlier
     head judged by its patch id against the PR's base commit."""
 
     def setUp(self):
@@ -1171,22 +1101,33 @@ class EvidenceGit(Fixture, unittest.TestCase):
         return subprocess.run(["git", "-C", str(self.wt), *args], env=self.env, check=True, capture_output=True,
                               input=data, text=True).stdout.strip()
 
-    def test_a_codex_leads_brief_check_is_judged_by_its_file_as_a_claude_leads(self):
+    def test_a_rule_a_fix_delta_round_adds_is_read_from_that_rounds_answer(self):
+        # The full review at the first head lists R1; a fix moves the head, and the fix-delta round on the thread
+        # lists the whole PR's rules again, with R2 the fix added. The first answer keeps no head with the fix.
         self.unwaive()
-        self.retask(model="gpt-6.2-astra", harness="codex:gpt-6.2-astra", brief=str(self.tmp / "brief a.md"),
-                    lead_conversation="codex:0b7e3c1a-1111-2222-3333-444455556666")
-        check = self.wt / f".cos/brief-check/{self.sha}.md"
-        check.parent.mkdir()
-        check.write_text(f'# sha: {self.sha}\n## Rules\n- R1: a retry waits 2s | asked by: "retry a 503"\n'
-                         "## Writers\n(none)\n## Deleting paths\n(none)\n")
-        self.evidence(consults=CITES)
-        self.reviewed(model="claude-opus-5-5", head=self.sha)
+        self.retask(brief=str(self.tmp / "brief a.md"))
+        heads = []
+        for text in ("first\n", "fixed\n"):
+            (self.wt / "f").write_text(text)
+            self.git("add", "f")
+            self.git("commit", "-q", "-m", text)
+            heads.append(self.git("rev-parse", "HEAD"))
+        self.on(heads[1], self.sha)
+        self.evidence(consults=CITES, sha=heads[1])
+        log = self.teammates / "reviewer/requests.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text("".join(json.dumps({"time": at, "from": "a", "outcome": "answered", "session": "th-9",
+                                           "model": "gpt-6.2-astra", "head": head, "rules": rules}) + "\n"
+                               for at, head, rules in (("2026-12-09T10:00:00Z", heads[0], [R1]),
+                                                       ("2026-12-09T11:00:00Z", heads[1], [R1, R2]))))
         self.assertEqual(self.cos(), (0, "".join(f"{x}\n" for x in (
-            f"ok a: 2 criteria pass at {self.sha}",
-            f"independent review: reviewer th-9 (claude-opus-5-5) at {self.sha[:7]}",
-            "consult: reviewer th-9: fixed one", "rules: 1 asked, 0 unasked",
-            "review: bin/x:12: the retry loop ends on the first error",
-            "unproven: not run on Linux")), ""))
+            f"ok a: 2 criteria pass at {heads[1]}",
+            f"independent review: reviewer th-9 (gpt-6.2-astra) at {heads[1][:7]}",
+            "consult: reviewer th-9: fixed one", "rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row",
+            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux")), ""))
+        # The first answer alone is no review of the fixed head, so its rules never stand for the fix's.
+        log.write_text(log.read_text().split("\n")[0] + "\n")
+        self.refuses(none("claude", heads[1][:7]))
 
     def test_the_record_cos_verify_writes_at_the_head_passes(self):
         # It fetches the base from origin, here for this alone.

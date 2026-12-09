@@ -99,17 +99,19 @@ an unknown task (`ledger show failed: Unknown task: a`),
 and any argument list but one task (the usage line).
 An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
 With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr the one line `[Errno 32] Broken pipe`, no traceback; with its stderr such a pipe, its usage line and a report of two problems each exit 1 with nothing on stdout, where a traceback's exit is 120.
-`EvidenceRules`, for a task with a brief: each UNASKED rule of the brief check's file at the head must be carried in the evidence's rules by its id, never its text, and prints `rules: <n> asked, <n> unasked` and `unasked: <id> (<decision>): <rule>` as the file words it, 200 rules included;
-a rule `removed` in the evidence that the file still names is refused, `UNASKED, deletes data` is no part of a rule's text and ends a line alone;
-`(none)` holds no rule and a line's trailing blanks are dropped;
-the file holds one `## Rules` heading, first, and `## Writers` alone ends its section, each heading missing or out of place a problem;
-a Rules line that shows nothing (a no-break space, a zero-width space) or holds a NUL or a terminal escape is refused with each character that cannot be shown escaped (`\xa0`, `​`, `\x00`, `\x1b`), and so are lines of another shape;
-the file is read as UTF-8 bytes in any locale, and one that is not UTF-8 is refused;
-a missing file, a gone worktree (one ending in a newline is read whole, `\x0a`), and a file for another head each refuse;
-Rules with no line, `(none)` beside a rule, an id on two lines and an id twice in the evidence each refuse;
-the evidence's rules of another shape refuse;
-a task with no brief, or a brief stored as a number, reads no file and prints `unverified: rules: a has no brief`, while a brief of one newline holds it.
-`EvidenceGit`, the worktree a repo: a codex lead's task (`harness` `codex:gpt-6.2-astra`, conversation `codex:<id>`), its brief check's file at the head naming one asked rule and its review a `claude-opus-5-5` reviewer's, passes with the exact stdout a claude lead's would print;
+`EvidenceRules`, for a task with a brief and no waiver: the rules are the rows (`{id, rule, kind}`) the counted review logged in the teammate log, the latest answer of a reviewer of another family that keeps the head.
+A pass prints `rules: <n> asked, <n> unasked`, then `unasked: <id>: <rule>` for each unasked row in order, `unasked: <id> (deletes data): <rule>` for one that deletes data;
+`(none)`, logged as no rows, prints `rules: 0 asked, 0 unasked`, and a rule holding a terminal escape or a bidirectional control prints escaped.
+Of two answers at the head on the thread the later counts: by its log time, whatever its place in the log, else the later in the log; a later answer of `reviewer-gemini` on its own thread counts and names it, and a later answer by the lead's own family is no review, so the earlier one counts.
+A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
+`rules: reviewer th-9 at <head7> logged no ## Rules section that parses (<why>); ask reviewer again on --thread th-9 for its ## Rules section, in the format cos help teammate gives`,
+its error escaped;
+with no answer at all, the `none` line alone.
+With the chief's waiver and no answer it prints `unverified: rules: review waived`, and so it does for an answer that logged no rules, while one that logged rules prints them.
+A task with no brief, a brief stored as a number or an empty one, prints `unverified: rules: a has no brief` whatever the review logged, while a brief of one newline holds it.
+A codex lead (`harness` `codex:gpt-6.2-astra`) reviewed by `claude-opus-5-5` fails with the one rules line while the answer logged none, and passes with the rows logged.
+A lead started before the reviewer logged rules, with the evidence's old `rules` decisions and a brief check's file at the head, fails with the one rules line; once it asks again on th-9 and the answer logs rows, it passes, both files unread.
+`EvidenceGit`, the worktree a repo: a fix-delta round's answer at the fixed head, listing R1 again and R2 the fix added, is counted and prints R2, and the full review's answer at the first head alone is no review of the fixed head;
 the record `cos verify` writes at the head passes `cos evidence` end to end.
 An answer at an earlier head stands while the head's change keeps its patch id against the PR's base commit: a merge since it of the PR's base commit, or of an older one, keeps, and so does an answer at the head itself;
 a base line now inside the change's context (two lines below it, or a resolved conflict beside it),

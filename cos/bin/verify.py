@@ -63,7 +63,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from stat import S_ISREG
 
-import briefcheck
 import keys
 import profiles
 import waiting
@@ -75,7 +74,6 @@ NEEDS = "needs fields pr, worktree and evidence"
 EVIDENCE_MAX = 1 << 20  # bytes: the most of a lead's evidence file read
 SHA = re.compile(r"[0-9a-f]{40,64}")
 TEAMMATE = re.compile(r"[a-z0-9][a-z0-9-]*")  # a teammate's name, its log's directory under <state root>/teammates
-RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|removed")
 # The diff whose patch id names a change on the PR's base, in a repo with no config or attributes, its options pinned.
 DIFF = ("-c", "core.attributesFile=/dev/null", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
@@ -242,9 +240,10 @@ def needs(t):
 
 
 def judge(t, pr):
-    """(problems, lines, record, brief_check) on task t's PR head: t as ledger show --json gives it, pr as change.read
-    does. No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None,
-    brief_check briefcheck.at_head's events or []. It never raises: a failure is a problem naming it."""
+    """(problems, lines, record, rules) on task t's PR head: t as ledger show --json gives it, pr as change.read does.
+    No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None. rules
+    are the rows ({id, rule, kind}) the counted review logged, on a task with a brief, else []. It never raises: a
+    failure is a problem naming it."""
     try:
         return verdict(t, pr)
     except Exception as e:  # a judge that cannot finish verifies nothing
@@ -254,7 +253,8 @@ def judge(t, pr):
 def verdict(t, pr):
     """judge's verdict: the evidence file, read once (read_regular), must be one JSON object of the shape cos
     evidence's help names, for the task's PR, or that alone is the problem; then each check below adds its own, in the
-    order cos evidence prints them."""
+    order cos evidence prints them. The counted review is the latest answer (by its log time, else log order) of a
+    reviewer of another model family than the lead's, on a consult's thread, at a commit keeps accepts for the head."""
     tid, f = t["id"], t.get("fields") or {}
     got = needs(t)
     if got is None:
@@ -310,36 +310,6 @@ def verdict(t, pr):
         else:
             problems.append(f"verify: {why}; run cos verify")
 
-    brief_check = briefcheck.at_head(f.get("brief"), wt, head)
-    if brief_check is None:
-        brief_check, rules = [], [f"unverified: rules: {tid} has no brief"]
-    else:
-        listed = doc.get("rules", [])
-        if not (isinstance(listed, list) and all(
-                isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "rule", "decision"))
-                and RULE_ID.fullmatch(r["id"]) and DECISION.fullmatch(r["decision"]) for r in listed)):
-            problems.append("rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its decision "
-                            "asked <item>, assumption or removed")
-            listed = []
-        ids = [r["id"] for r in listed]
-        twice = sorted({i for i in ids if ids.count(i) > 1})
-        if twice:
-            problems.append(f"rules: the evidence's rules hold {', '.join(twice)} more than once")
-        decisions, carried = {r["id"]: r["decision"] for r in reversed(listed)}, []  # an id's first entry
-        for kind, *ev in brief_check:
-            decision = decisions.get(ev[0]) if kind != "problem" else None
-            if kind == "problem":
-                problems.append(f"rules: {ev[0]}")
-            elif decision == "removed":
-                problems.append(f"rules: {ev[0]} is removed in the evidence, yet the brief check at {head[:7]} still "
-                                "names it" + (f" UNASKED: {ev[1]}" if kind == "unasked" else ""))
-            elif kind == "unasked" and decision:
-                carried.append(f"unasked: {ev[0]} ({decision}): {ev[1]}")
-            elif kind == "unasked":
-                problems.append(f"rules: the evidence's rules lack UNASKED {ev[0]}: {ev[1]}")
-        asked, unasked = (sum(kind == k for kind, *_ in brief_check) for k in ("asked", "unasked"))
-        rules = [f"rules: {asked} asked, {unasked} unasked", *carried]
-
     waiver = None
     if "review_waived" in f:
         waived = f["review_waived"]
@@ -357,7 +327,7 @@ def verdict(t, pr):
     harness = f.get("harness") if isinstance(f.get("harness"), str) else ""
     mine = family(f.get("model")) or ("claude" if harness.startswith("claude:") else "gpt" if harness.startswith(
         "codex:") else "gemini" if re.fullmatch(r"agy:gemini(?:[-:].*)?", harness, re.S) else "")
-    teammates, consulted, independent, unjudged = profiles.state_root() / "teammates", [], None, None
+    teammates, consulted, reviews = profiles.state_root() / "teammates", [], []
     for c in consults:
         name, thread, outcome = line(c["teammate"]), line(c["thread"]), line(c["outcome"])
         log = teammates / name / "requests.jsonl"
@@ -369,17 +339,22 @@ def verdict(t, pr):
                              "this machine's teammate log)")
             continue
         consulted.append(f"consult: {name} {thread}: {outcome}")
-        if name != "reviewer" and not name.startswith("reviewer-"):  # only a reviewer's answer is a review
-            continue
-        for e in found:
-            model, at, other = str(e.get("model") or ""), str(e.get("head") or ""), family(e.get("model"))
-            if independent or not mine or not other or other == mine:
-                continue
-            try:
-                if keeps(wt, pr.get("base_oid"), at, head):
-                    independent = f"independent review: {name} {thread} ({model}) at {at[:7]}"
-            except (Refused, OSError) as why:  # a scratch repo it could not make, too
-                unjudged = f"{at[:7]}: {why}"
+        if name == "reviewer" or name.startswith("reviewer-"):  # only a reviewer's answer is a review
+            reviews += [(name, thread, e) for e in found if mine and family(e.get("model")) not in ("", mine)]
+    counted, unjudged = None, None
+    # The latest first: by time, else the later in log order (a sort keeps equal keys in the order it was given).
+    for name, thread, e in sorted(reversed(reviews), key=lambda r: str(r[2].get("time") or ""), reverse=True):
+        at = str(e.get("head") or "")
+        try:
+            if keeps(wt, pr.get("base_oid"), at, head):
+                counted = name, thread, at, e
+                break
+        except (Refused, OSError) as why:  # a scratch repo it could not make, too
+            unjudged = unjudged or f"{at[:7]}: {why}"
+    independent = None
+    if counted:  # name, thread, at and e stay the counted review's below
+        name, thread, at, e = counted
+        independent = f"independent review: {name} {thread} ({e.get('model') or ''}) at {at[:7]}"
     if not independent and not waiver:
         if unjudged:  # a git failure is no verdict on the review
             problems.append(f"independent review: could not judge the answer at {unjudged}")
@@ -392,12 +367,27 @@ def verdict(t, pr):
                             "teammate log, at that head or at an earlier one whose diff on the base has its patch id; "
                             "ask one here (cos teammate ask reviewer, or reviewer-<x>) with the diff, "
                             "or the chief sets review_waived=<reason>")
+    rows, rules = [], []
+    if not isinstance(f.get("brief"), str) or not f["brief"]:
+        rules = [f"unverified: rules: {tid} has no brief"]
+    elif counted and isinstance(e.get("rules"), list):
+        rows = e["rules"]
+        asked = sum(r["kind"] == "asked" for r in rows)
+        rules = [f"rules: {asked} asked, {len(rows) - asked} unasked",
+                 *(f"unasked: {r['id']}{' (deletes data)' * (r['kind'] == 'deletes data')}: {r['rule']}"
+                   for r in rows if r["kind"] != "asked")]
+    elif waiver:
+        rules = ["unverified: rules: review waived"]
+    elif counted:
+        problems.append(f"rules: {name} {thread} at {at[:7]} logged no ## Rules section that parses "
+                        f"({e.get('rules_error') or 'logged before cos read one'}); ask {name} again on --thread "
+                        f"{thread} for its ## Rules section, in the format cos help teammate gives")
     if problems:
-        return [escaped(p) for p in problems], [], None, brief_check
+        return [escaped(p) for p in problems], [], None, rows
     lines = [f"ok {tid}: {len(criteria)} criteria pass at {sha}", *filter(None, (ran, independent, waiver)),
              *consulted, *rules, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
              *(f"unproven: {line(risk)}" for risk in doc["open_risks"])]
-    return [], [escaped(x) for x in lines], record, brief_check
+    return [], [escaped(x) for x in lines], record, rows
 
 
 def verified_on(r, wt):
