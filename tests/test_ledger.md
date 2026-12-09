@@ -63,7 +63,7 @@ its message naming both forms,
 and nothing written;
 an empty one set;
 `ledger set --if pr=` and the replay of a decision whose answer was lost comparing change keys, so an older ledger's spelling in capitals matches another spelling of its key and the replay finishes the decision);
-a malformed poller setting (`COS_NO_CHECKS_S`, `COS_SETTLE_MAX_MIN`, `COS_POLL_S`) stopping no verb, `ledger --help`, `set pr=` and a `when` PR term included).
+a malformed poller setting (`COS_NO_CHECKS_S`, `COS_SETTLE_MAX_MIN`, `COS_POLL_S`) stopping no verb, `ledger --help` and `set pr=` included).
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
 `-` as the text reads it from stdin, whole past any argv limit (2.7 MB);
 empty text and a hand-made `req-<n>` ID are refused;
@@ -77,21 +77,9 @@ and a request moves todo to done directly but never to review.
 A request's status and owners are derived, never written.
 An explicit close stands with no owner, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one with no done child task is the chief's (an answered ask alone hands it back), else it is done.
 `ledger board` keeps requests out of `tasks` and lists the open ones (all with `--all`) under `requests`, each `owner` a list, and in a `requests:` block grouped by owner.
-`--when` stores a request's terms,
-its spaces collapsed,
-on a promise or a human's request,
-a `<ledger>/<task>` term on a task in a ledger beside this one (a sibling directory holding `events.jsonl`, its name dotted or not, or 71 characters long as `cos chief` names a second harness's) included,
-a PR URL pasted with a trailing `/`,
-`/files` or `#issuecomment-1` kept as the PR's own,
-and refuses with `bad_when`,
-writing nothing,
-a term that is no term,
-an unknown local task,
-a request ID,
-no term,
-a bad time,
-a `<ledger>/<task>` term on a ledger not beside it (no directory, or one without `events.jsonl`) and one on a task not in that ledger;
-`set <req> when=` arms, changes and clears it, and refuses it on a task, with a bad term or unknown ledger.
+`--when` stores a request's terms, its spaces collapsed, on a promise or a human's request, and refuses with `bad_when`, writing nothing, a term that is no term, an unknown task, a request ID, no term, a bad time;
+`set <req> when=` arms, changes and clears it, and refuses it on a task or with a bad term.
+Both refuse a PR URL and a `<ledger>/<task>` term (a ledger beside this one that holds the task) with `bad_when` and `<term>: a term names a task in this ledger: for a PR, the PR's task; for another ledger's task, file the promise there`, writing nothing.
 A request with an unfired `when` is `held` by `cos`, its `when` on the board and after its title in the `requests:` block, where it would be the chief's: an open ask or a live child comes first and it is held again once they end;
 fired, it waits on the driver, then is the chief's once answered, its `when` kept;
 a done child closes it and a cleared `when` hands it to the chief.
@@ -102,10 +90,8 @@ its text composed as it writes: `FIRED <req>: <text> (when <terms>)` with the re
 cut at 2000 characters with a pointer to `ledger show`,
 and refuses with `not_due`,
 writing nothing,
-while a local task term has not ended,
-one named by its ledger's own directory (`ledger/build`) too,
-or by another path to it (a symlink, and `cos-app` for `cos-App` where the volume folds case),
-which filing judges here as well (a request named so is refused),
+while a task term has not ended,
+while its stored `when` holds a term this cos refuses (a PR URL, `ledger/build` naming this ledger and `cos-y/qa`, as an older cos filed them),
 while `leads<N` does not hold,
 counted as the board counts it,
 for a setting other than the request's now (its `when` cleared and set again to the same terms),
@@ -124,9 +110,6 @@ a human's approval keyed `fired:<req>` is no FIRED item: a `when` set after it l
 a chief's ask to the driver keyed `fired:<task>` stays open through a `wait_for` set again and fire refuses `key_conflict` until it is answered;
 while an open item on another task holds `fired:<task>`, fire refuses with `key_conflict`, writing nothing and leaving that item and its request as they were, and fires once it is answered;
 an unknown task is `unknown_task`.
-A `<ledger>/<task>` term in a ledger reached through a symlink (`cos-app.codex` to another disk's `cos-app`) names the `cos-app` beside the symlink: filing refuses a task only the target holds (`Unknown task: build in cos-app.`),
-and fire leaves that term to `cos promises`,
-filing a `cos-app/qa` promise though the target's own `qa` is todo.
 Channel posts record their author and time, read in bounded order with filtering, reject long or multiline text, and appear within the session-start limit.
 The hook preserves complete posts when they fit and escapes line breaks in actors from stored events.
 A post holding a character that does not print (`str.isprintable`: a control character,
