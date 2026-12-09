@@ -158,3 +158,4 @@ Round 5's blockers (`.cos/evidence/reviewer-r5-e9562d34.md`):
    no outcome or pop-up, then H pushed lands).
    A tip moved off H still supersedes: the head-pushed-after-approval cases above, the branch moved past H or force-pushed to an unrelated commit.
    Limit, with no test: a branch force-pushed off H to a commit that does not hold it, before the clone ever fetched H, waits with `H is not fetched`, since the clone cannot tell which way it moved.
+4. Condition 4 missing a closed candidate's state: `test_a_done_tasks_approval_in_main_reopened_after_the_board_read_gets_no_landed_from_that_pass` (reopened after the board read: no `landed`, the ledger's `condition_failed`, no pop-up, then `landed H #0`).

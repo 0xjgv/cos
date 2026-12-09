@@ -931,7 +931,7 @@ HELP = (
             "a candidate is the human's approval of a ready item at a full head H whose pr is a canonical compare "
             "key naming its task in machine.json's land_repos ledger, onto its default branch; each decision q gets "
             "its own land_<q> in the task, written with `ledger set --if` on each field of the task's row the pass "
-            "read (pr and land_<q>, and for one it may still build, state, held and after) before the human's "
+            "read (pr, land_<q> and state, and for one it may still build, held and after) before the human's "
             "pop-up, so a row changed since writes nothing and the next pass decides, and told_<q> after it; one "
             "whose task is done or dropped, or whose pr is another change now, is recorded landed once its head is "
             "in the default branch with no outcome, and nothing else is done for it",

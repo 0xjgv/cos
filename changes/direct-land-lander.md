@@ -9,7 +9,7 @@ it is built, checked and pushed only while the task is open and its `pr` is that
 Each approval q gets its outcome in the task's `land_<q>`,
 ending in `#<n>`,
 the retry it answers,
-written before the human's pop-up with `ledger set --if` on each field of the task's row the pass read (its `pr` and `land_<q>`, and for one it may still build, its state, `held` and `after`),
+written before the human's pop-up with `ledger set --if` on each field of the task's row the pass read (its `pr`, `land_<q>` and state, and for one it may still build, `held` and `after`),
 and `told_<q>` after it.
 `cos land` prints each approval's state and wakes the loop; `cos land --retry <task>`, the human's alone, releases a failed landing for the next pass, and only the failure it read.
 `verify.run_at` runs that check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes, without `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`;

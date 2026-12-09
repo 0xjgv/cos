@@ -65,7 +65,7 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
        a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
        refused push, a default branch no longer at B among its causes, ends the pass.
 Each outcome is written with ledger set land_<q>=<outcome> and an --if on each field of the task's row as the pass read
-it (row(): its pr and land_<q>, and while the candidate is live its state, held and after), so a field changed since
+it (row(): its pr, land_<q> and state, and while the candidate is live its held and after), so a field changed since
 writes nothing and the next pass decides, before its pop-up (deliver.popup), then told_<q>=<outcome>; every outcome ends
 in #<n>, the retry it answers (#0 before any), so a --retry, bound to the failure it read, never releases a later one.
 Every git call takes full OIDs and verify.env(), every remote call a bound.
@@ -395,11 +395,11 @@ def assess(clone, c, t, tips, main, after):
 
 
 def row(c, t):
-    """The fields of candidate c's task t that every outcome of c is written on (ledger set --if), as read: its pr and
-    land_<q>, and while c is live its state, held and after, "" for one absent."""
+    """The fields of candidate c's task t that every outcome of c is written on (ledger set --if), as read: its pr,
+    land_<q> and state, and while c is live its held and after, "" for one absent."""
     f = t.get("fields") or {}
-    seen = {"pr": f.get("pr") or "", f"land_{c['q']}": f.get(f"land_{c['q']}") or ""}
-    return dict(seen, state=t.get("state"), held=f.get("held") or "", after=f.get("after") or "") if c["live"] else seen
+    seen = {"pr": f.get("pr") or "", f"land_{c['q']}": f.get(f"land_{c['q']}") or "", "state": t.get("state")}
+    return dict(seen, held=f.get("held") or "", after=f.get("after") or "") if c["live"] else seen
 
 
 def after_of(e, clone, data, tips, main):

@@ -753,6 +753,16 @@ class Refusals(Land):
         self.passed()
         self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
 
+    def test_a_done_tasks_approval_in_main_reopened_after_the_board_read_gets_no_landed_from_that_pass(self):
+        head, q = self.change("feat")
+        self.git(self.work, "push", "-q", "origin", f"{head}:refs/heads/main")
+        self.ledger("set", "feat", "state=done")
+        self.after_ls_remote(f'LEDGER_DIR="{self.ledger_dir}" ledger set feat state=active --as chief >/dev/null\n')
+        self.assertIn(f'cos land: feat: land_{q} not written: {{"error": "condition_failed"', self.passed())
+        self.assertEqual((self.fields("feat").get(f"land_{q}"), self.sent()), (None, []))
+        self.passed()
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
+
     def test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read(self):
         base = self.main()
         self.enroll(check=f'git -C "{self.work}" commit -q --allow-empty -m later && '
