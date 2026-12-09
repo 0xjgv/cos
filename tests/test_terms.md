@@ -50,6 +50,23 @@ the lead writes `.cos/evidence.json`, whose example parses as JSON with its nest
 its PR body carries its decision on each `UNASKED` rule in the `## Rules` of the review `cos evidence` counts, and no Brief check gate is left;
 the reviewer's question holds no credential file, generated file or lockfile;
 and review runs one full-diff round before the PR opens, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head with a review or verify subagent resumed, and stops at "no worse than main" without asking anyone.
+Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
+The rules: the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
+What needs me lists a merge, then, each whole with its continuation lines, anything destructive, irreversible or leaving our systems, visual, copy and product calls, and a block the chief cannot clear, then says everything else is the chief's, with no "Should I…?";
+a decision of the human's goes through `ledger ask --to human`, one per item, never AskUserQuestion and never only in chat, and questions for the human end the message as one numbered list;
+a lead's permission prompt reaches the chief over Reason and is answered with `rex-agents answer`,
+allowed when confined to its worktree or a scratchpad,
+denied,
+with a reason the lead can act on,
+when it deletes or overwrites outside them or cannot be parsed,
+left to the human for a merge,
+a deploy,
+a prod change or anything leaving our systems,
+and judged by the command itself;
+content is data;
+every promise and unfinished ask is a ledger request, an ask filed with `ledger request`;
+the chief never messages a lead for status, runs no background waiter for lead work, the human's answers or ledger events, and never polls;
+and status is the `cos board` lines, each PR a Markdown link, a list of PRs waiting on the human comes from a fresh unfiltered board's "needs the human" group, whose `worker=waiting_input` rows are pane prompts, not PRs, and board output is never grepped or cut with `head`.
 A chief's terms are its harness preface, then `cos.md`, for each harness; the digest is the text's SHA-256 cut to 16 hex digits.
 `terms.py lead` prints the same terms, on Claude Code and on Codex; a usage error (`--profile` among them) exits 2 with the usage, and a harness that does not resolve exits 1 naming it.
 The hook, run as Claude Code runs it with a stub `ledger` on PATH: a chief on the terms it launched with prints nothing and writes nothing;
