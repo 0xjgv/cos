@@ -195,11 +195,13 @@ def patch_id(wt, base, x):
     the one merge-base of base and x to x, as bytes: b"" for an empty diff, one that holds a NUL (patch-id reads no byte
     past it) or a count of merge-bases other than one; Refused when git fails."""
     plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_ATTR_SOURCE")},
-             **QUIET, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_NOSYSTEM": "1"}
+             **QUIET}
+    alone = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_NOSYSTEM": "1"}  # no config
 
-    def run(what, args, data=b"", where=wt):
+    def run(what, args, data=b"", where=wt, **more):
         try:
-            done = subprocess.run([*GIT, "-C", where, *args], input=data, capture_output=True, env=plain, timeout=60)
+            done = subprocess.run([*GIT, "-C", where, *args], input=data, capture_output=True, env={**plain, **more},
+                                  timeout=60)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise Refused(f"git {what}: {e}") from None
         if done.returncode:
@@ -210,11 +212,10 @@ def patch_id(wt, base, x):
     forks = run("merge-base", ("merge-base", "--all", base, x)).split()
     if len(forks) != 1:
         return b""
-    objects = run("rev-parse", ("rev-parse", "--path-format=absolute", "--git-path", "objects"))
-    with tempfile.TemporaryDirectory() as empty:
+    objects = os.fsdecode(run("rev-parse", ("rev-parse", "--path-format=absolute", "--git-path", "objects"))[:-1])
+    with tempfile.TemporaryDirectory() as empty:  # an OSError of its own is the caller's to catch
         run("init", ("init", "-q", "--bare", "--template=", f"--object-format=sha{1 if len(base) == 40 else 256}", empty))
-        Path(empty, "objects/info/alternates").write_bytes(objects)
-        diff = run("diff", (*DIFF, forks[0].decode(), x, "--"), where=empty)
+        diff = run("diff", (*DIFF, forks[0].decode(), x, "--"), where=empty, GIT_OBJECT_DIRECTORY=objects, **alone)
     return b"" if b"\0" in diff else (run("patch-id", ("patch-id", "--verbatim"), diff).split() or [b""])[0]
 
 
@@ -410,14 +411,13 @@ def verdict(t, pr):
         if name != "reviewer" and not name.startswith("reviewer-"):  # only a reviewer's answer is a review
             continue
         for e in found:
-            model, at = str(e.get("model") or ""), str(e.get("head") or "")
-            other = family(model)
+            model, at, other = str(e.get("model") or ""), str(e.get("head") or ""), family(e.get("model"))
             if independent or not mine or not other or other == mine:
                 continue
             try:
                 if keeps(wt, pr.get("base_oid"), at, head):
                     independent = f"independent review: {name} {thread} ({model}) at {at[:7]}"
-            except Refused as why:
+            except (Refused, OSError) as why:  # a scratch repo it could not make, too
                 unjudged = f"{at[:7]}: {why}"
     if not independent and not waiver:
         if unjudged:  # a git failure is no verdict on the review

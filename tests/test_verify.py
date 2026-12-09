@@ -1282,6 +1282,42 @@ class EvidenceGit(Fixture, unittest.TestCase):
         self.reviewed(model="gpt-6.2-astra", head=OTHER)
         self.unjudged("2222222", "merge-base")
 
+    def test_a_scratch_repo_it_cannot_make_judges_no_earlier_answer_and_a_waiver_or_an_answer_at_the_head_stands(self):
+        # cos evidence in a python3 whose temp dir is read-only, where the patch id's scratch repo would go.
+        readonly = self.tmp / "readonly"
+        readonly.mkdir(mode=0o555)
+        script = (f"import runpy, sys, tempfile\ntempfile.tempdir = {str(readonly)!r}\n"
+                  f"sys.path.insert(0, {str(VERIFY.parent)!r})\nsys.argv = [{str(VERIFY)!r}, 'a']\n"
+                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+
+        def cos():
+            r = subprocess.run(["python3", "-c", script], env=self.env, cwd=self.tmp, capture_output=True, text=True,
+                               timeout=120)
+            return r.returncode, r.stdout, r.stderr
+
+        self.retask(drop=["lead_conversation"])
+        tree = self.git("rev-parse", f"{self.sha}^{{tree}}")
+        answered, head = (self.git("commit-tree", "-p", self.sha, "-m", m, tree) for m in ("answered", "head"))
+        self.on(head, self.sha)
+        self.evidence(consults=CITES, sha=head)
+        self.reviewed(model="gpt-6.2-astra", head=answered)
+        code, out, err = cos()
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(out.splitlines()[2], "review waived by driver: doc-only")
+        # With no waiver, the answer alone is no verdict, naming why.
+        self.unwaive()
+        code, out, err = cos()
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertTrue(err.startswith(f"cos-evidence: a: independent review: could not judge the answer at "
+                                       f"{answered[:7]}: [Errno 13] Permission denied: "), err)
+        # A later answer at the head stands.
+        with (self.teammates / "reviewer/requests.jsonl").open("a") as log:
+            log.write(json.dumps({"time": "t", "from": "a", "outcome": "answered", "session": "th-9",
+                                  "model": "gpt-6.2-astra", "head": head}) + "\n")
+        code, out, err = cos()
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(out.splitlines()[2], f"independent review: reviewer th-9 (gpt-6.2-astra) at {head[:7]}")
+
 
 class PatchId(unittest.TestCase):
     """verify.keeps in this process, on commits made with plumbing in a scratch repo: f holds 20 lines, the PR edits
@@ -1343,6 +1379,45 @@ class PatchId(unittest.TestCase):
         self.assertTrue(self.keeps(base, self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})},
                                                      self.head, base)))
 
+    def test_a_repo_whose_path_holds_a_newline_keeps_a_far_merge(self):
+        base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
+        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})}, self.head, base)
+        os.rename(self.repo, self.tmp / "re\npo")
+        self.repo = str(self.tmp / "re\npo")
+        self.assertTrue(self.keeps(base, merged))
+
+    def test_the_sixth_of_a_chain_of_shared_clones_keeps_a_far_merge(self):
+        # Each clone reads the one before it through its alternates, six deep in all: git's limit, which leaves the
+        # diff no level of its own.
+        base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
+        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})}, self.head, base)
+        self.git("update-ref", "refs/heads/main", merged)
+        for n in range(1, 7):
+            clone = str(self.tmp / f"clone{n}")
+            subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", self.repo, clone], check=True,
+                           env=self.env, capture_output=True)
+            self.repo = clone
+        self.assertTrue(self.keeps(base, merged))
+
+    def test_a_repo_another_user_owns_keeps_a_far_merge_by_the_callers_global_safe_directory(self):
+        # The stub git reads the repo as another user's wherever -C names it; the scratch repo the diff runs in is the
+        # caller's own, as a real temp dir is.
+        base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
+        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})}, self.head, base)
+        (self.tmp / "bin").mkdir()
+        stub(self.tmp / "bin/git", 'prev=\nfor a; do\n'
+                                   '  [ "$prev" = -C ] && [ "$a" = "$OWNED" ] && export GIT_TEST_ASSUME_DIFFERENT_OWNER=1\n'
+                                   '  prev=$a\ndone\n'
+                                   f'. {shlex.quote(str(ROOT / "cos/shims/next-path.sh"))}\nexec "$bin" "$@"')
+        (self.tmp / "global").write_text("[safe]\n\tdirectory = *\n")
+        self.environ(PATH=f"{self.tmp / 'bin'}:{os.environ['PATH']}", OWNED=self.repo,
+                     GIT_CONFIG_GLOBAL=str(self.tmp / "global"))
+        self.assertTrue(self.keeps(base, merged))
+        # Without the line git refuses the repo: the stub does read it as another user's.
+        (self.tmp / "global").write_text("")
+        with self.assertRaisesRegex(verify.Refused, "^git merge-base failed: .*safe.directory"):
+            self.keeps(base, merged)
+
     def test_a_sha_256_repo_keeps_a_far_merge(self):
         self.repo = str(self.tmp / "repo256")
         done = subprocess.run(["git", "init", "-q", "--object-format=sha256", self.repo], env=self.env,
@@ -1392,6 +1467,7 @@ class PatchId(unittest.TestCase):
             return b"P5\n\0\n" + b"".join(b"b\n" if n == row else b"a\n" for n in range(40))
 
         self.git("config", "diff.images.binary", "false")
+        (self.tmp / "repo/.git/info").mkdir(exist_ok=True)
         for said in ("p diff\n", "p diff=images\n"):
             (self.tmp / "repo/.git/info/attributes").write_text(said)
             fork = self.commit({b"f": self.text(), b"p": image(None)})

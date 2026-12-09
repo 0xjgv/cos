@@ -1707,7 +1707,7 @@ a conflict resolved beside the change,
 an edit in a merge,
 and a merge of a branch the base lacks each need another.
 An empty commit, or an amend of a message alone, leaves the diff and so keeps it.
-A diff that holds a NUL keeps nothing, since `git patch-id` reads no byte past one: a text file whose first NUL comes past byte 8000, which git diffs as text, needs a review at the head.
+A diff that holds a NUL keeps nothing, since `git patch-id` reads no byte past one: in a text file whose first NUL comes past byte 8000, which git diffs as text, a change to a line or its context that holds the NUL needs a review at the head.
 A base that holds the head already diffs empty against it, and an empty id keeps nothing, so only an answer at that head stands; nor does a commit with more than one merge-base with the base keep anything.
 A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>`.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.

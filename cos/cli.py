@@ -883,7 +883,7 @@ HELP = (
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
             "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit whose diff on the "
-            "PR's base commit has the head's `git patch-id --verbatim`, not empty and holding no NUL (README's "
+            "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL (README's "
             "Independent review), printed as `independent review: <teammate> <thread> (<model>) at <sha7>`; git "
             "failing on that judgment fails as "
             "`independent review: could not judge the answer at <sha7>: <why>`",

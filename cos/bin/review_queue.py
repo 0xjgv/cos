@@ -391,7 +391,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             ready = s.get("ready")
             g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
             gated = any(x.get(k) for x in (f, g) for k in ("check", "brief"))
-            moved = g.get("pr") != f.get("pr") or shown.get("state") != t.get("state")
+            moved = g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
             problems, _, r, brief_check = (
                 (["its task changed while it was read"], [], None, []) if ready and (moved or gated and g != f) else
                 verify.judge(shown, s) if ready and gated else ([], [], None, []))

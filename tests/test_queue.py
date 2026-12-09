@@ -393,6 +393,9 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", actor="driver", fields={"pr": "https://github.com/o/r/pull/1"})
         self.assertEqual(rows(f'{bin_}/ledger-real set r progress=half --as driver >/dev/null\n{plain}'),
                          {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, checks SUCCESS)"})
+        # So does a move from active to review between the reads: the task is still open.
+        self.assertEqual(rows(f'{bin_}/ledger-real set r state=review --as driver >/dev/null\n{plain}'),
+                         {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, checks SUCCESS)"})
         # The chief drops it between the reads, its fields alike: no merge offer.
         self.assertEqual(rows(f'{bin_}/ledger-real set r state=dropped --as driver >/dev/null\n{plain}'),
                          changed("[review waived: chief draft] "))
