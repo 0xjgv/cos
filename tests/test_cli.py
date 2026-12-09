@@ -1051,6 +1051,20 @@ class DoctorTests(unittest.TestCase):
         self.prs({PR7: {"due": began - 13 * 60}})
         self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())], [f"PROBLEM PR {PR7}: its next read"])
 
+    def test_a_reject_another_process_holds_the_send_lock_of_is_not_stuck_and_its_prs_read_still_counts(self):
+        """A cos decide holds the reject's send lock while it sends, however long that takes, and the pass leaves the
+        reject to it: no stuck step, while the PR's own overdue read, newer than the reject's deadline, still is."""
+        row = {"sha": "h1", "verdict": "reject", "reason": "split it", "told": None,
+               "at": wakes.iso(time.time() - wakes.CLAIM_S - 30 * 60)}
+        self.passed(30)
+        self.prs({PR7: {"due": time.time() - 15 * 60, "decisions": [row]}})
+        self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())], [f"PROBLEM PR {PR7}: its rejection"])
+        with state_root(self.state), wakes.sending(PR7, "decisions", row):
+            self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())],
+                             [f"PROBLEM PR {PR7}: its next read"])
+        self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())],
+                         [f"PROBLEM PR {PR7}: its rejection"], "a lock nobody holds leaves it stuck")
+
     def test_a_read_due_at_0_hides_no_overdue_end_notice_of_its_pr(self):
         key = "loop-stuck:" + hashlib.sha256(f"PR {PR7}".encode()).hexdigest()[:16]
         self.passed(30)
@@ -2150,20 +2164,35 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.doc()["acks"][-1]["popped"], False)
 
     def test_ack_ask_whose_pop_up_goes_unrecorded_says_the_ack_and_the_pop_up_went_and_exits_1(self):
+        # Whether the pop-up went or failed, the loop pops the human up again: the session is told nothing else to do.
+        self.subscribe(self.ME, "me/fix-login")
+        locked = wakes.Error(f"{self.state / 'wakes.db'}: database is locked")
+        for key, popped, asked in (("k1", True, "; your human got the question"),
+                                   ("k2", False, "; the pop-up to your human failed")):
+            self.deliver(key)
+            fx = mock.Mock(popup=mock.Mock(return_value=popped))
+            with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(cli, "_wakes", return_value=wakes), \
+                    mock.patch.object(wakes, "Effects", return_value=fx), \
+                    mock.patch.object(wakes, "marked", side_effect=locked), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                code = cli.main(["ack", "--ask", self.URL, "merge", "now?"])
+            self.assertEqual((code, out.getvalue(), err.getvalue()), (1, (
+                f"acked the wake on {self.URL}: the same state does not wake this session again{asked}\n"), (
+                f"cos ack: whether the pop-up went is not recorded ({locked}), so cos serve's loop pops your human up "
+                "with the question again 10 minutes on\n")))
+            self.assertEqual((self.doc()["acks"][-1]["key"], self.doc()["acks"][-1]["popped"]), (key, None))
+            self.assertNotIn("pending", self.doc())
+
+    def test_ack_ask_whose_send_lock_cannot_be_made_says_the_question_did_not_go_and_exits_1(self):
         self.subscribe(self.ME, "me/fix-login")
         self.deliver("k1")
-        locked = wakes.Error(f"{self.state / 'wakes.db'}: database is locked")
-        fx = mock.Mock(popup=mock.Mock(return_value=True))
-        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(cli, "_wakes", return_value=wakes), \
-                mock.patch.object(wakes, "Effects", return_value=fx), mock.patch.object(wakes, "marked", side_effect=locked), \
-                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
-            code = cli.main(["ack", "--ask", self.URL, "merge", "now?"])
-        self.assertEqual((code, out.getvalue(), err.getvalue()), (1, (
-            f"acked the wake on {self.URL}: the same state does not wake this session again; your human got the "
-            "question\n"), (f"cos ack: whether the pop-up went is not recorded ({locked}), so cos serve's loop pops your "
-                            "human up with the question again 10 minutes on\n")))
-        self.assertEqual([(r["key"], r["popped"]) for r in self.doc()["acks"]], [("k1", None)])
-        self.assertNotIn("pending", self.doc())
+        (self.state / "sends").write_text("")  # its send lock's folder cannot be made
+        got = self.run_cos("ack", "--ask", self.URL, "merge", "now?")
+        self.assertEqual((got.returncode, got.stdout),
+                         (1, f"acked the wake on {self.URL}: the same state does not wake this session again\n"))
+        self.assertRegex(got.stderr, r"\Acos ack: the question did not go to your human \([^\n]*/sends/[^\n]*Not a "
+                                     r"directory[^\n]*\), so cos serve's loop pops your human up with it 10 minutes on\n\Z")
+        self.assertEqual(([(r["key"], r["popped"]) for r in self.doc()["acks"]], self.sent()), ([("k1", None)], []))
 
     def test_ack_exits_1_when_nothing_is_held_or_no_session_runs_it(self):
         self.subscribe(self.ME, "me/fix-login")

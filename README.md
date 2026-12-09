@@ -913,14 +913,15 @@ and `cos doctor` quotes it (Stuck PRs and a late loop, below).
 A failed read changes nothing in the doc but its `unread` and its next read, so the PR's `last` stays as it was.
 A pass holds `<state root>/wakes.lock`, so a second one at once does nothing and says so.
 In order, it first runs each effect a doc already asks for (one an earlier pass left unsent before a newer read can replace it), applies each PR's read, then each branch's, which moves the branch's subscribers onto the PR it finds among this pass's reads;
-fires each timer due (an ack or retry timer, an ended PR's row a week after its end once no ack's question or reject it holds is left to send, a branch's a week after its last push);
+fires each timer due (an ack or retry timer, an ended PR's row a week after its end once no ack's question or reject it holds is left to send and no close is left to run or pop up, a branch's a week after its last push);
 runs each effect a doc asks for (a wake to offer, an end notice, a close, a missed wake's pop-up, and an ack's question or a reject's message once 10 minutes have passed since its record, the time its `cos ack` or `cos decide` has to send it),
 each outside any transaction on its doc read again just before it,
 each tried once a pass,
 so one that does not go stays asked for and goes again at the next pass,
 sent only while that doc still asks for it (a wake only to a target that has not declined, an end notice or a close only to an entry not declined),
 and recorded only while its doc still asks for it;
-then runs the duties (a re-request, and the ready and close pop-ups) of each PR whose read this pass stored, each on its doc read again just before it, and stamps its start and end in the file's `("Loop", "pass")` row, which `cos doctor` reads.
+then runs the duties, each on its doc read again just before it: a re-request and the ready pop-up of each PR whose read this pass stored, and the close pop-up of any PR;
+and stamps its start and end in the file's `("Loop", "pass")` row, which `cos doctor` reads.
 A step that raises costs only itself: one stderr line naming its PR or branch, whose next read moves on by `COS_POLL_S`.
 A `wakes.db` that cannot be opened, read or written ends the pass instead, before any further effect and with no stamp.
 `cos wakes` runs one pass by hand, and exits 1 on a `wakes.db` it cannot open, read or write, naming the file and the cause.
@@ -1141,8 +1142,9 @@ Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a l
 after its row is written (`popped` null until then),
 so a `cos ack` killed in between leaves the pop-up to the first pass 10 minutes on,
 and a pass whose pop-up does not go leaves it to the next;
-when the record of whether the pop-up went fails, `cos ack` says the ack and the pop-up's outcome, names the cause and exits 1, and the pass pops you up with it again 10 minutes on.
-The PR's doc keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), and an older one whose question has not gone.
+when the record of whether the pop-up went fails, `cos ack` says the ack and the pop-up's outcome, names the cause and exits 1, and the pass pops you up with it again 10 minutes on;
+when `cos ack` fails before it could try the pop-up, it says the question did not go, names the cause and exits 1, and the pass pops you up with it 10 minutes on.
+The PR's doc keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), and an older one whose question has not gone, until it goes.
 
 The pass delivers each packet on its own machine, in process (`deliver.act`), since Reason resolves a conversation's address only on the session's machine and each `wakes.db` holds only its machine's sessions.
 Each hook records where its session runs on the PR entry: `cos claim-hook`'s push and `SessionStart` (`resume`) and `cos watch` send `pane` (`REX_BLOCK`) and `cwd` (the session's real one), and a later reading replaces them.
@@ -1160,11 +1162,21 @@ Delivery needs `cos serve` (`com.0xjgv.cos`) running on the session's machine: a
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the loop stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
+A line its machine cannot answer (`unknown`) goes again at the next pass under the same end, the key its close is kept by.
+A push whose branch's read finds the PR open reopens it as the PR's own open read does, before that pass tells or prunes its end.
 A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) makes the PR due a read at once (`wakes.hurry`), so the next pass, within a minute, reads it and that line does not wait for the poll, even when a read of it was out as you merged.
 Your approve of a ready PR with no reason tells no one, since the PR's end notice tells its lead it merged; an approve with a reason, and every reject, tells the ledger task's lead (the chief for a task it owns), while a `watch:ready:` PR's reject alone goes to its subscriber.
 That reject is recorded (`told` null) before it goes, so a `cos decide` killed in between leaves it to the first pass 10 minutes on, which tries it again each pass until it reaches someone or no active subscriber is left, and then `told` names who got it, `""` for no one;
 when that last record fails, `cos decide` says the reject went, names the cause and exits 1, and when `wakes.db` fails after the reject is recorded and before it went, `cos decide` says it is recorded and not sent, names the cause and exits 1, and the pass sends it.
-It goes to the owner first, then each other active subscriber, each sent only while it is still active in the PR's doc read again once Reason named its address, to that address or else the one the doc holds then, and the PR's doc keeps the last 20 decisions and an older reject that has not gone.
+A reject that reached no one and whose record of that fails is the pass's to try again: `cos decide` says so, names the cause and exits 1, without asking you to tell it.
+A `cos decide` that waited for the reject's lock while a pass took it, and finds its record gone from the PR's last 20 decisions, says who was told is unknown and exits 1, sending nothing.
+It goes to the owner first,
+then each other active subscriber,
+each sent only while it is still active in the PR's doc read again once Reason named its address,
+to that address or else the one the doc holds then,
+and then to each active subscriber of the doc read again that none tried,
+until none is left;
+the PR's doc keeps the last 20 decisions and an older reject that has not gone, and a reject that goes once 20 later decisions came leaves the doc.
 One sender at a time sends it: `cos decide` and the pass each hold its lock (`<state root>/sends/`) while they send,
 and each reads the doc again once it holds the lock,
 so a pass leaves alone a reject `cos decide` still sends,
@@ -1203,7 +1215,8 @@ nor again for a close already answered delivered or failed at that end: deliver 
 conversation and end (`deliveries.json`),
 so a retry after a pass that died before recording it gets it again without acting.
 A close deliver cannot answer (`unknown`: an unreadable ledger, a deliver that raised, a reply a close does not take) goes again at the bound, or from the bound on an ack delay later, three times in all (a `busy` answer counts toward none), then pops you up.
-A close the PR no longer asks for (it reopened, or its lead declined it) is cancelled and pops nobody up.
+A close the PR no longer asks for (it reopened or ended again), or whose lead declined it before its first request went, is cancelled and pops nobody up;
+a decline once it went cancels none of its retries, since deliver gives a close that ran its result again and writes only the item still owed, and withholds only the pop-up at their end.
 The PR's doc keeps the reply as `sessions[<conv>].close`.
 Fast-forwarding the root checkout, recording lessons and starting waiting work stay with the chief, as does a task no reap reached, which `cos board` keeps showing `next: close`.
 The chief learns the PR ended from that item, read at its next wake (`cos board --delta` counts it on its `inbox:` line).
@@ -1603,7 +1616,7 @@ counted on the clock `cos serve` uses for its loops' stamps (it stops in sleep) 
 so neither a sleep nor a restart is a lag before the next pass;
 and while the loop passes,
 a PR or branch whose next read,
-or a PR whose ack or retry timer or a send or close it owes (an offer, an end notice, a close, an ack's question or a reject),
+or a PR whose ack or retry timer or a send or close it owes (an offer, an end notice, a close, an ack's question or a reject, but one whose send lock another process holds while it sends, which the pass leaves to it),
 was that far past due when the last pass began is `loop-stuck:<hash of its kind and key>`,
 since that pass was to run it and a step of it fails each pass.
 `--alert` pops you up for each of these three, as for any problem it files for no chief.

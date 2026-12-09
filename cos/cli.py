@@ -86,8 +86,9 @@ HELP = (
             "PR or branch waits on a read is one (loop-lag), counted, on a clock that stops in sleep, from the later "
             "of that pass and cos serve's start; while the loop passes, each PR or branch whose next read, or a PR "
             "whose ack or retry timer or a send or close it owes (an offer, an end notice, a close, an ack's question "
-            "or a reject), was that far past due when the last pass began is one (loop-stuck:<hash of its kind and "
-            "key>): a step of it fails each pass, and `cos wakes` prints it",
+            "or a reject, but one whose send lock another process holds while it sends), was that far past due when "
+            "the last pass began is one (loop-stuck:<hash of its kind and key>): a step of it fails each pass, and "
+            "`cos wakes` prints it",
             "every ledger's open tasks with a PR against their rows in wakes.db, and each PR or pushed branch the "
             "loop reads whose doc keeps an `unread`: PRs not read in full for two reads (2 × COS_POLL_S), and PRs "
             "and pushed branches the loop's reads have left unread that long, one never read included, are one "
@@ -708,8 +709,8 @@ HELP = (
             "`--ask` also pops your human up once with the reason as its question and the session's resume line",
             "exits 1 when this session holds no delivered wake on the PR, or wakes.db cannot be written, and "
             "outside an agent session, where it sends nothing (README's Answering without a push); with `--ask` "
-            "also when the pop-up's outcome cannot be recorded, which cos serve's loop then sends again 10 minutes "
-            "on")),
+            "also when the pop-up could not be tried or its outcome cannot be recorded, which cos serve's loop then "
+            "pops up 10 minutes on")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
          ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
             "from any agent on this machine, for a defect it found in another repo's code, cos's own included",
@@ -1357,8 +1358,13 @@ def ack(args):
               "of the PR replaced that wake, and a new WAKE follows if it needs this session", file=sys.stderr)
         return 1
     asked = {True: "; your human got the question",
-             False: "; the pop-up to your human failed, so ask them another way"}.get(got.get("popped"), "")
+             False: "; the pop-up to your human failed" + ("" if got.get("unmarked") else ", so ask them another way")
+             }.get(got.get("popped"), "")
     print(f"acked the wake on {url}: the same state does not wake this session again{asked}")
+    if got.get("unsent"):
+        print(f"cos ack: the question did not go to your human ({got['unsent']}), so cos serve's loop pops your human "
+              f"up with it {wakes.CLAIM_S // 60} minutes on", file=sys.stderr)
+        return 1
     if got.get("unmarked"):
         print(f"cos ack: whether the pop-up went is not recorded ({got['unmarked']}), so cos serve's loop pops your "
               f"human up with the question again {wakes.CLAIM_S // 60} minutes on", file=sys.stderr)
@@ -1400,7 +1406,8 @@ def _loop_problems():
     """What this machine's wakes.db says of the loop (`cos wakes`, which `cos serve` runs each minute), as {key: text}:
     the file unread (wakes); no pass finished, its ("Loop", "pass") stamp, for 2 x COS_POLL_S while a key waits on
     one (loop-lag); and, while the loop passes, each PR or branch whose next read, or a PR whose ack or retry timer or
-    an effect it owes (wakes.owed: a send or a close), was that far past due when the last pass began (its start, else
+    an effect it owes (wakes.owed: a send or a close) but a send another process holds the lock of
+    (wakes.sent_elsewhere), which the pass leaves to it, was that far past due when the last pass began (its start, else
     its at as an older cos stamped it), so that pass was to run it (loop-stuck:<hash of its kind and key>), a step of it
     failing each pass, the oldest of its deadlines but 0. A key written due at 0, never
     read yet, counts toward the lag alone: the next pass reads it, and it hides no other deadline of its key; a missed
@@ -1421,7 +1428,7 @@ def _loop_problems():
         if kind == "PR" and pending.get("phase") in ("delivered", "retry"):
             found.append((f"{'ack' if pending['phase'] == 'delivered' else 'retry'} timer", pending["due"]))
         if kind == "PR":
-            found += [(what, due) for what, due, _ in wakes.owed(doc) if due]
+            found += [(what, due) for what, due, job in wakes.owed(doc) if due and not wakes.sent_elsewhere(key, job)]
         if kind in ("PR", "Branch") and found:
             dues[(kind, key)] = min(found, key=lambda what: (not what[1], what[1]))  # a 0 only when all are
     stamp, up = docs.get(("Loop", "pass")) or {}, serve_loop.uptime()

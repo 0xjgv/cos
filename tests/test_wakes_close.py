@@ -158,6 +158,19 @@ class CloseAtOnceTests(Closes, unittest.TestCase):
         self.assertEqual(self.popups(819), [])
 
 
+    def test_an_ended_pr_is_not_pruned_while_a_close_is_due_and_goes_once_it_is_answered(self):
+        # The PR ended 25 s short of a week ago, as the cutover can carry it; its close, answered unknown (the close ran
+        # and its driver item failed), is asked again at its bound, 600 s on: the PR stays until that answer, then goes
+        # in the pass that took it.
+        self.answers(824, "close_idle", "unknown: closed t824; the ledger item to its driver failed too")
+        self.ended(824, 1)
+        by = self.close(824)["due"]
+        self.put(824, lambda st: st["ended"].update(at=wakes.iso(self.t - wakes.PRUNE_S + 25)))
+        self.later(30)
+        self.assertEqual(self.close(824)["due"], by)
+        self.later(600)
+        self.assertEqual((self.kinds(824), self.state(824)), ([("close_idle", "unknown"), ("close", "delivered")], {}))
+
     def test_a_reopen_retires_a_close_left_unknown_so_no_close_by_hand_pop_up_comes(self):
         self.answers(823, "close_idle", "unknown: no ledger here")
         self.ended(823, 1, state="CLOSED")
@@ -228,17 +241,38 @@ class AutoCloseTests(Closes, unittest.TestCase):
         self.later(4)
         self.assertEqual(len(self.popups(804)), 1)
 
-    def test_a_close_cancelled_by_a_decline_after_an_unknown_answer_pops_up_nothing(self):
-        self.answers(806, "close_idle", "unknown: a ledger board could not be read")
+    def test_a_close_whose_lead_declines_after_an_unknown_answer_is_asked_again_and_its_last_pops_up_nothing(self):
+        # deliver gives a close that ran its result again, so a retry writes only its driver item: a decline once the
+        # close went cancels no retry, and withholds only the pop-up at their end.
+        for kind in KINDS:
+            self.answers(806, kind, "unknown: a ledger board could not be read")
         self.ended(806, 1)
         self.assertEqual((self.close(806)["result"], self.close(806)["try"]), ("unknown", 2))
         self.decline(806, 1)
         for _ in range(3):
             self.later(4)
         self.assertEqual((self.kinds(806), self.close(806)["result"], self.close(806)["due"], self.popups(806)),
-                         ([("close_idle", "unknown")], "cancelled", None, []))
+                         ([("close_idle", "unknown"), ("close", "unknown"), ("close", "unknown")], "unknown", None, []))
 
-    def test_a_lead_that_declines_while_its_last_close_is_out_is_cancelled_and_pops_up_nothing(self):
+    def test_a_close_that_ran_while_its_lead_declined_files_its_driver_item_at_its_retry(self):
+        # The close ran and its driver item failed while the lead declined: the retry goes, and deliver writes the item.
+        self.answers(825, "close_idle", "unknown: closed t825; the ledger item to its driver failed too")
+        went = self.fx.during
+
+        def declining(r):
+            went(r)
+            if "close_idle" in r:
+                wakes.decline(URL.format(825), conv(825, 1), now=self.t)
+        self.fx.during = declining
+        self.ended(825, 1)
+        self.fx.during = went
+        self.answers(825, "close", "delivered: closed t825")
+        for _ in range(2):
+            self.later(4)
+        self.assertEqual((self.kinds(825), self.close(825)["result"], self.popups(825)),
+                         ([("close_idle", "unknown"), ("close", "delivered")], "delivered", []))
+
+    def test_a_lead_that_declines_while_its_last_close_is_out_pops_up_nothing(self):
         for kind in ("close_idle", "close"):
             self.answers(807, kind, "unknown: a ledger board could not be read")
         went = self.fx.during
@@ -252,7 +286,7 @@ class AutoCloseTests(Closes, unittest.TestCase):
         for _ in range(3):
             self.later(4)
         self.assertEqual((self.kinds(807), self.close(807)["result"], self.close(807)["due"], self.popups(807)),
-                         ([("close_idle", "unknown"), ("close", "unknown"), ("close", "unknown")], "cancelled", None, []))
+                         ([("close_idle", "unknown"), ("close", "unknown"), ("close", "unknown")], "unknown", None, []))
 
     def test_a_close_left_unknown_whose_lead_declined_before_its_pop_up_went_pops_up_nothing(self):
         for kind in ("close_idle", "close"):
@@ -266,6 +300,23 @@ class AutoCloseTests(Closes, unittest.TestCase):
         self.decline(808, 1)
         self.later(4)
         self.assertEqual(len(self.popups(808)), 1)
+
+    def test_an_ended_pr_is_not_pruned_while_its_close_by_hand_pop_up_is_owed(self):
+        for kind in KINDS:
+            self.answers(809, kind, "unknown: a ledger board could not be read")
+        self.fx.failing.add("--notify")
+        self.ended(809, 1)
+        for _ in range(2):
+            self.later(4)
+        self.assertEqual((self.close(809)["try"], self.close(809)["due"], len(self.popups(809))), (3, None, 1))
+        self.put(809, lambda st: st["ended"].update(at=wakes.iso(self.t - wakes.PRUNE_S)))
+        self.later(4)
+        self.assertEqual(len(self.popups(809)), 2, "kept, and its pop-up tried again")
+        self.fx.failing.discard("--notify")
+        self.later(4)
+        self.assertEqual((len(self.popups(809)), self.close(809)["popped"]), (3, True))
+        self.later(4)
+        self.assertEqual(self.state(809), {})
 
     def test_a_live_lead_its_end_notice_did_not_reach_goes_to_the_driver_unclosed(self):
         url = URL.format(805)

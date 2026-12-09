@@ -482,9 +482,9 @@ class CadenceTests(Polled, unittest.TestCase):
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(5, close=True)], [conv(5, 1)])
         self.assertEqual((list(self.state(5)["told"]), "ended" in self.state(5)), ([conv(5, 1)], True))
 
-    def test_a_pusher_promoted_into_an_ended_pr_whose_end_notice_goes_unknown_is_told_at_the_next_read(self):
-        # As above, but session 1's machine answers its end notice unknown: the PR's end waits for it, read again, and
-        # the next read tells it and closes it.
+    def test_a_pusher_promoted_into_an_ended_pr_whose_end_notice_goes_unknown_is_told_at_the_next_pass(self):
+        # As above, but session 1's machine answers its end notice unknown: the PR's end waits for it, its notice
+        # kept at its time and the PR read again, and the next pass tells it and closes it.
         self.fixture("pr-o-r-5", node(5, state="MERGED", sha="x"))
         self.fixture("branch-o-r-feat", [])
         self.push(5, 1, "x", int(self.t))
@@ -493,7 +493,7 @@ class CadenceTests(Polled, unittest.TestCase):
         self.fx.replies[conv(5, 1)] = "unknown"
         self.tick()
         st = self.state(5)
-        self.assertEqual(([k for k in ("ended", "told", "telling") if k in st], st["due"]), ([], 0))
+        self.assertEqual(([k for k in ("ended", "told", "telling") if k in st], st["due"]), (["telling"], 0))
         del self.fx.replies[conv(5, 1)]
         self.tick()
         self.assertEqual([(r["request"]["conv"], r["reply"]["result"]) for r in self.deliveries(5)],
@@ -501,27 +501,79 @@ class CadenceTests(Polled, unittest.TestCase):
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(5, close=True)], [conv(5, 1)])
         self.assertEqual((list(self.state(5)["told"]), "ended" in self.state(5)), ([conv(5, 1)], True))
 
-    def test_a_pusher_promoted_into_a_pr_its_branch_reads_open_again_gets_no_end_notice(self):
-        # PR 5 closed and told its watcher, so it left the poll set; it reopened, and session 1 pushes to its branch.
-        # The branch's read finds it open, so session 1 is told no end and closed by none, and the PR is read again.
+    def reopened(self, after):
+        """PR 5 closed and told its watcher, session 9, so it left the poll set; after seconds on it reads open at y,
+        and session 1 pushes y to its branch."""
         self.fixture("pr-o-r-5", node(5, state="CLOSED", sha="x"))
         self.subscribe(5, 9)
         self.tick()
         self.assertEqual(("ended" in self.state(5), "due" in self.state(5)), (True, False))
         self.fixture("pr-o-r-5", node(5, sha="y"))
         self.fixture("branch-o-r-feat", [node(5, sha="y")])
-        self.t += 330
+        self.t += after
         self.push(5, 1, "y", int(self.t))
+
+    def test_a_pusher_promoted_into_a_pr_its_branch_reads_open_again_gets_no_end_notice(self):
+        # The branch's read finds the PR open, so session 1 is told no end and closed by none, the old end goes as an
+        # open read of the PR would clear it, and the PR is read again.
+        self.reopened(330)
         self.tick()
         self.assertEqual(self.reads(), [["5"], ["feat"]])
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(5)], [conv(5, 9)], "the first end's alone")
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(5, close=True)], [conv(5, 9)])
-        self.assertEqual((list(self.state(5)["told"]), self.state(5)["due"]), ([conv(5, 9)], 0))
+        st = self.state(5)
+        self.assertEqual(([k for k in wakes.ENDS if k in st], "close" in self.mine(5, 9), st["due"]), ([], False, 0))
         self.t += 330
         self.tick()
         st = self.state(5)
         self.assertEqual((self.reads()[-1], st["last"]["state"], [k for k in ("ended", "told") if k in st]),
                          (["5"], "OPEN", []))
+
+    def test_a_pr_its_branch_reads_open_a_week_after_its_end_is_not_pruned_in_that_pass(self):
+        self.reopened(wakes.PRUNE_S + 60)
+        self.tick()
+        st = self.state(5)
+        self.assertEqual(([s["conv"] for s in st.get("subscribers", [])], "ended" in st, st.get("due")),
+                         ([conv(5, 9), conv(5, 1)], False, 0))
+        self.t += 330
+        self.tick()
+        self.assertEqual((self.reads()[-1], self.state(5)["last"]["state"]), (["5"], "OPEN"))
+
+    def test_a_pusher_promoted_into_a_pr_its_branch_reads_open_again_is_told_when_it_merges_before_its_next_read(self):
+        self.reopened(330)
+        self.tick()
+        self.fixture("pr-o-r-5", node(5, state="MERGED", sha="y"))
+        self.t += 330
+        self.tick()
+        self.assertEqual(self.reads(), [["5"], ["feat"], ["5"]])
+        self.assertEqual(sorted(r["request"]["conv"] for r in self.deliveries(5)), [conv(5, 1), conv(5, 9), conv(5, 9)])
+        st = self.state(5)
+        self.assertEqual((sorted(st["told"]), "ended" in st), ([conv(5, 1), conv(5, 9)], True))
+
+    def test_a_merged_pr_its_branch_still_reads_open_keeps_its_end(self):
+        # A merged PR never reopens: a branch read GitHub has not caught up on yet clears no end, as a PR read would not.
+        self.fixture("pr-o-r-5", node(5, state="MERGED", sha="x"))
+        self.subscribe(5, 9)
+        self.tick()
+        ended = {k: self.state(5)[k] for k in ("ended", "told")}
+        self.fixture("branch-o-r-feat", [node(5, sha="x")])
+        self.push(5, 1, "x", int(self.t))
+        self.tick()
+        self.assertEqual((self.reads()[-1], {k: self.state(5).get(k) for k in ended}), (["feat"], ended))
+
+    def test_a_pr_read_closed_and_its_branch_read_open_at_that_head_in_one_pass_tells_and_closes_nobody(self):
+        # GitHub answers PR 5's own read closed and its branch's read open, at one head, in one call: the branch's open
+        # read clears the end the PR's read began before that pass tells it, and the PR is read again.
+        self.fixture("pr-o-r-5", node(5, state="CLOSED", sha="x"))
+        self.fixture("branch-o-r-feat", [node(5, sha="x")])
+        self.subscribe(5, 9)
+        self.push(5, 1, "x", int(self.t))
+        self.tick()
+        self.assertEqual(self.reads(), [["5", "feat"]])
+        self.assertEqual((self.deliveries(5), self.deliveries(5, close=True)), ([], []))
+        st = self.state(5)
+        self.assertEqual(([k for k in wakes.ENDS if k in st], [s["conv"] for s in st["subscribers"]], "due" in st),
+                         ([], [conv(5, 9), conv(5, 1)], True))
 
     def test_a_merge_while_a_read_is_out_keeps_the_read_it_asked_for(self):
         # cos queue merges PR 6 while the pass's read of it, taken open just before, is out: its end goes out at the

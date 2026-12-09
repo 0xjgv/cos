@@ -60,7 +60,8 @@ verdict, reason, the PR head sha, time), then acts:
   watch:ready      approve merges as above; every verdict is recorded in the PR's doc
                    (wakes.decide, once per head: approve or reject, and each distinct note), which sends a
                    reject's reason to its owner, else the next active subscriber (none reached, or
-                   who was told not recorded, which the loop then sends again 10 minutes on: exit 1)
+                   who was told not recorded, which the loop then sends again 10 minutes on, or
+                   that record gone after the loop took it: exit 1)
   ready            approve tells the task's lead it merged
   ready, stalled   reject sends the reason to the task's lead. One approve or reject per item and
                    head: either leaves the queue until the PR's head moves
@@ -1006,12 +1007,22 @@ def act_watch(item, qid, verdict, reason):
         lines.append(f"cos decide: the rejection is not sent ({got['unsent']}), so cos serve's loop sends it "
                      f"{wakes.CLAIM_S // 60} minutes on")
         code = 1
+    elif got.get("gone"):
+        lines.append(f"cos decide: who was told is unknown: cos serve's loop took the rejection while this waited, "
+                     f"sending it or finding no active subscriber, and {item['pr']}'s PR doc keeps its record no more, "
+                     "so it is not sent again")
+        code = 1
+    elif verdict == "reject" and got.get("unmarked") and not got.get("told"):
+        lines.append(f"cos decide: no subscriber of {item['pr']} was reached, and that is not recorded "
+                     f"({got['unmarked']}), so cos serve's loop tries the rejection again {wakes.CLAIM_S // 60} "
+                     "minutes on")
+        code = 1
     elif verdict == "reject" and not got.get("told"):
         lines.append(f"cos decide: no subscriber of {item['pr']} was reached; tell it yourself: {reason}")
         code = 1
     elif verdict == "reject":
         lines.append(f"told {got['told']}")
-    if got.get("unmarked"):
+    if got.get("unmarked") and got.get("told"):
         lines.append(f"cos decide: who was told is not recorded ({got['unmarked']}), so cos serve's loop sends the "
                      f"rejection again {wakes.CLAIM_S // 60} minutes on")
         code = 1

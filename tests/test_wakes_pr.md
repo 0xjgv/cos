@@ -20,7 +20,9 @@ A wait is a pass at a later clock (`later`).
   a read whose facts derive nothing (its next read moves on and the pass reads the other PRs),
   the last 20 deliveries kept in the order they went,
   the end notice once per subscriber not declined,
-  one end notice tried once a pass though its read asks for it again at a new time,
+  one end notice answered unknown tried once a pass at its own time,
+  which its read does not replace,
+  and its close asked at that end,
   a late end answer after a reopen,
   re-requests once per head,
   a failed re-request whose pop-up failed too asked again at the next read,
@@ -47,7 +49,7 @@ A wait is a pass at a later clock (`later`).
   a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
 - `RecheckTests`: each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a subscriber declined while another is told the end is told nothing and closed by none, and one declined while its own end notice is out is closed by none;
-  an end notice outstanding for a declined entry is retired unsent;
+  an end notice outstanding for a declined entry is retired unsent, and one the cutover carried leaves the PR ended at Restate's end;
   a lead declined while another lead's close is out gets no close;
   a watcher declined while another PR's duties go gets no re-request and no ready pop-up;
   a newer read that is not stored runs none of the older read's duties;

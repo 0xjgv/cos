@@ -124,6 +124,42 @@ class DecideTests(Wakes, unittest.TestCase):
                                   "rejection again 10 minutes on"))
         self.assertEqual(self.decisions(6), [("k" * 40, "reject", "split it", None)])
 
+    def test_a_decide_that_reached_nobody_and_whose_receipt_fails_leaves_the_reject_to_the_loop_alone(self):
+        self.subscribe(10, 1)
+        self.fx.failing.add("a10/s1")
+        item, locked = {"pr": URL.format(10), "sha": "p" * 40}, wakes.Error(f"{wakes.db_path()}: database is locked")
+        with mock.patch.object(wakes, "Effects", return_value=self.fx), \
+                mock.patch.object(wakes, "marked", side_effect=locked):
+            got = review_queue.act_watch(item, "watch:ready:o/r#10", "reject", "split it")
+        self.assertEqual(got, (1, f"recorded in {URL.format(10)}'s PR doc: reject watch:ready:o/r#10\n"
+                                  f"cos decide: no subscriber of {URL.format(10)} was reached, and that is not recorded "
+                                  f"({locked}), so cos serve's loop tries the rejection again 10 minutes on"))
+        self.assertEqual(self.decisions(10), [("p" * 40, "reject", "split it", None)])
+
+    def test_a_decide_whose_reject_a_pass_sent_and_20_notes_pushed_out_says_who_was_told_is_unknown(self):
+        # A pass sends the reject while cos decide waits on its send lock, and 20 notes since push its record out of
+        # the doc: cos decide sends it to nobody again and says it cannot know who got it, not that nobody did.
+        self.subscribe(11, 1)
+        url, item, got, decide = URL.format(11), {"pr": URL.format(11), "sha": "q" * 40}, [], wakes.decide
+        row = {"sha": item["sha"], "verdict": "reject", "reason": "split it", "at": wakes.iso(self.t), "told": None}
+        with mock.patch.object(wakes, "decide", lambda *a: decide(*a, fx=self.fx, now=self.t)):
+            with wakes.sending(url, "decisions", row):
+                worker = threading.Thread(target=lambda: got.append(
+                    review_queue.act_watch(item, "watch:ready:o/r#11", "reject", "split it")))
+                worker.start()
+                for _ in range(500):
+                    if self.state(11).get("decisions"):
+                        break
+                    time.sleep(0.01)
+                wakes.receipt(url, "decisions", row, told="a11/s1")
+                for n in range(wakes.KEPT):
+                    decide(url, "n1", "note", f"note {n}", fx=self.fx, now=self.t)
+            worker.join(30)
+        self.assertEqual((got, self.sends(11)), ([(1, (
+            f"recorded in {url}'s PR doc: reject watch:ready:o/r#11\ncos decide: who was told is unknown: cos serve's "
+            f"loop took the rejection while this waited, sending it or finding no active subscriber, and {url}'s PR "
+            "doc keeps its record no more, so it is not sent again"))], []))
+
     def test_two_rejects_at_once_send_one_message(self):
         self.subscribe(5, 1)
         send, second = self.fx.send, []
@@ -177,7 +213,8 @@ class DecideTests(Wakes, unittest.TestCase):
         [sent] = self.sends(7)
         self.assertTrue(sent.startswith(f"send a7/s1 cos decide: the human rejected your PR {URL.format(7)} @ r1: "
                                         "split it\n"), sent)
-        self.assertEqual(self.decisions(7)[0], ("r1", "reject", "split it", "a7/s1"))
+        self.assertEqual([d[0] for d in self.decisions(7)], ["n1"] * wakes.KEPT, "sent, it leaves the last 20")
+        self.assertEqual(self.decide(7, "r1", "approve")["recorded"], True)
 
     def test_an_older_reject_left_unsent_displaces_none_of_the_last_20_decisions(self):
         # An old reject not sent yet, a newer one sent, then 19 notes: the newer one is among the last 20, so it stays
@@ -243,6 +280,23 @@ class DecideTests(Wakes, unittest.TestCase):
         self.assertEqual(self.decide(16, "h1", "reject", "split it"), {"recorded": True, "told": None})
         self.assertEqual([e.split(" ", 2)[1] for e in self.sends(16)], ["a16/s1"])
         self.assertEqual(self.decisions(16), [("h1", "reject", "split it", "")])
+
+    def test_a_reject_goes_to_a_subscriber_that_took_the_pr_while_reason_looked_up_the_only_one_it_had(self):
+        # Session 2 takes the PR and session 1 declines while Reason looks up session 1's address: the reject tries
+        # session 2, which the doc read again holds active, and records it told.
+        self.subscribe(18, 1)
+        address = self.fx.address
+
+        def taking(c):
+            if c == conv(18, 1):
+                self.live(18, 2)
+                wakes.subscribe(URL.format(18), sub(18, 2), take=True, now=self.t)
+                wakes.decline(URL.format(18), c, now=self.t)
+            return address(c)
+        self.fx.address = taking
+        self.assertEqual(self.decide(18, "h1", "reject", "split it"), {"recorded": True, "told": "a18/s2"})
+        self.assertEqual(([e.split(" ", 2)[1] for e in self.sends(18)], self.decisions(18)),
+                         (["a18/s2"], [("h1", "reject", "split it", "a18/s2")]))
 
     def test_a_decide_whose_read_fails_after_its_record_says_the_reject_stands_unsent(self):
         self.subscribe(17, 1)

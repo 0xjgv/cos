@@ -314,19 +314,20 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual((self.state(113)["last"]["state"], sorted(self.state(113)["told"]), len(self.sends(113))),
                          ("MERGED", [conv(113, 1), conv(113, 3)], 2))
 
-    def test_one_pass_tries_an_end_notice_once_though_its_read_asks_for_it_again(self):
-        # The pass's first drain tries the end notice an earlier read asked for, which goes unknown; its merged read
-        # asks for it again at a new time, which waits for the next pass.
+    def test_an_end_notice_answered_unknown_goes_once_a_pass_at_its_own_time_though_its_read_asks_for_it_again(self):
+        # The pass's first drain tries the end notice an earlier read asked for (or the cutover carried, at the end its
+        # unfinished close is known by), which goes unknown; its merged read finds it being told and keeps its time, so
+        # the next pass tells it and closes it at that end.
         self.subscribe(114, 1)
-        self.put(114, lambda st: st.update(last=pr_state(114, state="MERGED", flags=()),
-                                           telling={conv(114, 1): wakes.iso(self.t - 100)}))
+        end = wakes.iso(self.t - 100)
+        self.put(114, lambda st: st.update(last=pr_state(114, state="MERGED", flags=()), telling={conv(114, 1): end}))
         self.fx.replies[conv(114, 1)] = "unknown"
         self.observe(114, state="MERGED", flags=())
-        self.assertEqual((len(self.deliveries(114)), self.state(114)["telling"]),
-                         (1, {conv(114, 1): wakes.iso(self.t)}))
+        self.assertEqual((len(self.deliveries(114)), self.state(114)["telling"]), (1, {conv(114, 1): end}))
         del self.fx.replies[conv(114, 1)]
         self.later(1)
-        self.assertEqual((len(self.deliveries(114)), self.state(114)["told"]), (2, {conv(114, 1): wakes.iso(self.t - 1)}))
+        [close] = [r["request"] for r in self.deliveries(114, close=True)]
+        self.assertEqual((len(self.deliveries(114)), self.state(114)["told"], close["end"]), (2, {conv(114, 1): end}, end))
 
     def test_a_late_end_report_after_the_pr_reopened_ends_nothing(self):
         self.subscribe(293, 1)
@@ -1191,6 +1192,22 @@ class RecheckTests(Wakes, unittest.TestCase):
         st = self.state(142)
         self.assertEqual((self.told(142), self.told(142, close=True)), ([], []))
         self.assertEqual((list(st["told"]), "telling" in st, "ended" in st), ([conv(142, 1)], False, True))
+
+    def test_an_end_notice_retired_for_a_declined_entry_keeps_the_end_the_cutover_carried(self):
+        # As the cutover writes it: Restate ended the PR six days ago, its one subscriber, told, declined since, and
+        # its close was unfinished, so its notice goes again; the PR ended at Restate's end, and stays ended at it.
+        self.subscribe(151, 1)
+        self.decline(151, 1)
+        at = wakes.iso(self.t - 6 * 86400)
+
+        def imported(st):
+            st.update(last=pr_state(151, state="MERGED", flags=()), telling={conv(151, 1): at}, end_at=at)
+            wakes.end(st, self.t)
+        self.put(151, imported)
+        self.assertEqual(self.state(151)["ended"], {"at": at})
+        self.later(60)
+        st = self.state(151)
+        self.assertEqual((st["ended"], "telling" in st, self.told(151)), ({"at": at}, False, []))
 
     def test_a_subscriber_declined_while_its_own_end_notice_is_out_is_closed_by_none(self):
         self.subscribe(143, 1)
