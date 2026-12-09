@@ -1701,7 +1701,7 @@ A task with a brief (its `brief` field a non-empty string) is held to the file a
 A task with no brief passes with `unverified: rules: <task> has no brief`, whatever its evidence's `rules` hold.
 `cos queue` holds a ready PR to the same verdict.
 On a task with a `check` or a brief, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
-It judges the task as its `ledger show`, read after the board, has it, and stalls the PR as `its task changed while it was read` when that read names another PR or an ended state, or, on a task with a `check` or a brief, other fields than the board's.
+It judges the task as its `ledger show`, read after the board, has it, and stalls the PR as `its task changed while it was read` when that read's stored `pr` differs from the board's or its state is done or dropped, or its fields differ while either read gives the task a `check` or a brief.
 Like every queue row it is cut at 200 characters, in `cos queue --json` too.
 The asker does not ask a stalled PR.
 It stays in `cos queue`, and you can still merge it on GitHub.
