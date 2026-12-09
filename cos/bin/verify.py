@@ -236,7 +236,9 @@ def committed(wt, sha):
                            "--date=format-local:%Y-%m-%dT%H:%M:%SZ", sha, "--"], capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, env={**env(), **QUIET, "TZ": "UTC"}, timeout=60)
     m = re.fullmatch(r"([0-9]+) ([^ \n]+)", done.stdout.rstrip("\n")) if done.returncode == 0 else None
-    if done.returncode and not all(re.search(ABSENT, x) for x in done.stderr.splitlines() or ['']):
+    # Each message git printed, one per error:, fatal: or warning: line and the lines it runs on to (a path's newline).
+    said = re.split(r"\n(?=(?:error|fatal|warning): )", done.stderr.strip())
+    if done.returncode and not all(re.search(ABSENT, x) for x in said):
         raise Refused(f"git log failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
     return m.groups() if m else None
 
