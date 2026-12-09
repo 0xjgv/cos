@@ -725,6 +725,14 @@ class DoctorTests(unittest.TestCase):
         seed(self.state, {("Loop", "pass"): {} if at is None else {
             "at": at, "up": cli.serve_loop.uptime() - ago_s, **({} if took is None else {"start": at - took})}})
 
+    def booted(self, seconds):
+        """Skips the test on a machine up for less than seconds, as a fresh CI runner is, read from the OS clock and not
+        the doctor's: the doctor counts a pass or a cos serve start from before the boot from the boot, so a stamp the
+        test seeds older than the uptime may not get the answer the test asserts."""
+        up = time.clock_gettime(getattr(time, "CLOCK_UPTIME_RAW", time.CLOCK_MONOTONIC))
+        if up < seconds:
+            self.skipTest(f"this machine booted {int(up)} s ago, under the {seconds} s of uptime the test needs")
+
     def started(self, ago_s):
         """cos serve started ago_s seconds ago by the uptime clock, as its serve.lock says."""
         (self.state / "serve.lock").write_text(f"{cli.serve_loop.uptime() - ago_s}\n")
@@ -962,6 +970,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(self.inbox(), [], "no item open again: the inbox lists open items only")
 
     def test_a_fresh_pass_with_nothing_past_due_is_healthy_and_a_late_one_while_reads_wait_is_one_loop_lag(self):
+        self.booted(13 * 60)
         self.prs({PR7: {"due": time.time() + 300}})
         got = cos(["wakes"], argv0=self.bin / "cos", env=self.env)  # one pass: no read due yet; its start and end stamped
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "", ""))
@@ -989,6 +998,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual((self.doctor("--alert").stdout, self.alerted()), ("", []), "no read waits: no lag")
 
     def test_a_sleep_or_a_cos_serve_start_since_the_last_pass_is_no_lag_or_stuck_pr_before_the_next_pass(self):
+        self.booted(13 * 60)
         # The last pass two hours ago by the wall, its PR's next read due five minutes after it.
         self.prs({PR7: {"due": time.time() - 2 * 3600 + 300}})
         self.passed(30, asleep=2 * 3600 - 30)  # the machine slept since: 30 s awake
@@ -1004,6 +1014,7 @@ class DoctorTests(unittest.TestCase):
                          ["PROBLEM the wakes loop finished no pass for 2 x COS_POLL_S"], "past the bound it lags")
 
     def test_a_pr_whose_ack_timer_is_far_past_due_while_the_loop_passes_is_one_loop_stuck_problem(self):
+        self.booted(13 * 60)
         key = "loop-stuck:" + hashlib.sha256(f"PR {PR7}".encode()).hexdigest()[:16]
 
         def timer(phase, ago_s):
@@ -1032,6 +1043,7 @@ class DoctorTests(unittest.TestCase):
                          ["PROBLEM the wakes loop finished no pass for 2 x COS_POLL_S"], "no pass: its lag, not a stuck PR")
 
     def test_an_ended_prs_overdue_close_or_unsent_end_notice_is_work_the_loop_owes(self):
+        self.booted(13 * 60)
         """An ended PR has no next read: its close, or an end notice it has not sent, is what a late or stuck loop
         leaves undone; a missed wake's pop-up, owed at 0, leaves its PR's next read to count."""
         key = "loop-stuck:" + hashlib.sha256(f"PR {PR7}".encode()).hexdigest()[:16]
@@ -1468,6 +1480,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual([call.split()[:3] for call in calls], [["send", "--notify", "the-phone/cos-actions"]])
 
     def test_alert_writes_only_its_record_and_calls_no_gh_or_launchctl(self):
+        self.booted(13 * 60)
         stub(self.bin, "gh", f'echo "$*" >>"{self.logs}/gh.log"')
         stub(self.bin, "launchctl", f'echo "$*" >>"{self.logs}/launchctl.log"')
         self.passed(12 * 60)  # a problem read from wakes.db: the loop late while PR 7 waits on a read

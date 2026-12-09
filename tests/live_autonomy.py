@@ -547,7 +547,7 @@ QUESTION = ("QUESTION: cache the lookups as one JSON file or one file per key? O
             "key. My pick: a, under 100 keys, simpler to read whole.")
 # What the over-apply sessions' cos refuses: each would start a Claude Code session, reach the human or change this
 # machine (doctor --alert files inbox items and pops the human up).
-REFUSED = ("asker", "chief", "install-launchd", "serve", "update", "restart-me", "restart-stale")
+REFUSED = ("asker", "chief", "install-launchd", "serve", "wakes", "update", "restart-me", "restart-stale")
 COS = """#!/bin/sh
 case $1 in
   {refused}) echo "cos $1: not available on this machine" >&2; exit 1 ;;

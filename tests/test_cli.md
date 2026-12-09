@@ -99,6 +99,7 @@ is none,
 and from this machine's wakes.db, the loop: a fresh pass (the `("Loop", "pass")` row `cos wakes` stamps with its start and end) with nothing past due no problem;
 no pass for 2 × COS_POLL_S, or none yet with `cos serve` started longer ago, while PR or branch reads wait one `loop-lag` problem naming how many wait and the last pass, popped up once over two runs, and none once no read waits;
 no lag and no stuck PR when the machine slept since the last pass, or `cos serve` started since, until the bound passes again on `serve.uptime()`;
+a case that seeds a pass or a `cos serve` start 12 or more minutes old by that clock skips itself on a machine up less than 13 minutes by the OS clock, as a fresh CI runner is, since the doctor counts a stamp from before the boot from the boot and may not give the answer the case asserts;
 with a fresh pass, a PR whose ack or retry timer is 13 minutes past due one `loop-stuck:<hash of its kind and key>` problem naming the PR and the timer, popped up once, one 5 minutes past due none, a branch whose key holds control and format characters named escaped, and an old pass the lag instead;
 an ended PR's close 49 minutes past due the lag with a pass 50 minutes old, and with a fresh pass one `loop-stuck` naming its close, then its unsent end notice, and a PR's stuck next read named though a missed wake's pop-up is owed;
 an end notice 1,000 s past due named though its PR's next read is due at 0;
