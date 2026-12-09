@@ -1070,8 +1070,8 @@ class EvidenceRules(Fixture, unittest.TestCase):
             "rules: 1 asked, 0 unasked", first=("independent review: reviewer th-9 (claude-opus-5-5) at 1111111",)))
 
     def test_a_lead_started_before_the_review_logged_rules_passes_once_it_asks_again(self):
-        # What a lead whose terms predate this writes: the evidence's rules decisions and a brief check's file at
-        # the head; its reviewer, asked in the old words, logged no rules. Both files go unread.
+        # What a lead on older terms writes: the evidence's rules decisions and a brief check's file at the head; its
+        # reviewer, asked in the old words, logged no rules. Both files go unread.
         self.evidence(consults=CITES, rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"}])
         check = self.wt / f".cos/brief-check/{HEAD}.md"
         check.parent.mkdir()

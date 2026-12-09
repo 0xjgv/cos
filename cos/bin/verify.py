@@ -254,7 +254,8 @@ def verdict(t, pr):
     """judge's verdict: the evidence file, read once (read_regular), must be one JSON object of the shape cos
     evidence's help names, for the task's PR, or that alone is the problem; then each check below adds its own, in the
     order cos evidence prints them. The counted review is the latest answer (by its log time, else log order) of a
-    reviewer of another model family than the lead's, on a consult's thread, at a commit keeps accepts for the head."""
+    reviewer of another model family than the lead's, on a consult's thread, at a commit that keeps accepts for the
+    head."""
     tid, f = t["id"], t.get("fields") or {}
     got = needs(t)
     if got is None:
