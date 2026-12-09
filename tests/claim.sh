@@ -587,7 +587,9 @@ done
 # each of which the rule now searches from.
 for shape in "'/'" '
 ' " x deploy_web.py"; do
-  cmd="echo $(python3 -c 'import sys; print(sys.argv[1] * (100_000 // len(sys.argv[1])), end="")' "$shape")"
+  # The x keeps the blank lines: a command substitution drops the newlines its output ends with.
+  cmd="echo $(python3 -c 'import sys; print(sys.argv[1] * (100_000 // len(sys.argv[1])), end="x")' "$shape")"
+  [[ ${#cmd} -ge 100000 ]] || fail "agy guard: the 100 KB of $(printf '%q' "$shape") is ${#cmd} characters"
   session "agy guard: 100 KB of $(printf '%q' "$shape")" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
   [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
     fail "agy guard: 100 KB of $(printf '%q' "$shape") took $(cat "$tmp/took") s, over 5 s"
