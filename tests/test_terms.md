@@ -34,7 +34,7 @@ which gets its review request over Reason,
 and its user,
 sent the message with `notify: true` when `cos tell` prints `no live chief reached`,
 `Reason failed` or `ledger show #<n> failed`;
-it never sends one message through `cos tell` twice;
+it never repeats a `cos tell` that filed its item;
 each correction it takes (an overruled assumption, a fixed thread or check, a blocked command) becomes a `lesson:` line;
 it never polls, and a `WAKE` brings its PR's work;
 it merges the base in and never rebases or force-pushes,

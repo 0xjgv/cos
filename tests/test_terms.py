@@ -218,8 +218,9 @@ class LeadRuleTests(Fixture):
         self.assertIn('It is the only one you talk to, besides an other-harness reviewer your brief names (below): '
                       'send every message with `cos tell "<message>"`', self.text)
         self.assertIn("`, never to the user but as below, opening with one of:", self.text)
-        self.assertIn("Never `cos tell` a message twice. When `cos tell` prints `no live chief reached`, `Reason failed` or "
-                      "`ledger show #<n> failed`, also send it to your user with `notify: true` before you go idle.", self.text)
+        self.assertIn("When `cos tell` prints `no live chief reached`, `Reason failed` or `ledger show #<n> failed`, also "
+                      "send it to your user with `notify: true` before you go idle; never repeat a `cos tell` that "
+                      "filed its item.", self.text)
         for opening in ("`QUESTION:` a decision you need", "`DONE: PR <url> @ <sha>, evidence <path>`",
                         "`FAILED:` what blocks you"):
             self.assertIn(f"\n- {opening}", self.text)
