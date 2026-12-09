@@ -140,7 +140,7 @@ def _set(s, e, fields):
     f = trigger(t)
     if fields.get(f):
         s.armed[t["id"], f] = e["seq"]
-        # An open FIRED item speaks for the setting before, and following it ("clear wait_for") would undo this one.
+        # An open FIRED item speaks for the setting before, not this one, so acting on it would act on a stale setting.
         _close_fired(s, e, t["id"], f"superseded: {f} set again")
     elif f in fields:
         s.armed.pop((t["id"], f), None)
