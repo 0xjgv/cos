@@ -593,9 +593,9 @@ HELP = (
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
-            "a ready PR whose task has a check or a brief field is stalled while `cos evidence` refuses its head, "
-            "`not verified at <sha7>: <its first reason>`; a ready PR carries the UNASKED rules its brief check lists, "
-            "those marked `deletes data` first",
+            "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, while "
+            "`cos evidence` refuses its head or its task changed between two reads, and any whose task moved or ended "
+            "meanwhile; a ready PR carries the UNASKED rules its brief check lists, those marked `deletes data` first",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
