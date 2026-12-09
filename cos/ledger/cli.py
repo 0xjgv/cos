@@ -300,7 +300,11 @@ def unmet(store, s, field, value):
     """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s, store's; None when each
     the ledger judges holds: a task here ended, leads<N. cos promises judges the rest (a time, the queue, the load)
     before it runs ledger fire."""
-    for t in when.parse(value) if field == "when" else [when.Term("task", value, value)]:
+    try:
+        terms = when.parse(value) if field == "when" else [when.Term("task", value, value)]
+    except ValueError as exc:  # a when an older cos stored with a term this one refuses
+        return str(exc)
+    for t in terms:
         if t.kind == "task":
             state = s.tasks.get(t.value, {}).get("state")
             if state not in model.ENDED:

@@ -820,7 +820,7 @@ Its status and owner are derived from them, never written:
 | `done` | a linked task finished and no child is open, or the chief closed it | none |
 | `dropped` | the chief dropped it | none |
 
-The chief writes only intake and close: `ledger set <req> state=done` for a prompt it answered or finished in the turn, and `state=dropped` with `ledger say <req> "<why>"` for one it will not do.
+The chief writes only intake and close: `ledger set <req> state=done` for a request it finished itself, and `state=dropped` with `ledger say <req> "<why>"` for one it will not do.
 You reopen one with `ledger set <req> state=active`.
 `ledger board` keeps requests out of `tasks`, which every reader takes for leads' work, and lists the open ones (all with `--all`) under `requests`, each with its `status`, `owner` (a list, empty once closed), `children` and, when it has one, `when` and `armed` (see Promise triggers);
 `cos start` and `cos directory` never take one for a lead's task.
@@ -1156,13 +1156,11 @@ It reads the hook's `hook_event_name`,
 `stop_hook_active`,
 `cwd`,
 `tool_name` and `tool_input.command`,
-and for a chief's prompt and the asker's questions their `prompt`,
-`tool_input` and `tool_response`,
+and for the asker's questions their `tool_input` and `tool_response`,
 never stores the command,
 prints nothing but a resumed session's missed packets,
 in block mode a `Stop` decision,
 a chief's `PreCompact` instructions (see Harnesses),
-the note naming the request a chief's prompt filed (see Requests),
 on `PreToolUse` the guard's refusal (a merge, a deploy or a pattern kill),
 and the asker's question checks (see The asker),
 and exits 0 on every error;
@@ -1464,7 +1462,7 @@ a UTC time passed (`2026-12-03T15:00Z`, seconds optional);
 `leads<N`, fewer than N open tasks with a lead in the ledger, requests left out, as `ledger board --json` counts them in `leads` (and `cos start` counts them against `COS_LEADS_MAX`);
 and `load<N`, this machine's 1-minute load average below N (as `cos start` holds a lead against `COS_LOAD_MAX`).
 `cos/bin/when.py` holds the grammar, and `ledger` loads it by its path; it refuses a term on a task not in the ledger, and any term holding a `/` (a PR URL, or `<ledger>/<task>`) with a line that names the term to use: the PR's task, or a promise filed in the other ledger.
-A stored `when` that holds such a term, filed by an older cos, stays held, and `cos promises` prints `check failed:` with that line for it each pass, until the chief sets its `when` again.
+A held request whose stored `when` holds such a term, filed by an older cos, stays held, and `cos promises` prints `check failed:` with that line for it each pass, until the chief sets its `when` again.
 A request whose `when` has not fired since it was set reads `held`, owned by `cos`, on `cos board`, with `when <terms>` after its title, where it would read `pending` for the chief; an open ask or a live child task still comes first, and a done child still closes it.
 `cos promises --auto` reads each held promise in every ledger here.
 Once every term holds, it runs `ledger fire`, which files one item on the request for the driver, from `cos` and keyed `fired:<req>`: `FIRED req-<n>: <text> (when <terms>)`, the text cut at 2000 characters, which the ledger composes from the request as it writes.
@@ -1475,7 +1473,7 @@ under the ledger's own lock: it files the item only while the set the pass judge
 with no set of its `when` and no FIRED item since (the one `ledger fire` files, keyed `fired:<req>` from `cos` to the driver;
 `ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for`, `null` once it fired, and the pass passes it as `--armed`),
 the request still reads `held`,
-and each term the ledger judges itself (a task here, by its name or as `<this ledger>/<task>` by any name that finds its directory, `cos-app/build` for `cos-App` on a case-insensitive volume, and `leads<N`) still holds;
+and each term the ledger judges itself (a task here and `leads<N`) still holds;
 else it refuses with `not_due`, and the pass files and rings nothing.
 The pass judges the other terms (a PR, a time, `queue<N`, `load<N`, another ledger's task),
 reading each PR,
@@ -1488,7 +1486,7 @@ and a ledger whose `ledger fire` fails fires nothing more that pass,
 so a ledger whose lock another process holds costs the pass one wait,
 fires at a later pass,
 and the other ledgers fire now.
-A term that cannot be read (Restate down, `cos queue` unread, another ledger missing) does not hold that pass, and the pass prints why; one ledger's failure never stops the others.
+A term that cannot be read (`cos queue` unread) does not hold that pass, and the pass prints why; one ledger's failure never stops the others.
 `queue<N` reads Restate's admin API, which answers on the orchestrator alone, so on any other machine it never holds.
 Nothing of a promise lives outside its ledger, so a chief restart loses none, and the ring goes to the chief's conversation as it is when the promise fires.
 A blocked task's `wait_for` fires the same way,

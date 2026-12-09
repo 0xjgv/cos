@@ -1,7 +1,7 @@
 """A change's key: the one parser of a PR URL and of a change's compare key (change_ref), and the one form every reader
 and writer keeps a change by (change_key).
 
-The ledger (cos/ledger/cli.py) and when.py load this file by its path. Imports no sibling. Runs under the system
+The ledger (cos/ledger/cli.py) loads this file by its path. Imports no sibling. Runs under the system
 python3 (3.9); stdlib only."""
 import re
 from urllib.parse import unquote

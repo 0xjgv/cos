@@ -348,6 +348,13 @@ class Watchdog(unittest.TestCase):
         last = dict(self.read(flags=("conflict",)), ready=False)
         self.assertEqual(self.lead_pane_gone(last), ([("driver", self.orphan(last["wake_key"]), "open")], [CHIEF_AT]))
 
+    def test_a_missed_wake_of_a_pr_now_read_only_ready_to_merge_files_and_rings_nothing(self):
+        # PR.observe sets the new read before it clears the old head's missed wake.
+        self.pr_task(last=dict(self.read(), ready=True), subscribers=[{"conv": LEAD}],
+                     missed={"key": "b" * 40 + "/conflict/", "packet": "WAKE conflict"})
+        self.tick()
+        self.assertEqual((self.items(), self.to()), ([], []))
+
     def test_a_task_with_no_lead_is_the_chiefs_and_never_reads_as_a_gone_lead(self):
         # The chief's own task (ledger new with no --lead): no lead, no lead conversation, no pane of its own. The
         # rex-agents record of a former lead named after it stays, and is not its lead.
