@@ -610,7 +610,8 @@ HELP = (
             "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, while "
             "`cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its task's "
             "stored pr changed or it ended between the board's read and ledger show, or its fields changed while either "
-            "read gives it a check or brief; a ready PR carries its brief check's UNASKED rules, `deletes data` first",
+            "read gives it a check or brief; a ready PR carries the UNASKED rules of the review `cos evidence` counts, "
+            "`deletes data` first",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
@@ -876,18 +877,15 @@ HELP = (
          "check a lead's evidence file against its PR head",
          "rL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
-            "on a task with a brief, it fails unless the brief check's file at the PR head "
-            "(.cos/brief-check/<head>.md: a `# sha: <head>` "
-            "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "
-            "gives its Rules as `(none)` or lines `- R<n>: "
-            "<rule> | asked by: \"<line>\"`, `- R<n>: <rule> | UNASKED` or `- R<n>: <rule> | UNASKED, deletes data` "
-            "(an UNASKED rule that deletes or overwrites stored data), each id once, and the evidence file's "
-            "`rules` list, {id, rule, decision} with decision `asked <item>`, `assumption` or `removed`, each id once, "
-            "carries each UNASKED id; on a pass it prints `rules: <n> asked, <m> unasked` and `unasked: <id> "
-            "(<decision>): <rule>` per UNASKED rule; each problem prints as `rules: <problem>`, the file named "
-            "relative to the worktree, or `rules: worktree <worktree> is gone` when the evidence file lives outside it",
-            "a task with no brief prints `unverified: rules: <task> has no brief` and does not fail, whatever its "
-            "evidence's `rules` hold",
+            "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section "
+            "(the format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it "
+            "prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): "
+            "<rule>`, per UNASKED rule; a counted answer that logged none fails as `rules: <teammate> <thread> at "
+            "<sha7> logged no ## Rules section that parses (<why>); ask <teammate> again on --thread <thread> for its "
+            "## Rules section, in the format cos help teammate gives`; with the chief's waiver and no such rows it "
+            "prints `unverified: rules: review waived`",
+            "a task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the evidence "
+            "file's `rules`, if any, is not read",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "
@@ -902,7 +900,8 @@ HELP = (
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
             "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit whose diff on the "
             "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL (README's "
-            "Independent review), printed as `independent review: <teammate> <thread> (<model>) at <sha7>`; git "
+            "Independent review), the latest such answer by its log time counting, printed as `independent review: "
+            "<teammate> <thread> (<model>) at <sha7>`; git "
             "failing on that judgment fails as "
             "`independent review: could not judge the answer at <sha7>: <why>`",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
