@@ -249,7 +249,7 @@ a `gh api` call of `repos/<owner>/<repo>/merges` (it merges one branch into anot
 or a `mergePullRequest`,
 `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation.
 A deploy script is in run position at a command's start, run by itself or by `python` or `uv run`.
-The guard also reads the words of each command that holds a deploy script's name, past its variable assignments and the wrappers it knows with their options, so `AWS_PROFILE=prod python3 deploy_web.py`, `nohup python3 deploy_web.py` and `sudo -u root python3 deploy_web.py` are refused too.
+The guard also reads the words of each command that holds a deploy script's name, past its `NAME=value` assignments and the wrappers it knows with their options, so `AWS_PROFILE=prod python3 deploy_web.py`, `nohup python3 deploy_web.py` and `sudo -u root python3 deploy_web.py` are refused too.
 The guard reads the text as written and again without the quoting of each word of one piece,
 so `gh pr 'merge'`,
 `gh pr mer\ge` and `gh api -X "PUT"` are refused as the plain commands are,
