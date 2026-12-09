@@ -61,20 +61,24 @@ def ledger(*args):
     raise Unread(f"ledger {' '.join(args)} failed: {(done.stderr.strip() or done.stdout.strip() or 'no output')}")
 
 
-def merged_at(task, url):
+def merged_at(task, url, since):
     """When task first moved into state done while its pr was url's PR: a reopened task closed again on that PR merged
     once, and one merged again on another PR merged then. Unread when ledger show names something else (a task named
-    all digits reads as an inbox item) or when no such move is in the history."""
-    shown_task, state, pr, key = ledger("show", task), "todo", None, keys.change_key(url)
+    all digits reads as an inbox item) or when no such move is in the history, unless its last done and its pr were
+    both set before since: then "", a merge older than the window."""
+    shown_task, state, pr, key, last = ledger("show", task), "todo", None, keys.change_key(url), ""
     if shown_task.get("id") != task or not isinstance(shown_task.get("history"), list):
         raise Unread(f"ledger show {task} names no task {task}, so its merge time is unknown")
     for e in shown_task["history"]:
         fields = e.get("fields", {}) if e.get("kind") == "set" else {}
         pr = (keys.change_key(fields["pr"]) if fields["pr"] else None) if "pr" in fields else pr  # pr= clears it
+        last = e["at"] if "pr" in fields or fields.get("state") == "done" else last
         if fields.get("state") and fields["state"] != state:
             state = fields["state"]
             if state == "done" and pr == key:
                 return e["at"]
+    if last < since:
+        return ""
     raise Unread(f"ledger show {task} holds no move into done while its pr was {url}, so its merge time is unknown")
 
 
@@ -161,7 +165,7 @@ def report(days):
     for t in tasks:
         if t["state"] == "done" and keys.is_pr(t["fields"].get("pr")) and t["updated"] >= since:
             try:
-                merged.append((merged_at(t["id"], t["fields"]["pr"]), t))
+                merged.append((merged_at(t["id"], t["fields"]["pr"], since), t))
             except Unread as e:
                 errors.append(str(e))
                 unknown.append(t["id"])

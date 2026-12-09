@@ -279,13 +279,19 @@ class Report(unittest.TestCase):
     def test_a_merge_dates_by_the_done_its_current_pr_was_set_for(self):
         # mike: its pr cleared before a done 10 days ago, then set again and done yesterday, merged yesterday;
         # november: done yesterday, its pr set only today, so no done holds its PR: named, its merge time unknown.
-        self.append(("mike", 12, "new", {"title": "Mike"}), ("mike", 11, "set", {"fields": {"pr": pr(40)}}),
+        self.append(("mike", 12, "new", {"title": "Mike"}), ("mike", 11, "set", {"fields": {"pr": pr(40), "state": "active"}}),
                     ("mike", 11, "set", {"fields": {"pr": ""}}), ("mike", 10, "set", {"fields": {"state": "done"}}),
                     ("mike", 2, "set", {"fields": {"state": "active", "pr": pr(40)}}),
                     ("mike", 1, "set", {"fields": {"state": "done"}}),
                     ("november", 3, "new", {"title": "November"}),
+                    ("november", 2, "set", {"fields": {"state": "active"}}),
                     ("november", 1, "set", {"fields": {"state": "done"}}),
-                    ("november", 0, "set", {"fields": {"pr": pr(41)}}))
+                    ("november", 0, "set", {"fields": {"pr": pr(41)}}),
+                    # oscar: done and given its PR before the window, a note today: an old merge, left out quietly.
+                    ("oscar", 20, "new", {"title": "Oscar"}), ("oscar", 19, "set", {"fields": {"state": "active"}}),
+                    ("oscar", 18, "set", {"fields": {"state": "done"}}),
+                    ("oscar", 17, "set", {"fields": {"pr": pr(42)}}),
+                    ("oscar", 0, "say", {"text": "note: closed long ago"}))
         done = self.run_report()
         self.assertEqual(done.returncode, 1)
         self.assertIn("merged: 6 tasks, and 1 done whose merge time is unknown: november\n", done.stdout)
