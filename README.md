@@ -1342,7 +1342,9 @@ That timeout also marks the restarted lead, still running, offline (`no ack`), s
 The hook renders the session's terms as the installed cos would now: a chief's from `cos/agents/`, a lead's from its task's `parent`, `harness`, `worktree` and `mode` fields (`ledger show --json "$LEDGER_AS"`).
 Matching `COS_TERMS`, it prints nothing.
 Otherwise it writes them to `<state root>/.sessions/terms/<digest>.md` (in one step, and only when that file is missing or differs) and adds a short note to the session's context: read that file in full before anything else; it replaces the launch terms, and where they differ the file wins.
-The note names the file rather than holding the terms, since Claude Code saves a hook's context over about 10 KB to a file and shows a 2 KB preview, and a lead's terms run about 45 KB (measured, Claude Code 2.1.334, where a session followed the note after `/restart` and after `/compact`).
+The note names the file rather than holding the terms,
+since Claude Code saves a hook's context over about 10 KB to a file and shows a 2 KB preview (measured, Claude Code 2.1.334, where a session followed the note after `/restart` and after `/compact`),
+and a lead's terms run about 36 KB (measured 2026-12-08).
 It comes back after each restart or compaction until the session is launched anew; any failure (an unreadable task, a harness that no longer resolves) prints nothing and leaves the launch terms.
 A session launched before this hook and a Codex lead have no reload: their terms change only with a fresh launch.
 
