@@ -730,9 +730,9 @@ class Board(unittest.TestCase):
         for name in ("c", "d"):
             subprocess.run(["git", "init", "-q", f"--separate-git-dir={meta / name}.git", str(self.tmp / name)],
                            check=True)
-        c = self.make("cos-c", [("tc", {})])
+        c = self.make("cos-c", [("tsep", {})])
         (c / "chief.json").write_text(json.dumps({"cwd": str((self.tmp / "c").resolve())}))
-        self.assertIn("  tc - active no PR", self.cos("board", cwd=self.tmp / "c").stdout)
+        self.assertIn("  tsep - active no PR", self.cos("board", cwd=self.tmp / "c").stdout)
         got = self.cos("board", cwd=self.tmp / "d")
         self.assertEqual((got.returncode, got.stdout), (2, ""))
         self.assertIn("no one ledger's chief works in this repo", got.stderr)
