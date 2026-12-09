@@ -264,6 +264,16 @@ class Report(unittest.TestCase):
         self.assertIn(f"reviewer asks per merged task: no reviewer log under {json.dumps(str(state / 'teammates'))}\n",
                       done.stdout)
 
+    def test_a_file_where_the_subagents_folder_would_be_means_no_subagents(self):
+        subagents = self.home / ".claude/projects/p" / UUID / "subagents"
+        for f in subagents.iterdir():
+            f.unlink()
+        subagents.rmdir()
+        subagents.write_text("not a folder\n")
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("\n  alpha 2.0M\n", done.stdout)  # the lead's own transcript, msg_a at its last record
+
     @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_an_unlistable_subagents_folder_is_named_and_its_tokens_left_out(self):
         subagents = self.home / ".claude/projects/p" / UUID / "subagents"
