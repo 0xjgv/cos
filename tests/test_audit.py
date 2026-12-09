@@ -87,7 +87,11 @@ class AuditTests(unittest.TestCase):
     def test_agent_after_needs_a_timestamp(self):
         sys.path.insert(0, str(SCRIPT.parent))
         import audit
+        agent = use("t8", "Agent", subagent_type="general-purpose")
+        write(self.main, [agent])
         self.assertIsNone(audit.agent_after(str(self.main), 0))
+        write(self.main, [dict(agent, timestamp="2026-01-01T00:00:01Z")])
+        self.assertEqual(audit.agent_after(str(self.main), 0), ("general-purpose", str(self.main), 1))
         got = self.audit("--agent-after", "0", str(self.main))
         self.assertEqual((got.returncode, got.stdout), (2, ""), got.stderr)
 

@@ -1743,14 +1743,9 @@ the logged `head` is the asker's checkout, not the copy or diff the reviewer rea
 and a PR retargeted to another base keeps a review of its exact head.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
-<<<<<<< HEAD
-The lead commits, then runs `cos verify` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.
-`cos verify` is the installed cos, never the lead's branch, so no commit of the lead's changes the code that records the verdict; the check itself runs the merged tree, the lead's test runner included.
-=======
 The lead commits, then runs `cos verify` before every push: it is the lead's own proof, on its machine, before the head leaves it.
 CI is the second net, on Linux, for every pull request (the end of this section), and replaces none of it.
-`cos verify` is the installed cos and the runner at the tip of the default branch, never the lead's branch, so no commit of the lead's changes the code that judges its head.
->>>>>>> origin/main
+`cos verify` is the installed cos, never the lead's branch, so no commit of the lead's changes the code that records the verdict; the check itself runs the merged tree, the lead's test runner included.
 The record it writes is a file the lead's own Unix user can write too (see the open risks).
 It refuses a done or dropped task, one with no `check` or `worktree` field, a worktree with no commit or with uncommitted changes (commit first), and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
 it fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
