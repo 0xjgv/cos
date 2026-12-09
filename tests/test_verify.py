@@ -44,15 +44,21 @@ class B3(unittest.TestCase):
 """
 
 
-# A ledger show that fails, as the stub's show file runs it, and the cause cos verify and cos evidence name: its JSON
-# message (a corrupt log's, escaped where it cannot be shown), else its stderr's last line, else its exit.
+# A ledger show that fails, as the stub's show file runs it, and the cause cos verify and cos evidence name: the message
+# of its JSON error on stderr, where the ledger prints it (a corrupt log's, escaped where it cannot be shown), else on
+# stdout, else its stderr's last line, else its exit.
 FAILED_SHOWS = (
-    ("""printf '%s\\n' '{"error": "corrupt_log", "message": "/l/events.jsonl: malformed line 3\\u001b[2J"}'; exit 1""",
+    ("""printf '%s\\n' '{"error": "corrupt_log", "message": "/l/events.jsonl: malformed line 3\\u001b[2J"}' >&2; exit 1""",
      "ledger show failed: /l/events.jsonl: malformed line 3\\x1b[2J"),
+    ("""printf '%s\\n' '{"error": "locked", "message": "the ledger is busy"}'; exit 1""",
+     "ledger show failed: the ledger is busy"),
     ("printf 'Traceback\\nledger: cannot read /l\\n' >&2; exit 1", "ledger show failed: ledger: cannot read /l"),
     ("printf 'not json'; exit 3", "ledger show failed: exit 3"),
 )
-REQUEST = {"id": "a", "state": "todo", "fields": {"kind": "request", "from": "human", "text": "do x"}}
+# Tasks of no lead, each refused by one rule alone: the chief's own (ledger new with no --lead) by its lead, and a
+# request the chief gave a lead (ledger set <req> lead=a) by its kind.
+UNLED = {"id": "a", "state": "todo", "lead": None, "fields": {}}
+REQUEST = {"id": "a", "state": "todo", "lead": "a", "fields": {"kind": "request", "from": "human", "text": "do x"}}
 
 
 class Verify(unittest.TestCase):
@@ -67,7 +73,7 @@ class Verify(unittest.TestCase):
         ledger = t / "bin/ledger"
         ledger.write_text(f'#!/bin/sh\n[ -e {t}/show ] && exec sh {t}/show\n'
                           f'[ -z "$GIT_DIR" ] && [ "$1 $2 $3" = "show --json a" ] && exec cat {t}/task.json\n'
-                          f'printf \'{{"error": "unknown_task", "message": "Unknown task: %s"}}\\n\' "$3"; exit 1\n')
+                          f'printf \'{{"error": "unknown_task", "message": "Unknown task: %s"}}\\n\' "$3" >&2; exit 1\n')
         ledger.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "COS_STATE")}
         # HOME of its own: the scratch runner takes its slots there, not beside a runner this one runs under.
@@ -98,9 +104,10 @@ class Verify(unittest.TestCase):
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_text(text)
 
-    def task(self, **fields):
-        (self.tmp / "task.json").write_text(json.dumps({"id": "a", "state": fields.pop("state", "active"), "fields": {
-            "check": "make test", "worktree": str(self.wt), "pr": "https://github.com/o/r/pull/1", **fields}}))
+    def task(self, lead="a", **fields):
+        (self.tmp / "task.json").write_text(json.dumps({"id": "a", "state": fields.pop("state", "active"), "lead": lead,
+                                                        "fields": {"check": "make test", "worktree": str(self.wt),
+                                                                   "pr": "https://github.com/o/r/pull/1", **fields}}))
 
     def commit(self, files=None, delete=()):
         """The lead's head after a commit of files written and paths deleted."""
@@ -494,16 +501,19 @@ class Verify(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (2, "usage: cos verify [<task>]\n"))
         self.assertFalse((self.tmp / "state/verify").exists() and any((self.tmp / "state/verify").glob("*.json")))
 
-    def test_a_failed_ledger_show_names_its_cause_and_a_request_is_no_leads_task(self):
+    def test_a_failed_ledger_show_names_its_cause_and_a_task_of_no_lead_is_refused(self):
         for show, why in FAILED_SHOWS:
             (self.tmp / "show").write_text(show + "\n")
             with self.subTest(show):
                 r = self.verify("a")
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", f"cos verify: a: {why}\n"))
         (self.tmp / "show").unlink()
-        (self.tmp / "task.json").write_text(json.dumps(REQUEST))
-        r = self.verify("a")
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "cos verify: a: a request, not a lead's task\n"))
+        for t in (UNLED, REQUEST):  # each with the check and worktree a run needs
+            (self.tmp / "task.json").write_text(json.dumps(dict(t, fields=dict(
+                t["fields"], check="make test", worktree=str(self.wt)))))
+            r = self.verify("a")
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "cos verify: a: not a lead's task\n"), t)
+        self.assertFalse((self.tmp / "state/verify").exists())
 
 
 class Marker(unittest.TestCase):
@@ -597,9 +607,9 @@ def none(family, head7):
 
 def unparsed(why):
     """cos evidence's refusal when the counted review, reviewer's on th-9 at the head, logged no rules."""
-    return (f"cos-evidence: a: rules: reviewer th-9 at 1111111 logged no ## Rules section that parses ({why}); ask "
-            "reviewer again on --thread th-9 for its ## Rules section, in the format cos help teammate gives; a thread "
-            "older than a day answers on a new one: add it to the evidence's consults")
+    return ("cos-evidence: a: rules: ask reviewer on --thread th-9 for its ## Rules section, in the format cos help "
+            "teammate gives (on a thread older than a day, ask the full review anew and add its new thread to the "
+            f"evidence's consults); its answer at 1111111 logged none that parses: {why}")
 
 
 class Fixture:
@@ -614,7 +624,7 @@ class Fixture:
         (t / "bin").mkdir()
         stub(t / "bin/ledger", '[ -e "$STUB/show" ] && exec sh "$STUB/show"\n'
                                '[ "$1 $2 $3" = "show --json a" ] && [ -e "$STUB/task.json" ] && exec cat "$STUB/task.json"\n'
-                               'printf \'{"error": "unknown_task", "message": "Unknown task: %s"}\\n\' "$3"; exit 1')
+                               'printf \'{"error": "unknown_task", "message": "Unknown task: %s"}\\n\' "$3" >&2; exit 1')
         stub(t / "bin/gh", '[ "$1 $2 $3 $4" = "auth token --user o" ] && echo tok-o && exit\n'
                            '[ "$1 $2" = "api graphql" ] || exit 1\n'
                            '[ -e "$STUB/on-view" ] && { sh "$STUB/on-view"; rm "$STUB/on-view"; }\n'
@@ -643,7 +653,7 @@ class Fixture:
     def task(self, evidence=".cos/evidence.json", pr=PR, state="review", **fields):
         f = {"pr": pr, "worktree": str(self.wt), "model": "claude-opus-5-5", "review_waived": "doc-only",
              "evidence": evidence, **fields}
-        self.t = {"id": "a", "state": state, "fields": {k: v for k, v in f.items() if v is not DROP},
+        self.t = {"id": "a", "state": state, "lead": "a", "fields": {k: v for k, v in f.items() if v is not DROP},
                   "history": [{"actor": "driver", "kind": "set", "task": "a", "fields": {"review_waived": "doc-only"}}]}
         self.save()
 
@@ -952,16 +962,17 @@ class Evidence(Fixture, unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout, r.stderr),
                              (1, "", "cos-evidence: usage: cos evidence <task>\n"), args)
 
-    def test_a_failed_ledger_show_names_its_cause_and_a_request_is_no_leads_task(self):
+    def test_a_failed_ledger_show_names_its_cause_and_a_task_of_no_lead_is_refused(self):
         for show, why in FAILED_SHOWS:
             (self.tmp / "show").write_text(show + "\n")
             with self.subTest(show):
                 self.refuses(f"cos-evidence: a: {why}")
         (self.tmp / "show").unlink()
-        self.t = dict(REQUEST, fields=dict(REQUEST["fields"], pr=PR, worktree=str(self.wt),
-                                           evidence=".cos/evidence.json"))
-        self.save()
-        self.refuses("cos-evidence: a: a request, not a lead's task")
+        self.assertEqual(self.cos()[0], 0)  # the task as Fixture sets it passes
+        for t in (UNLED, REQUEST):
+            self.t = dict(t, fields=dict(t["fields"], **self.t["fields"]), history=self.t["history"])
+            self.save()
+            self.refuses("cos-evidence: a: not a lead's task")
 
 
 class EvidenceRules(Fixture, unittest.TestCase):
@@ -1024,9 +1035,41 @@ class EvidenceRules(Fixture, unittest.TestCase):
         self.answers({"rules": [R1, R2]}, {"time": "2026-12-09T11:00:00Z", "model": "claude-fable-5-2", "rules": []})
         self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
 
+    def test_answers_in_one_second_count_by_their_place_in_the_log_then_teammate_whatever_the_consults_order(self):
+        # Two threads of one reviewer answer in the same second: the later line of its log counts.
+        self.answers({"rules": [R1]}, {"session": "th-7", "rules": [R1, R2]})
+        th7 = dict(CITES[0], thread="th-7")
+        for cited in ((CITES[0], th7), (th7, CITES[0])):
+            self.evidence(consults=list(cited))
+            self.assertEqual(self.cos(), self.judged(
+                "rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row",
+                first=("independent review: reviewer th-7 (gpt-6.2-astra) at 1111111",),
+                consults=tuple(f"consult: reviewer {c['thread']}: fixed one" for c in cited)), cited)
+        # Two reviewers' answers in one second, each the first line of its own log: the teammate name decides.
+        self.answers({"rules": [R1, R2]})
+        self.answers({"session": "th-5", "model": "gemini-4-neon-xhigh", "rules": [R1]}, teammate="reviewer-gemini")
+        gemini = dict(CITES[0], teammate="reviewer-gemini", thread="th-5")
+        for cited in ((CITES[0], gemini), (gemini, CITES[0])):
+            self.evidence(consults=list(cited))
+            self.assertEqual(self.cos(), self.judged(
+                "rules: 1 asked, 0 unasked",
+                first=("independent review: reviewer-gemini th-5 (gemini-4-neon-xhigh) at 1111111",),
+                consults=tuple(f"consult: {c['teammate']} {c['thread']}: fixed one" for c in cited)), cited)
+
+    def test_no_earlier_answer_counts_past_a_later_one_it_cannot_judge(self):
+        # The later answer is at an earlier commit, judged by patch ids git cannot give in a worktree that is no repo:
+        # the earlier answer at the head does not stand in for it.
+        later = {"time": "2026-12-09T11:00:00Z", "head": OTHER, "rules": [R1, R2]}
+        self.answers({"rules": [R1]}, later)
+        self.unjudged("2222222", "merge-base")
+        # An answer at the head later still is judged first, and counts.
+        self.answers({"rules": [R1]}, later, {"time": "2026-12-09T12:00:00Z", "rules": [R1, R3]})
+        self.assertEqual(self.cos(), self.judged(
+            "rules: 1 asked, 1 unasked", "unasked: R3 (deletes data): a rerun overwrites the cache"))
+
     def test_an_answer_with_no_rules_that_parse_is_refused_with_the_one_step_that_gets_it_through(self):
         self.answers({})  # logged before cos read a ## Rules section
-        self.refuses(unparsed("logged before cos read one"))
+        self.refuses(unparsed("it was logged before cos read one"))
         self.answers({"rules_error": "the answer has no ## Rules line"})
         self.refuses(unparsed("the answer has no ## Rules line"))
         self.answers({"rules_error": "R2 is on more than one Rules line\x1b[2J"})
@@ -1059,27 +1102,28 @@ class EvidenceRules(Fixture, unittest.TestCase):
         self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
         # A brief of one newline holds the task.
         self.retask(brief="\n")
-        self.refuses(unparsed("logged before cos read one"))
+        self.refuses(unparsed("it was logged before cos read one"))
 
     def test_a_codex_leads_rules_are_checked_as_a_claude_leads(self):
         self.retask(model="gpt-6.2-astra", harness="codex:gpt-6.2-astra",
                     lead_conversation="codex:0b7e3c1a-1111-2222-3333-444455556666")
         self.answers({"model": "claude-opus-5-5"})
-        self.refuses(unparsed("logged before cos read one"))
+        self.refuses(unparsed("it was logged before cos read one"))
         self.answers({"model": "claude-opus-5-5", "rules": [R1]})
         self.assertEqual(self.cos(), self.judged(
             "rules: 1 asked, 0 unasked", first=("independent review: reviewer th-9 (claude-opus-5-5) at 1111111",)))
 
     def test_a_lead_started_before_the_review_logged_rules_passes_once_it_asks_again(self):
         # What a lead on older terms writes: the evidence's rules decisions and a brief check's file at the head; its
-        # reviewer, asked in the old words, logged no rules. Both files go unread.
+        # reviewer, asked in the old words, logged no rules. Both files go unread. The file's folder is the old lead's
+        # name, built from parts so a search for that name finds no reader of it in cos.
         self.evidence(consults=CITES, rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"}])
-        check = self.wt / f".cos/brief-check/{HEAD}.md"
+        check = self.wt / ".cos" / "-".join(("brief", "check")) / f"{HEAD}.md"
         check.parent.mkdir()
         check.write_text(f"# sha: {HEAD}\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n(none)\n"
                          "## Deleting paths\n(none)\n")
         self.answers({})
-        self.refuses(unparsed("logged before cos read one"))
+        self.refuses(unparsed("it was logged before cos read one"))
         # It asks its reviewer again on th-9 for the section, which logs the rows.
         self.answers({}, {"time": "2026-12-09T11:00:00Z", "rules": [R1, R3]})
         self.assertEqual(self.cos(), self.judged(

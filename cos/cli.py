@@ -495,8 +495,7 @@ HELP = (
             "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, else "
             "the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
             "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or `reviewer-<x>` "
-            "teammate's answer logs the rows of its `## Rules` section, and one with no such section that parses logs "
-            "what was wrong and says so on stderr",
+            "teammate's answer logs its `## Rules` rows, or what kept them from parsing, which it prints on stderr too",
             "a question to a reviewer that carries a brief or ticket asks it to end with three sections, in order: "
             "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), each "
             "rule a Writers or Deleting paths entry names among them, one plain row a line, "
@@ -504,11 +503,12 @@ HELP = (
             "ticket line, nor a decision the question marks as the chief's or the human's, asks for it) or "
             "`- R<n>: <rule> | UNASKED, deletes data` (it deletes or overwrites stored data, or lets an existing path "
             "that does run where it did not, or again, a path Deleting paths then lists), or `(none)` alone, and nothing "
-            "else (no code fence, no bold), each id once and at most R9999, at most 100 rows, each rule at most 300 "
-            "characters; `## Writers`, every writer (file:line) of each stored field or state transition whose meaning "
-            "changed, including jobs, crons, migrations and every caller of a changed function, and what it now does; "
-            "`## Deleting paths`, the inputs that reach each path that deletes or overwrites data, naming each actor and "
-            "status, never \"everything else\"",
+            "else (no code fence, no bold), each id once and at most R9999, at most 200 rows, each rule at most 300 "
+            "characters; an `asked by` covers only the cases its line names, so split a rule that goes further (more "
+            "callers, statuses or inputs) and mark the rest UNASKED; `## Writers`, every writer (file:line) of each "
+            "stored field or state transition whose meaning changed, including jobs, crons, migrations and every caller "
+            "of a changed function, and what it now does; `## Deleting paths`, the inputs that reach each path that "
+            "deletes or overwrites data, naming each actor and status, never \"everything else\"",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
@@ -868,8 +868,8 @@ HELP = (
          ("verify [<task>]",), (
             "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, on its worktree's HEAD "
             "merged onto the tip of origin's default branch, fetched as the base, checked out under "
-            "<state root>/verify/work/; a merge that conflicts fails with no check run; "
-            "refuses a done or dropped task, one with no check field, and a dirty worktree: commit first",
+            "<state root>/verify/work/; a merge that conflicts fails with no check run; refuses a done or dropped "
+            "task, a request or other task with no lead, one with no check field, and a dirty worktree: commit first",
             "a check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence` and "
             "`cos queue` read at the PR head (README's Local check)",
@@ -882,10 +882,10 @@ HELP = (
             "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section (the "
             "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
             "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
-            "per UNASKED rule; a counted answer that logged none fails as `rules: <teammate> <thread> at <sha7> logged "
-            "no ## Rules section that parses (<why>); ask <teammate> again on --thread <thread> for its ## Rules "
-            "section, in the format cos help teammate gives; a thread older than a day answers on a new one: add it to "
-            "the evidence's consults`; with the chief's waiver and no such rows it prints `unverified: rules: review "
+            "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> on --thread <thread> "
+            "for its ## Rules section, in the format cos help teammate gives (on a thread older than a day, ask the "
+            "full review anew and add its new thread to the evidence's consults); its answer at <sha7> logged none "
+            "that parses: <why>`; with the chief's waiver and no such rows it prints `unverified: rules: review "
             "waived`; a task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the "
             "evidence file's `rules`, if any, is not read",
             "on a pass it prints the places to review first and what the lead left unproven",

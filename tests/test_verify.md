@@ -62,8 +62,19 @@ a done task,
 a worktree that is gone,
 an unknown task (`ledger show failed: Unknown task: b`, the ledger's message),
 and two tasks (the usage line).
-A `ledger show` that fails names its cause, `ledger show failed: <why>`, both in `cos verify` (exit 2) and in `cos evidence` (exit 1): its JSON message on stdout (a corrupt log's, a control character in it escaped), else its stderr's last line, else its exit;
-a request (`fields.kind` `request`) is refused as `a request, not a lead's task`.
+A `ledger show` that fails names its cause,
+`ledger show failed: <why>`,
+both in `cos verify` (exit 2) and in `cos evidence` (exit 1): the message of its JSON error on stderr,
+where the ledger prints it (a corrupt log's, a control character in it escaped),
+else on stdout,
+else its stderr's last line,
+else its exit,
+the stubs printing an unknown task's error on stderr as the ledger does;
+a task of no lead is refused as `not a lead's task`,
+each by one rule alone: the chief's own (`lead` null, as `ledger new` with no `--lead` makes it) and a request the chief gave a lead (`fields.kind` `request`),
+with the check,
+worktree and PR fields that would let it run,
+and `cos verify` writes no record.
 A head main already holds runs on main's tip: main takes the head, then adds a failing unit, and the record names the tip as `merged` and fails on that unit.
 `Marker`, `verify.checked` and `verify.claim` in this process: the first `checked` at a SHA with no marker reads `no record`, with no record handed back, and never reads the record, though a run makes the marker and publishes a pass as it would read;
 while `checked` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `checked` reads the failure;
@@ -103,14 +114,17 @@ With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its std
 A pass prints `rules: <n> asked, <n> unasked`, then `unasked: <id>: <rule>` for each unasked row in order, `unasked: <id> (deletes data): <rule>` for one that deletes data;
 `(none)`, logged as no rows, prints `rules: 0 asked, 0 unasked`, and a rule holding a terminal escape or a bidirectional control prints escaped.
 Of two answers at the head on the thread the later counts: by its log time, whatever its place in the log, else the later in the log; a later answer of `reviewer-gemini` on its own thread counts and names it, and a later answer by the lead's own family is no review, so the earlier one counts.
+Of two threads of one reviewer answered in one second, the later line of its log counts, and of two reviewers' answers in one second, each the first line of its log, `reviewer-gemini`, whose name sorts last; each with the evidence's consults in both orders.
+An earlier answer at the head never counts past a later one at another commit that cannot be judged (the worktree is no repo): the evidence fails `could not judge the answer at 2222222: git merge-base failed`, and an answer at the head later still counts.
 A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
-`rules: reviewer th-9 at <head7> logged no ## Rules section that parses (<why>); ask reviewer again on --thread th-9 for its ## Rules section, in the format cos help teammate gives; a thread older than a day answers on a new one: add it to the evidence's consults`,
+`rules: ask reviewer on --thread th-9 for its ## Rules section, in the format cos help teammate gives (on a thread older than a day, ask the full review anew and add its new thread to the evidence's consults); its answer at <head7> logged none that parses: <why>`,
 its error escaped;
 with no answer at all, the `none` line alone.
 With the chief's waiver and no answer it prints `unverified: rules: review waived`, and so it does for an answer that logged no rules, while one that logged rules prints them.
 A task with no brief, a brief stored as a number or an empty one, prints `unverified: rules: a has no brief` whatever the review logged, while a brief of one newline holds it.
 A codex lead (`harness` `codex:gpt-6.2-astra`) reviewed by `claude-opus-5-5` fails with the one rules line while the answer logged none, and passes with the rows logged.
-A lead started before the reviewer logged rules, with the evidence's old `rules` decisions and a brief check's file at the head, fails with the one rules line; once it asks again on th-9 and the answer logs rows, it passes, both files unread.
+A lead started before the reviewer logged rules, with the evidence's old `rules` decisions and a brief check's file at the head (its folder's name built from parts, so a search for it finds no reader in cos), fails with the one rules line;
+once it asks again on th-9 and the answer logs rows, it passes, both files unread.
 `EvidenceGit`, the worktree a repo: a fix-delta round's answer at the fixed head, listing R1 again and R2 the fix added, is counted and prints R2, and the full review's answer at the first head alone is no review of the fixed head;
 the record `cos verify` writes at the head passes `cos evidence` end to end.
 An answer at an earlier head stands while the head's change keeps its patch id against the PR's base commit: a merge since it of the PR's base commit, or of an older one, keeps, and so does an answer at the head itself;

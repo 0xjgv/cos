@@ -44,6 +44,7 @@ def pr(n, ready, updated_s, committed_s):
 
 BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
            "increased. Please check the 'Billing & plans' section in your settings")
+THREAD = "01a25b6f-eba6-74b2-ae2a-bea22951bc26"  # a reviewer's thread id, as long as cos teammate ask prints one
 
 
 class Restate(BaseHTTPRequestHandler):
@@ -223,7 +224,7 @@ class Queue(unittest.TestCase):
                                   "criteria": [{"criterion": "c", "command": "true", "exit_code": 0, "output_tail": "",
                                                 "pass": True}],
                                   "review": [{"where": "x:1", "why": "y"}], "assumptions": [], "open_risks": [],
-                                  "consults": [{"teammate": "reviewer", "thread": "th-r", "question": "q",
+                                  "consults": [{"teammate": "reviewer", "thread": THREAD, "question": "q",
                                                 "outcome": "o"}],
                                   **over}))
         self.reviewed()
@@ -235,7 +236,7 @@ class Queue(unittest.TestCase):
         (rules, the rows of its ## Rules section, say)."""
         log = self.tmp / "state/teammates/reviewer/requests.jsonl"
         log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text(json.dumps({"from": "r", "outcome": "answered", "session": "th-r", "model": "gpt-6.2-astra",
+        log.write_text(json.dumps({"from": "r", "outcome": "answered", "session": THREAD, "model": "gpt-6.2-astra",
                                    "head": "1" * 40, **fields}) + "\n")
 
     def test_queue_ranks_every_item_by_kind_then_age(self):
@@ -412,16 +413,18 @@ class Queue(unittest.TestCase):
             return prstate.one_line(f"not verified at 1111111: {why}: {line}")
 
         def unparsed(why):
-            return (f"rules: reviewer th-r at 1111111 logged no ## Rules section that parses ({why}); ask reviewer "
-                    "again on --thread th-r for its ## Rules section, in the format cos help teammate gives; a thread "
-                    "older than a day answers on a new one: add it to the evidence's consults")
+            return (f"rules: ask reviewer on --thread {THREAD} for its ## Rules section, in the format cos help "
+                    "teammate gives (on a thread older than a day, ask the full review anew and add its new thread to "
+                    f"the evidence's consults); its answer at 1111111 logged none that parses: {why}")
 
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
         self.verified(wt)
         self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
         # g has no brief: ready as before. r has one, and its review logged no rules.
-        self.assertEqual(rows(), {"cos-x:stalled:r": stalled(unparsed("logged before cos read one")),
+        self.assertEqual(rows(), {"cos-x:stalled:r": stalled(unparsed("it was logged before cos read one")),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
+        # The row, cut to 200 characters, keeps the step that gets it through and the thread's whole id.
+        self.assertIn(f"rules: ask reviewer on --thread {THREAD} for its ## Rules section", rows()["cos-x:stalled:r"])
         self.reviewed(rules=[])
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
         self.reviewed(rules_error="the answer has no ## Rules line")

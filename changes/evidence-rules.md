@@ -4,4 +4,8 @@ A PR's rules list is now written by its cross-model reviewer: a `reviewer` or `r
 Gone: the lead's brief-check file (`.cos/brief-check/<head>.md`), `cos/bin/briefcheck.py`, the transcript audit (`audit.agent_after`) and the evidence file's `rules` decisions; a lead's decision on each UNASKED rule goes in its PR body.
 A lead started before this release still writes its brief-check file and its evidence's `rules`,
 both now ignored,
-and `cos evidence` refuses it with one line: it gets through by asking its reviewer again on its thread (`cos teammate ask reviewer --thread <thread>`) for the `## Rules` section in the format `cos help teammate` gives.
+and `cos evidence` refuses it with one line: it gets through by asking its reviewer again on its thread for the `## Rules` section in the format `cos help teammate` gives (`cos teammate ask reviewer --thread <thread> "<that request, with the format>"`),
+or,
+on a thread older than a day,
+by asking the full review anew and adding its new thread to the evidence's consults.
+`cos verify` and `cos evidence` name a failed `ledger show`'s cause, and refuse a request or other task with no lead as `not a lead's task`.

@@ -356,13 +356,12 @@ def new(name, description, harness, globally=False):
 
 
 def record(log, entry):
-    """Append entry as one line; after a record cut short with no newline, start a new line, so the record is lost
-    alone and cos evidence, reading one record per line, still reads this one."""
+    """Append entry as one line, under the log's flock every writer takes; after a record cut short with no newline,
+    start a new line, so the record is lost alone and cos evidence, which reads a record a line, still reads this one."""
     with log.open("a+b") as f:
-        torn = False
-        if f.tell():
-            f.seek(-1, os.SEEK_END)
-            torn = f.read(1) != b"\n"
+        fcntl.flock(f, fcntl.LOCK_EX)  # held to the close, so no write lands between the tail's check and this one
+        end = f.seek(0, os.SEEK_END)
+        torn = end > 0 and os.pread(f.fileno(), 1, end - 1) != b"\n"
         f.write((torn * "\n" + json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n").encode())
 
 
@@ -1029,7 +1028,7 @@ def visible(s):
 
 def rule_rows(answer):
     """The log fields of a reviewer's answer: {"rules": rows} when its one `## Rules` section, to `## Writers` or the
-    end, holds `(none)` alone or up to 100 rows in reviewer.md's format, each rule up to 300 characters, as [{"id",
+    end, holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters, as [{"id",
     "rule", "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": a sentence of up to 300
     characters on the first problem, a line in it escaped}."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
@@ -1055,8 +1054,8 @@ def rule_rows(answer):
                          "kind": "asked" if m[4] is not None else "deletes data" if m[3] else "unasked"})
     if none == bool(rows):
         return {"rules_error": "the Rules hold (none) beside rows" if none else "the Rules hold neither (none) nor a row"}
-    if len(rows) > 100:
-        return {"rules_error": "the Rules hold more than 100 rows"}
+    if len(rows) > 200:
+        return {"rules_error": "the Rules hold more than 200 rows"}
     return {"rules": rows}
 
 
@@ -1131,8 +1130,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
         return 1
     print(f"{reply}\n\nthread: {session}")
     if "rules_error" in found:
-        print(f"cos teammate: {name}'s answer has no ## Rules section that parses ({found['rules_error']}); ask again "
-              f"with --thread {session} for it", file=sys.stderr)
+        print(f"cos teammate: logged {name}'s answer with no ## Rules section that parses ({found['rules_error']}); "
+              "cos evidence needs one on a task with a brief", file=sys.stderr)
     return 0
 
 

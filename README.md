@@ -1689,13 +1689,16 @@ or `- R<n>: <rule> | UNASKED, deletes data` for an UNASKED rule that deletes or 
 or lets an existing path that does run where it did not,
 or again;
 or `(none)` alone.
-The rows are plain, with nothing else in the section, each id once and at most `R9999`: at most 100 rows, each rule at most 300 characters.
+The rows are plain, with nothing else in the section, each id once and at most `R9999`: at most 200 rows, each rule at most 300 characters.
 An `asked by` quotes the brief or ticket, or a decision the question marks as the chief's or yours.
+It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
 `cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
 `cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.
+Of answers logged in one second, the later line of its log counts, then the teammate whose name sorts last, so the order of the evidence's consults never decides.
 On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, for each UNASKED rule.
 When the counted answer logged no rows (one logged before cos read the section,
-or one whose section did not parse) it fails with `rules: <teammate> <thread> at <sha7> logged no ## Rules section that parses (<why>); ask <teammate> again on --thread <thread> for its ## Rules section, in the format cos help teammate gives; a thread older than a day answers on a new one: add it to the evidence's consults`.
+or one whose section did not parse) it fails with `rules: ask <teammate> on --thread <thread> for its ## Rules section, in the format cos help teammate gives (on a thread older than a day, ask the full review anew and add its new thread to the evidence's consults); its answer at <sha7> logged none that parses: <why>`.
+The step and the whole thread id come first, so `cos queue`'s row, cut at 200 characters, keeps them.
 With the chief's waiver, an answer with no rows passes as no answer does, with `unverified: rules: review waived`.
 A task with a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
 The lead's decision on each UNASKED rule goes in its PR body, which nothing checks; the `rules` list older lead terms put in the evidence file is not read.
@@ -1728,7 +1731,8 @@ and a merge of a branch the base lacks each need another.
 An empty commit, or an amend of a message alone, leaves the diff and so keeps it.
 A diff that holds a NUL keeps nothing, since `git patch-id` reads no byte past one: in a text file whose first NUL comes past byte 8000, which git diffs as text, a change to a line or its context that holds the NUL needs a review at the head.
 A base that holds the head already diffs empty against it, and an empty id keeps nothing, so only an answer at that head stands; nor does a commit with more than one merge-base with the base keep anything.
-A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>`.
+A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>`, and no earlier answer counts past one it could not judge;
+a later answer at the head, which needs no git, still counts first.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the merge question lead the PR's title with `[review waived: <reason>]`.
 `cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
@@ -1747,7 +1751,7 @@ The lead commits, then runs `cos verify` before every push: it is the lead's own
 CI is the second net, on Linux, for every pull request (the end of this section), and replaces none of it.
 `cos verify` is the installed cos, never the lead's branch, so no commit of the lead's changes the code that records the verdict; the check itself runs the merged tree, the lead's test runner included.
 The record it writes is a file the lead's own Unix user can write too (see the open risks).
-It refuses a done or dropped task, one with no `check` or `worktree` field, a worktree with no commit or with uncommitted changes (commit first), and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
+It refuses a done or dropped task, a request or other task with no lead (`not a lead's task`), one with no `check` or `worktree` field, a worktree with no commit or with uncommitted changes (commit first), and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
 it fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
 makes the commit that landing the head on the base's tip lands: the base's tip when it holds the head already,
 the head when the head holds the tip,

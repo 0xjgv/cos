@@ -1868,6 +1868,22 @@ class AskTest(RepoTest):
         self.assertEqual([json.loads(line)["outcome"] for line in log.read_text().splitlines()[::2]], ["answered", "answered"])
         self.assertEqual(log.read_text().count("\n"), 3)  # the two answers and the torn record: no blank line
 
+    def test_an_answer_waits_for_a_writer_that_holds_the_logs_lock_and_starts_past_what_it_left_torn(self):
+        # Another writer holds the log's lock and dies mid-record: the answer is written only once the lock is let go,
+        # after a check of the tail under it, so it starts its own line.
+        log = self.tmp / "state/teammates/echo/requests.jsonl"
+        self.assertEqual(self.ask("q?")[0], 0)
+        with log.open("ab") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            asked = threading.Thread(target=teammate.record, args=(log, {"from": "lead-y", "outcome": "answered"}))
+            asked.start()
+            asked.join(0.5)
+            self.assertTrue(asked.is_alive())  # it waits on the lock
+            other.write(b'{"time": "t", "from": "b", "outco')
+        asked.join(10)
+        self.assertEqual([e["from"] for e in self.entries()], ["lead-x", "lead-y"])
+        self.assertEqual(teammate.entries(log)[1], 1)  # the torn record alone is lost
+
     def test_a_thread_within_a_day_resumes_and_an_unknown_or_old_one_answers_fresh_with_a_note(self):
         self.answered("s-0", 2)
         self.answered("s-old", 30)
@@ -2041,10 +2057,10 @@ class AskTest(RepoTest):
             self.assertNotIn("rules_error", entry)
         rc, out, err, _, entry = self.review("No rule.\n\n## Rules\n\n(none)\n")
         self.assertEqual((rc, err, entry["rules"]), (0, "", []))
-        # Each bound reached, not passed: 100 rows, each rule 300 characters, each id four digits.
-        entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9900, 10000)))[4]
+        # Each bound reached, not passed: 200 rows, each rule 300 characters, each id four digits.
+        entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9800, 10000)))[4]
         self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]],
-                         [(f"R{n}", 300) for n in range(9900, 10000)])
+                         [(f"R{n}", 300) for n in range(9800, 10000)])
 
     def test_a_reviewers_answer_with_a_bad_rules_section_is_logged_answered_with_what_was_wrong(self):
         # Each section is refused by one rule alone: the rest of it would parse.
@@ -2064,23 +2080,23 @@ class AskTest(RepoTest):
                 ("- R12345: an id past four digits | UNASKED",
                  f"a Rules line is neither {SHAPE}: - R12345: an id past four digits | UNASKED"),
                 ("(none)\n## Rules\n(none)", "the answer has more than one ## Rules line"),
-                ("".join(f"- R{n}: rule {n} | UNASKED\n" for n in range(1, 102)), "the Rules hold more than 100 rows"),
+                ("".join(f"- R{n}: rule {n} | UNASKED\n" for n in range(1, 202)), "the Rules hold more than 200 rows"),
                 (f"- R1 {'y' * 400}", f"a Rules line is neither {SHAPE}: - R1 {'y' * 400}"[:300])):
             answer = f"Findings.\n\n## Rules\n{section}\n"
             rc, out, err, _, entry = self.review(answer)
             self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), section)
             self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", wrong), section)
             self.assertNotIn("rules", entry)
-            self.assertEqual(err, f"cos teammate: reviewer's answer has no ## Rules section that parses ({wrong}); ask "
-                                  f"again with --thread s-1 for it\n")
+            self.assertEqual(err, f"cos teammate: logged reviewer's answer with no ## Rules section that parses "
+                                  f"({wrong}); cos evidence needs one on a task with a brief\n")
             self.assertTrue(err[:-1].isprintable(), err)
 
     def test_a_reviewers_answer_with_no_rules_section_is_logged_answered_with_what_was_wrong(self):
         for answer in ("Looks fine.\n", "Looks fine.\n### Rules\n(none)\n", "Looks fine.\n## Rules:\n(none)\n"):
             rc, out, err, _, entry = self.review(answer)
             self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), answer)
-            self.assertEqual(err, "cos teammate: reviewer's answer has no ## Rules section that parses (the answer has "
-                                  "no ## Rules line); ask again with --thread s-1 for it\n")
+            self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (the "
+                                  "answer has no ## Rules line); cos evidence needs one on a task with a brief\n")
             self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", "the answer has no ## Rules line"))
             self.assertNotIn("rules", entry)
 
