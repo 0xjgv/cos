@@ -617,6 +617,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `*.key`,
   `*.p12`,
   `*.tfstate`,
+  `*.tfstate.backup`,
   an SSH key's `id_rsa*`,
   `id_dsa*`,
   `id_ecdsa*` or `id_ed25519*`,

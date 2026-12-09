@@ -26,6 +26,7 @@ A codex or agy teammate is refused a repo that tracks an SSH key by its name (`i
 `.git-credentials`,
 `*.p12`,
 `*.tfstate`,
+`*.tfstate.backup`,
 or anything under `.kube/` or `.gnupg/` at its top,
 and every teammate's reads of those in the home directory and its repos are denied;
 the name decides, so a project's `.npmrc` with no token is refused too.

@@ -65,7 +65,8 @@ SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.
            "Read(~/.docker/**)", "Read(~/.kube/**)", "Read(~/.gnupg/**)", "Read(~/.claude.json)", "Read(~/.netrc)",
            "Read(~/.npmrc)", "Read(~/.pypirc)", "Read(~/.git-credentials)", "Read(**/.credentials.json)",
            "Read(**/auth.json)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)", "Read(**/*.p12)",
-           "Read(**/*.tfstate)", "Read(**/id_rsa*)", "Read(**/id_dsa*)", "Read(**/id_ecdsa*)", "Read(**/id_ed25519*)"]
+           "Read(**/*.tfstate)", "Read(**/*.tfstate.backup)", "Read(**/id_rsa*)", "Read(**/id_dsa*)", "Read(**/id_ecdsa*)",
+           "Read(**/id_ed25519*)"]
 # Each SECRETS rule as a pattern on a file's name or its path in a repo, which a snapshot of the repo must not hold:
 # `.netrc` for Read(~/.netrc), `.ssh/**` for Read(~/.ssh/**), `*.pem` for Read(**/*.pem). A dotfiles repo holds them.
 SECRET_PATTERNS = [re.sub(r"^Read\((?:~|\*\*)/(.*)\)$", r"\1", rule) for rule in SECRETS]
@@ -1167,7 +1168,7 @@ def stranger(me, sender):
         _, machines = team()
     except (profiles.Error, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
         return (f"the host on {me} cannot read its Reason Network team, so it answers no one "
-                f"({' '.join(str(e).split())[:200]}); ask again once `reason-network team` works there")
+                f"({shown(' '.join(str(e).split())[:200])}); ask again once `reason-network team` works there")
     if person in machines.values():
         return None
     return (f"{shown(person)} is not on the Reason Network team of {me}, whose teammates answer its members alone; "

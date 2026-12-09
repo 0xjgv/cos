@@ -226,8 +226,8 @@ AGY_DENIED = ('i: no output produced \u2014 a tool required the "read_file" perm
               'read_file(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve.')
 OUTSIDE = ("cos teammate: echo gets no copy of your directory, since you asked from outside a git work tree; to show "
            "it files, commit them in a git repo and ask from there, or put their text in the question\n")
-SECRET_FILES = (".credentials.json", "auth.json", ".env*", "*.pem", "*.key", "*.p12", "*.tfstate", "id_rsa*", "id_dsa*",
-                "id_ecdsa*", "id_ed25519*")
+SECRET_FILES = (".credentials.json", "auth.json", ".env*", "*.pem", "*.key", "*.p12", "*.tfstate", "*.tfstate.backup",
+                "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*")
 
 
 def harnesses(runs, result=None, during=lambda command: None):
@@ -639,7 +639,8 @@ class OtherHarnessTest(RepoTest):
                              ("id_rsa", True), ("deploy/id_ed25519", True), ("keys/ID_ECDSA_SK", False),
                              ("old/id_dsa.bak", True), (".npmrc", True), ("ci/.pypirc", False),
                              (".git-credentials", True), ("keys/release.p12", True), ("infra/prod.tfstate", True),
-                             (".kube/config", True), (".gnupg/secring.gpg", False)):
+                             ("infra/prod.tfstate.backup", True), (".kube/config", True),
+                             (".gnupg/secring.gpg", False)):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)
@@ -2300,6 +2301,8 @@ box, args = pathlib.Path(os.environ["STUB_DIR"]), sys.argv[1:]
 with (box / "calls.jsonl").open("a") as f:
     f.write(json.dumps(args) + "\n")
 if args[:2] == ["team", "--json"]:
+    if (box / "team-error").exists():  # what reason-network says of a failure, as it says it
+        sys.stderr.write((box / "team-error").read_text())
     sys.exit(print((box / "team.json").read_text()) or 0) if (box / "team.json").exists() else sys.exit(1)
 if args[0] == "send":
     sender = args[args.index("--from") + 1] if "--from" in args else "terminal"
@@ -2473,6 +2476,16 @@ class OverReasonTest(RepoTest):
             self.assertEqual(reply["err"], "cos teammate: ds was not asked: the host on laptop cannot read its Reason "
                              "Network team, so it answers no one (reason-network team failed:); ask again once "
                              "`reason-network team` works there\n")
+        # What reason-network said of the failure is its text, not cos's: shown escaped, on the asker's terminal and
+        # in the host's log.
+        self.box.joinpath("team-error").write_text("daemon\n\x1b[2J down\u061c\n")
+        rc, _, err, claude = self.run_quietly(lambda: teammate.serve("laptop", "lp/lead-z", "Q1", teammate.received(
+            self.box.joinpath("inbox-teammates").read_text())[2]))
+        why = ('the host on laptop cannot read its Reason Network team, so it answers no one ("reason-network team '
+               'failed: daemon \\u001b[2J down\\u061c"); ask again once `reason-network team` works there')
+        self.assertEqual((claude, json.loads(self.replies()[-1][-1])["err"], err),
+                         ([], f"cos teammate: ds was not asked: {why}\n",
+                          f"cos teammate host: refused a question for ds from lp/lead-z: {why}\n"))
         self.assertEqual(len(teammate.entries(log)[0]), 3)
 
     def test_host_runs_a_global_teammate_with_no_repo_added(self):

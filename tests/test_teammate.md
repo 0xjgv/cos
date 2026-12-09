@@ -5,7 +5,7 @@ On its own machine it answers here, and a teammate with no machine never asks Re
 `cos teammate host` answers one request as the teammate, replies to its sender with `--reply-to` and logs `from` the asker via its address, its `model`, and no `head`.
 It replies rc 1 with nothing run for a teammate that lives elsewhere or is unknown, and answers a stray message with a note.
 It asks a teammate for a sender whose Reason person is on its team (the other machine's, its own, from a reply session, a lead or a terminal) and for no other: a person the team does not list,
-a member's name as the session,
+a person the team does not list whose session is named as a member is (`eve/mp`),
 a machine's name,
 a member's name in another case or with more after it,
 an address with no `/` and one that would not print (shown escaped) each get a reply of rc 1 whose error says why and what to do,
@@ -72,7 +72,7 @@ Before codex or agy starts,
 one message refuses a credential in HEAD or a tracked change by its name (under `venv` too, or deleted but not committed) or by a path a home-dir deny names (`.netrc` anywhere, `.ssh/config`, a staged `.aws/credentials`),
 an SSH key by its name outside `.ssh/` (`id_rsa`, `deploy/id_ed25519`, `keys/ID_ECDSA_SK`, `old/id_dsa.bak`),
 a token file by its name (`.npmrc`, `ci/.pypirc`, `.git-credentials`),
-a key store and a Terraform state by their suffix (`keys/release.p12`, `infra/prod.tfstate`) and `.kube/config` and `.gnupg/secring.gpg` by their path,
+a key store and a Terraform state by their suffix (`keys/release.p12`, `infra/prod.tfstate`, `infra/prod.tfstate.backup`) and `.kube/config` and `.gnupg/secring.gpg` by their path,
 each a row only its own rule refuses,
 in any case (`SECRETS/Prod.PEM`, `.ſsh/config`, and `.env.EXAMPLE`, which is no template).
 All of a repo's `.codex/` is refused (`config.toml`, `history.jsonl`, `.env.example`) but its codex hooks, `.codex/hooks.json` and `.codex/hooks/`, which a repo may track and both harnesses then read;

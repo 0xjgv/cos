@@ -11,3 +11,4 @@ and,
 on a disk that folds case (skipped elsewhere),
 in another case;
 none for a record launched for another ledger, another task, another directory or a ledger that is gone, and `same` calls a folder that is gone no folder.
+The record's `cwd` still matches the task's `worktree` by its resolved spelling alone, which no case here varies.

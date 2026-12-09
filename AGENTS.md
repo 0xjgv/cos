@@ -464,7 +464,8 @@ Good:
                              ("id_rsa", True), ("deploy/id_ed25519", True), ("keys/ID_ECDSA_SK", False),
                              ("old/id_dsa.bak", True), (".npmrc", True), ("ci/.pypirc", False),
                              (".git-credentials", True), ("keys/release.p12", True), ("infra/prod.tfstate", True),
-                             (".kube/config", True), (".gnupg/secring.gpg", False)):
+                             ("infra/prod.tfstate.backup", True), (".kube/config", True),
+                             (".gnupg/secring.gpg", False)):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)
