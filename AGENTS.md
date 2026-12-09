@@ -67,12 +67,20 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   so a test that forgets its Reason stub sends nothing and never pops up the human.
   A variable a test needs goes in `PASSED` or `JUNK`, never through the runner's environment.
   Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where every lead meets): a unit starts only while it holds one, so leads running `cos check` at once share the cores instead of each taking all of them.
-- CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
+  A unit runs in a process group of its own and may run 900 s (`python3.13 scripts/test.py --timeout <seconds>` sets it): past that the runner kills the group, frees its slot and fails the unit as `timed out after 900 s`, with the output it had printed.
+  The default is three times the slowest healthy unit (`test_queue.Queue`, 301 s in a full run on a 10-core Mac while other runners shared its slots, and 203 s on Linux CI), and short enough that CI, whose run takes about 6 minutes, names a hung unit before its job's 30 minutes end.
+  A unit that ends leaves no process of its group behind, and an interrupted run (Ctrl-C, SIGTERM, SIGHUP) kills each running unit's group, then prints its name and its output so far under `INTERRUPTED`.
+- CI (`.github/workflows/test.yml`) runs `make test` on Linux for every pull request (when it opens or reopens, on each push, and when a draft is marked ready; a draft gets no run, a push cancels the run of the earlier head, and a label starts none),
+  by hand (`gh workflow run test.yml --ref <branch>`),
+  and nightly on main when main moved since its last green run;
+  `release.yml` runs it again on a tag.
+  The repo is public, where GitHub's standard runners cost nothing; CI is the second net, and `cos verify` before every push stays the lead's own proof.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
   Both set `COS_REQUIRE_DURABLE=1`, so a durable test that would skip there (`tests/durable_harness.py`'s `skip_reason()`) fails instead; a local `make test` without `restate-server` still skips them.
 - One test: `python3.13 scripts/test.py claim.sh`, which runs the unit in `make test`'s junk environment.
   A bare `bash tests/claim.sh`, `python3.13 -m unittest tests.test_ledger` or `python3.13 -m unittest discover -s tests -p test_chief.py` (one by its file name) inherits yours, which in a lead's session names its real ledger, so a lead runs tests through `scripts/test.py`.
   `python3.13 scripts/test.py durable claim.sh` runs, in parallel, the unit an argument names, else the units whose name holds it (unit names look like `claim.sh` and `test_durable_pr.AckTests`); `make test UNITS="<unit>..."` does the same.
+  An argument that keeps no unit is an error (exit 2, `no unit matches <argument>`) and nothing runs, even beside one that keeps some.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
 - By hand only,
   since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human | review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]`,
@@ -119,6 +127,8 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   Leads, sessions and the chief never poll; keep it that way.
   The exception is local and spends no model turn: the asker's `cos asker --wait` stats its ledger's `events.jsonl` every 2 s and reads its queue again when it changes, and restate-server at most once a minute, with no `gh` call and no model turn while it waits.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
+  A stub that passes some calls on to the real tool (`python3`, `jq`, `sed`, `git`) sits in a directory of its own and sources `cos/shims/next-path.sh`, which takes that directory off PATH and names the tool after it;
+  it never execs the path `command -v` or `shutil.which` found, since that may be a shim that searches PATH again (Corgea's `python3`) and finds the stub, forever.
   New behavior gets a case that fails without it.
   A new test file gets a `tests/<stem>.md` that says what it covers, kept current as the test changes.
 - Markdown prose in `README.md`, `AGENTS.md`, `tests/*.md` and `changes/*.md` puts each sentence on its own line, and a sentence over 300 characters breaks again after each semicolon, else each comma, so two PRs that edit one paragraph touch different lines.

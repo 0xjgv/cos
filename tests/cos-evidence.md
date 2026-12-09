@@ -47,6 +47,7 @@ The rules list: a task with a brief is held to the brief check's file at the PR 
 It refuses an UNASKED rule there that the evidence's `rules` lack, one whose text the evidence carries under another id, and one the evidence marks `removed` that the head's brief check still names;
 no file (`rules: .cos/brief-check/<head>.md is missing`);
 a worktree that is gone (`rules: worktree <worktree> is gone`), its evidence kept outside it and still read;
+a worktree a failing `jq` could not read (`its worktree could not be read`), from a stub `jq` that passes its other calls to the jq after its own directory (`cos/shims/next-path.sh`), so a shim on PATH that searches PATH again never finds the stub;
 a file whose `# sha:` line names another head;
 a file without its `## Rules`, `## Writers` or `## Deleting paths` line;
 a Rules line that is neither `(none)`,

@@ -1,13 +1,20 @@
 name: Test
 
-# Leads prove `make test` locally with `cos verify` before each push (README's Local check), so Linux runs on demand:
-# a pull request when it gets the `ci` label, any branch by hand, and main nightly when it moved since its last green run.
+# The second net under `cos verify`, which leads run before each push (README's Local check): `make test` on Linux for
+# every pull request (when it opens or reopens, on each push to it, and when a draft is marked ready; a draft gets no
+# run), any branch by hand, and main nightly when it moved since its last green run. The repo is public, where
+# GitHub's standard runners cost nothing. A label starts no run, so no head runs twice for one.
 on:
   pull_request:
-    types: [labeled]
+    types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
   schedule:
     - cron: '23 4 * * *'
+
+# A push to a pull request cancels the run of its earlier head; a run by hand or by schedule is its own group.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -32,9 +39,9 @@ jobs:
 
   test:
     needs: moved
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.label.name == 'ci') && needs.moved.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.moved.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30  # past the runner's own 900 s for a unit, so a hung unit is named before the job is cut
     steps:
       - uses: actions/checkout@v4
         with:

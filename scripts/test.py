@@ -1,9 +1,11 @@
 """Run every tests/*.sh and each unittest TestCase class in tests/test_*.py as its own process, -j at a time.
 
 Every runner on the machine shares one budget of a slot per core: a unit starts only once it holds a free slot.
+A unit still running --timeout seconds after it started is killed, its whole process group, and fails as timed out.
 
-Usage: scripts/test.py [-j N] [FILTER ...]  (a FILTER keeps the unit it names, else the units whose name contains it)
+Usage: scripts/test.py [-j N] [--timeout SECONDS] [FILTER ...]
        scripts/test.py --list [--root DIR] [FILTER ...]  (print each unit's name, of DIR's tests, and run nothing)
+A FILTER keeps the unit it names, else the units whose name contains it; one that keeps no unit is an error.
 """
 import argparse
 import fcntl
@@ -27,6 +29,11 @@ PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR", "COS_REQUIRE_DURABLE")
 JUNK = {"LEDGER_AS": "leaked-ledger-as", "LEDGER_DIR": "/nonexistent/leaked-ledger-dir",
         "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9",
         "BUMP": "leaked-bump", "COS_ROLE": "leaked-cos-role", "REASON_NETWORK": "/nonexistent/leaked-reason-network"}
+# A unit may run TIMEOUT seconds: three times the slowest healthy unit measured (test_queue.Queue, 301 s in a full run
+# on a 10-core Mac while other runners shared its slots, 203 s on Linux CI), and short enough that CI, whose whole run
+# takes about 6 of its job's 30 minutes, names a unit that hangs before the job is cut. A unit stopped gets GRACE
+# seconds between SIGTERM and SIGKILL.
+TIMEOUT, GRACE = 900, 5
 COLLECT = """
 import collections, contextlib, json, sys, unittest
 def ids(suite):
@@ -85,77 +92,133 @@ def slot():
     return None
 
 
-def run(todo, jobs, done, env):
-    """Units stay in this process's group, so `cos verify`'s group kill ends them; an interrupt ends them here."""
+class Unit:
+    """A unit running in a process group of its own, so a kill of the group ends what the unit started too. The group's
+    leader outlives the unit, so nothing else takes the group's id while it is signalled; it ignores SIGTERM and blocks
+    on a pipe only the runner holds, and when that closes, as it does when the runner dies (by SIGKILL too, as
+    `cos verify` ends a check that outlives its SIGTERM), it kills the group."""
+
+    def __init__(self, name, argv, env, held):
+        self.name, self.held, self.start = name, held, time.monotonic()
+        self.out, self.home = tempfile.TemporaryFile(), tempfile.mkdtemp(prefix="cos-test-home-")
+        # preexec_fn, which this single-threaded runner may use: Popen's process_group needs Python 3.11, and the
+        # runner runs under the system python3 (3.9) too.
+        self.leader = subprocess.Popen(["/bin/sh", "-c", 'trap "" TERM; read -r x; kill -KILL 0'], cwd="/", env={},
+                                       stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                       preexec_fn=os.setpgrp)
+        self.proc = subprocess.Popen(argv, cwd=ROOT, env={**env, "HOME": self.home}, stdout=self.out,
+                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                     preexec_fn=lambda: os.setpgid(0, self.leader.pid))
+
+    def signal(self, sig):
+        try:
+            os.killpg(self.leader.pid, sig)
+        except (ProcessLookupError, PermissionError):  # macOS refuses a group of zombies
+            pass
+
+    def kill(self):
+        self.signal(signal.SIGKILL)
+        self.proc.kill()  # had it left the group
+        self.proc.wait()
+
+    def close(self):
+        """Its output, once nothing of its group is left, its slot is free and its HOME is gone."""
+        self.kill()
+        self.leader.stdin.close()
+        self.leader.wait()
+        os.close(self.held)
+        shutil.rmtree(self.home, ignore_errors=True)
+        self.out.seek(0)
+        return self.out.read().decode(errors="replace")
+
+
+def stop(units):
+    """End units: SIGTERM to each one's group, so a unit's EXIT trap runs, then SIGKILL to what GRACE seconds leave."""
+    for unit in units:
+        unit.signal(signal.SIGTERM)
+    end = time.monotonic() + GRACE
+    for unit in units:
+        try:
+            unit.proc.wait(max(end - time.monotonic(), 0))
+        except subprocess.TimeoutExpired:
+            pass
+        unit.kill()
+
+
+def run(todo, jobs, done, cut, env, timeout):
+    """Run todo's units, each to done as (name, why it failed or None, seconds, output); one running past timeout
+    seconds is stopped and fails. An interrupt stops the running ones, each to cut as (name, seconds, output)."""
     running = []
     try:
         while todo or running:
             while todo and len(running) < jobs and (held := slot()) is not None:
-                name, argv = todo.pop(0)
-                out, home = tempfile.TemporaryFile(), tempfile.mkdtemp(prefix="cos-test-home-")
-                running.append((name, out, home, held, time.monotonic(), subprocess.Popen(
-                    argv, cwd=ROOT, env={**env, "HOME": home}, stdout=out, stderr=subprocess.STDOUT,
-                    stdin=subprocess.DEVNULL)))
+                running.append(Unit(*todo.pop(0), env, held))
             time.sleep(0.1)
-            for unit in [u for u in running if u[5].poll() is not None]:
+            late = [u for u in running if u.proc.poll() is None and time.monotonic() - u.start > timeout]
+            stop(late)
+            for unit in [u for u in running if u.proc.poll() is not None]:
                 running.remove(unit)
-                name, out, home, held, start, proc = unit
-                os.close(held)
-                shutil.rmtree(home, ignore_errors=True)
-                secs = time.monotonic() - start
-                out.seek(0)
-                done.append((name, proc.returncode, secs, out.read().decode(errors="replace")))
-                print(f"{'ok  ' if proc.returncode == 0 else 'FAIL'} {secs:6.1f}s {name}", flush=True)
+                secs = time.monotonic() - unit.start
+                why = (f"timed out after {timeout:g} s" if unit in late
+                       else f"exit {unit.proc.returncode}" if unit.proc.returncode else None)
+                done.append((unit.name, why, secs, unit.close()))
+                print(f"{'FAIL' if why else 'ok  '} {secs:6.1f}s {unit.name}{f' ({why})' if unit in late else ''}",
+                      flush=True)
     finally:
-        for *_, proc in running:
-            proc.terminate()
-        end = time.monotonic() + 5
-        for _, _, home, held, _, proc in running:
-            try:
-                proc.wait(max(end - time.monotonic(), 0))
-            except subprocess.TimeoutExpired:
-                proc.kill()
-            os.close(held)
-            shutil.rmtree(home, ignore_errors=True)
+        stop(running)
+        for unit in running:
+            cut.append((unit.name, time.monotonic() - unit.start, unit.close()))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-j", type=int, default=os.cpu_count(), metavar="N", help="units at a time (default: cores)")
+    parser.add_argument("--timeout", type=float, default=TIMEOUT, metavar="SECONDS",
+                        help=f"a unit running longer is killed and fails (default: {TIMEOUT})")
     parser.add_argument("--list", action="store_true", help="print each unit's name, one a line, and run nothing")
     parser.add_argument("--root", type=Path, metavar="DIR", help="with --list, list DIR's tests (default: this repo's)")
     parser.add_argument("filters", nargs="*", metavar="FILTER")
     args = parser.parse_args()
     if args.j < 1:
         parser.error("-j must be at least 1")
+    if not args.timeout > 0:
+        parser.error("--timeout must be over 0")
     if args.root and not args.list:
         parser.error("--root needs --list")
     env = base()
     found = units(env, args.root.resolve() if args.root else ROOT)
     names = {name for name, _ in found}
-    todo = [u for u in found if not args.filters or any(u[0] == f if f in names else f in u[0] for f in args.filters)]
+    keeps = {f: [u for u in found if (u[0] == f if f in names else f in u[0])] for f in args.filters}
+    if unmatched := [f for f, kept in keeps.items() if not kept]:
+        parser.error(f"no unit matches {' '.join(unmatched)}")
+    todo = [u for u in found if not keeps or any(u in kept for kept in keeps.values())]
     if args.list:
         print("".join(f"{name}\n" for name in sorted(name for name, _ in todo)), end="")
         return
     if not todo:
-        sys.exit(f"no unit matches {' '.join(args.filters)}")
+        sys.exit("no unit to run")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
-    start, done, interrupted = time.monotonic(), [], False
+    start, done, cut, interrupted = time.monotonic(), [], [], False
     try:
-        run(todo, args.j, done, env)
+        run(todo, args.j, done, cut, env, args.timeout)
     except KeyboardInterrupt:
         interrupted = True
-    failed = [d for d in done if d[1] != 0]
-    for name, code, _, output in failed:
-        print(f"\n===== FAIL {name} (exit {code})\n{output}", end="")
+    failed = [d for d in done if d[1]]
+    for name, why, _, output in failed:
+        print(f"\n===== FAIL {name} ({why})\n{output}", end="")
+    for name, secs, output in cut:
+        print(f"\n===== INTERRUPTED {name} (after {secs:.1f}s)\n{output}", end="")
     skipped = sum(int(n) for d in done for n in re.findall(r"skipped=(\d+)", d[3]))
-    print(f"\n{len(done)} units{' (interrupted)' if interrupted else ''}, {len(failed)} failed, {skipped} tests skipped, "
+    stopped = f" (interrupted: {len(cut)} running, {len(todo)} not started)" if interrupted else ""
+    print(f"\n{len(done)} units{stopped}, {len(failed)} failed, {skipped} tests skipped, "
           f"{time.monotonic() - start:.1f}s wall; slowest:")
     for name, _, secs, _ in sorted(done, key=lambda d: -d[2])[:10]:
         print(f"  {secs:6.1f}s {name}")
     if failed:
         print("FAILED: " + " ".join(d[0] for d in failed))
+    if cut:
+        print("INTERRUPTED: " + " ".join(c[0] for c in cut))
     sys.exit(130 if interrupted else 1 if failed else 0)
 
 
