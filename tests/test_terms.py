@@ -272,8 +272,8 @@ class LeadRuleTests(Fixture):
         self.assertIn("and not your verdict", self.text)
         self.assertIn('`cos teammate ask <name> "<question>"` in the background', self.text)
         self.assertIn("When your brief names an other-harness reviewer, send it the worktree, base, scope and evidence "
-                      "paths over Reason, and have its findings, with each regression against main fixed, before a new PR "
-                      "opens or before you report maintenance done.", self.text)
+                      "paths over Reason, and have its findings, with each regression against main fixed within the round cap "
+                      "below, before a new PR opens or before you report maintenance done.", self.text)
 
     def test_the_evidence_file_and_its_keys(self):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
@@ -309,8 +309,8 @@ class LeadRuleTests(Fixture):
                        "or the second fix-delta round has answered at your head, then fix nothing more, whatever its "
                        "severity or which reviewer named it, list every open finding under `open_risks`, each "
                        "regression against main first and marked so,",
-                       "A fix a `WAKE` or the chief's send-back requires after `DONE:`, or a `cos verify` that still "
-                       "fails after the cap, gets one fix-delta round at its new head."):
+                       "A fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its "
+                       "new head; so does your fix of a `cos verify` that still fails after the cap."):
             self.assertIn(phrase, self.text)
 
 

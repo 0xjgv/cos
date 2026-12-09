@@ -59,8 +59,9 @@ whichever reviewer named it,
 and listing every open finding under `open_risks`,
 each regression against main first and marked so,
 while a fix a `WAKE` or the chief's send-back requires after `DONE:`,
-or a `cos verify` still failing after the cap,
-gets one fix-delta round at its new head.
+gets one fix-delta round at its new head,
+as does the lead's fix of a `cos verify` still failing after the cap,
+and an other-harness reviewer's regressions are fixed within the cap.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
 The rules: the chief sends back only a review finding marked as a regression against main;
 the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
