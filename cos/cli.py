@@ -592,7 +592,8 @@ HELP = (
             "naming the ledgers; `--all` prints a section per ledger in the state root, from the same one query")),
         ("report", "[--since <days>]", "how the leads of this ledger did in the last days", "rL",
          ("report [--since <days>]",), (
-            "for the ledger LEDGER_DIR names and the last <days> days (7 by default): the tasks whose PR merged; "
+            "for the ledger LEDGER_DIR names and the last <days> days (7 by default): the tasks whose PR merged, and "
+            "each done task whose merge time its history cannot give; "
             "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "
             "`reviewer-<x>` teammate's log here from the task (or `<task> via <machine>`) whose outcome is not "
             "`lesson`, with `(<n> logs unread)` after the label when some log cannot be read and `not counted, <n> "
