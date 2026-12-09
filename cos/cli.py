@@ -596,7 +596,8 @@ HELP = (
             "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "
             "`reviewer-<x>` teammate's log here from the task (or `<task> via <machine>`) whose outcome is not "
             "`lesson`, with `(<n> logs unread)` after the label when some log cannot be read and `not counted, <n> "
-            "logs unread` with no counts when none can; tokens per merged task from its lead transcript and "
+            "logs unread` with no counts when none can (`not counted, its folder unread` when the teammates folder "
+            "cannot be listed); tokens per merged task from its lead transcript and "
             "subagents here, or `not in reach`; lessons recorded, and each class (`lesson: [<class>] ...`) seen on "
             "two or more tasks, with those lessons; and, from the whole ledger whatever the window, each task with "
             "`repairs` (a brief's `repairs: <PR URL>` line), the PR it repairs and the task that built it",

@@ -267,6 +267,32 @@ class Report(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("\nreviewer asks per merged task: not counted, 2 logs unread\ntokens", done.stdout)
 
+    def append(self, *events):
+        """Append (task, days ago, kind, fields) events to the scratch ledger after its last."""
+        head = len((self.led / "events.jsonl").read_text().splitlines())
+        with open(self.led / "events.jsonl", "a") as fh:
+            for seq, (task, days, kind, fields) in enumerate(events, head + 1):
+                at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
+                fh.write(json.dumps({"v": 3, "seq": seq, "actor": "driver", "task": task, "kind": kind, "at": at,
+                                     **fields}) + "\n")
+
+    def test_a_merge_dates_by_the_done_its_current_pr_was_set_for(self):
+        # mike: its pr cleared before a done 10 days ago, then set again and done yesterday, merged yesterday;
+        # november: done yesterday, its pr set only today, so no done holds its PR: named, its merge time unknown.
+        self.append(("mike", 12, "new", {"title": "Mike"}), ("mike", 11, "set", {"fields": {"pr": pr(40)}}),
+                    ("mike", 11, "set", {"fields": {"pr": ""}}), ("mike", 10, "set", {"fields": {"state": "done"}}),
+                    ("mike", 2, "set", {"fields": {"state": "active", "pr": pr(40)}}),
+                    ("mike", 1, "set", {"fields": {"state": "done"}}),
+                    ("november", 3, "new", {"title": "November"}),
+                    ("november", 1, "set", {"fields": {"state": "done"}}),
+                    ("november", 0, "set", {"fields": {"pr": pr(41)}}))
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("merged: 6 tasks, and 1 done whose merge time is unknown: november\n", done.stdout)
+        self.assertIn("  mike https://github.com/acme/widgets/pull/40 Mike\n", done.stdout)
+        self.assertEqual(done.stderr, f"cos report: ledger show november holds no move into done while its pr was "
+                                      f"{pr(41)}, so its merge time is unknown\n")
+
     def test_a_task_named_as_an_inbox_item_is_named_and_left_unknown(self):
         ask = subprocess.run(["ledger", "ask", "juliet", "q", "--to", "human", "--as", "driver", "--json"], capture_output=True, text=True,
                              env=self.env)

@@ -46,5 +46,7 @@ a reviewer log line that is no JSON object (named with `1 lines skipped`, while 
 and an unreadable reviewer log (named with its `PermissionError`, while the other log's asks still count under a label saying one log was unread),
 no readable reviewer log (no counts printed),
 and a done task whose history `ledger show` cannot give (a name of digits alone, read as an inbox item that does not exist, or as one that does),
-named on the merged line as one whose merge time is unknown.
+named on the merged line as one whose merge time is unknown,
+as is a done task whose PR was set only after its done.
+A merge dates by the move into done made while the current PR was set, a `pr=` that cleared it counted.
 Usage errors (`--since 0`, `--since x`, `--since` alone, an extra argument after `--since 7`, a bare argument) exit 2 with the usage line and print nothing on stdout.

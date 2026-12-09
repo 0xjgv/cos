@@ -64,18 +64,18 @@ def ledger(*args):
 def merged_at(task, url):
     """When task first moved into state done while its pr was url's PR: a reopened task closed again on that PR merged
     once, and one merged again on another PR merged then. Unread when ledger show names something else (a task named
-    all digits reads as an inbox item)."""
+    all digits reads as an inbox item) or when no such move is in the history."""
     shown_task, state, pr, key = ledger("show", task), "todo", None, keys.change_key(url)
     if shown_task.get("id") != task or not isinstance(shown_task.get("history"), list):
         raise Unread(f"ledger show {task} names no task {task}, so its merge time is unknown")
     for e in shown_task["history"]:
         fields = e.get("fields", {}) if e.get("kind") == "set" else {}
-        pr = keys.change_key(fields["pr"]) if fields.get("pr") else pr
+        pr = (keys.change_key(fields["pr"]) if fields["pr"] else None) if "pr" in fields else pr  # pr= clears it
         if fields.get("state") and fields["state"] != state:
             state = fields["state"]
             if state == "done" and pr == key:
                 return e["at"]
-    return ""
+    raise Unread(f"ledger show {task} holds no move into done while its pr was {url}, so its merge time is unknown")
 
 
 def asks(tasks, errors):
