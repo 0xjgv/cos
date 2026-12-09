@@ -620,8 +620,9 @@ def deploys(text):
 
 def runs_deploy(words):
     """Whether a command's words run a deploy script, from the program they run on (program()): past its variable
-    assignments and each wrapper with its options (sudo -u root, nohup, timeout 60, xargs)."""
-    line = " ".join(program(words))
+    assignments and each wrapper with its options (sudo -u root, nohup, timeout 60, xargs). Each word is quoted again,
+    so a folder that holds a space reads as it does in a command's text."""
+    line = " ".join(map(shlex.quote, program(words)))
     return any(run.match(line) for run in DEPLOY_RUN)
 
 

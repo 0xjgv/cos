@@ -578,7 +578,8 @@ for cmd in "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input
 y' python3 deploy_web.py" 'TOKEN=$(cat t) python3 deploy_web.py' "nohup python3 deploy_web.py &" \
            "timeout 60 uv run deploy_api.py" "sudo -u root python3 deploy_web.py" \
            "echo x | xargs python3 deploy_web.py" "nice -n 5 bash all_wave_deployments.sh" \
-           "nohup python3 scripts/deploy_'web'.py"; do
+           "nohup python3 scripts/deploy_'web'.py" "timeout 60 python3 '/a b/deploy_x.py'" \
+           'nohup sh "/a b/all_wave_deployments.sh"'; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 # Their neighbours run: a quoted text of several words is one argument, a GET of pulls/<n>/merge asks whether it
