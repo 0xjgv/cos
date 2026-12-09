@@ -433,8 +433,10 @@ class PrTests(unittest.TestCase):
         stub(self.tmp, "ledger", f'[ "$1 $2 $3" = "board --all --json" ] && cat {self.tmp}/board.json')
         stub(self.tmp, "gh", f'echo "$*" >>{self.tmp}/gh.log; case "$1 $2" in "api graphql") cat {self.tmp}/pr.json ;; '
                              f'"auth token") exit 1 ;; *) exit 9 ;; esac')
+        self.pr_object = {}
         self.env = dict(os.environ, PATH=f"{self.tmp}:{os.environ['PATH']}", LEDGER_DIR=str(self.tmp),
-                        COS_RESTATE_ADMIN=closed_port())
+                        COS_RESTATE_ADMIN=closed_port(), COS_RESTATE_INGRESS=admin(self, {
+                            "/restate/call/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F2838/get": lambda: self.pr_object}))
 
     TEXT = ("[#2838 Fix it](https://github.com/o/r/pull/2838) juan/cor-1838 @ 03ffe30 · open"
             " · mergeable: CONFLICTING (main @ 9c1d2e4)\n"
@@ -444,7 +446,7 @@ class PrTests(unittest.TestCase):
             "ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n"
             "state: conflict+ci-failed+review-threads")
 
-    def test_prints_the_state_from_one_graphql_call_and_no_restate_read(self):
+    def test_prints_the_state_from_one_graphql_call_and_its_pr_objects_get(self):
         for target in ("cor-1838", "2838", self.PR["url"]):
             got = cos(["pr", target], env=self.env)
             self.assertEqual((got.returncode, got.stdout, got.stderr), (0, self.TEXT + "\n", ""))
@@ -456,6 +458,33 @@ class PrTests(unittest.TestCase):
         got = cos(["pr", self.PR["url"]], env=env)
         no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n", "")
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, no_task + "\n", ""))
+
+    def test_its_pr_objects_acks_answer_the_comments_they_name_and_restate_down_answers_none(self):
+        # The lead acked the wake that named alice's review at this head; bob's comment came after it.
+        pr = dict(self.PR, reviews={"nodes": [
+            {"id": "IR1", "author": {"__typename": "User", "login": "alice"}, "state": "COMMENTED", "body": "why?",
+             "url": "r#1", "submittedAt": "2026-11-19T09:30:00Z"}]}, comments={"nodes": [
+            {"id": "IC2", "author": {"__typename": "User", "login": "bob"}, "body": "and this?", "url": "c#2",
+             "createdAt": "2026-11-19T09:40:00Z"}]})
+        (self.tmp / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
+        head = self.PR["headRefOid"]
+        self.pr_object = {"acks": [{"key": f"{head}/pr-comments//r:IR1", "conv": "claude-code:x", "reason": "answered",
+                                    "ask": False, "popped": None, "at": "t"}]}
+        got = cos(["pr", self.PR["url"]], env=self.env)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertIn("\n  comment: bob: and this? c#2\ncomments acked: answered\n", got.stdout)
+        self.assertNotIn("alice", got.stdout)
+        self.assertTrue(got.stdout.endswith("state: conflict+ci-failed+review-threads+pr-comments\n"), got.stdout)
+        (self.tmp / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": dict(pr, comments={"nodes": []})}}}))
+        self.assertTrue(cos(["pr", self.PR["url"]], env=self.env).stdout.endswith(
+            "state: conflict+ci-failed+review-threads\n"), "alice's review alone, acked: no pr-comments")
+        for env, pr_object in ((dict(self.env, COS_RESTATE_INGRESS=closed_port()), {}), (self.env, [])):
+            self.pr_object = pr_object
+            got = cos(["pr", self.PR["url"]], env=env)
+            self.assertEqual(got.returncode, 0)
+            self.assertTrue(got.stderr.startswith("cos pr: no Restate read, so no ack or no-checks wait applies: "),
+                            got.stderr)
+            self.assertTrue(got.stdout.endswith("state: conflict+ci-failed+review-threads+pr-comments\n"), got.stdout)
 
     def test_unknown_target_and_failed_read(self):
         got = cos(["pr", "nope"], env=self.env)

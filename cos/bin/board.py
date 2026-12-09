@@ -231,9 +231,7 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
         return 1
     if live:
         urls = [(t, (t.get("fields") or {}).get("pr")) for t, *_ in rows if (t.get("fields") or {}).get("pr")]
-        # Derived from what each PR object keeps, its last read and its no-checks wait, as the object derives its next.
-        priors = {u: prstate.prior(raw_last(objects or {}, u), pr_object(objects or {}, u).get("no_checks"))
-                  for _, u in urls}
+        priors = {u: prstate.object_prior(pr_object(objects or {}, u)) for _, u in urls}
         read, now = change.read([u for _, u in urls], priors) if urls else {}, prstate.now_iso()
         for t, url in urls:
             s = read.get(url)

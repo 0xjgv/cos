@@ -639,7 +639,10 @@ HELP = (
             "`--serve`: every request needs the random token printed in its URL and a local Host, else 403; it "
             "takes no POST")),
         ("pr", "<lead|number|PR url>", "print one PR's live state", "rL", ("pr <lead|number|PR url>",), (
-            "head, mergeable, checks, review, open threads, ledger fields and flags from one GraphQL call",
+            "head, mergeable, checks, review, open threads, ledger fields and flags from one GraphQL call, derived "
+            "with what its Restate PR object keeps (PR.get) as the object derives its own: comments an ack answered "
+            "show as `comments acked: <reason>` and set no flag; with Restate down it says so on stderr and applies "
+            "none",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
         ("directory", "[target]", "find a task, PR or lead from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
@@ -711,6 +714,10 @@ HELP = (
             "it answers the wake (PR.ack, keyed ack:<url>:<conv>:<id>); the reason is every word after the URL",
             "the ack timer then marks no session `no ack` and pops nobody up; the session stays the owner, and the "
             "same state does not wake it again, a new one does",
+            "it answers the PR comments and review bodies the wake named, at that head: they set no `pr-comments` "
+            "flag, so a PR flagged by them alone reads ready once review, checks and mergeable allow; a later "
+            "comment, a new head or any other flag still counts, and a wake with other flags beside them comes once "
+            "more with those alone, unless the PR still keeps a delivery of that state's wake (its last 20)",
             "`--ask` also pops your human up once with the reason as its question and the session's resume line",
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer, and outside an "
             "agent session, where it sends nothing (README's Answering without a push)")),
@@ -1235,7 +1242,15 @@ def pr(args):
         where = f"no task {target} with a PR in {ledger_dir}" if ledger_dir else "LEDGER_DIR is not set"
         print(f"cos pr: {where}; pass the PR URL", file=sys.stderr)
         return 2
-    s = change.read([url])[url]
+    try:
+        o = ingress.call("PR", keys.change_key(url), "get", timeout=5) if keys.is_pr(url) else {}
+        why = None if isinstance(o, dict) else f"PR.get answered a {type(o).__name__}, not an object"
+    except ingress.Error as exc:
+        why = str(exc)
+    if why:
+        o = None
+        print(f"cos pr: no Restate read, so no ack or no-checks wait applies: {why}", file=sys.stderr)
+    s = change.read([url], {url: prstate.object_prior(o)})[url]
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1
