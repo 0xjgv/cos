@@ -218,6 +218,12 @@ class Deliver(unittest.TestCase):
         asks, pops = self.off_reason(calls)
         self.assertEqual(([c["argv"][-1] for c in asks], pops), ([f"wake:{CONV}:{self.PACKET_KEY}"], []))
         self.assertEqual(reply["why"], f"{self.OFF}; inbox item #5 for lead-a, human already popped up")
+        # A week on, still off Reason: the human is popped up again.
+        log = self.state / "deliveries.json"
+        log.write_text(json.dumps({k: dict(v, at=v["at"] - 8 * 86400) for k, v in json.loads(log.read_text()).items()}))
+        reply, calls = self.deliver()
+        self.assertEqual((reply["why"], len(self.off_reason(calls)[1])), (f"{self.OFF}; inbox item #5 for lead-a, "
+                                                                          "human popped up", 1))
 
     def test_a_session_off_reason_that_leads_no_open_task_pops_the_human_up_only(self):
         ended = {"id": "a", "lead": "lead-a", "state": "done", "fields": {"owner": OWNER, "lead_conversation": CONV}}

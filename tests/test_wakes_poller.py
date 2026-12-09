@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import sys
 import unittest
 from pathlib import Path
@@ -255,6 +256,16 @@ class PollerTests(Polled, unittest.TestCase):
         wakes.observed(URL.format(9), None, "gh timed out after 60 s", self.clock, self.fx)
         self.assertEqual(self.docs(), {})
 
+    def test_a_failed_read_of_a_pr_whose_stored_last_holds_no_checks_keeps_its_cause(self):
+        # A last an earlier build stored with its lifecycle alone: the failed read is kept and reads again at the poll.
+        wakes.subscribe(URL.format(9), sub(9, 1), now=self.t)
+        self.put(9, lambda doc: doc.update(last={"state": "OPEN", "sha": "s9", "url": URL.format(9)}))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            wakes.apply({URL.format(9): None}, {URL.format(9): "gh timed out after 60 s"}, self.clock, self.fx)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual((self.state(9)["unread"]["why"], self.state(9)["due"]), ("gh timed out after 60 s",
+                                                                                  self.t + wakes.POLL))
+
     def test_a_branch_promotes_to_the_pr_at_its_push(self):
         now = int(self.t)
         self.fixture("branch-o-r-feat", [node(3, sha="s2")])
@@ -281,6 +292,18 @@ class PollerTests(Polled, unittest.TestCase):
         self.assertEqual([s["conv"] for s in self.state(2)["subscribers"]], [conv(2, 1)])
         self.assertEqual([s["conv"] for s in self.state(1)["subscribers"]], [conv(1, 9)])
         self.assertEqual(self.branch("feat")["pr"]["url"], URL.format(2))
+
+    def test_a_reused_branch_with_no_open_pr_is_not_promoted_to_an_older_pr_read_open_before_this_pass(self):
+        # PR 1's last read, open at the branch's old head, is from an earlier pass: this pass reads the branch alone.
+        self.fixture("pr-o-r-1", node(1, sha="old"))
+        self.subscribe(1, 9)
+        self.tick()
+        self.fixture("branch-o-r-feat", [])
+        self.push(2, 1, "new", int(self.t))
+        self.tick()
+        self.assertEqual(self.reads(), [["1"], ["feat"]])
+        self.assertEqual([s["push"]["sha"] for s in self.branch("feat")["subscribers"]], ["new"])
+        self.assertEqual([s["conv"] for s in self.state(1)["subscribers"]], [conv(1, 9)])
 
     def test_a_branch_whose_pr_merged_unseen_promotes_to_the_known_pr_at_its_push(self):
         self.fixture("pr-o-r-5", node(5, state="MERGED", sha="x"))
@@ -506,6 +529,29 @@ class CrashTests(Wakes, unittest.TestCase):
         self.fx.during = None
         self.run_pass()
         self.assertEqual((len(self.sends(902)), self.state(902)["owner"]), (1, conv(902, 1)))
+
+    def test_a_wake_a_killed_pass_left_unsent_goes_before_a_newer_read_supersedes_it(self):
+        self.subscribe(904, 1)
+        self.fx.during = kill
+        with self.assertRaises(Killed):
+            self.observe(904)
+        self.fx.during = None
+        self.observe(904, sha="bbbbbbb2")
+        self.assertEqual([line.split("@ ")[1][:7] for line in self.sends(904)], ["aaaaaaa", "bbbbbbb"])
+
+    def test_a_write_that_fails_ends_the_pass_before_another_effect_and_its_stamp(self):
+        self.subscribe(905, 1)
+        self.subscribe(906, 1)
+        held = sqlite3.connect(str(wakes.db_path()), isolation_level=None)  # another writer, as a hook would be
+        self.addCleanup(held.close)
+        self.fx.during = lambda r: held.in_transaction or held.execute("BEGIN IMMEDIATE")
+        read = lambda keys: ({k: pr_facts(int(k.rsplit("/", 1)[1])) for k in keys}, {})
+        with mock.patch.object(wakes.write.__wrapped__, "__defaults__", (0.2, "BEGIN IMMEDIATE")), \
+                self.assertRaisesRegex(wakes.Error, "database is locked"):
+            wakes.tick(self.clock, self.fx, read)
+        held.execute("ROLLBACK")
+        self.assertEqual(len(self.fx.requests), 1, "no wake after the write that failed")
+        self.assertNotIn(("Loop", "pass"), wakes.read())
 
     def test_a_pass_killed_while_a_reads_packet_is_built_sends_it_at_the_next_read(self):
         # Before the read is written: its doc is still due, so the next tick reads it again and wakes for it.

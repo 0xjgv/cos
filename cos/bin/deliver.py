@@ -369,17 +369,18 @@ def log_path():
 
 
 def replies():
+    """What deliveries.json keeps, less what is older than KEEP_S."""
     try:
         seen = json.loads(log_path().read_text())
     except (OSError, ValueError):
         return {}
-    return seen if isinstance(seen, dict) else {}
+    return {k: v for k, v in seen.items() if isinstance(v, dict) and time.time() - (v.get("at") or 0) < KEEP_S} \
+        if isinstance(seen, dict) else {}
 
 
 def keep(seen, key, reply, now):
-    """seen with key's reply, less what is older than KEEP_S, written atomically."""
-    seen = {k: v for k, v in seen.items() if isinstance(v, dict) and now - (v.get("at") or 0) < KEEP_S}
-    seen[key] = {"at": now, "reply": reply}
+    """seen, as replies() read it, with key's reply, written atomically."""
+    seen = {**seen, key: {"at": now, "reply": reply}}
     target = log_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".deliveries.")

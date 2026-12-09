@@ -56,7 +56,7 @@ One reader per format, in `cos/bin/`:
   and `CLAUDE_CONFIG_DIR` set for the over-apply scenarios (`review-*`, `chief-*`);
   measured on 2026-12-08, the four gate scenarios take 14 minutes and 0.04 USD on haiku, and a run of an over-apply scenario up to 0.12 USD and about 5 minutes on haiku and up to 2.4 USD and 4 minutes on opus.
 - `make package`,
-  then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= LEDGER_DIR= COS_STATE= COS_RESTATE_ADMIN=http://127.0.0.1:9 HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH,
+  then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= LEDGER_DIR= COS_STATE= XDG_STATE_HOME=$tmp/state COS_RESTATE_ADMIN=http://127.0.0.1:9 HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH,
   your Claude Code configs,
   this machine's `wakes.db` and its restate-server alone.
   Where restate-server ran and its data dir is still found (its job file names it), the trial stops at the cutover with exit 1, since its own `wakes.db` holds no import; the same variables before `COS_DOWNLOAD_BASE=$PWD/dist sh dist/install.sh` install without the cutover.

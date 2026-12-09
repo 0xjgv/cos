@@ -13,11 +13,20 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   a branch read in the same call as the pass's one PR, which GitHub's error names, promoted to its PR and that PR read, the unread one alone keeping `unread`;
   a branch whose read step raises named on stderr by its own key, its next read a poll on, not the next pass;
   a failed read applied to a doc no longer due a read writing no row;
-  a branch promoted to the PR at its push, the new PR on a reused branch, a merged PR at its push, a branch pruned a week after its last push, an ended PR read no more until a push or a subscribe brings it back, and a PR of another repo whose head is the branch left unpromoted.
+  a failed read of a PR whose stored `last` an earlier build wrote with no checks keeping its cause;
+  a branch promoted to the PR at its push,
+  the new PR on a reused branch,
+  a merged PR at its push,
+  a branch pruned a week after its last push,
+  an ended PR read no more until a push or a subscribe brings it back,
+  a PR of another repo whose head is the branch left unpromoted,
+  and a reused branch with no open PR not promoted to an older PR read open before this pass.
 - `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest.
 - `BaseTests`: a conflict wakes once per base head, a base that moves under a failed check wakes nobody, and a check GitHub never started wakes nobody while a real failure beside it does.
 - `CrashTests`: a pass killed by a `BaseException`,
   as a kill ends it,
   between a wake's send and its record (the next pass sends it once more and records it),
   after the offer is written and before the send (the next pass sends it with no new read),
-  and while the read's packet is built (the next tick reads it again and sends it).
+  and while the read's packet is built (the next tick reads it again and sends it);
+  a wake a killed pass left unsent sent first by the next pass, before a newer read of its PR replaces it;
+  and a write that fails for the lock (`wakes.Error`) ending the pass before another effect and its `("Loop", "pass")` stamp, `cos wakes` exiting 1.

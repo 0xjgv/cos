@@ -892,13 +892,13 @@ def merge(item):
 
 
 def read_now(item):
-    """Marks item's PR, merged at its head, due a read (wakes.hurry), so cos serve's loop reads it within a minute and
-    sends its end notice, not at its next poll. as_human calls it once act or act_watch returns or raises, on every exit
+    """Marks item's PR, merged at its head, due a read at once (wakes.hurry), so cos serve's next pass, within a minute,
+    reads it and sends its end notice, not its next poll. as_human calls it once act or act_watch returns or raises, on every exit
     after a merge: after the decision's record and any delivery of its reason were tried, since that notice may close the
     lead. A PR wakes.db does not hold, or a wakes.db that cannot be written, waits for the loop's next poll."""
     try:
         with wakes.editing("PR", keys.change_key(item["pr"])) as doc:
-            wakes.hurry(doc, time.time())
+            wakes.hurry(doc, 0)
     except wakes.Error:
         pass
 

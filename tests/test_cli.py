@@ -704,9 +704,15 @@ class DoctorTests(unittest.TestCase):
                 for key, doc in found.items():
                     tx.put(kind, key, doc)
 
-    def passed(self, ago_s):
-        """The wakes loop's last pass, its ("Loop", "pass") row, ago_s seconds ago; None: no pass yet."""
-        seed(self.state, {("Loop", "pass"): {} if ago_s is None else {"at": time.time() - ago_s}})
+    def passed(self, ago_s, asleep=0):
+        """The wakes loop's last pass, its ("Loop", "pass") row, ago_s seconds ago by the uptime clock and ago_s +
+        asleep by the wall's; None: no pass yet."""
+        seed(self.state, {("Loop", "pass"): {} if ago_s is None else {"at": time.time() - ago_s - asleep,
+                                                                      "up": cli.serve_loop.uptime() - ago_s}})
+
+    def started(self, ago_s):
+        """cos serve started ago_s seconds ago by the uptime clock, as its serve.lock says."""
+        (self.state / "serve.lock").write_text(f"{cli.serve_loop.uptime() - ago_s}\n")
 
     def lag(self, load=3.0):
         """cli._pr_problems()'s poller-lag text on a 12-core machine under load, else None."""
@@ -958,9 +964,25 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual((got.returncode, got.stdout, got.stderr), (1, lag.format("its last 12m ago") + "\n", ""))
         self.assertEqual((self.pops(), self.alerted()), (["cos doctor: " + lag.format("its last 12m ago")[8:]], ["loop-lag"]))
         self.passed(None)
+        self.started(12 * 60 + 5)
         self.assertEqual(self.problems(self.doctor()), [lag.format("none yet")])
         seed(self.state, {("PR", PR7): {}, ("Branch", "o/r feat"): {}})
         self.assertEqual((self.doctor("--alert").stdout, self.alerted()), ("", []), "no read waits: no lag")
+
+    def test_a_sleep_or_a_cos_serve_start_since_the_last_pass_is_no_lag_or_stuck_pr_before_the_next_pass(self):
+        # The last pass two hours ago by the wall, its PR's next read due five minutes after it.
+        self.prs({PR7: {"due": time.time() - 2 * 3600 + 300}})
+        self.passed(30, asleep=2 * 3600 - 30)  # the machine slept since: 30 s awake
+        self.started(4 * 3600)
+        self.assertEqual(self.problems(self.doctor()), [], "a sleep is no lag, nor its read a stuck one")
+        self.passed(2 * 3600)  # cos serve was down, awake, since its last pass, then started 30 s ago
+        self.started(30)
+        self.assertEqual(self.problems(self.doctor()), [], "a cos serve start counts as a pass")
+        self.passed(None)  # no pass yet, as at the first install
+        self.assertEqual(self.problems(self.doctor()), [], "no pass yet, cos serve started 30 s ago")
+        self.started(12 * 60 + 5)
+        self.assertEqual([p.split(" (")[0] for p in self.problems(self.doctor())],
+                         ["PROBLEM the wakes loop finished no pass for 2 x COS_POLL_S"], "past the bound it lags")
 
     def test_a_pr_whose_ack_timer_is_far_past_due_while_the_loop_passes_is_one_loop_stuck_problem(self):
         key = "loop-stuck:" + hashlib.sha256(f"PR {PR7}".encode()).hexdigest()[:16]
@@ -982,6 +1004,10 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual((self.pops(), self.alerted()), (["cos doctor: " + stuck.format(PR7, "ack")[8:]], [key]))
         timer("retry", 13 * 60 + 5)
         self.assertEqual(self.problems(self.doctor()), [stuck.format(PR7, "retry")])
+        # A branch key is outside text: one with a control or format character is shown escaped on the one line.
+        self.prs({}, {"o/r feat\x1b[2J\u061c": {"subscribers": [{"conv": "claude-code:x"}], "due": time.time() - 13 * 60}})
+        self.assertEqual(self.problems(self.doctor()), [stuck.format(PR7, "ack").replace(
+            f"PR {PR7}: its ack timer", 'Branch "o/r feat\\u001b[2J\\u061c": its next read')])
         self.passed(12 * 60 + 5)
         self.assertEqual([p.split(" (")[0] for p in self.problems(self.doctor())],
                          ["PROBLEM the wakes loop finished no pass for 2 x COS_POLL_S"], "no pass: its lag, not a stuck PR")
@@ -1248,10 +1274,14 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(got.returncode, 1, got.stdout)
         for label in ("cos", "cos-doctor"):
             self.assertIn(f"launchd com.0xjgv.{label}: loaded (system)", got.stdout)
-        self.assertEqual(self.problems(got), [
-            f"PROBLEM launchd com.0xjgv.{label}: loaded as a LaunchDaemon, but cos no longer ships it; as an admin, run "
-            f"`sudo launchctl bootout system/com.0xjgv.{label}` and remove /Library/LaunchDaemons/com.0xjgv.{label}.plist"
-            for label in ("cos-durable", "restate-server")], got.stdout)
+        hint = ("PROBLEM launchd com.0xjgv.{0}: loaded as a LaunchDaemon, but cos no longer ships it; as an admin, run "
+                "`sudo launchctl bootout system/com.0xjgv.{0}` and remove /Library/LaunchDaemons/com.0xjgv.{0}.plist")
+        self.assertEqual(self.problems(got), [hint.format("cos-durable"), (
+            "PROBLEM launchd com.0xjgv.restate-server: loaded as a LaunchDaemon, but cos no longer ships it; wakes.db "
+            "holds no import of its state; run `python3 scripts/restate_cutover.py` from a cos checkout, then "
+            "`cos install-launchd --refresh`")], got.stdout)
+        seed(self.state, {("Cutover", "restate"): {"prs": 1}})  # its state imported: it may go
+        self.assertEqual(self.problems(self.doctor()), [hint.format("cos-durable"), hint.format("restate-server")])
 
     def test_a_launch_daemon_that_differs_from_the_staged_one_is_a_problem(self):
         stub(self.bin, "launchctl", 'case $2 in system/com.0xjgv.cos|system/com.0xjgv.cos-doctor) echo loaded;; '
@@ -1567,7 +1597,9 @@ class LaunchdTests(unittest.TestCase):
              f'echo "$*" >>"{root}/launchctl.log"\n'
              f'[ "$1" = print-disabled ] && {{ cat "{root}/disabled.txt" 2>/dev/null; exit 0; }}\n'
              f'[ "$1" = bootstrap ] && [ -e "{root}/bootstrap-fails" ] && case $3 in *cos-doctor*) exit 5;; esac\n'
+             f'[ "$1" = bootout ] && [ -e "{root}/bootout-fails" ] && exit 5\n'
              f'[ "$1" = print ] || exit 0\n'
+             f'[ -e "{root}/print-fails" ] && case $2 in *restate-server) echo "Bad request." >&2; exit 5;; esac\n'
              f'case $2 in gui/*/*|system/*) ;; *) [ -e "{root}/gui" ]; exit;; esac\n'
              f'grep -qx "${{2##*/}}" "{root}/loaded.txt" 2>/dev/null || exit 113\n'
              f'cat "{root}/pid-${{2##*/}}" 2>/dev/null; exit 0')
@@ -1685,8 +1717,7 @@ class LaunchdTests(unittest.TestCase):
                      "COS_RESTATE_INGRESS": "http://mini:18080"}
         retired = [self.old_job(self.agents, "distill", ["/bin/bash", "-lc", f"exec '{cos_path}' distill"],
                                 {"PATH": "/usr/bin:/bin"}),
-                   self.old_job(self.agents, "cos-heartbeat", [cos_path, "heartbeat", "--once", "--all"]),
-                   self.old_job(self.agents, "cos-teammates", [cos_path, "teammate", "host"], shell_env),
+                   self.old_job(self.agents, "cos-heartbeat", [cos_path, "heartbeat", "--once", "--all"], shell_env),
                    self.old_job(self.agents, "cos-durable", [cos_path, "durable", "serve"], {"PATH": shell_env["PATH"]}),
                    self.old_job(self.agents, "cos-old", [cos_path, "old"]),
                    # It runs no cos, and goes as a retired label's job; its state dir stays.
@@ -1696,6 +1727,8 @@ class LaunchdTests(unittest.TestCase):
         self.loaded("restate-server")
         seed(self.root / "state", {("Cutover", "restate"): {"prs": 1}})
         other = self.old_job(self.agents, "ssh-keys", ["/usr/bin/ssh-add"])
+        # A retired label's job another install runs is that install's to retire.
+        theirs = self.old_job(self.agents, "cos-teammates", [str(self.root / "other/cos"), "teammate", "host"], shell_env)
         doctor = self.old_job(self.agents, "cos-doctor", [cos_path, "doctor", "--alert"], shell_env)
         shell = dict(self.env, PATH=f"{self.root / 'bin'}:/usr/bin:/bin:/lead/shims", REX_SERVER="unix:///elsewhere",
                      COS_RESTATE_INGRESS="http://127.0.0.1:18080")
@@ -1704,7 +1737,8 @@ class LaunchdTests(unittest.TestCase):
         for job in retired:
             self.assertFalse(job.exists(), job)
             self.assertIn(f"Removed {job}: cos no longer ships it", got.stdout)
-        self.assertTrue(other.exists())
+        self.assertTrue(other.exists() and theirs.exists())
+        self.assertNotIn(f"Removed {theirs}", got.stdout)
         self.assertTrue((self.root / "state/.restate/db").is_dir())
         self.assertNotIn(f"Removed {doctor}", got.stdout)
         self.assertIn("<string>doctor</string>\n    <string>--alert</string>", doctor.read_text())
@@ -1730,7 +1764,7 @@ class LaunchdTests(unittest.TestCase):
         job = self.old_job(self.agents, "restate-server", ["/opt/homebrew/bin/restate-server"])
         self.loaded("restate-server")
         fix = "; run `python3 scripts/restate_cutover.py` from a cos checkout, then `cos install-launchd --refresh`\n"
-        kept = f"cos install-launchd: kept gui/{uid}/com.0xjgv.restate-server loaded: "
+        kept = f"cos install-launchd: kept gui/{uid}/com.0xjgv.restate-server: "
         got = self.install("--refresh")
         self.assertEqual((got.returncode, got.stderr), (1, kept + "wakes.db holds no import of its state" + fix))
         self.assertTrue(job.exists())
@@ -1749,6 +1783,22 @@ class LaunchdTests(unittest.TestCase):
         self.assertTrue(job.exists())
         (state / "wakes.db").unlink()
         seed(state, {("Cutover", "restate"): {"prs": 1}})
+        # Imported, but launchctl cannot say whether it runs, or its bootout fails: its plist stays, and exit 1.
+        (self.root / "print-fails").touch()
+        got = self.install("--refresh")
+        self.assertEqual((got.returncode, got.stderr), (1, kept + f"`launchctl print gui/{uid}/com.0xjgv.restate-server` "
+                                                           "exited 5 (Bad request.), so whether it runs is unknown; run "
+                                                           "`cos install-launchd --refresh` again\n"))
+        self.assertTrue(job.exists())
+        self.assertNotIn(f"bootout gui/{uid} {job}", self.calls())
+        (self.root / "print-fails").unlink()
+        (self.root / "bootout-fails").touch()
+        got = self.install("--refresh")
+        self.assertEqual((got.returncode, got.stderr), (1, f"cos install-launchd: kept {job}: `launchctl bootout "
+                                                           f"gui/{uid} {job}` left it loaded; run `cos install-launchd` "
+                                                           "again\n"))
+        self.assertTrue(job.exists())
+        (self.root / "bootout-fails").unlink()
         got = self.install("--refresh")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertFalse(job.exists())

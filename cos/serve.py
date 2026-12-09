@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import teammate
 from .bin import profiles
+from .bin.wakes import uptime
 
 USAGE = "usage: cos serve [--host-only]"
 DOCTOR_S = 900
@@ -17,17 +18,10 @@ REVIVE_S = 60
 # How long after a loop's last completed pass `cos doctor` calls cos serve hung: a minute loop's pass may resume or
 # restart several sessions, and the doctor's runs 15 minutes apart.
 SWEEP_DEADLINE_S, DOCTOR_DEADLINE_S = 900, 2700
-# One clock for every process here that stops while the machine sleeps and restarts at boot (macOS; Linux's
-# CLOCK_MONOTONIC skips suspend), so a stamp's age counts only time cos serve could run.
-CLOCK = getattr(time, "CLOCK_UPTIME_RAW", time.CLOCK_MONOTONIC)
 
 
 def cos(*args):
     return subprocess.run([sys.executable, "-m", "cos.cli", *args], stdin=subprocess.DEVNULL).returncode
-
-
-def uptime():
-    return time.clock_gettime(CLOCK)
 
 
 def stamp(name, deadline):
@@ -108,6 +102,8 @@ def main(args):
     except BlockingIOError:
         print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
         return 1
+    lock.truncate(0)  # its start, by uptime(), from which cos doctor counts the wakes loop's lag
+    print(uptime(), file=lock, flush=True)
     # Stamps no loop here renews, from loops older cos serves ran. One it cannot remove costs a line, not the start.
     for name in ("canary", "merge-verified", "failover", "revive"):
         try:

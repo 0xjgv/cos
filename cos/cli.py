@@ -79,12 +79,14 @@ HELP = (
             "`gh auth status` and `gh auth login`",
             "jobs: com.0xjgv.cos and com.0xjgv.cos-doctor, loaded as LaunchAgents or LaunchDaemons; a retired job "
             "still loaded (com.0xjgv.restate-server among them) names its removal: `cos install-launchd --refresh` "
-            "for a LaunchAgent, the admin's `sudo launchctl bootout` for a LaunchDaemon",
+            "for a LaunchAgent, the admin's `sudo launchctl bootout` for a LaunchDaemon, after the cutover for a "
+            "restate-server LaunchDaemon whose state wakes.db holds no import of",
             "the wakes loop (`cos help wakes`): a <state root>/wakes.db that does not read is a problem naming the "
             "file and the cause (wakes); no pass finished (its (\"Loop\", \"pass\") row) for 2 × COS_POLL_S while a "
-            "PR or branch waits on a read is one (loop-lag); while the loop passes, each PR or branch whose next "
-            "read, or a PR whose ack or retry timer, is that far past due is one (loop-stuck:<hash of its kind and "
-            "key>): a step of it fails each pass, and `cos wakes` prints it",
+            "PR or branch waits on a read is one (loop-lag), counted, on a clock that stops in sleep, from the later "
+            "of that pass and cos serve's start; while the loop passes, each PR or branch whose next read, or a PR "
+            "whose ack or retry timer, was that far past due at the last pass is one (loop-stuck:<hash of its kind "
+            "and key>): a step of it fails each pass, and `cos wakes` prints it",
             "every ledger's open tasks with a PR against their rows in wakes.db, and each PR or pushed branch the "
             "loop reads whose doc keeps an `unread`: PRs not read in full for two reads (2 × COS_POLL_S), and PRs "
             "and pushed branches the loop's reads have left unread that long, one never read included, are one "
@@ -171,7 +173,8 @@ HELP = (
             "a job loaded with the same file keeps running, a disabled one stays off",
             "a loaded restate-server stays while <state root>/wakes.db holds no import of its state: the other jobs "
             "are refreshed and it exits 1 naming the fix, `python3 scripts/restate_cutover.py` from a cos checkout, "
-            "then `cos install-launchd --refresh`",
+            "then `cos install-launchd --refresh`; it stays too, with exit 1 and the cause, while `launchctl` cannot "
+            "say whether it runs or its bootout leaves it loaded",
             "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
             "installs the jobs with their PATH and REX_SERVER, and restarts `cos serve` on the new code",
             "with no screen login (no gui/<uid> domain, as on the mini) no LaunchAgent loads, so it writes the jobs "
@@ -223,8 +226,9 @@ HELP = (
             "included unless it declined; the pass delivers the packet (`round <k>` from the second CI round on the "
             "same checks), naming the next subscriber, through this machine's deliver (`cos help teammate`), and "
             "records its answer: delivered (for delivered or resumed); failed, which marks the subscriber offline "
-            "(`deliver failed`) and offers the wake to the next; or unread (`unknown`), which leaves it to the next "
-            "read",
+            "(`deliver failed: <why>`) and offers the wake to the next; or unread (`unknown`), which leaves it to the "
+            "next read; an offer, end notice or close that does not deliver prints a line naming its PR, session "
+            "and cause",
             "a read offers a wake to a subscriber whose offer of it went failed or unread again no sooner than "
             "COS_POLL_HOT_S seconds later, doubling with each miss up to an hour: meanwhile the walk passes over one "
             "whose offer failed and holds the wake for one whose offer went unread (a failover does not hold); that "
@@ -1383,8 +1387,10 @@ def _loop_problems():
     """What this machine's wakes.db says of the loop (`cos wakes`, which `cos serve` runs each minute), as {key: text}:
     the file unread (wakes); no pass finished, its ("Loop", "pass") stamp, for 2 x COS_POLL_S while a key waits on
     one (loop-lag); and, while the loop passes, each PR or branch whose next read, or a PR whose ack or retry timer,
-    is that far past due (loop-stuck:<hash of its kind and key>), a step of it failing each pass. A key written due at
-    0, never read yet, counts toward the lag alone: the next pass reads it."""
+    was that far past due at the last pass (loop-stuck:<hash of its kind and key>), a step of it failing each pass. A
+    key written due at 0, never read yet, counts toward the lag alone: the next pass reads it. The lag counts by
+    serve.uptime(), as _sweep_problems does, from the later of the last pass and cos serve's start (its serve.lock), so
+    neither a sleep nor a restart is a lag before the next pass; a stamp from before a boot counts from the boot."""
     wakes = _wakes()
     try:
         docs = wakes.read()
@@ -1400,8 +1406,13 @@ def _loop_problems():
             found.append((f"{'ack' if pending['phase'] == 'delivered' else 'retry'} timer", pending["due"]))
         if kind in ("PR", "Branch") and found:
             dues[(kind, key)] = min(found, key=lambda what: what[1])
-    at = (docs.get(("Loop", "pass")) or {}).get("at")
-    if not isinstance(at, (int, float)) or now - at > bound:
+    stamp, up = docs.get(("Loop", "pass")) or {}, serve_loop.uptime()
+    try:
+        started = float((profile_config.state_root() / "serve.lock").read_text())
+    except (OSError, ValueError):
+        started = 0
+    at = stamp.get("at")
+    if up - max(x if isinstance(x, (int, float)) and x <= up else 0 for x in (stamp.get("up"), started)) > bound:
         if not dues:
             return {}
         last = f"its last {prstate.ago(now - at)} ago" if isinstance(at, (int, float)) else "none yet"
@@ -1410,9 +1421,9 @@ def _loop_problems():
                             "out here: `cos wakes` runs one pass and prints why it stops; `cos serve` runs it each "
                             f"minute, and {KICK} restarts it"}
     return {"loop-stuck:" + hashlib.sha256(f"{kind} {key}".encode()).hexdigest()[:16]: (
-        f"{kind} {key}: its {what} was due {prstate.ago(now - due)} ago while the wakes loop passes, so a step of it "
-        "fails each pass: `cos wakes` prints it, and `cos serve` logs it to ~/.local/state/cos/cos-launchd.log")
-        for (kind, key), (what, due) in sorted(dues.items()) if due and now - due > bound}
+        f"{kind} {_shown(key)}: its {what} was due {prstate.ago(now - due)} ago while the wakes loop passes, so a step "
+        "of it fails each pass: `cos wakes` prints it, and `cos serve` logs it to ~/.local/state/cos/cos-launchd.log")
+        for (kind, key), (what, due) in sorted(dues.items()) if due and at and at - due > bound}
 
 
 def _reason(*command):
@@ -1927,8 +1938,9 @@ def doctor(args):
                 line(f"launchd {label}: loaded, but cos no longer ships it; run `cos install-launchd --refresh`",
                      problem=True)
             elif domain == "system":
-                line(f"launchd {label}: loaded as a LaunchDaemon, but cos no longer ships it; as an admin, run "
-                     f"`sudo launchctl bootout system/{label}` and remove /Library/LaunchDaemons/{label}.plist",
+                kept = label == RESTATE_LABEL and _unimported_restate(domain)
+                line(f"launchd {label}: loaded as a LaunchDaemon, but cos no longer ships it; " + (kept or "as an admin, "
+                     f"run `sudo launchctl bootout system/{label}` and remove /Library/LaunchDaemons/{label}.plist"),
                      problem=True)
     # cos serve's environment is its installed job's, not this shell's.
     job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
@@ -2051,11 +2063,27 @@ def _daemon(text, home):
 
 
 # shortcut: delete once no machine runs restate-server
+def _restate_job(domain):
+    """True while launchd has restate-server's job loaded in domain, None while it has none, else why launchctl did
+    not say."""
+    try:
+        done = subprocess.run(["launchctl", "print", f"{domain}/{RESTATE_LABEL}"], capture_output=True, text=True,
+                              timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"`launchctl print {domain}/{RESTATE_LABEL}` failed: {e}"
+    if done.returncode in (0, 113):  # 113: no such job
+        return done.returncode == 0 or None
+    return (f"`launchctl print {domain}/{RESTATE_LABEL}` exited {done.returncode} "
+            f"({' '.join(done.stderr.split())[-200:] or 'no message'})")
+
+
 def _unimported_restate(domain):
-    """Why install-launchd keeps domain's loaded restate-server job, else None: wakes.db holds no ("Cutover",
-    "restate") row, so retiring it now would leave its state uncarried (`cos update`'s refresh runs no cutover)."""
-    if _output("launchctl", "print", f"{domain}/{RESTATE_LABEL}") is None:
-        return None
+    """Why domain's restate-server job stays, else None: launchctl did not say whether it is loaded, or it is and
+    wakes.db holds no ("Cutover", "restate") row, so retiring it now would leave its state uncarried (`cos update`'s
+    refresh runs no cutover)."""
+    job = _restate_job(domain)
+    if job is not True:
+        return job and f"{job}, so whether it runs is unknown; run `cos install-launchd --refresh` again"
     wakes = _wakes()
     try:
         if ("Cutover", "restate") in wakes.read():
@@ -2063,8 +2091,7 @@ def _unimported_restate(domain):
         why = "wakes.db holds no import of its state"
     except wakes.Error as e:
         why = f"{e}, so whether its state was imported is unknown"
-    return (f"kept {domain}/{RESTATE_LABEL} loaded: {why}; run `python3 scripts/restate_cutover.py` from a cos "
-            "checkout, then `cos install-launchd --refresh`")
+    return f"{why}; run `python3 scripts/restate_cutover.py` from a cos checkout, then `cos install-launchd --refresh`"
 
 
 def install_launchd(args):
@@ -2106,15 +2133,20 @@ def install_launchd(args):
     for label in (*RETIRED_LABELS, COS_LABEL):
         saved = (mine.get(label) or {}).get("EnvironmentVariables", {})
         env.update((key, value) for key, value in saved.items() if refresh or not env.get(key))
-    # A retired label's job goes whatever it runs: restate-server's runs no cos.
-    retired = sorted(set(mine) - labels | {label for label in RETIRED_LABELS if (folder / f"{label}.plist").exists()})
+    # A retired job goes when it runs this cos, as any other; restate-server's, which runs no cos, by its label.
+    retired = sorted(set(mine) - labels | ({RESTATE_LABEL} if (folder / f"{RESTATE_LABEL}.plist").exists() else set()))
     kept = RESTATE_LABEL in retired and _unimported_restate(domain)
     if kept:
         retired.remove(RESTATE_LABEL)
+        kept = f"kept {domain}/{RESTATE_LABEL}: {kept}"
     if gui:
         for label in retired:
             agent = folder / f"{label}.plist"
-            subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
+            out = subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
+            if label == RESTATE_LABEL and out.returncode and (job := _restate_job(domain)):
+                kept = f"kept {agent}: `launchctl bootout {domain} {agent}` " + (
+                    "left it loaded" if job is True else f"ran, then {job}") + "; run `cos install-launchd` again"
+                continue
             agent.unlink()
             print(f"Removed {agent}: cos no longer ships it")
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"], "__REX_SERVER__": env["REX_SERVER"]}

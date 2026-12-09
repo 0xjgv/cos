@@ -21,7 +21,8 @@ the same key for the next offer of that WAKE,
 and one `reason-network send --notify` pop-up to this machine's person naming the conversation,
 its ledger and task,
 the pane and `/mcp`,
-not sent again while kept;
+not sent again while kept,
+and sent again once its mark is a week old;
 a session leading no task, or only a done one, only the pop-up;
 an unreadable ledger no item, said in the reply;
 a failed pop-up not kept, so the next request sends it;

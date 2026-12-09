@@ -18,6 +18,7 @@ A wait is a pass at a later clock (`later`).
   a stale push,
   the watchdog's gap-only subscribe,
   a read whose facts derive nothing (its next read moves on and the pass reads the other PRs),
+  the last 20 deliveries kept in the order they went,
   the end notice once per subscriber not declined,
   a late end answer after a reopen,
   re-requests once per head,
@@ -33,7 +34,9 @@ A wait is a pass at a later clock (`later`).
   a late answer to an older offer changes nothing,
   one session's records on two PRs stay apart,
   and the CI round shows from 2.
-- `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up.
+- `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up;
+  a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;
+  and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
 - `StopGateTests`, `StopRecordTests`: `wakes.stop`, a read, owes each delivered wake the session holds unanswered and the hook has not named, and gives a reason only while `machine.json`'s `stop_gate` is `block`.
 - `SettleRuleTests`, `AckRuleTests`: `prstate`'s settle and ack rules.
   A check that fails as the others finish counts as the same burst, though which checks failed is in the key.

@@ -110,6 +110,19 @@ class DecideTests(Wakes, unittest.TestCase):
         self.assertEqual(self.decide(2, "e2", "reject", "queued"), {"recorded": True, "told": "me/g2b"})
         self.assertEqual([e.split(" ", 2)[1] for e in self.sends(2)], ["me/g2b"])
 
+    def test_two_rejects_at_once_send_one_message(self):
+        self.subscribe(5, 1)
+        send, second = self.fx.send, []
+
+        def sending(address, text):  # the other decide lands while this one sends
+            second.append(second or self.decide(5, "h1", "reject", "the other reason"))
+            return send(address, text)
+        self.fx.send = sending
+        self.assertEqual(self.decide(5, "h1", "reject", "split it"), {"recorded": True, "told": "a5/s1"})
+        self.assertEqual(second[0]["recorded"], False)
+        self.assertEqual([e.split("\n")[0].rsplit(": ", 1)[1] for e in self.sends(5)], ["split it"])
+        self.assertEqual(self.decisions(5), [("h1", "reject", "split it", "a5/s1")])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -51,7 +51,7 @@ installs this machine's jobs with their own `PATH` and `REX_SERVER` (a LaunchDae
 A job loaded with the same file keeps running, and a job disabled in launchd stays off;
 an enabled `com.0xjgv.cos` is restarted even when its file is unchanged, so `cos serve` runs the new code: `launchctl kickstart -k` for a LaunchAgent, a SIGTERM to its pid for a LaunchDaemon (it runs as you, so no `sudo`; launchd's `KeepAlive` starts it again).
 A LaunchDaemon whose file changed waits for the admin's commands, which restart `cos serve`.
-Until they run, the old `cos serve` keeps the old code, and `cos doctor` says so.
+Until they run, the old `cos serve` keeps the old code, and `cos doctor` reports that the installed job differs from the one staged.
 On a machine where no job runs this cos, a refresh only stops those old processes.
 A running `cos queue --serve` or `cos queue --next` keeps the code it started with, and the refresh leaves it running.
 After an update, stop each one and start it again.
@@ -92,20 +92,25 @@ with those entries,
 its last read,
 acks,
 decisions and the wakes it delivered or missed,
+each PR that ended under a week ago with an entry of this machine,
+with its end and the closes its sessions' Owners left unfinished,
+due at the first pass,
 and each branch's entries of this machine.
-A wake pending at the cutover is offered again at the first pass or gets its ack timer armed an ack delay on, so no wake is left that no timer ends; each PR it leaves for want of an entry of this machine is named on a line.
+A PR or branch a hook or this loop already wrote into `wakes.db` keeps what it holds and gains the entries of other conversations and the fields it lacks, but no field of a read once it holds a read of its own.
+A wake pending at the cutover is offered again at the first pass or gets its ack timer armed an ack delay on, so no wake is left that no timer ends, and one it drops (its key no longer the PR's wake) leaves the PR's delivered wakes, so a read offers it again;
+each PR it leaves for want of an entry of this machine is named on a line.
 It ends with a `("Cutover", "restate")` row holding the counts it prints, and with that row there a rerun reads and writes nothing.
 With no admin answering, it exits 0 only where Restate never ran (no `com.0xjgv.restate-server` loaded and no data dir) or the import is already there; else it exits 1, as it does when `machine.json` names no Reason person, and `make install` stops before the installer retires restate-server.
 The installer's `cos install-launchd --refresh` then retires `com.0xjgv.restate-server` and leaves its data dir in place.
 `cos update` on that machine installs the new cos,
-but its refresh leaves a loaded restate-server job in place while `wakes.db` holds no `("Cutover", "restate")` row: it refreshes the other jobs and exits 1 naming the fix,
+but its refresh leaves a loaded restate-server job in place while `wakes.db` holds no `("Cutover", "restate")` row (or while `launchctl` cannot say whether it runs, or its bootout leaves it loaded, each named): it refreshes the other jobs and exits 1 naming the fix,
 `python3 scripts/restate_cutover.py` from a checkout,
 then `cos install-launchd --refresh`.
 Another machine gets no wakes until it installs this build; each of its sessions then comes back on its PRs by its next push, `cos watch` or `cos watchdog --auto`.
 
 `scripts/package.sh` stamps the wheel with the latest tag and the commit it builds from (`git describe --always --dirty --exclude '*'`), so `cos version` prints `0.9.0 (d2dbe0d)`, or `0.9.0 (d2dbe0d-dirty)` from a checkout with uncommitted changes to tracked files; `cos --version` prints the same.
-`cos doctor` compares commits, not versions, since every build between two tags reports one version.
-Two dirty builds of one commit read as the same build.
+The commit tells apart the builds between two tags, which all report one version, though two dirty builds of one commit print the same.
+`cos doctor` prints the installed version and reads no build a running `cos serve` runs.
 
 One install gives two commands from one wheel, `cos` and `ledger`, at one version.
 It also uninstalls a standalone `ledger` uv tool if one is left: that tool's record still claims the `ledger` command, so uninstalling it later would delete cos's `ledger`.
@@ -895,11 +900,12 @@ cleared by a read of it that works,
 and `cos doctor` quotes it (Stuck PRs and a late loop, below).
 A failed read changes nothing in the doc but its `unread` and its next read, so the PR's `last` stays as it was.
 A pass holds `<state root>/wakes.lock`, so a second one at once does nothing and says so.
-In order, it applies each PR's read, then each branch's, which moves the branch's subscribers onto the PR it finds;
+In order, it first runs each effect a doc already asks for (one an earlier pass left unsent before a newer read can replace it), applies each PR's read, then each branch's, which moves the branch's subscribers onto the PR it finds among this pass's reads;
 fires each timer due (an ack or retry timer, an ended PR's row a week after its end, a branch's a week after its last push);
-runs each effect a doc asks for (a wake to offer, an end notice, a close), each outside any transaction and recorded only while its doc still asks for it;
+runs each effect a doc asks for (a wake to offer, an end notice, a close), each outside any transaction and recorded only while its doc still asks for it, a wake offered only while a fresh read of its doc still holds that offer for a target that has not declined;
 then runs the duties (a re-request, and the ready, missed and close pop-ups) and stamps its end in the file's `("Loop", "pass")` row, which `cos doctor` reads.
 A step that raises costs only itself: one stderr line naming its PR or branch, whose next read moves on by `COS_POLL_S`.
+A `wakes.db` that cannot be opened, read or written ends the pass instead, before any further effect and with no stamp.
 `cos wakes` runs one pass by hand, and exits 1 on a `wakes.db` it cannot open, read or write, naming the file and the cause.
 
 There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks (`cos help profile` has its shape).
@@ -1121,8 +1127,9 @@ Each hook records where its session runs on the PR entry: `cos claim-hook`'s pus
 The pass hands deliver `{conv, pane, cwd, packet, resume: true}`, one delivery at a time.
 deliver sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` (15 minutes; `COS_ACK_S` seconds overrides it) to ack;
-`failed` marks it `offline` (`deliver failed`) and the next candidate is offered the wake in the same pass;
+`failed` marks it `offline` (`deliver failed: <deliver's cause>`) and the next candidate is offered the wake in the same pass;
 `unknown`, or any other answer, holds the wake, which the next eligible read offers again (during a failover, the ack timer does).
+Each offer, end notice or close that does not deliver prints one line to `cos serve`'s log naming the PR, the session and the cause.
 Each failed or unanswered offer backs that subscriber off the wake: a later read offers it again no sooner than the hot interval (`COS_POLL_HOT_S`, 60 s, or `COS_POLL_S` when smaller) after the miss, doubling with each miss up to an hour (the ack timer's failover does not wait on it);
 a new wake key, a delivery to that subscriber, or its push, watch, ack or session start, starts over.
 
@@ -1131,7 +1138,7 @@ Delivery needs `cos serve` (`com.0xjgv.cos`) running on the session's machine: a
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the loop stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
-A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) moves the PR's next read up to `COS_POLL_HOT_S` from now (`wakes.hurry`), so that line does not wait for the poll.
+A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) makes the PR due a read at once (`wakes.hurry`), so the next pass, within a minute, reads it and that line does not wait for the poll.
 Your approve of a ready PR with no reason tells no one, since the PR's end notice tells its lead it merged; an approve with a reason, and every reject, tells the ledger task's lead (the chief for a task it owns), while a `watch:ready:` PR's reject alone goes to its subscriber.
 That move goes on every way the decision ends after the merge, its exit status unchanged: after the decision is recorded, or its record failed, and after any delivery of its reason to the lead was attempted; when `wakes.db` cannot be written, the merge stands and the next poll finds it.
 The pass puts `fyi: <the PR>` on that line's deliver request, and deliver sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
@@ -1559,8 +1566,10 @@ under them, with a read that failed in the last two polls, the loop reads and it
 else the loop is not reading them, so look in `cos doctor` for its lag or a stuck PR, and with neither run `cos wakes`, which runs one pass and prints each read or step that fails.
 A PR no session has subscribed has no doc, so it is not late.
 The loop itself is checked from the same read: a `wakes.db` that does not read is a problem keyed `wakes`, naming the file and the cause;
-no pass finished (the `("Loop", "pass")` row a pass stamps at its end) for 2 × `COS_POLL_S` while a PR or branch waits on a read is `loop-lag`;
-and while the loop passes, a PR or branch whose next read, or a PR whose ack or retry timer, is that far past due is `loop-stuck:<hash of its kind and key>`, since a step of it fails each pass.
+no pass finished (the `("Loop", "pass")` row a pass stamps at its end) for 2 × `COS_POLL_S` while a PR or branch waits on a read is `loop-lag`,
+counted on the clock `cos serve` uses for its loops' stamps (it stops in sleep) from the later of that pass and `cos serve`'s start,
+so neither a sleep nor a restart is a lag before the next pass;
+and while the loop passes, a PR or branch whose next read, or a PR whose ack or retry timer, was that far past due at the last pass is `loop-stuck:<hash of its kind and key>`, since a step of it fails each pass.
 `--alert` pops you up for each of these three, as for any problem it files for no chief.
 A PR doc's `last` holds `flags_since`, when its head was first read with flags, kept while that head keeps flags and reset by a new head.
 A PR read open, and not late, is stuck when its flags have stood past its bound with no push since by any subscriber (`push.at`); a late read is the loop's lag, not a stuck PR.

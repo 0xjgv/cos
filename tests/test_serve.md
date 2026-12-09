@@ -10,7 +10,7 @@ its supervised loops reading a stub `rex-agents`;
 `cos promises --auto` the same with `auto_promises` while restart-stale runs on;
 `supervised`'s answer and source: on by default, `machine.json`'s `on` or `off`, `COS_AUTO_RESTART` at `1` or `0` over it both ways, any other value ignored, and the same for `auto_watchdog` and `COS_AUTO_WATCHDOG`;
 a part that stops (a failing `reason-network team`) ending the process with exit 1 and one `cos serve: host stopped` line;
-a second `cos serve` while one runs exiting 1 with one line naming `serve.lock`, and one started after the first is killed running;
+a second `cos serve` while one runs exiting 1 with one line naming `serve.lock`, which holds the running one's start on `serve.uptime()`, and one started after the first is killed running;
 with and without `--host-only`, its host and cos commands stubbed in the child, running the doctor, `cos wakes`, `cos watchdog --auto` and `cos promises --auto` (`COS_AUTO_RESTART=0`) while no part ends;
 with `.sweeps` a regular file still starting each of its 5 loops, with one line for the stamp it cannot remove and one for each loop's stamp;
 one pass of `supervise`, its `cos` and `time.sleep` patched, switched on and off, stamping `.sweeps/restart-stale` with its 900 s deadline and `serve.uptime()`, and one of `doctor` stamping `.sweeps/doctor` with 2700;

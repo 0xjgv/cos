@@ -72,7 +72,9 @@ whatever an old `machine.json` names as orchestrator,
 with no Restate check and no line naming Restate or the orchestrator,
 a still-loaded retired job (distill, cos-durable, cos-teammates, heartbeat, restate-server) a problem naming `install-launchd --refresh` or,
 for a LaunchDaemon,
-its `sudo launchctl bootout`;
+its `sudo launchctl bootout`,
+a restate-server LaunchDaemon only once `wakes.db` holds its import,
+the cutover before;
 a loaded LaunchDaemon that differs from the job `cos install-launchd` staged in `<state root>/boot/` a problem naming the admin's commands, one that only lacks a variable staged empty none;
 more interactive `claude` or `codex` processes in a terminal (from a stub `ps`) than `reason-network who --json` lists on this machine (the `is_me` entry's, else the top-level one) a problem line with each kind's counts,
 equal counts none,
@@ -89,8 +91,9 @@ or none at all,
 is none,
 `ledger` on PATH the one installed beside `cos`;
 and from this machine's wakes.db, the loop: a fresh pass (the `("Loop", "pass")` row `cos wakes` stamps) with nothing past due no problem;
-no pass for 2 × COS_POLL_S, or none yet, while PR or branch reads wait one `loop-lag` problem naming how many wait and the last pass, popped up once over two runs, and none once no read waits;
-with a fresh pass, a PR whose ack or retry timer is 13 minutes past due one `loop-stuck:<hash of its kind and key>` problem naming the PR and the timer, popped up once, one 5 minutes past due none, and an old pass the lag instead;
+no pass for 2 × COS_POLL_S, or none yet with `cos serve` started longer ago, while PR or branch reads wait one `loop-lag` problem naming how many wait and the last pass, popped up once over two runs, and none once no read waits;
+no lag and no stuck PR when the machine slept since the last pass, or `cos serve` started since, until the bound passes again on `serve.uptime()`;
+with a fresh pass, a PR whose ack or retry timer is 13 minutes past due one `loop-stuck:<hash of its kind and key>` problem naming the PR and the timer, popped up once, one 5 minutes past due none, a branch whose key holds control and format characters named escaped, and an old pass the lag instead;
 a PR subscribed since the last pass none;
 a wakes.db that does not read (a directory) one `wakes` problem naming the file and the cause;
 and no wakes.db made where none is),
@@ -153,17 +156,17 @@ a loaded job with the same file not reloaded, an unloaded one reloaded, and `--r
 a disabled job skipped and a failed bootstrap not stopping the next;
 a `--refresh` removing the retired distill,
 heartbeat,
-teammate host,
 durable and restate-server jobs (restate-server's loaded LaunchAgent booted out first once `wakes.db` holds its `("Cutover", "restate")` row, its state dir kept) and one this cos never shipped,
-keeping another program's,
+keeping another program's and a retired teammate host job another install runs,
 rewriting its old doctor job in place,
-and installing `com.0xjgv.cos` with PATH and REX_SERVER from the retired jobs (the distill job's PATH never winning, a durable job without REX_SERVER getting the teammate host's);
+and installing `com.0xjgv.cos` with PATH and REX_SERVER from the retired jobs (the distill job's PATH never winning, a durable job without REX_SERVER getting the heartbeat job's);
 another cos's refresh calling no `launchctl`;
 a loaded restate-server LaunchAgent kept while `wakes.db` holds no such row,
 or cannot be read: its file left and no `bootout` of it,
 the other jobs refreshed,
 no `wakes.db` made,
 and exit 1 with one stderr line naming why and the fix (`python3 scripts/restate_cutover.py` from a cos checkout, then `cos install-launchd --refresh`);
+with the import there, the job kept too, with exit 1 and one line naming the cause, while `launchctl print` fails for it or its `bootout` fails and leaves it loaded;
 with no gui domain the two jobs staged in `<state root>/boot/` as daemons running as this user with its HOME,
 USER and LOGNAME (and the shell's SSH_AUTH_SOCK for `com.0xjgv.cos` alone),
 a staged retired job removed,

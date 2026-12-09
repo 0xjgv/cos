@@ -927,21 +927,20 @@ class Queue(unittest.TestCase):
         return [json.loads(line) for line in self.read("noted").splitlines()]
 
     def test_a_merge_cos_queue_makes_is_due_a_read_at_once_once_its_decision_is_recorded_and_told(self):
-        # The merged PR's doc due within wakes.HOT, so the loop's next pass reads it and sends its end notice, which may
-        # close the lead: by the time of wakes.hurry the decision is recorded and the lead's line sent.
+        # The merged PR's doc due at once, so the loop's next pass reads it and sends its end notice, which may close
+        # the lead: by the time of wakes.hurry the decision is recorded and the lead's line sent.
         url, _ = self.read_after_merge(2)
-        before, key, start = self.docs(), ("PR", url), time.time()
+        before, key = self.docs(), ("PR", url)
         self.assertIn(f"merged {url} at 2222222 (squash)", self.decide_noted("cos-x:ready:g", "approve"))
         after = self.docs()
-        self.assertTrue(start + wakes.HOT <= after[key]["due"] <= time.time() + wakes.HOT < before[key]["due"],
-                        (start, after[key]["due"], before[key]["due"]))
+        self.assertEqual(after[key]["due"], 0)
         self.assertEqual({**after, key: dict(after[key], due=before[key]["due"])}, before)  # its due alone moved
         self.assertEqual(self.noted(), [{"items": ["cos-x:ready:g"], "sent": [], "refused": 0, "verdicts": []}])
         # An approve with a reason: the lead has the reason first.
         self.read_after_merge(1)
         self.assertIn("told r: sent to its session",
                       self.decide_noted("cos-x:ready:r", "approve", "--reason", "nice tests"))
-        self.assertLessEqual(self.doc(1)["due"], time.time() + wakes.HOT)
+        self.assertEqual(self.doc(1)["due"], 0)
         self.assertEqual(self.noted()[1:], [{"items": ["cos-x:ready:g", "cos-x:ready:r"], "sent": [
             "me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 @ 1111111): "
             "approve, merged it (squash), reason: nice tests"], "refused": 0, "verdicts": []}])
@@ -950,7 +949,7 @@ class Queue(unittest.TestCase):
         self.read_after_merge(7)
         self.assertIn("merged https://github.com/o/r/pull/7 at 7777777 (squash)",
                       self.decide_noted("watch:ready:o/r#7", "approve"))
-        self.assertLessEqual(self.doc(7)["due"], time.time() + wakes.HOT)
+        self.assertEqual(self.doc(7)["due"], 0)
         self.assertEqual(self.noted()[2]["verdicts"], ["approve"])
         # Another repo's PR 7 was not merged here: it reads open, not as o/r#7's merge.
         self.assertIn(" · open · ", self.cos("pr", "https://github.com/x/y/pull/7").stdout)
@@ -964,7 +963,7 @@ class Queue(unittest.TestCase):
         (self.tmp / "decide-fails").touch()
         self.assertIn(f"cos decide: merged {url}, but ledger decide failed, nothing recorded: decide refused",
                       self.decide_noted("cos-x:ready:g", "approve", code=1))
-        self.assertLessEqual(self.doc(2)["due"], time.time() + wakes.HOT)
+        self.assertEqual(self.doc(2)["due"], 0)
         self.assertEqual(self.noted(), [{"items": [], "sent": [], "refused": 1, "verdicts": []}])
         # The same item again with a reason for g, which no session of its reaches: recorded, its line left waiting as
         # an inbox item, exit 1, and the hurry after the record. Read, its PR is merged by now and the line moot, so
@@ -984,7 +983,7 @@ class Queue(unittest.TestCase):
         self.assertIn("cos decide: merged https://github.com/o/r/pull/7, but watch:ready:o/r#7 was decided at 7777777 "
                       "already; nothing recorded", self.decide_noted("watch:ready:o/r#7", "approve", code=1))
         self.assertEqual(self.decided(7), [("7" * 40, "reject", "split it", None)])
-        self.assertLessEqual(self.doc(7)["due"], time.time() + wakes.HOT)
+        self.assertEqual(self.doc(7)["due"], 0)
         self.assertEqual(self.noted()[2:], [{"items": ["cos-x:ready:g"], "sent": [], "refused": 1,
                                              "verdicts": ["reject"]}])
 

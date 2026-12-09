@@ -258,6 +258,8 @@ os._exit(0)
         self.assertEqual((second.returncode, err),
                          (1, f"cos serve: another cos serve holds {self.dir / 'state/serve.lock'}\n"))
         self.assertIsNone(first.poll())
+        started = float((self.dir / "state/serve.lock").read_text())  # the running one's start: cos doctor reads it
+        self.assertLess(0, serve.uptime() - started, 30)
         first.kill()
         first.communicate()
         (self.dir / "reason.log").unlink()

@@ -92,6 +92,18 @@ class Store(unittest.TestCase):
         for url, conv in watched.items():
             self.assertEqual([s["conv"] for s in docs[("PR", url)]["subscribers"]], [conv], url)
 
+    def test_writers_that_make_the_file_at_once_lose_no_row(self):
+        go = self.root / "go"
+        code = ("import os, sys, time, wakes\nwhile not os.path.exists(sys.argv[1]):\n    time.sleep(0.001)\n"
+                "with wakes.write() as tx:\n    tx.put('PR', sys.argv[2], {'due': 0})")
+        urls = [f"https://github.com/o/r/pull/{n}" for n in range(1, 25)]
+        procs = [self.spawn([sys.executable, "-c", code, str(go), url]) for url in urls]
+        time.sleep(1)  # each waits on go
+        go.touch()
+        got = [(p.returncode, err) for p in procs for _, err in [p.communicate(timeout=60)]]
+        self.assertEqual(got, [(0, "")] * len(urls))
+        self.assertEqual(sorted(key for _, key in self.docs()), sorted(urls))
+
     def test_cos_wakes_on_a_file_it_cannot_use_exits_1_naming_the_file_and_the_cause(self):
         self.seed(["Loop", "pass", {"at": 0}])  # nothing due a read: the pass writes its stamp alone
         with self.locked():

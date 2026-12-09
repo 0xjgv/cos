@@ -22,6 +22,7 @@ LABEL = "com.0xjgv.restate-server"
 CLOSED = "http://127.0.0.1:9"
 ME, OTHER = "mini-person", "other-person"
 SINCE = "2026-12-01T00:00:00Z"
+NEWER = "2026-12-02T00:00:00Z"
 HEAD = "aaaaaaa1"
 
 
@@ -88,8 +89,20 @@ def fixture(now):
         # An earlier build's pending: no phase, no tried.
         ("PR", u(6)): {"subscribers": [entry(6, 1)], "pending": without(pending(6, 1), "phase", "tried"),
                        "wake": {"key": last(6)["wake_key"], "packet": "WAKE 6"}, "last": last(6)},
-        ("PR", u(7)): {"subscribers": [entry(7, 1)], "pending": pending(7, 1), "last": last(7)},
-        ("PR", u(8)): {"subscribers": [entry(8, 1)], "last": last(8)},
+        # A stale pending: its key goes from delivered.
+        ("PR", u(7)): {"subscribers": [entry(7, 1)], "pending": pending(7, 1), "last": last(7),
+                       "delivered": {last(7)["wake_key"]: conv(7, 1), "k7": conv(7, 1)}},
+        # wakes.db holds 8 and 10 (ImportTests), 10 with a read of its own.
+        ("PR", u(8)): {"subscribers": [entry(8, 1), entry(8, 3)], "last": last(8)},
+        ("PR", u(10)): {"subscribers": [entry(10, 1)], "pending": pending(10, 1), "last": last(10),
+                        "wake": {"key": last(10)["wake_key"], "packet": "WAKE 10"}, "acks": [{"key": "k10"}],
+                        "delivered": {last(10)["wake_key"]: conv(10, 1), "k10": conv(10, 1)}},
+        # Ended an hour ago: 1's close went unknown once, 2's delivered, 3 is still being told, 4 is another
+        # machine's, 5's close went unknown REAPS times.
+        ("PR", u(11)): {"subscribers": [entry(11, k, person=OTHER if k == 4 else ME) for k in range(1, 6)],
+                        "ended": {"at": wakes.iso(now - 3600)}, "telling": {conv(11, 3): wakes.iso(now - 3600)},
+                        "told": {conv(11, k): wakes.iso(now - 3000) for k in (1, 2, 4, 5)},
+                        "last": dict(pr_state(11, state="MERGED", flags=()), read_at=SINCE), "acks": [{"key": "k11"}]},
         ("Branch", "o/r feat-a"): {"subscribers": [entry(9, 1, push={"sha": "c" * 7, "at": int(now) - 60}),
                                                    entry(9, 2, person=OTHER, push={"sha": "d" * 7, "at": int(now)})]},
         ("Branch", "o/r feat-b"): {"pr": {"url": u(1), "at": int(now) - 60}},
@@ -106,6 +119,9 @@ def fixture(now):
                                                                                               "rev2": HEAD}}}},
         ("Owner", conv(2, 1)): {"prs": {u(2): {"ci": ci(2, 1)}}},
         ("Owner", conv(3, 1)): {"prs": {u(3): {"close": {"result": "delivered", "told": SINCE, "try": 1}}}},
+        **{("Owner", conv(11, k)): {"prs": {u(11): {"close": {"result": result, "why": "w", "try": tried,
+                                                             "told": wakes.iso(now - 3000)}}}}
+           for k, result, tried in ((1, "unknown", 1), (2, "delivered", 1), (5, "unknown", 3))},
     }
     return {key: json.loads(json.dumps(state)) for key, state in old.items()}
 
@@ -174,8 +190,13 @@ class ImportTests(Cutover, unittest.TestCase):
         self.old = fixture(self.t)
         bad = {"service_name": "PR", "service_key": URL.format(1), "key": "junk", "value_utf8": "{not json"}
         self.server, self.url = self.admin(self.old, [bad])
-        with wakes.write() as tx:
-            tx.put("PR", URL.format(8), {"subscribers": [stored(8, 1)], "owner": conv(8, 1)})
+        with wakes.write() as tx:  # what a hook or this cos's loop wrote before the cutover ran
+            tx.put("PR", URL.format(8), {"subscribers": [stored(8, 1, worktree="/hook")], "owner": conv(8, 1)})
+            self.newer = dict(last(10), read_at=NEWER)
+            tx.put("PR", URL.format(10), {"subscribers": [stored(10, 2)], "last": self.newer, "due": 5})
+            tx.put("Branch", "o/r feat-a", {"subscribers": [stored(9, 3)], "due": 5})
+            tx.put("Branch", "o/r feat-b", {"subscribers": [stored(12, 1)], "due": 5})
+            tx.put("Branch", "o/r feat-d", {"pr": {"url": URL.format(2), "at": int(self.t)}})
         self.before = time.time()
         self.done = self.cutover(self.url)
         self.after = time.time()
@@ -211,26 +232,44 @@ class ImportTests(Cutover, unittest.TestCase):
         self.assertEqual((six["phase"], six["tried"], self.before + 600 <= six["due"] <= self.after + 600),
                          ("delivered", [], True), "a pending with no phase was delivered")
         self.assertNotIn("pending", got[("PR", u(7))], "a pending with no wake of its key")
-        self.assertEqual(got[("PR", u(8))], {"subscribers": [stored(8, 1)], "owner": conv(8, 1)}, "never over a doc")
-        self.assertEqual({key for key in got if key[0] == "PR"}, {("PR", u(n)) for n in (1, 2, 5, 6, 7, 8)})
+        self.assertEqual(got[("PR", u(7))]["delivered"], {"k7": conv(7, 1)}, "so the first read offers it again")
+        self.assertEqual(got[("PR", u(8))], {"subscribers": [stored(8, 1, worktree="/hook"), stored(8, 3)],
+                                             "owner": conv(8, 1), "due": 0, "last": self.old[("PR", u(8))]["last"]},
+                         "a doc wakes.db holds keeps its entries and fields and gains the rest")
+        self.assertEqual(got[("PR", u(10))], {"subscribers": [stored(10, 2), stored(10, 1)],
+                                              "last": self.newer, "due": 5, "acks": [{"key": "k10"}],
+                                              "delivered": {"k10": conv(10, 1)}},
+                         "one with a read of its own gains no read's field, and its wake is offered again")
+        eleven = got[("PR", u(11))]
+        close = eleven["sessions"][conv(11, 1)]["close"]
+        self.assertTrue(self.before <= close.pop("due") <= self.after, "its close goes at the first pass")
+        told = self.old[("PR", u(11))]["told"][conv(11, 1)]
+        self.assertEqual(eleven, {
+            "subscribers": [stored(11, k) for k in (1, 2, 3, 5)],
+            **{k: self.old[("PR", u(11))][k] for k in ("last", "ended", "telling")},
+            "told": {conv(11, k): told for k in (1, 2, 5)},
+            "sessions": {conv(11, 1): {"close": {"told": told, "notice": "missed", "by": prstate.epoch(told) + 600,
+                                                 "try": 2, "busy": 0}}}}, "an end under a week old, unread")
+        self.assertEqual({key for key in got if key[0] == "PR"}, {("PR", u(n)) for n in (1, 2, 5, 6, 7, 8, 10, 11)})
         self.assertEqual({key: doc for key, doc in got.items() if key[0] == "Branch"}, {
-            ("Branch", "o/r feat-a"): {"subscribers": [stored(9, 1, push={"sha": "c" * 7, "at": int(self.t) - 60})],
-                                       "due": 0},
-            ("Branch", "o/r feat-b"): self.old[("Branch", "o/r feat-b")],
-            ("Branch", "o/r feat-d"): self.old[("Branch", "o/r feat-d")]})
+            ("Branch", "o/r feat-a"): {"subscribers": [stored(9, 3), stored(9, 1, push={"sha": "c" * 7,
+                                                                                         "at": int(self.t) - 60})],
+                                       "due": 5},
+            ("Branch", "o/r feat-b"): dict(self.old[("Branch", "o/r feat-b")], subscribers=[stored(12, 1)], due=5),
+            ("Branch", "o/r feat-d"): {"pr": {"url": u(2), "at": int(self.t)}}})
         marker = got[("Cutover", "restate")]
         self.assertEqual((marker["admin"], marker["person"], marker["imported"], marker["skipped"]), (
             self.url, ME,
-            {"prs": 5, "entries": 8, "sessions": 2, "reoffered": 1, "armed": 2, "handed_on": 1, "branches": 3,
-             "pointers": 2},
-            {"ended": 1, "elsewhere": 1, "held": 1, "other_machine": 4, "no_machine": 1, "unreadable": 2, "stale": 1,
+            {"prs": 7, "entries": 14, "sessions": 2, "reoffered": 1, "armed": 2, "handed_on": 1, "ends": 1,
+             "closes": 1, "branches": 3, "pointers": 1, "merged": 5},
+            {"ended": 1, "elsewhere": 1, "other_machine": 5, "no_machine": 1, "unreadable": 2, "stale": 1,
              "bare_branches": 1, "owners": 1}))
         self.assertTrue(self.before - 1 <= prstate.epoch(marker["at"]) <= self.after)
         self.assertEqual(self.done.stdout.splitlines(), [
-            f"restate_cutover: read 8 PR, 4 Branch and 4 Owner objects from {self.url}",
-            f"restate_cutover: imported into {self.db()}: prs=5 entries=8 sessions=2 reoffered=1 armed=2 handed_on=1 "
-            "branches=3 pointers=2",
-            "restate_cutover: skipped: ended=1 elsewhere=1 held=1 other_machine=4 no_machine=1 unreadable=2 stale=1 "
+            f"restate_cutover: read 10 PR, 4 Branch and 7 Owner objects from {self.url}",
+            f"restate_cutover: imported into {self.db()}: prs=7 entries=14 sessions=2 reoffered=1 armed=2 handed_on=1 "
+            "ends=1 closes=1 branches=3 pointers=1 merged=5",
+            "restate_cutover: skipped: ended=1 elsewhere=1 other_machine=5 no_machine=1 unreadable=2 stale=1 "
             "bare_branches=1 owners=1",
             f"restate_cutover: not carried, no entry of this machine: {u(4)} ({OTHER}, none)"])
 
@@ -257,6 +296,10 @@ class ImportTests(Cutover, unittest.TestCase):
         self.assertEqual((self.statuses(1)[0], self.state(1)["owner"]), (("1", "offline", "no ack"), conv(1, 2)),
                          "past the ack delay the timer fires and offers the wake on")
         self.assertEqual(self.state(6)["missed"]["key"], last(6)["wake_key"], "with no one left, missed")
+        self.assertEqual([(r["request"]["conv"], "close" in r["request"]) for r in self.deliveries(11, close=True)],
+                         [(conv(11, 1), True), (conv(11, 3), False)],
+                         "the unfinished close goes, past its bound, then the close of the end notice told, before it")
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(11)], [conv(11, 3)], "the end notice told")
 
     def test_a_second_run_reads_and_writes_nothing(self):
         before = wakes.read()
