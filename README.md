@@ -248,12 +248,14 @@ a `gh api` PUT to `pulls/<n>/merge` or `merge-async` (`<n>` a number or a variab
 a `gh api` call of `repos/<owner>/<repo>/merges` (it merges one branch into another),
 or a `mergePullRequest`,
 `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation.
-A deploy script is in run position at a command's start, after its variable assignments (`AWS_PROFILE=prod python3 deploy_web.py`), run by itself or by `python` or `uv run`.
+A deploy script is in run position at a command's start, run by itself or by `python` or `uv run`.
+The guard also reads the words of each command that holds a deploy script's name, past its variable assignments and the wrappers it knows with their options, so `AWS_PROFILE=prod python3 deploy_web.py`, `nohup python3 deploy_web.py` and `sudo -u root python3 deploy_web.py` are refused too.
 The guard reads the text as written and again without the quoting of each word of one piece,
 so `gh pr 'merge'`,
 `gh pr mer\ge` and `gh api -X "PUT"` are refused as the plain commands are,
 while a quoted text of several words stays one argument (`gh issue create --title 'the pr' --body 'merge it'` runs).
-Its cost is linear in the command's length: it looks for `pr` within 300 characters of `gh`, and for a deploy command's start in the 300 characters before the script's name.
+A command that names nothing costs time linear in its length: the guard looks for `pr` within 300 characters of `gh`, and for a deploy command's start in the 300 characters before the script's name.
+A command that names a merge, holds a deploy script's name or holds `kill` is then read word by word with Python's `shlex`, whose cost grows with the square of a single word's length (0.15 s for a word of 100 KB, 5.5 s for one of 800 KB, python 3.9.6).
 The inert commands are `grep`, `egrep`, `fgrep`, `rg` (without `--pre` or `--hostname-bin`), `ledger`, `cat`, `echo`, `head`, `tail`, `wc`, `date`, `true`, `:`, `cd`, `ls` and `git commit`, `log`, `show`, `diff`, `status`, `add` and `blame`.
 A `git` one may follow `--no-pager` or `-P`, and `git commit` and `git add` count only without `--edit`, `--patch` or `--interactive`, which open an editor or a prompt.
 Each counts only with no variable assignment or wrapper (`env`, `sudo`, `xargs`) before it, though a shell keyword (`if`, `then`, `do`) may come first and a lone `fi`, `done`, `esac` or `}` counts as inert, and a command substitution's commands count too.
@@ -264,10 +266,8 @@ It does not follow a file such a command writes (a script, a git hook or config)
 It does not read a tool that is not the shell: an MCP server's merge tool, or a Code Mode `REPL`.
 It does not see a name the text does not hold: a variable (`m=merge; gh pr $m`), a `gh` alias, an escape in bash's `$'...'` (`$'\x6derge'`), or words `xargs` puts together.
 It reads quoting as Python's `shlex` does, so bash's `$'...'` can also hide a command from it (`$'\''` closes no quote there).
-It names no merge in `curl` to the API, a push or a ref update to the default branch, or a workflow run.
-A deploy script counts right after `env`, `exec`, `time`, `sudo` or `eval`, with only variable assignments between, and in a shell's `-c` script.
-One of their options (`sudo -u root python3 deploy_web.py`), another wrapper (`nohup python3 deploy_web.py`, `timeout 60 python3 deploy_web.py`) or a `python` flag that takes a value (`-X dev`) hides it.
-These hide a deploy only: `nohup gh pr merge 7` and `sudo -u root gh pr merge 7` are refused.
+It names no merge in a REST call `curl` makes (a mutation's name counts in any command), a push or a ref update to the default branch, or a workflow run.
+A `python` flag that takes a value (`python3 -X dev deploy_web.py`) or `python3 -m` hides a deploy, and so do assignments or a wrapper in a command handed to another program as text (`watch -n 5 'A=1 python3 deploy_web.py'`, `ssh host nohup python3 deploy_web.py`).
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,

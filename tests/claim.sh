@@ -565,7 +565,8 @@ EOF" \
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 # A merge by another route: auto-merge and the merge queue (GraphQL), the merges endpoint (REST) and a pull number
-# that is a variable; and a deploy after its variable assignments.
+# that is a variable; and a deploy a command's words run, past its variable assignments (a value may quote a blank, an
+# apostrophe or a newline, or be a command substitution) and its wrappers, with their options.
 for cmd in "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'" \
            "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'" \
            "gh api repos/o/r/merges -f base=main -f head=feat" \
@@ -573,19 +574,26 @@ for cmd in "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input
            'gh api -X PUT repos/o/r/pulls/$n/merge' 'gh api -X PUT "repos/o/r/pulls/${n}/merge"' \
            "AWS_PROFILE=prod python3 scripts/deploy_web.py" "cd r && A=1 B=2 ./all_wave_deployments.sh" \
            "bash -c 'A=1 python3 deploy_web.py'" "AWS_PROFILE=\"it's\" python3 deploy_web.py" \
-           "A='a b' ./deploy_web.py"; do
+           "A='a b' ./deploy_web.py" "A='x
+y' python3 deploy_web.py" 'TOKEN=$(cat t) python3 deploy_web.py' "nohup python3 deploy_web.py &" \
+           "timeout 60 uv run deploy_api.py" "sudo -u root python3 deploy_web.py" \
+           "echo x | xargs python3 deploy_web.py" "nice -n 5 bash all_wave_deployments.sh" \
+           "nohup python3 scripts/deploy_'web'.py"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 # Their neighbours run: a quoted text of several words is one argument, a GET of pulls/<n>/merge asks whether it
 # merged, a PUT elsewhere merges nothing, merges.md is a file, the two mutations that undo, a command that only names
-# one, and an assignment that starts no command, quoted or after make.
+# one, an assignment that starts no command (quoted, or after make), and a wrapper before a command that runs no deploy
+# script. A command that holds only a script's name and that the guard cannot read runs, as it did.
 for cmd in "gh issue create --title 'the pr' --body 'merge it'" "gh api repos/o/r/pulls/7/merge" \
            "gh api -X PUT repos/o/r/pulls/7/update-branch" "gh api repos/o/r/contents/docs/merges.md" \
            "gh api graphql -f query='mutation { disablePullRequestAutoMerge(input: {}) { clientMutationId } }'" \
            "gh api graphql -f query='mutation { dequeuePullRequest(input: {}) { clientMutationId } }'" \
            "grep -rn enablePullRequestAutoMerge cos" "git commit -m \"refuse gh pr 'merge' and enqueuePullRequest\"" \
            "echo \"gh api -X 'PUT' repos/o/r/pulls/7/merge and repos/o/r/merges\"" "make 'A=1' deploy_web.py" \
-           "make A=1 deploy_web.py" "ruff check 'scripts/deploy_web'.py"; do
+           "make A=1 deploy_web.py" "ruff check 'scripts/deploy_web'.py" "timeout 60 pytest tests/deploy_web.py" \
+           "sudo -u root cat deploy_web.py" "git commit -m 'run AWS_PROFILE=prod nohup python3 deploy_web.py by hand'" \
+           "cat deploy_web.py $(printf '$(%.0s' {1..2000})"; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 # The guard's cost is linear in a command's length: 100 KB that names nothing runs within 5 s, spawn to exit, else the

@@ -54,8 +54,9 @@ CONTINUED = re.compile(COMMENT + r"|(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
 # --dangerously-skip-permissions.
-# The guard denies a command whose text names a merge or a deploy (human_gated()) unless each command it runs, a
-# command substitution's included, is inert (INERT): a grep, a commit message or a ledger note that only names one runs.
+# The guard denies a command whose text names a merge or a deploy (pr_merge(), api_merge(), MUTATION, deploys()) unless
+# each command it runs, a command substitution's included, is inert (INERT): a grep, a commit message or a ledger note
+# that only names one runs. It denies a command whose words run a deploy script too (runs_deploy()).
 # It is a filter over one Bash command's text that stops a mistake, not a boundary: nothing here stops a session that
 # sets out to merge, which pushes with the human's own token.
 # shortcut: a file such a command writes (a script, a git hook or config) runs later, by a command that names nothing;
@@ -86,10 +87,8 @@ API_MERGE = re.compile(f"{PULL_MERGE.pattern}|{MERGES.pattern}", re.IGNORECASE)
 MUTATION = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b")
 # A command's start: past any blanks, the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
 # next word (then, do, else, exec, env, time, sudo, eval); or right after a quote (sh -c 'python3 deploy_web.py'), so a
-# closing quote's blank does not count (rg "x" deploy_web.py). Its variable assignments may follow (A=1 B="it's"), a
-# quote in a value closing on its line, so a quoted assignment starts no command (make 'A=1' deploy_web.py).
-STARTS = (r"(?:(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo|eval)\b)\s*|['\"])"
-          r"(?:[A-Za-z_]\w*=(?:[^\s'\"]|'[^'\n]*'|\"[^\"\n]*\")*\s+)*")
+# closing quote's blank does not count (rg "x" deploy_web.py).
+STARTS = r"(?:(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo|eval)\b)\s*|['\"])"
 PYTHON = r"python(?:3(?:\.\d+)?)?"
 # A script in run position: run directly, or by python (by its path too) or `uv run`, each with its flags (uv's may
 # take a value), from a folder that may be quoted and hold a space.
@@ -97,6 +96,8 @@ RUNNER = rf"(?:(?:(?:\S*/)?{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-
 FOLDER = r"(?:\S*/|['\"][^'\"\n]*/)?"
 # A deploy script's name, and the script in run position. A name is found first and its command's start looked for in
 # the 300 characters before it: a search from each start costs quadratic time in a long word or a run of blank lines.
+# A command that holds a name is also read by its words (runs_deploy()), which the text's rule cannot: past its
+# variable assignments and wrappers (AWS_PROFILE=prod nohup python3 deploy_web.py).
 PY_DEPLOY, SH_DEPLOY = r"(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b", r"all_wave_deployments\.sh\b"
 DEPLOY = re.compile(rf"\b(?:{PY_DEPLOY}|{SH_DEPLOY})")
 DEPLOY_RUN = (re.compile(STARTS + RUNNER + FOLDER + PY_DEPLOY, re.M),
@@ -617,26 +618,35 @@ def deploys(text):
                for name in DEPLOY.finditer(text) for run in DEPLOY_RUN)
 
 
-def human_gated(command):
-    """Whether command's text names a merge or a deploy: as it stands, with its continued lines joined (bash keeps a
-    \\ newline in quotes), or as either reads without the quoting of its one-piece words (ESCAPE, QUOTED)."""
+def runs_deploy(words):
+    """Whether a command's words run a deploy script, from the program they run on (program()): past its variable
+    assignments and each wrapper with its options (sudo -u root, nohup, timeout 60, xargs)."""
+    line = " ".join(program(words))
+    return any(run.match(line) for run in DEPLOY_RUN)
+
+
+def readings(command):
+    """command's text as the rules read it: as it stands, with its continued lines joined (bash keeps a \\ newline in
+    quotes), and each without the quoting of its one-piece words (ESCAPE, QUOTED)."""
     texts = [command, joined(command)]
     texts += [QUOTED.sub(lambda m: m[1] or m[2] or "", ESCAPE.sub("", text)) for text in texts]
-    return any(names(text) for text in dict.fromkeys(texts) for names in (pr_merge, api_merge, MUTATION.search, deploys))
+    return list(dict.fromkeys(texts))
 
 
 def gated(command):
     """The PreToolUse guard's reason to deny command, else None."""
     if not isinstance(command, str):
         return None
-    named = human_gated(command)
-    if not named and "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
+    texts = readings(command)
+    named = any(rule(text) for text in texts for rule in (pr_merge, api_merge, MUTATION.search, deploys))
+    lexed = named or "kill" in command  # pkill, killall and kill all hold it: most commands skip the lex
+    if not lexed and not any(map(DEPLOY.search, texts)):  # a deploy script's name: its command's words may run it
         return None
     try:
         found = list(commands(command))
-    except Exception:  # text it cannot read (nested too deep, say): deny, the safe side
-        return GATED_REASON
-    if named and not (found and all(map(inert, found))):
+    except Exception:  # text it cannot read (nested too deep, say): deny, the safe side, unless it only holds a name
+        return GATED_REASON if lexed else None
+    if named and not (found and all(map(inert, found))) or any(map(runs_deploy, found)):
         return GATED_REASON
     found = list(filter(None, map(program, found)))
     names = {os.path.basename(words[0]) for words in found}

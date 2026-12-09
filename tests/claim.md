@@ -58,7 +58,8 @@ each of them with quoting in its own words too (`gh pr 'merge'`, `"merge"`, `mer
 an `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation,
 a `gh api` call of `repos/<owner>/<repo>/merges` (with `{owner}/{repo}` and `--method POST` too),
 a PUT to `pulls/$n/merge` or `pulls/${n}/merge`,
-and a deploy script after variable assignments (`AWS_PROFILE=prod python3 ...`, `A=1 B=2 ./all_wave_deployments.sh`, `bash -c 'A=1 python3 deploy_web.py'`, a value that quotes an apostrophe or a blank),
+and a deploy script a command's words run: after variable assignments (`AWS_PROFILE=prod python3 ...`, `A=1 B=2 ./all_wave_deployments.sh`, `bash -c 'A=1 python3 deploy_web.py'`, a value that quotes an apostrophe, a blank or a newline, a value that is a command substitution),
+and after a wrapper (`nohup`, `timeout 60`, `sudo -u root`, `xargs`, `nice -n 5`, `nohup` before a quoted script name),
 while their neighbours run: `gh issue create --title 'the pr' --body 'merge it'` (a quoted text of several words is one argument),
 a GET of `pulls/<n>/merge`,
 a PUT to `pulls/<n>/update-branch`,
@@ -67,7 +68,11 @@ a `disablePullRequestAutoMerge` or `dequeuePullRequest` mutation,
 a `grep`,
 a commit message and an `echo` that only name the new forms,
 `make 'A=1' deploy_web.py`,
-`make A=1 deploy_web.py` and `ruff check 'scripts/deploy_web'.py`;
+`make A=1 deploy_web.py` and `ruff check 'scripts/deploy_web'.py`,
+`timeout 60 pytest tests/deploy_web.py` and `sudo -u root cat deploy_web.py` (a wrapper before a command that runs no deploy script),
+a commit message that names a deploy behind an assignment and a wrapper,
+and `cat deploy_web.py` before 2000 nested `$(`,
+which the guard cannot read and which holds only a script's name;
 a 100 KB `echo` that names nothing (of `'/'`, of blank lines, of 6,250 deploy script names out of run position) is allowed within 5 s, spawn to exit, the hook killed at 5 s otherwise, where the first two took minutes while the deploy rule searched from each command start;
 and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues, the human canceled, or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) sends nothing;
