@@ -724,7 +724,10 @@ class Ledger(unittest.TestCase):
         self.json("ask", "-", "flagged", "--key", "k1")
         self.assertEqual((self.json("ask", "-", "flagged", "--key", "k1", "--ring")["existing"],
                           self.json("show", "#4")["ring"]), (True, None))
-        self.assertEqual(self.run_l("rung", "#2").stdout, "#2 rung\n")
+        # ledger rung marks a ring delivered as cos alone.
+        r = self.run_l("rung", "#2", "--json", who="chief", ok=False)
+        self.assertEqual((json.loads(r.stderr)["error"], self.json("show", "#2")["ring"]), ("not_cos", "pending"))
+        self.assertEqual(self.run_l("rung", "#2", who="cos").stdout, "#2 rung\n")
         self.assertEqual(self.json("show", "#2")["ring"], "rung")
         self.assertEqual(self.log()[-1], {**self.log()[-1], "kind": "rung", "item": 2})
         self.json("ask", "-", "DONE: y", "--ring")
@@ -732,7 +735,7 @@ class Ledger(unittest.TestCase):
         before = self.log()
         for n, code in ((2, "not_pending"), (3, "not_pending"), (6, "item_closed"), (9, "unknown_item")):
             with self.subTest(n=n):
-                self.assertIn(f'"error": "{code}"', self.run_l("rung", str(n), "--json", ok=False).stderr)
+                self.assertIn(f'"error": "{code}"', self.run_l("rung", str(n), "--json", who="cos", ok=False).stderr)
         self.assertEqual(self.log(), before, "a refused rung writes nothing")
         self.assertEqual(self.json("show", "#6")["ring"], "pending", "closed, its ring stays as it was")
 

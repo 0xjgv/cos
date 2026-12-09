@@ -728,7 +728,7 @@ ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
 ledger ask - "ana: DONE: login" --ring              # its ring pending: what cos tell and cos flag file
 ledger answer 4 "merge"                             # --as human
-ledger rung 5 --as cos                              # its chief was reached: else item_closed or not_pending
+ledger rung 5 --as cos                              # its chief was reached (cos alone): else not_cos, item_closed or not_pending
 ledger inbox [--for human | --all]                  # ends with "head: SEQ"
 ledger board [--all]
 ledger show login | ledger show 4

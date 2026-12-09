@@ -364,6 +364,8 @@ def cmd_answer(store, a):
 
 
 def cmd_rung(store, a):
+    need(a.actor == "cos", "not_cos", "ledger rung marks a ring delivered as cos alone: its ring path runs it.")
+
     def build(s):
         item = item_of(s, a.item)
         need(item["status"] == "open", "item_closed", f"#{a.item} is {item['status']}: {item['answer']}")
