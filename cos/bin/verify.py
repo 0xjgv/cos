@@ -241,9 +241,8 @@ def needs(t):
 
 def judge(t, pr):
     """(problems, lines, record, rules) on task t's PR head: t as ledger show --json gives it, pr as change.read does.
-    No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None. rules
-    are the rows ({id, rule, kind}) the counted review logged, on a task with a brief, else []. It never raises: a
-    failure is a problem naming it."""
+    No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None, rules
+    the rows ({id, rule, kind}) the counted review logged on a task with a brief, else []. It never raises."""
     try:
         return verdict(t, pr)
     except Exception as e:  # a judge that cannot finish verifies nothing
@@ -253,9 +252,7 @@ def judge(t, pr):
 def verdict(t, pr):
     """judge's verdict: the evidence file, read once (read_regular), must be one JSON object of the shape cos
     evidence's help names, for the task's PR, or that alone is the problem; then each check below adds its own, in the
-    order cos evidence prints them. The counted review is the latest answer (by its log time, else log order) of a
-    reviewer of another model family than the lead's, on a consult's thread, at a commit that keeps accepts for the
-    head."""
+    order cos evidence prints them."""
     tid, f = t["id"], t.get("fields") or {}
     got = needs(t)
     if got is None:
@@ -342,20 +339,17 @@ def verdict(t, pr):
         consulted.append(f"consult: {name} {thread}: {outcome}")
         if name == "reviewer" or name.startswith("reviewer-"):  # only a reviewer's answer is a review
             reviews += [(name, thread, e) for e in found if mine and family(e.get("model")) not in ("", mine)]
-    counted, unjudged = None, None
-    # The latest first: by time, else the later in log order (a sort keeps equal keys in the order it was given).
+    independent, unjudged = None, None
+    # The counted review is the latest whose head keeps accepts: by time, else the later in log order (a sort keeps
+    # equal keys in the order it was given). After the break, name, thread, at and e stay its own.
     for name, thread, e in sorted(reversed(reviews), key=lambda r: str(r[2].get("time") or ""), reverse=True):
         at = str(e.get("head") or "")
         try:
             if keeps(wt, pr.get("base_oid"), at, head):
-                counted = name, thread, at, e
+                independent = f"independent review: {name} {thread} ({e.get('model') or ''}) at {at[:7]}"
                 break
         except (Refused, OSError) as why:  # a scratch repo it could not make, too
             unjudged = unjudged or f"{at[:7]}: {why}"
-    independent = None
-    if counted:  # name, thread, at and e stay the counted review's below
-        name, thread, at, e = counted
-        independent = f"independent review: {name} {thread} ({e.get('model') or ''}) at {at[:7]}"
     if not independent and not waiver:
         if unjudged:  # a git failure is no verdict on the review
             problems.append(f"independent review: could not judge the answer at {unjudged}")
@@ -371,7 +365,7 @@ def verdict(t, pr):
     rows, rules = [], []
     if not isinstance(f.get("brief"), str) or not f["brief"]:
         rules = [f"unverified: rules: {tid} has no brief"]
-    elif counted and isinstance(e.get("rules"), list):
+    elif independent and isinstance(e.get("rules"), list):
         rows = e["rules"]
         asked = sum(r["kind"] == "asked" for r in rows)
         rules = [f"rules: {asked} asked, {len(rows) - asked} unasked",
@@ -379,7 +373,7 @@ def verdict(t, pr):
                    for r in rows if r["kind"] != "asked")]
     elif waiver:
         rules = ["unverified: rules: review waived"]
-    elif counted:
+    elif independent:
         problems.append(f"rules: {name} {thread} at {at[:7]} logged no ## Rules section that parses "
                         f"({e.get('rules_error') or 'logged before cos read one'}); ask {name} again on --thread "
                         f"{thread} for its ## Rules section, in the format cos help teammate gives")
@@ -422,15 +416,14 @@ def git(*args, extra=None, raw=False):
 
 
 def task(name):
-    """Open task name as ledger show --json reads it; Refused saying why not, without the name: a failed show (its JSON
-    message, else its stderr's last line, else its exit), a done or dropped task, or a request."""
+    """Open task name as ledger show --json reads it, else Refused saying why, without the name."""
     try:
-        done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, env=env())
+        done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, errors="replace",
+                              env=env())
+        t = json.loads(done.stdout)
     except OSError as e:
         raise Refused(f"ledger show failed: {escaped(str(e))}") from None
-    try:
-        t = json.loads(done.stdout)
-    except ValueError:
+    except ValueError:  # stdout that is not JSON
         t = None
     if done.returncode:
         why = t.get("message") if isinstance(t, dict) else None

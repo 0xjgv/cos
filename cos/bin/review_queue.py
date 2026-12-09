@@ -400,14 +400,12 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 # far behind it is changes as the base moves, and a question that changes is asked again.
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 ref = keys.change_ref(url, strict=True)
-                # The UNASKED rules, in the order the merge question shows them: those that delete data first.
-                unasked_rules = sorted((x for x in rows if x["kind"] != "asked"),
-                                       key=lambda x: x["kind"] != "deletes data")
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else ""),
                     sha=s["sha"], held=held(f, s["sha"]), title=title, after=after, base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
-                    rules=[x["rule"] for x in unasked_rules])
+                    rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
+                           if x["kind"] != "asked"])
             elif problems:
                 add("stalled", t["id"], t, s.get("updated_at"),
                     f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])

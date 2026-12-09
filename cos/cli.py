@@ -492,21 +492,22 @@ HELP = (
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
             "`new` refuses, writing nothing, a bad or taken name, a description that is empty, multi-line or does not "
             "read back as given, and a harness it cannot run or that is over your limits",
-            "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, "
-            "else the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
-            "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or "
-            "`reviewer-<x>` teammate's answer logs the rows of its `## Rules` section, and one with no such section "
-            "that parses logs what was wrong and says so on stderr",
+            "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, else "
+            "the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
+            "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or `reviewer-<x>` "
+            "teammate's answer logs the rows of its `## Rules` section, and one with no such section that parses logs "
+            "what was wrong and says so on stderr",
             "a question to a reviewer that carries a brief or ticket asks it to end with three sections, in order: "
-            "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round "
-            "too), each rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: "
-            "<rule> | asked by: \"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or "
-            "ticket line, nor a decision the question marks as the chief's or the human's, asks for it) or "
-            "`- R<n>: <rule> | UNASKED, deletes data` (it deletes or overwrites stored data, or lets an existing "
-            "path that does run where it did not, or again, a path Deleting paths then lists), or `(none)` alone; "
-            "`## Writers`, every writer (file:line) of each stored field or state transition whose meaning changed "
-            "and what it now does; `## Deleting paths`, the inputs that reach each path that deletes or overwrites "
-            "data",
+            "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), "
+            "each rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: <rule> | "
+            "asked by: \"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or ticket line, "
+            "nor a decision the question marks as the chief's or the human's, asks for it) or `- R<n>: <rule> | "
+            "UNASKED, deletes data` (it deletes or overwrites stored data, or lets an existing path that does run "
+            "where it did not, or again, a path Deleting paths then lists), or `(none)` alone; `## Writers`, every "
+            "writer (file:line) of each stored field or state transition whose meaning changed, including jobs, crons, "
+            "migrations and every caller of a changed function, and what it now does; `## Deleting paths`, the inputs "
+            "that reach each path that deletes or overwrites data, naming each actor and status, never "
+            "\"everything else\"",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
@@ -607,11 +608,11 @@ HELP = (
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
-            "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, while "
-            "`cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its task's "
-            "stored pr changed or it ended between the board's read and ledger show, or its fields changed while either "
-            "read gives it a check or brief; a ready PR carries the UNASKED rules of the review `cos evidence` counts, "
-            "`deletes data` first",
+            "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, "
+            "while `cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its "
+            "task's stored pr changed or it ended between the board's read and ledger show, or its fields changed "
+            "while either read gives it a check or brief; a ready PR carries the UNASKED rules of the review "
+            "`cos evidence` counts, `deletes data` first",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
@@ -877,15 +878,14 @@ HELP = (
          "check a lead's evidence file against its PR head",
          "rL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
-            "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section "
-            "(the format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it "
-            "prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): "
-            "<rule>`, per UNASKED rule; a counted answer that logged none fails as `rules: <teammate> <thread> at "
-            "<sha7> logged no ## Rules section that parses (<why>); ask <teammate> again on --thread <thread> for its "
-            "## Rules section, in the format cos help teammate gives`; with the chief's waiver and no such rows it "
-            "prints `unverified: rules: review waived`",
-            "a task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the evidence "
-            "file's `rules`, if any, is not read",
+            "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section (the "
+            "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
+            "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
+            "per UNASKED rule; a counted answer that logged none fails as `rules: <teammate> <thread> at <sha7> logged "
+            "no ## Rules section that parses (<why>); ask <teammate> again on --thread <thread> for its ## Rules "
+            "section, in the format cos help teammate gives`; with the chief's waiver and no such rows it prints "
+            "`unverified: rules: review waived`; a task with no brief prints `unverified: rules: <task> has no brief` "
+            "and does not fail; the evidence file's `rules`, if any, is not read",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "
@@ -899,10 +899,9 @@ HELP = (
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
             "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit whose diff on the "
-            "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL (README's "
-            "Independent review), the latest such answer by its log time counting, printed as `independent review: "
-            "<teammate> <thread> (<model>) at <sha7>`; git "
-            "failing on that judgment fails as "
+            "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL "
+            "(README's Independent review), the latest such answer by its log time counting, printed as "
+            "`independent review: <teammate> <thread> (<model>) at <sha7>`; git failing on that judgment fails as "
             "`independent review: could not judge the answer at <sha7>: <why>`",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
             "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",

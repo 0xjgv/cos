@@ -2041,9 +2041,9 @@ class AskTest(RepoTest):
             self.assertNotIn("rules_error", entry)
         rc, out, err, _, entry = self.review("No rule.\n\n## Rules\n\n(none)\n")
         self.assertEqual((rc, err, entry["rules"]), (0, "", []))
-        # Each bound reached, not passed: 50 rows, each rule 300 characters.
-        entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(1, 51)))[4]
-        self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]], [(f"R{n}", 300) for n in range(1, 51)])
+        # Each bound reached, not passed: 100 rows, each rule 300 characters.
+        entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(1, 101)))[4]
+        self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]], [(f"R{n}", 300) for n in range(1, 101)])
 
     def test_a_reviewers_answer_with_a_bad_rules_section_is_logged_answered_with_what_was_wrong(self):
         # Each section is refused by one rule alone: the rest of it would parse.
@@ -2058,7 +2058,7 @@ class AskTest(RepoTest):
                 ("(none)\n- R1: one | UNASKED", "the Rules hold (none) beside rows"),
                 ("\n## Findings\n- R1: past the Rules | UNASKED", "the Rules hold neither (none) nor a row"),
                 ("(none)\n## Rules\n(none)", "the answer has more than one ## Rules line"),
-                ("".join(f"- R{n}: rule {n} | UNASKED\n" for n in range(1, 52)), "the Rules hold more than 50 rows"),
+                ("".join(f"- R{n}: rule {n} | UNASKED\n" for n in range(1, 102)), "the Rules hold more than 100 rows"),
                 (f"- R1 {'y' * 400}", f"a Rules line is neither {SHAPE}: - R1 {'y' * 400}"[:300])):
             answer = f"Findings.\n\n## Rules\n{section}\n"
             rc, out, err, _, entry = self.review(answer)

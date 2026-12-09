@@ -45,7 +45,7 @@ def signal(use, name, path):
 
 
 def tool_uses(files):
-    """Each tool call in the transcripts as (record, tool_use, file, line), one a forked transcript copies once."""
+    """Each tool call in the transcripts as (tool_use, file, line), one a forked transcript copies once."""
     seen = set()
     for f in files:
         for n, r in actions.numbered(f):
@@ -56,13 +56,13 @@ def tool_uses(files):
                 if not isinstance(b, dict) or b.get("type") != "tool_use" or b.get("id") in seen:
                     continue
                 seen.add(b.get("id"))
-                yield r, b, f, n
+                yield b, f, n
 
 
 def audit(path, skills):
     found = {s: [] for s in skills}
     paths = {s: re.compile(r"(?:^|[\s/\"'=])" + re.escape(s) + r"/SKILL\.md(?![\w.-])") for s in skills}
-    for _, b, f, n in tool_uses(actions.session_files(path)):
+    for b, f, n in tool_uses(actions.session_files(path)):
         for s in skills:
             k = signal(b, s, paths[s])
             if k:

@@ -8,12 +8,11 @@ main checkout), else the global one, and answers with one run of its harness in 
 teammate's repo (codex and agy a snapshot of its tracked files), and a global one asked here reads the asker's
 worktree (none outside one). The run gets the asker's environment without its agent session variables. `ask`
 prints the answer, then `thread: <id>`, and logs a `reviewer` or `reviewer-<x>` teammate's `## Rules` rows (rule_rows);
-`ask --thread <id>`
-within a day of that thread's last answer resumes its session, and any other question starts clean, so only memory
-carries over. A question that starts `lesson:` is logged, never run (a global teammate's with the asker's
-worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks each lesson
-before it changes a note. Up to RUNS runs of one teammate run at once on a machine, each on its own copy of memory/,
-whose changes merge back into memory/ under run.lock (scratch).
+`ask --thread <id>` within a day of that thread's last answer resumes its session, and any other question starts
+clean, so only memory carries over. A question that starts `lesson:` is logged, never run (a global teammate's with
+the asker's worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks
+each lesson before it changes a note. Up to RUNS runs of one teammate run at once on a machine, each on its own copy
+of memory/, whose changes merge back into memory/ under run.lock (scratch).
 
 A teammate whose PROFILE.md names a `machine:` lives on that Reason Network machine only: there it answers as above,
 and on any other machine `ask` sends the question to that machine's `teammates` Reason session and prints the reply,
@@ -116,7 +115,6 @@ WIRE = "cos-teammate/1"
 HOST_SESSION = "teammates"
 LISTEN_S = 3600
 MESSAGE = re.compile(r'<reason-message from="([^"]+)"[^>]*\bid="([^"]+)"[^>]*>\n(.*?)\n</reason-message>', re.S)
-REVIEWER = re.compile(r"reviewer(-.+)?")  # a teammate whose answer carries the ## Rules a PR adds
 RULE_ROW = re.compile(r"- (R[0-9]+): (.*) \| (?:UNASKED(, deletes data)?|asked by: \"(.*)\")")
 RULE_SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
 CONTROL = "[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]"  # a control character but tab, or a lone surrogate
@@ -1030,10 +1028,8 @@ def visible(s):
 
 
 def rule_rows(answer):
-    """(rows, None) for a reviewer's answer with one `## Rules` line, whose section runs to the next `## ` line (each
-    line without its trailing blanks, blank lines skipped) and holds `(none)` alone, for rows [], or up to 50 rows
-    `- R<n>: <rule> | asked by: "<line>"`, `- R<n>: <rule> | UNASKED` and `- R<n>: <rule> | UNASKED, deletes data` (a
-    rule that deletes or overwrites stored data), each rule up to 300 characters, as {"id", "rule", "kind"}, kind
+    """(rows, None) for a reviewer's answer whose one `## Rules` section, to the next `## ` line, holds `(none)` alone
+    or up to 100 rows in reviewer.md's format, each rule up to 300 characters, as [{"id", "rule", "kind"}], kind
     "asked", "unasked" or "deletes data"; else (None, a sentence on the first problem, a line in it escaped)."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
     if lines.count("## Rules") != 1:
@@ -1056,12 +1052,10 @@ def rule_rows(answer):
         else:
             rows.append({"id": m[1], "rule": m[2],
                          "kind": "asked" if m[4] is not None else "deletes data" if m[3] else "unasked"})
-    if none and rows:
-        return None, "the Rules hold (none) beside rows"
-    if not none and not rows:
-        return None, "the Rules hold neither (none) nor a row"
-    if len(rows) > 50:
-        return None, "the Rules hold more than 50 rows"
+    if none == bool(rows):
+        return None, "the Rules hold (none) beside rows" if none else "the Rules hold neither (none) nor a row"
+    if len(rows) > 100:
+        return None, "the Rules hold more than 100 rows"
     return rows, None
 
 
@@ -1126,7 +1120,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
         err = e
     outcome = "answered" if session else "error"
     found = {}
-    if session and REVIEWER.fullmatch(name):
+    if session and (name == "reviewer" or name.startswith("reviewer-")):  # a reviewer's answer carries ## Rules
         rows, wrong = rule_rows(reply)
         found = {"rules": rows} if wrong is None else {"rules_error": wrong[:300]}
     record(log, {"from": asker, "question": " ".join(question.split())[:160], "outcome": outcome,

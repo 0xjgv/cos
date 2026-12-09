@@ -16,7 +16,7 @@ a member removed since the host started is refused at its next question, and whi
 An answer logged after a record cut short (no final newline) starts its own line, so the cut record is the only one lost.
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
-An answer of `reviewer` or `reviewer-codex` prints as any answer and logs the rows of its `## Rules` section (to the next `## ` line, trailing blanks and CR and blank lines aside) as `rules`, each `asked`, `unasked` or `deletes data`, `(none)` as `[]`, and 50 rows of 300-character rules all kept.
+An answer of `reviewer` or `reviewer-codex` prints as any answer and logs the rows of its `## Rules` section (to the next `## ` line, trailing blanks and CR and blank lines aside) as `rules`, each `asked`, `unasked` or `deletes data`, `(none)` as `[]`, and 100 rows of 300-character rules all kept.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong.
 Each refusal is tested alone: a line that is no row, one holding an escape or a lone surrogate (shown escaped), a rule or citation with nothing visible, a 301-character rule, a repeated id, `(none)` beside rows, a section with neither, two `## Rules` lines and 51 rows.
 A bad line long enough to push the sentence past 300 characters is cut there.
