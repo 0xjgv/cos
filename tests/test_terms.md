@@ -54,7 +54,9 @@ then a fix-delta round on the same `--thread` whenever a fix moves the reviewed 
 at most two,
 with a review or verify subagent resumed,
 stops at "no worse than main" without asking anyone,
-once the second fix-delta round answers fixes no further review finding before `DONE:` and lists every open one under `open_risks`,
+once the second fix-delta round answers makes no further fix that moves the reviewed head before `DONE:`,
+a gate that still fails being a `FAILED:`,
+and lists every open one under `open_risks`,
 regressions against main first and marked,
 and a fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its new head.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
