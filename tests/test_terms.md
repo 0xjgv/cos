@@ -53,11 +53,17 @@ and review runs one full-diff round before the PR opens,
 then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head with a review or verify subagent resumed,
 and stops at "no worse than main" without asking anyone,
 or after at most two fix-delta rounds,
-fixing nothing more and listing every open finding under `open_risks`,
+a full review restarted on a new thread keeping the count,
+fixing nothing more,
+whichever reviewer named it,
+and listing every open finding under `open_risks`,
 each regression against main first and marked so,
-while a fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its new head.
+while a fix a `WAKE` or the chief's send-back requires after `DONE:`,
+or a `cos verify` still failing after the cap,
+gets one fix-delta round at its new head.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
-The rules: the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
+The rules: the chief sends back only a review finding marked as a regression against main;
+the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
 What needs me lists a merge, then, each whole with its continuation lines, anything destructive, irreversible or leaving our systems, visual, copy and product calls, and a block the chief cannot clear, then says everything else is the chief's, with no "Should I…?";
 a decision of the human's goes through `ledger ask --to human`, one per item, never AskUserQuestion and never only in chat, and questions for the human end the message as one numbered list;
 a lead's permission prompt reaches the chief over Reason and is answered with `rex-agents answer`,

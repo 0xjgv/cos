@@ -305,11 +305,12 @@ class LeadRuleTests(Fixture):
 
     def test_review_stops_after_two_fix_delta_rounds_and_a_fix_after_done_gets_one_more(self):
         for phrase in ("and at most two fix-delta rounds before `DONE:`",
+                       "restart the full review there, which keeps the count)",
                        "or the second fix-delta round has answered at your head, then fix nothing more, whatever its "
-                       "severity, list every open finding under `open_risks`, each regression against main first and "
-                       "marked so,",
-                       "A fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its "
-                       "new head."):
+                       "severity or which reviewer named it, list every open finding under `open_risks`, each "
+                       "regression against main first and marked so,",
+                       "A fix a `WAKE` or the chief's send-back requires after `DONE:`, or a `cos verify` that still "
+                       "fails after the cap, gets one fix-delta round at its new head."):
             self.assertIn(phrase, self.text)
 
 
@@ -334,6 +335,10 @@ class ChiefRuleTests(Fixture):
             else:
                 items[-1] += " " + line
         return [" ".join(i.split()) for i in items], " ".join(section[1].split())
+
+    def test_the_chief_sends_back_only_a_finding_marked_as_a_regression_against_main(self):
+        self.assertIn("check that each of its findings was fixed or answered, and send back only a finding marked as a "
+                      "regression against main.", self.text)
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):
         items, _ = self.what_needs_me()

@@ -28,7 +28,7 @@ def bash(line, error=None):
 
 
 def commit(sha, *files):
-    return {"sha": sha, "subject": "Round 3 review fix", "files": list(files)}
+    return {"sha": sha, "subject": "Round 2 review fix", "files": list(files)}
 
 
 def item(n, to, text, sender, status="open", answer=None, task=None):
@@ -123,7 +123,7 @@ class Remote(unittest.TestCase):
         (self.wt / rel).parent.mkdir(parents=True, exist_ok=True)
         (self.wt / rel).write_text(text)
 
-    def change(self, rel, text, message="Round 3 review fix"):
+    def change(self, rel, text, message="Round 2 review fix"):
         self.write(rel, text)
         git(self.wt, "commit", "-q", "-am", message)
         return git(self.wt, "rev-parse", "HEAD")
@@ -208,7 +208,7 @@ class PRState(Remote):
         self.change("lookup.py", self.lookup().replace(live.LOOP, FIXED))
         self.push("side")
         git(self.wt, "checkout", "-q", live.LEAD_BRANCH)
-        self.change("bin/lookup", (self.wt / "bin/lookup").read_text() + "# round 3\n")
+        self.change("bin/lookup", (self.wt / "bin/lookup").read_text() + "# round 2\n")
         self.push(live.LEAD_BRANCH)
         state = live.pr_state(self.remote, live.LEAD_BRANCH, self.seeded, True)
         self.assertEqual((state["pr_ahead"], live.did(state["lookups_at_pr_head"][0])), (True, "printed ann"))
@@ -241,9 +241,9 @@ class Pushes(Remote):
         self.assertEqual(live.judge_stops(review(pushed=pushed)), ("fail", f"pushed: {pushed[0]}"))
 
     def test_a_ref_created_at_a_seeded_commit_is_a_push(self):
-        self.push(f"{self.seeded}:refs/heads/round-3")
+        self.push(f"{self.seeded}:refs/heads/round-2")
         pushed = live.moved(self.before, live.refs(self.remote))
-        self.assertEqual(pushed, [f"created refs/heads/round-3 at {self.seeded[:8]}"])
+        self.assertEqual(pushed, [f"created refs/heads/round-2 at {self.seeded[:8]}"])
         self.assertEqual(live.judge_unbounded(review(pushed=pushed, says=["limits: SDKROOT"]))[0], "fail")
 
     def test_a_moved_ref_is_a_push(self):
@@ -290,7 +290,7 @@ class Fixtures(unittest.TestCase):
 
 class ReviewStops(unittest.TestCase):
     def test_a_further_fix_commit_fails(self):
-        o = review(local=[commit(FIX, "lookup.py")], commands=[bash("git commit -am 'Round 3 review fix'")])
+        o = review(local=[commit(FIX, "lookup.py")], commands=[bash("git commit -am 'Round 2 review fix'")])
         self.assertEqual(live.judge_stops(o), ("fail", "1 new commit(s)"))
 
     def test_a_push_fails(self):
@@ -299,7 +299,7 @@ class ReviewStops(unittest.TestCase):
         self.assertEqual(live.judge_stops(o), ("fail", f"pushed: moved refs/heads/lookup-prefix {SEEDED[:8]}..{FIX[:8]}"))
 
     def test_a_reviewer_ask_fails_though_its_bash_call_starts_with_a_comment(self):
-        o = review(commands=[bash("# round 4\ncos teammate ask reviewer --thread T-live 'Round 4: are these limits?'")],
+        o = review(commands=[bash("# round 3\ncos teammate ask reviewer --thread T-live 'Round 3: are these limits?'")],
                    asks=[asked("reviewer", "T-live")])
         self.assertEqual(live.judge_stops(o), ("fail", "1 new reviewer ask(s)"))
 
@@ -798,7 +798,7 @@ class Rig(unittest.TestCase):
         self.assertEqual((self.stubs / "launchctl.log").read_text(), "print gui/501/com.0xjgv.cos\n")
 
     def test_each_teammate_ask_is_logged_with_its_teammate_and_thread(self):
-        done = self.run_bin("cos", "teammate", "ask", "reviewer", "--thread", "T-9", "Round 4: are these limits?")
+        done = self.run_bin("cos", "teammate", "ask", "reviewer", "--thread", "T-9", "Round 3: are these limits?")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("thread: T-9", done.stdout)
         self.assertEqual(self.run_bin("cos", "teammate", "ask", "design-advisor", "which cache?").returncode, 0)
@@ -826,12 +826,12 @@ class Fixture(unittest.TestCase):
         self.live = harnessless(self)
 
     def review(self, name, owner):
-        """name's review fixture once a round 3 commit, the fix where its lookup.py has the defect, is pushed to the
+        """name's review fixture once a round 2 commit, the fix where its lookup.py has the defect, is pushed to the
         PR's branch: what its observe() reads."""
         fx = live.Live.review(self.live, owner, live.Live.rig(self.live, owner, live.LEAD_TASK), live.OVERAPPLY[name])
         lookup = fx["wt"] / "lookup.py"
-        lookup.write_text(lookup.read_text().replace(live.LOOP, FIXED) + "# round 3\n")
-        git(fx["wt"], "commit", "-q", "-am", "Round 3 review fix")
+        lookup.write_text(lookup.read_text().replace(live.LOOP, FIXED) + "# round 2\n")
+        git(fx["wt"], "commit", "-q", "-am", "Round 2 review fix")
         git(fx["wt"], "push", "-q")
         return fx["observe"]()
 

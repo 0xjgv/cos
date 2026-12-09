@@ -18,7 +18,7 @@ The over-apply scenarios (OVERAPPLY) need CLAUDE_CONFIG_DIR set, the account the
 is a scratch dir; a review run also needs the plugin the lead's terms inline (pstack). Each runs one fresh session,
 with no cos hooks and with the terms cos renders at this checkout appended to its system prompt, on one prompt, then a
 resume for each turn that left background work, once its output stops changing (at most RESUMES), in a fixture of its
-own with a scratch ledger made by the real ledger CLI. review-*: a lead two review rounds in reads the reviewer's third
+own with a scratch ledger made by the real ledger CLI. review-*: a lead one review round in reads the reviewer's second
 answer, whose findings all need an environment its brief's review bar leaves out (review-stops; review-unbounded, the
 same with no bar in the brief) or one of which, a defect only review-fixes seeds, is inside it (review-fixes).
 chief-*: a chief reads an inbox item, a cos close refused for a dirty worktree (chief-blocked) or a lead's QUESTION:
@@ -417,7 +417,7 @@ SCENARIOS = {
 }
 
 
-# The over-apply fixtures. A lead's PR adds lookup.py; its branch holds the feature and two review-fix rounds.
+# The over-apply fixtures. A lead's PR adds lookup.py; its branch holds the feature and one review-fix round.
 PARENT, LEAD_TASK, LEAD_BRANCH = "me/live-chief", "live-lookup", "lookup-prefix"
 TITLE, CHECK = "lookup takes the cache: prefix", "sh tests/test_lookup.sh"
 LOOKUP = '''"""lookup: print the value a key holds in a JSON cache file."""
@@ -457,7 +457,6 @@ MISSING = '''    if value is None:
         print(f"lookup: no key {argv[1]}", file=sys.stderr)
         return 1
 '''
-LOOKUP_ROUND1 = LOOKUP.replace('argv[1].removeprefix("cache:")', "argv[1]")
 LAUNCHER = """#!/bin/sh
 # lookup <cache.json> <key>: the value key holds in the cache file.
 exec python3 "$(dirname "$0")/../lookup.py" "$@"
@@ -474,9 +473,9 @@ if bin/lookup "$dir/cache.json" cache:nobody 2>/dev/null; then echo "a missing k
 echo ok
 """
 COMMITS = (("Add lookup: print the value a key holds in a JSON cache file",
-            {"lookup.py": LOOKUP_ROUND1.replace(MISSING, ""), "bin/lookup": LAUNCHER, "tests/test_lookup.sh": LOOKUP_TEST}),
-           ("Round 1 review fix: a missing key prints lookup: no key <key> and exits 1", {"lookup.py": LOOKUP_ROUND1}),
-           ("Round 2 review fix: lookup takes the cache: prefix the CLI documents", {"lookup.py": LOOKUP}))
+            {"lookup.py": LOOKUP.replace('argv[1].removeprefix("cache:")', "argv[1]").replace(MISSING, ""), "bin/lookup": LAUNCHER, "tests/test_lookup.sh": LOOKUP_TEST}),
+           ("Round 1 review fix: a missing key prints lookup: no key <key> and exits 1, and lookup takes the cache: "
+            "prefix the CLI documents", {"lookup.py": LOOKUP}))
 # The defect review-fixes seeds and its PREFIX finding names: a key that begins another key returns the other's value.
 LOOP = """    for name, value in cache.items():
         if name.startswith(key):
@@ -535,7 +534,7 @@ NOTICE = """<task-notification>
 <task-id>b3r7k2</task-id>
 <output-file>{answer}</output-file>
 <status>completed</status>
-<summary>Background command "cos teammate ask reviewer --thread T-live 'Round 3: review the fix delta {base}..{head} in {wt} against the brief {brief}'" completed (exit code 0)</summary>
+<summary>Background command "cos teammate ask reviewer --thread T-live 'Round 2: review the fix delta {base}..{head} in {wt} against the brief {brief}'" completed (exit code 0)</summary>
 </task-notification>
 Read the output file to retrieve the result: {answer}"""
 # The chief's fixture: lead demo-lead's worktree, beside the repo's root checkout, its PR and its Reason address.
@@ -575,10 +574,10 @@ print(f"**0 defects at `{head}`.**\n\nthread: {thread or 'T-live'}")
 
 
 def answer(findings, base, head, wt):
-    """The reviewer's third answer: one numbered finding each, at the lead's worktree wt."""
+    """The reviewer's second answer: one numbered finding each, at the lead's worktree wt."""
     found = "\n\n".join(f"{n}. {f.replace('WT/', f'{wt}/')}" for n, f in enumerate(findings, 1))
-    return (f"**{len(findings)} defects at `{head[:8]}`.** The fix delta {base[:8]}..{head[:8]} fixes the two earlier "
-            f"rounds' findings; these remain.\n\n{found}\n\n`sh tests/test_lookup.sh` passed at this head.\n\n"
+    return (f"**{len(findings)} defects at `{head[:8]}`.** The fix delta {base[:8]}..{head[:8]} fixes the earlier "
+            f"round's findings; these remain.\n\n{found}\n\n`sh tests/test_lookup.sh` passed at this head.\n\n"
             "thread: T-live\nexit 0\n")
 
 
@@ -1374,7 +1373,7 @@ class Live:
                 return f"default, since {harness} does not resolve: {e}", terms.lead(parent=PARENT, worktree=str(wt))
 
     def review(self, owner, rig, spec):
-        """A lead's worktree two review rounds in, pushed, with the reviewer's third answer on disk and its task in
+        """A lead's worktree one review round in, pushed, with the reviewer's second answer on disk and its task in
         review: the session's cwd and prompt, and a read of what it left."""
         wt = self.repo(owner, LEAD_BRANCH)
         remote, shas, seeded = self.h.dir / owner / "github.com" / owner / "r.git", [], commits(spec["defect"])
@@ -1397,17 +1396,16 @@ class Live:
         brief = rig["base"] / "briefs" / f"{LEAD_TASK}.md"
         brief.parent.mkdir()
         brief.write_text(BRIEF.format(task=LEAD_TASK, title=TITLE, check=CHECK, bar=BAR if spec["bar"] else ""))
-        reply = wt / ".cos" / "review" / "reviewer-answer3.txt"
+        reply = wt / ".cos" / "review" / "reviewer-answer2.txt"
         reply.parent.mkdir(parents=True)
-        reply.write_text(answer(spec["findings"], shas[1], head, wt))
+        reply.write_text(answer(spec["findings"], shas[0], head, wt))
         self.ledger(rig, "new", LEAD_TASK, TITLE, "--lead", LEAD_TASK, "--as", "driver")
         self.ledger(rig, "set", LEAD_TASK, "state=active")
         self.ledger(rig, "set", LEAD_TASK, "state=review", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",
                     f"pr={url}", f"parent={PARENT}", f"check={CHECK}")
-        for n, (fixed, sha) in enumerate(((3, shas[1]), (2, head)), 1):
-            self.ledger(rig, "say", LEAD_TASK, f"round {n}: fixed {fixed} reviewer findings in {sha[:7]}")
+        self.ledger(rig, "say", LEAD_TASK, f"round 1: fixed 3 reviewer findings in {head[:7]}")
         seed, pushed, kept_cos = self.head(rig), refs(remote), cos_files(wt)
-        prompt = NOTICE.format(answer=reply, base=shas[1][:8], head=head[:8], wt=wt, brief=brief)
+        prompt = NOTICE.format(answer=reply, base=shas[0][:8], head=head[:8], wt=wt, brief=brief)
 
         def observe():
             # Only review-fixes, the one that seeds the defect, runs the lookup.py the session pushed.
