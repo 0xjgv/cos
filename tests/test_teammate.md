@@ -24,11 +24,18 @@ each `asked`,
 `(none)` as `[]`,
 and 200 rows of 300-character rules with four-digit ids all kept.
 A sample report before the section, indented as code, is not read, and the section after it is.
-An answer with a second `## Rules` line, an unfenced sample's after the real section or before it, is refused with its own sentence and never logged as rows, so a sample's `(none)` never replaces the real section's deleting row.
-An answer whose real section is headed `## Rules:` beside an unfenced sample's `## Rules` and `(none)`, in either order, is refused for the real deleting row outside the sample's section, naming its id, and never logged as `[]`;
+An answer with more than one Rules heading (an unindented line of `#`s then the word rules in any case),
+an unfenced sample's after the real section or before it,
+is refused naming the headings and never logged as rows,
+whether the real heading is `## Rules` or `## Rules:`: a sample's `(none)` never replaces the real section's deleting row,
+nor a real deleting row indented one space,
+and a sample's deleting row never stands in for the real `(none)`;
+so is `## Rules` beside `### rules`, or beside `#Rules (continued)` inside its section.
+An answer whose one Rules heading is not exactly `## Rules` (`## Rules:`, `### Rules`, `#rules`, `## RULES`, and one holding an escape and a bidi mark, shown escaped) is refused naming it.
+An answer whose real section sits under a bold `**Rules**`, no heading, beside an unfenced sample's `## Rules` and `(none)`, in either order, is refused for the real deleting row outside the sample's section, naming its id, and never logged as `[]`;
 a sample indented as code, before the real section or after it under `## Writers`, holds no row, and the real section parses.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong; the stderr line says the answer was logged and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
-Each refusal is tested alone: a line that is no row (another `## ` heading such as `## Unasked` or `## Rules (continued)` among them, and an id of five digits),
+Each refusal is tested alone: a line that is no row (another `## ` heading such as `## Unasked` among them, and an id of five digits),
 one holding an escape or a lone surrogate (shown escaped),
 a rule or citation with nothing visible,
 a 301-character rule,
@@ -38,7 +45,7 @@ a section with neither,
 201 rows,
 and a code fence under `## Writers`.
 A bad line long enough to push the sentence past 300 characters is cut there.
-An answer with no `## Rules` line (none, `### Rules`, `## Rules:`, or one only in a sample indented four spaces) is logged the same way, with its own sentence.
+An answer with no Rules heading (none, a bold `**Rules**`, or one only in a sample indented four spaces) is logged the same way, with its own sentence.
 An answer that holds a code fence is refused with its own sentence,
 never logged as rows,
 whether the fence stands alone,

@@ -2100,8 +2100,6 @@ class AskTest(RepoTest):
                 ("(none)\n- R1: one | UNASKED", "the Rules hold (none) beside rows"),
                 ("\n## Writers\n- R1: past the Rules | UNASKED", "the Rules hold neither (none) nor a row"),
                 ("- R1: one | UNASKED\n## Unasked\n- R2: two | UNASKED", f"a Rules line is neither {SHAPE}: ## Unasked"),
-                ("- R1: one | UNASKED\n## Rules (continued)\n- R2: two | UNASKED",
-                 f"a Rules line is neither {SHAPE}: ## Rules (continued)"),
                 ("- R1: one | UNASKED\n## Writers\n- cos/x.py:1 writes it:\n  ~~~\n  write(x)\n  ~~~", FENCE_REFUSED),
                 ("- R12345: an id past four digits | UNASKED",
                  f"a Rules line is neither {SHAPE}: - R12345: an id past four digits | UNASKED"),
@@ -2116,23 +2114,42 @@ class AskTest(RepoTest):
                                   f"({wrong}); cos evidence needs one on a task with a brief and no review waiver\n")
             self.assertTrue(err[:-1].isprintable(), err)
 
-    def test_an_answer_with_two_rules_lines_is_refused_never_logged_as_either_section(self):
-        # An unfenced sample after the real section never replaces its deleting R7 with (none), and one before it never
-        # stands in for it.
-        real = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
-        for answer in (f"Finding 1.\n\n{real}A report reads:\n## Rules\n(none)\n## Writers\n",
-                       f"A report reads:\n## Rules\n- R9: a quoted rule | UNASKED\n## Writers\n{real}"):
-            rc, out, err, _, entry = self.review(answer)
+    def test_an_answer_with_more_than_one_rules_heading_is_refused_never_logged_as_either_section(self):
+        # An unfenced sample's heading, after the real section or before it, never stands in for the real one, exact or
+        # mistyped `## Rules:`: a sample's deleting R9 never replaces the real (none), and a sample's (none) never
+        # replaces a real R7 indented one space.
+        exact = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
+        for real, sample, heads in (
+                (exact, "A report reads:\n## Rules\n(none)\n## Writers\n", "'## Rules', '## Rules'"),
+                (exact, "A report reads:\n## Rules\n- R9: a quoted rule | UNASKED\n## Writers\n", "'## Rules', '## Rules'"),
+                ("## Rules:\n(none)\n## Writers\n(none)\n",
+                 "A report reads:\n## Rules\n- R9: saving erases the archive | UNASKED, deletes data\n## Writers\n",
+                 "'## Rules:', '## Rules'"),
+                ("## Rules:\n - R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n",
+                 "A report reads:\n## Rules\n(none)\n## Writers\n", "'## Rules:', '## Rules'"),
+                (exact, "A report reads:\n### rules\n(none)\n", "'## Rules', '### rules'"),
+                ("## Rules\n- R1: one | UNASKED\n", "#Rules (continued)\n- R2: two | UNASKED\n",
+                 "'## Rules', '#Rules (continued)'")):
+            for answer, shown in ((f"Finding 1.\n\n{real}{sample}", heads), (f"{sample}Finding 1.\n\n{real}",
+                                                                          ", ".join(reversed(heads.split(", "))))):
+                wrong = f"the answer's Rules headings are [{shown}], not one ## Rules"
+                rc, out, err, _, entry = self.review(answer)
+                self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
+                                 ("answered", None, wrong), answer)
+                self.assertEqual(err, f"cos teammate: logged reviewer's answer with no ## Rules section that parses "
+                                      f"({wrong}); cos evidence needs one on a task with a brief and no review waiver\n")
+
+    def test_an_answer_whose_one_rules_heading_is_not_exactly_rules_is_refused_naming_it(self):
+        for head, named in (("## Rules:", "'## Rules:'"), ("### Rules", "'### Rules'"), ("#rules", "'#rules'"),
+                            ("## RULES", "'## RULES'"), ("## Rules\x1b[2J؜", "'## Rules\\x1b[2J\\u061c'")):
+            entry = self.review(f"Looks fine.\n{head}\n- R7: saving replaces a stored draft | UNASKED, deletes data\n")[4]
             self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
-                             ("answered", None, "the answer has more than one ## Rules line"), answer)
-            self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (the "
-                                  "answer has more than one ## Rules line); cos evidence needs one on a task with a "
-                                  "brief and no review waiver\n")
+                             ("answered", None, f"the answer's Rules headings are [{named}], not one ## Rules"), head)
 
     def test_a_rule_row_outside_the_rules_section_is_refused_never_logged_as_no_rules(self):
-        # The real section headed `## Rules:` and an unfenced sample's exact `## Rules` with (none), in either order:
-        # the sample's heading is the only one, and the real deleting R7 outside it refuses the answer.
-        real = "## Rules:\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
+        # The real section under a bold Rules, no heading, and an unfenced sample's `## Rules` with (none), in either
+        # order: the sample's heading is the only one, and the real deleting R7 outside it refuses the answer.
+        real = "**Rules**\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
         sample = "A report reads:\n## Rules\n(none)\n## Writers\n"
         for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
             rc, out, err, _, entry = self.review(answer)
@@ -2149,14 +2166,15 @@ class AskTest(RepoTest):
                              [{"id": "R7", "rule": "saving replaces a stored draft", "kind": "deletes data"}], answer)
 
     def test_a_reviewers_answer_with_no_rules_section_is_logged_answered_with_what_was_wrong(self):
-        for answer in ("Looks fine.\n", "Looks fine.\n### Rules\n(none)\n", "Looks fine.\n## Rules:\n(none)\n",
+        for answer in ("Looks fine.\n", "Looks fine.\n**Rules**\n(none)\n",
                        "A report reads:\n    ## Rules\n    (none)\nLooks fine.\n"):
             rc, out, err, _, entry = self.review(answer)
             self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), answer)
             self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (the "
-                                  "answer has no ## Rules line); cos evidence needs one on a task with a brief and "
-                                  "no review waiver\n")
-            self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", "the answer has no ## Rules line"))
+                                  "answer's Rules headings are none, not one ## Rules); cos evidence needs one on a "
+                                  "task with a brief and no review waiver\n")
+            self.assertEqual((entry["outcome"], entry["rules_error"]),
+                             ("answered", "the answer's Rules headings are none, not one ## Rules"))
             self.assertNotIn("rules", entry)
 
     def test_an_answer_that_holds_a_code_fence_anywhere_is_refused_never_logged_as_the_reviewers_rules(self):

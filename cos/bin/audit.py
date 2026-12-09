@@ -63,8 +63,7 @@ def audit(path, skills):
     paths = {s: re.compile(r"(?:^|[\s/\"'=])" + re.escape(s) + r"/SKILL\.md(?![\w.-])") for s in skills}
     for b, f, n in tool_uses(actions.session_files(path)):
         for s in skills:
-            k = signal(b, s, paths[s])
-            if k:
+            if k := signal(b, s, paths[s]):
                 found[s].append((k, f, n))
     return found
 

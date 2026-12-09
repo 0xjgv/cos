@@ -1698,8 +1698,9 @@ The rows are plain, with nothing else in the section, each id once and at most `
 An `asked by` quotes the brief or ticket, or a decision the question marks as the chief's or yours.
 It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
 `cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
-The section starts at the answer's only `## Rules` line: a second such line refuses it (`the answer has more than one ## Rules line`), so a sample report a finding quotes is indented as code.
-A line outside that section, before its heading or past its `## Writers`, that is a whole unindented row refuses it too (`R7 is a rule row outside the ## Rules section`), so a sample's lone heading never hides the real section mistyped as `## Rules:`.
+The section starts at the answer's one Rules heading, an unindented line of one or more `#` then the word rules in any case (`## Rules:` and `### rules` among them), which must read exactly `## Rules`.
+None, more than one or another spelling refuses it, naming the headings it found, escaped (`the answer's Rules headings are ['## Rules:', '## Rules'], not one ## Rules`), so a sample report a finding quotes is indented as code.
+A line outside that section, before its heading or past its `## Writers`, that is a whole unindented row refuses it too (`R7 is a rule row outside the ## Rules section`), so a sample's lone heading never hides a real section written under no heading, such as `**Rules**`.
 It reads no Markdown code fence: a line anywhere in the answer that starts with three backticks or tildes, after any spaces and list, quote or diff markers, refuses the section (`the answer holds a ``` or ~~~ line; write code indented, not fenced`), since a fenced sample may hold the heading.
 So the reviewer puts code or quoted text in an indented block, where a sample's `## Rules` is no heading.
 `cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.

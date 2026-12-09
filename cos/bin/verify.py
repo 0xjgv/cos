@@ -285,8 +285,7 @@ def verdict(t, pr):
         return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, []
 
     problems = []
-    stale = len(sha) < 7 or not head.startswith(sha)
-    if stale:
+    if len(sha) < 7 or not head.startswith(sha):
         problems.append(f"stale: evidence at {sha}, PR head {head}")
     problems += [f"fails: {c['criterion']} (exit {c['exit_code']}): {c['command']}" for c in criteria if not c["pass"]]
     review = doc.get("review")

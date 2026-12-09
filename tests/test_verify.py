@@ -1081,8 +1081,8 @@ class EvidenceRules(Fixture, unittest.TestCase):
     def test_an_answer_with_no_rules_that_parse_is_refused_with_the_one_step_that_gets_it_through(self):
         self.answers({})  # logged before cos read a ## Rules section
         self.refuses(unparsed("it was logged before cos read one"))
-        self.answers({"rules_error": "the answer has no ## Rules line"})
-        self.refuses(unparsed("the answer has no ## Rules line"))
+        self.answers({"rules_error": "the answer's Rules headings are none, not one ## Rules"})
+        self.refuses(unparsed("the answer's Rules headings are none, not one ## Rules"))
         self.answers({"rules_error": "R2 is on more than one Rules line\x1b[2J"})
         self.refuses(unparsed("R2 is on more than one Rules line\\x1b[2J"))
         # No counted review and no waiver: the review is missing, and that alone is the problem.
