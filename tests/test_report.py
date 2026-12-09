@@ -149,7 +149,7 @@ class Report(unittest.TestCase):
         code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; "
                 "sys.exit(main())")
         ledger = bin_dir / "ledger"
-        ledger.write_text(f"#!/bin/sh\nexport PYTHONPYCACHEPREFIX={shlex.quote(str(self.state / "pycache"))}\nexec {shlex.quote(sys.executable)} -c {shlex.quote(code)} \"$@\"\n")
+        ledger.write_text(f"#!/bin/sh\nexport PYTHONPYCACHEPREFIX={shlex.quote(str(self.state / 'pycache'))}\nexec {shlex.quote(sys.executable)} -c {shlex.quote(code)} \"$@\"\n")
         ledger.chmod(0o755)
         # The runner's closed Restate ports, Reason path and TMPDIR stay, so a network call would fail here too.
         kept = ("TMPDIR", "COS_RESTATE_INGRESS", "COS_RESTATE_ADMIN", "REASON_NETWORK")
