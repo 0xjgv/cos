@@ -296,11 +296,13 @@ class LeadRuleTests(Fixture):
     def test_the_reviewers_question_holds_no_credential_file(self):
         self.assertIn("with the diff (no credential file, generated file or lockfile)", self.text)
 
-    def test_review_runs_in_rounds_and_stops_at_no_worse_than_main_asking_no_one(self):
-        for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head",
+    def test_review_runs_at_most_two_fix_delta_rounds_and_stops_at_no_worse_than_main_asking_no_one(self):
+        for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head, at most two",
                        "a review or verify subagent of yours gets the fix delta too, resumed rather than started anew",
-                       'The bar is "no worse than main": stop once no finding is a regression against main',
-                       "list the rest under `open_risks`, and ask no one."):
+                       'The bar is "no worse than main": stop once no finding is a regression against main or once the second fix-delta round '
+                       "answers, then fix nothing more before `DONE:`, list every open finding under `open_risks`, each regression against main "
+                       "first and marked so, and ask no one;",
+                       "a fix that a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its new head."):
             self.assertIn(phrase, self.text)
 
 
