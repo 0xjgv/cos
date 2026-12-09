@@ -665,8 +665,8 @@ class Board(unittest.TestCase):
             self.assertEqual((got.returncode, got.stderr), (2, "usage: cos board [--live] [--all] [--delta]\n"), args)
         got = self.cos("board", cwd=self.tmp)
         self.assertEqual((got.returncode, got.stderr), (
-            2, f"cos board: LEDGER_DIR is not set and no one ledger's chief works in this repo; set it to one in "
-               f"{self.tmp / 'state'} (cos-x), or pass --all\n"))
+            2, f"cos board: LEDGER_DIR is not set and not exactly one ledger's chief works in this repo; set it to "
+               f"one in {self.tmp / 'state'} (cos-x), or pass --all\n"))
         self.assertEqual(self.admin.seen, [])
 
     def chief_in(self, ledger, name):
@@ -711,7 +711,7 @@ class Board(unittest.TestCase):
         (two / "chief.json").write_text((b / "chief.json").read_text())
         refusal = (f"cos board: LEDGER_DIR is not set and {{}}; set it to one in {self.tmp / 'state'} "
                    f"(cos-a, cos-b, cos-b.codex, cos-x), or pass --all\n")
-        none = "no one ledger's chief works in this repo"
+        none = "not exactly one ledger's chief works in this repo"
         for cwd, env, why in ((self.tmp / "nowhere", {}, none), (self.tmp / "b", {}, none),
                               (self.tmp / "a", {"CLAUDE_CODE_SESSION_ID": "c-1"}, "--delta writes its cursor there")):
             args = ("board", "--delta") if "--delta" in why else ("board",)
@@ -723,7 +723,7 @@ class Board(unittest.TestCase):
                          (2, "", refusal.format("--delta writes its cursor there")))
         self.assertEqual(list(self.tmp.glob("state/*/board-cursor")), [])
         self.assertEqual(self.admin.seen, [])
-        # Two repos whose git directories share one folder are two repos, as are sibling submodules.
+        # Two repos whose git directories share one folder are two repos.
         self.restate()
         meta = self.tmp / "meta"
         meta.mkdir()
@@ -735,7 +735,7 @@ class Board(unittest.TestCase):
         self.assertIn("  tsep - active no PR", self.cos("board", cwd=self.tmp / "c").stdout)
         got = self.cos("board", cwd=self.tmp / "d")
         self.assertEqual((got.returncode, got.stdout), (2, ""))
-        self.assertIn("no one ledger's chief works in this repo", got.stderr)
+        self.assertIn("not exactly one ledger's chief works in this repo", got.stderr)
 
 
 if __name__ == "__main__":

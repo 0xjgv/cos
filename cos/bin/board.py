@@ -299,7 +299,8 @@ def main(argv):
     root, dirs = effects.ledgers() if every or not mine else (None, [])
     found = dirs if every else [mine] if mine else [] if "--delta" in argv else flag.repo_ledgers(os.getcwd()) or []
     if not every and len(found) != 1:
-        why = "--delta writes its cursor there" if "--delta" in argv else "no one ledger's chief works in this repo"
+        why = "--delta writes its cursor there" if "--delta" in argv else \
+            "not exactly one ledger's chief works in this repo"
         print(f"cos board: LEDGER_DIR is not set and {why}; set it to one in {root} "
               f"({', '.join(Path(d).name for d in dirs) or 'none'}), or pass --all", file=sys.stderr)
         return 2
