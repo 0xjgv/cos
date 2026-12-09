@@ -12,18 +12,10 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos asker` runs `asker.py` (which imports `claim.py`, `leadpane.py`, `profiles.py` for the state root its pane's command names and `review_queue.py`; `cos chief` imports it to open its pane),
 `cos start` runs `spec.py` (the one reader of a brief's four sections) and `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it, `deliver.py` and `profiles.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too; it imports `waiting.py`),
-`cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief,
-`briefcheck.py`,
-the one reader of a brief check's file and the one rule for which tasks it holds,
-which `cos evidence` runs too,
-`human.py`,
-the human check `cos/ledger/` loads by its path for `ledger decide`,
-and `verify.py` for a ready PR's record),
-`cos verify` runs `verify.py` (which imports `profiles.py`;
-its `read` is the one reader of a record, for its `judge` (a record's verdict and the record a pass read, from one read, whose notes and base `cos queue` shows) and for `cos/cli.py`, which imports `verify.py` for the doctor's stuck bound;
-`cos evidence` runs `judge` as `verify.py --judge`),
-`cos evidence` runs `covers.py` (which imports `effects.py`),
-the one rule for a later head keeping an earlier one's review,
+`cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief, `human.py`, the human check `cos/ledger/` loads by its path for `ledger decide`, and `verify.py` for a ready PR's verdict),
+`cos verify` and `cos evidence` run `verify.py` (which imports `keys.py`, `profiles.py` and `briefcheck.py`, the one reader of a brief check's file and the one rule for which tasks it holds;
+its `judge`, the verdict on a PR head for `cos evidence` and `cos queue`, imports `actions.py`, `audit.py` and `effects.py` when it runs and calls `keeps`, the one rule for a later head keeping an earlier one's review;
+its `read` is the one reader of a record, for its `checked` (a record's verdict and the record a pass read, from one read, whose base `cos queue` shows) and for `cos/cli.py`, which imports `verify.py` for the doctor's stuck bound),
 `cos evidence`,
 `cos close` and `cos start --recover` run `change.py` (the one live read of a change's state, `prstate.states` then `prstate.derive`, which `effects.py`, `board.py` and `cos pr` import too),
 `cos watchdog` runs `watchdog.py` (which imports `review_queue.py`, `revive.py`, `ingress.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
@@ -373,51 +365,38 @@ Bad:
 Good:
 
 ```python
-def unasked(item):
-    """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
-    <worktree>/.cos/brief-check/<head>.md by briefcheck.py, as cos evidence reads it. It names each id once, the first 3
-    each on one line and cut to 80 characters, an ellipsis ending a cut one, and how many more its PR body holds; ""
-    with none. When the lead's terms ask for brief checks (cos evidence's gate) and no file at this head lists its rules
-    in a shape cos evidence takes, it says so, after the rules that did parse; a lead whose terms predate them gets "".
-    A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
-    and head in the text."""
-    fields = (item.get("t") or {}).get("fields") or {}
-    brief, worktree = fields.get("brief"), fields.get("worktree")
-    missing = " No brief check names this head's rules."
-    if brief is None:
-        return ""
-    if not isinstance(brief, str):  # a stored brief that is no string, 0 included, may be gated; say so, never stop
-        return missing  # the others
-    try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
-        gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
-    except (OSError, ValueError):
-        gated = False
-    if not gated:
-        return ""
-    # Path("") is the chief's own directory, which may hold another task's file for this head; a stored worktree that is
-    # no string must not stop the other items' questions.
-    if not isinstance(worktree, str) or not worktree:
-        return missing
-    try:
-        events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
-    except (OSError, ValueError):
-        return missing
-    rules = {}
-    for kind, *ev in events:
-        if kind == "unasked":
-            rule = prstate.one_line(ev[1])
-            rules.setdefault(ev[0], rule if len(rule) <= 80 else rule[:79] + "…")
-    incomplete = any(kind in ("head", "problem") for kind, *_ in events)
-    if not rules:
-        return missing if incomplete else ""
-    shown = list(rules.values())[:3]
-    more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
-    partial = " Its brief check is incomplete, so there may be more." if incomplete else ""
-    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
-            f"{'; '.join(shown)}{more}.{partial}")
+    brief_check = briefcheck.at_head(f.get("brief"), wt, head)
+    if brief_check is None:
+        brief_check, rules = [], [f"unverified: rules: {tid} has no brief"]
+    else:
+        listed = doc.get("rules", [])
+        if not (isinstance(listed, list) and all(
+                isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "rule", "decision"))
+                and RULE_ID.fullmatch(r["id"]) and DECISION.fullmatch(r["decision"]) for r in listed)):
+            problems.append("rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its decision "
+                            "asked <item>, assumption or removed")
+            listed = []
+        ids = [r["id"] for r in listed]
+        twice = sorted({i for i in ids if ids.count(i) > 1})
+        if twice:
+            problems.append(f"rules: the evidence's rules hold {', '.join(twice)} more than once")
+        decisions, carried = {r["id"]: r["decision"] for r in reversed(listed)}, []  # an id's first entry
+        for kind, *ev in brief_check:
+            decision = decisions.get(ev[0]) if kind != "problem" else None
+            if kind == "problem":
+                problems.append(f"rules: {ev[0]}")
+            elif decision == "removed":
+                problems.append(f"rules: {ev[0]} is removed in the evidence, yet the brief check at {head[:7]} still "
+                                "names it" + (f" UNASKED: {ev[1]}" if kind == "unasked" else ""))
+            elif kind == "unasked" and decision:
+                carried.append(f"unasked: {ev[0]} ({decision}): {ev[1]}")
+            elif kind == "unasked":
+                problems.append(f"rules: the evidence's rules lack UNASKED {ev[0]}: {ev[1]}")
+        asked, unasked = (sum(kind == k for kind, *_ in brief_check) for k in ("asked", "unasked"))
+        rules = [f"rules: {asked} asked, {unasked} unasked", *carried]
 ```
 
-Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file go through the one reader (`cos-evidence` runs `briefcheck.py <file> <head>`).
+Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file go through the one reader (`verify.judge` reads `.cos/brief-check/<head>.md` through `briefcheck.at_head`).
 
 ### distinct-fixtures: give each input a test must tell apart its own value
 
@@ -516,32 +495,43 @@ Check: see a symlink and its target (`/var` and `/private/var` on macOS) count a
 ### report-failure: a failure is reported as a failure
 
 A call that fails and returns what an empty result returns, or drops its cause, lets its caller report success or a failure nobody can act on.
-Return or raise the failure with its cause, and tell it apart from a case the caller lets pass on purpose, as `listed` tells a runner that predates `--list` apart.
+Return or raise the failure with its cause, and tell it apart from a case the caller lets pass on purpose, as `patch_id` tells git failing apart from a diff that has no id.
 
 Bad:
 
 ```python
-def listed(runner, tree):
-    """The unit names runner lists in tree, else None when it cannot list them."""
-    done = subprocess.run([PYTHON, str(runner), "--list", "--root", str(tree)], capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL)
-    return done.stdout.split() if done.returncode == 0 else None
+def patch_id(wt, base, x):
+    """The patch id of x's diff from its merge-base with base, else b""."""
+    fork = subprocess.run(["git", "-C", wt, "merge-base", base, x], capture_output=True).stdout.strip()
+    diff = subprocess.run(["git", "-C", wt, "diff", fork, x], capture_output=True).stdout
+    return (subprocess.run(["git", "patch-id"], input=diff, capture_output=True).stdout.split() or [b""])[0]
 ```
 
 Good:
 
 ```python
-def listed(runner, tree, whose):
-    """(the unit names runner, B's checkout, lists in tree, None), else (None, why it cannot, naming whose units they
-    are): PREDATES when its scripts/test.py refuses --list as argparse does."""
-    done = subprocess.run([PYTHON, str(runner / "scripts/test.py"), "--list", "--root", str(tree)], cwd=runner,
-                          capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env())
-    last = (done.stderr.strip().splitlines() or ["no output"])[-1]
-    if done.returncode == 2 and REFUSES_LIST.match(last):
-        return None, PREDATES
-    if done.returncode:
-        return None, f"the base's runner could not list {whose} units: {last}"
-    return done.stdout.split(), None
+def patch_id(wt, base, x):
+    """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
+    wt's repo, as bytes: b"" for an empty diff or a count of merge-bases other than one; Refused when git fails."""
+    plain = {k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}
+
+    def run(what, args, data=b""):
+        try:
+            done = subprocess.run([*GIT, "-C", wt, *args], input=data, capture_output=True, env=plain, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Refused(f"git {what}: {e}") from None
+        if done.returncode:
+            err = done.stderr.decode(errors="replace").strip().splitlines() or ["no output"]
+            raise Refused(f"git {what} failed: {err[-1]}")
+        return done.stdout
+
+    forks = run("merge-base", ("merge-base", "--all", base, x)).split()
+    if len(forks) != 1:
+        return b""
+    diff = run("diff", (*DIFF, forks[0].decode(), x, "--"))
+    return (run("patch-id", ("patch-id", "--verbatim"), diff).split() or [b""])[0]
 ```
 
-Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause; for each case it lets pass on purpose, assert the result where it is decided (`listed` returns `(None, PREDATES)` for a runner that predates `--list`).
+Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause;
+for each case it lets pass on purpose,
+assert the result where it is decided (`python3.13 scripts/test.py test_verify.PatchId` passes a base commit the repo lacks and sees `verify.Refused` name `git merge-base failed: fatal: Not a valid commit name <sha>`, while a base that holds the head, whose diff is empty, keeps nothing).

@@ -2,7 +2,6 @@
 """cos audit: which of the named skills a lead ran, from its Claude Code transcripts on this machine.
 
   cos audit <task | transcript.jsonl> <skill>...
-  cos audit --agent-after <epoch> <task | transcript.jsonl>
 
 A task is read with `ledger show` from the ledger LEDGER_DIR names, and its lead's conversation names the transcript.
 It reads that transcript and its <session>/subagents/*.jsonl, and prints, per skill, each signal seen and where (file:line), or `none`:
@@ -14,8 +13,7 @@ One tool call is counted once, though a forked transcript copies its parent's. I
 
 Exit 0 when every skill has a signal, 1 when one has none, 2 on bad usage or a task or transcript not found.
 
---agent-after prints the first fresh-context Agent (or Task) call in the main transcript, one whose subagent_type is not
-fork, issued after the second <epoch> names, as `<subagent_type> <file>:<line>`; exit 1, printing `none in <transcript>`, when there is none. `cos evidence` asks it for the brief check.
+agent_after finds the first fresh-context Agent call after a commit, which verify.judge reads for the brief check.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -27,7 +25,7 @@ from datetime import datetime
 import actions
 import effects
 
-USAGE = "usage: cos audit <task | transcript.jsonl> <skill>...\n       cos audit --agent-after <epoch> <task | transcript.jsonl>"
+USAGE = "usage: cos audit <task | transcript.jsonl> <skill>..."
 SPAWNS = {"no-comments": "comment-sicko"}
 
 
@@ -106,17 +104,6 @@ def transcript(target):
 
 
 def main(argv):
-    if argv[:1] == ["--agent-after"]:
-        if len(argv) != 3 or not re.fullmatch(r"\d+", argv[1]):
-            print(USAGE, file=sys.stderr)
-            return 2
-        path = transcript(argv[2])
-        if path is None:
-            print(f"cos audit: no Claude Code transcript found for {argv[2]}", file=sys.stderr)
-            return 2
-        got = agent_after(path, int(argv[1]))
-        print("{} {}:{}".format(*got) if got else f"none in {path}")
-        return 0 if got else 1
     if len(argv) < 2 or any(a.startswith("-") for a in argv):
         print(USAGE, file=sys.stderr)
         return 2

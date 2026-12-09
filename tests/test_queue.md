@@ -7,22 +7,18 @@ a task whose history `ledger show` cannot read listed as a stalled PR, ready or 
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
 a ready PR whose task carries `review_waived` led by `[review waived: <reason>]` in its ask and its merge question, another ready PR not;
-a ready PR whose task has a `check` field listed stalled at once as `not verified at <sha7>: <why>: <line>` while `cos verify` has no record at its head (each record written beside the marker a run makes first),
+a ready PR whose task has a `check` or a `brief` field listed stalled at once as `not verified at <sha7>: <its first problem>: <line>` while `verify.judge` does not verify its head, as `cos evidence` judges it, while a task with neither, and no evidence file, stays ready;
+with a `check` field: no evidence fields,
+then no `cos verify` record at its head (each record written beside the marker a run makes first),
 a failed one (its first why, or `failed` when that is empty),
 one for another command,
+evidence at another head,
 or a run in progress there though the record there passed;
-ready once a passing record is there, its ask and its merge question's title ending `(removed in diff: <units>; <n> tests skipped)` when the record lists removed units and skipped tests;
-a ready PR whose task has a brief listed stalled as `rules not checked at <sha7>: <problem>: <line>` while the brief check's file at its head is missing,
-names another head,
-holds a Rules line of another shape,
-or its worktree is gone,
-and ready once the file reads with no problem,
-while a task with no brief stays ready;
-with the `check` field set too, one stalled item naming both reasons, `not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>: <line>`;
-in this process, with the record read first as such a pass and then as a failure with neither, the ready item's ask still ends with them, both taken from the one read that passed it;
-a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` after those notes while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with the notes alone;
+ready once its evidence, a reviewer's answer and a passing record are there, its merge question's title plain;
+with a `brief` field: the brief check's file at its head missing, naming another head, holding a Rules line of another shape, or its worktree gone, and ready once the file reads with no problem;
+with the `check` field set too, the record's problem first;
+a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with no such note;
 with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
-a ready PR whose task has no check field ready as before;
 a ready PR's `media`, the captures its task's evidence file (its `evidence` field under its worktree, else `.cos/evidence.json` there) lists at its head (all of it or 7 characters, not 6, not an older head), as resolved paths in listed order, the first clip and the first 4 stills;
 none once its head moves, nor for a task with no worktree;
 none for a path outside `<worktree>/.cos/captures/` (named outright, by `..` or by a symlink in that folder),
@@ -88,7 +84,7 @@ a reason starting with `-`,
 a prompt and a note recorded only;
 a `watch:ready:` id for a PR an open task holds refused as not in the queue,
 with no `gh pr merge` and no `PR.decide`,
-its task's item stalled with no `cos verify` record at its head,
+its task's item stalled since its head is not verified,
 a `watch:ready:` id refused while another ledger cannot be read,
 naming that ledger's problem line,
 with no merge and no `PR.decide`,
@@ -198,7 +194,7 @@ A rule that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, ba
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
-`BriefCheck` tests `briefcheck.at_head`, the one reader of a brief check's file that `cos queue` and `cos evidence` both gate on.
+`BriefCheck` tests `briefcheck.at_head`, the one reader of a brief check's file, which `verify.judge` gates on for `cos queue` and `cos evidence`.
 A worktree that is empty, `None` or no string is `the task names no worktree`, never the cwd, which may hold another task's file for the head;
 a worktree that is gone,
 a missing file,
