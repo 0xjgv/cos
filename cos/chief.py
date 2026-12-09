@@ -17,9 +17,8 @@ PKG = Path(__file__).parent
 # The chief runs on Fable at high effort with low verbosity, set per session: --model fable --effort high and the
 # Concise output style.
 # The events cos's hook reads, passed to the chief per session, PreCompact too. Where the user's own Claude Code
-# settings run it too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once, a
-# prompt is filed once.
-CHIEF_HOOKS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+# settings run it too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once.
+CHIEF_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 # A first argument that makes claude print and exit: no chief runs, so nothing is checked or recorded.
 NO_SESSION = {"-h", "--help", "-v", "--version"}
 # Flags that make claude return while its session runs on: the pid cos chief records would not be the chief's.

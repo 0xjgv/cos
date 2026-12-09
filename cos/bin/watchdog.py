@@ -10,8 +10,9 @@ machine reaches; one line for a task whose read fails), unless it is read merged
 the lead's conversation (its push went unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`,
 after any session there, as its push would have; PR.subscribe changes no entry already there, so a declined one stays
 declined.
-When the PR, read open, holds a wake no live session takes (missed, or a flagged or ready head while its lead has no
-live pane; a task with no lead, the chief's own, has no pane to lose), no other active subscriber owns the PR, and its
+When the PR, read open, holds a flagged wake no live session takes (missed, or a flagged head while its lead has no
+live pane; a task with no lead, the chief's own, has no pane to lose; a PR only ready to merge waits in cos queue
+instead), no other active subscriber owns the PR, and its
 lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item per wake key goes to the driver, keyed
 orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
 item is answered first; the task's record keeps the item rung, and goes once its task ends or leaves the ledger.
@@ -92,10 +93,10 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             owner = state.get("owner")
             held = owner != conv and any(x["owner"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
-            waits = bool(s.get("flags")) or s.get("ready") is True
-            gone = led and not missed and waits and not effects.lead_panes(t, live)[1]
+            gone = led and not missed and s.get("flags") and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
-            if held or s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:
+            flags = wake.split("/")[1].replace("+", " ") if isinstance(wake, str) and "/" in wake else ""
+            if held or s.get("state") != "OPEN" or not flags:
                 continue
             if led and waiting.current(waiting.live(Path(ledger).parent), ledger, t["lead"], now()):
                 continue
@@ -110,9 +111,7 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             if any(isinstance(e, dict) and e.get("key") == item for e in shown["history"]) \
                     and all(i.get("key") != item for i in items):
                 continue
-            flags = wake.split("/")[1].replace("+", " ")
-            why = (f"needs {flags}" if flags else "is ready to merge") + " and " + (
-                "its lead has no live pane" if gone else "no session can take its wake")
+            why = f"needs {flags} and " + ("its lead has no live pane" if gone else "no session can take its wake")
             if not auto:
                 print(f"{key}: {url} {why}: would file it for its chief and ring it")
                 continue

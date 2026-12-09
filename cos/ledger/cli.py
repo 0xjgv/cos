@@ -109,23 +109,15 @@ def compared(field, value):
 
 
 def checked_when(store, s, text):
-    """text's terms written as the ledger keeps them, once each parses, each local task term (one naming store's own
-    directory too) names a task here and each <ledger>/<task> term a task in a ledger beside store's (a sibling
-    directory holding events.jsonl, as cos promises reads it)."""
+    """text's terms written as the ledger keeps them, once each parses and each task term names a task here."""
     try:
         terms = when.parse(text)
     except ValueError as exc:
         raise Refuse("bad_when", str(exc)) from None
     for t in terms:
-        ledger, tid = t.value if t.kind == "task" else (None, None)
-        if ledger and not when.own(store.root, ledger):
-            other = Path(when.beside(store.root, ledger))
-            need((other / "events.jsonl").is_file(), "bad_when",
-                 f"Unknown ledger: {ledger}. A <ledger>/<task> term names a ledger beside this one.")
-            need(tid in load(Store(other))[0].tasks, "bad_when", f"Unknown task: {tid} in {ledger}.")
-        elif tid:
-            need(tid in s.tasks and not model.is_request(s.tasks[tid]), "bad_when",
-                 f"Unknown task: {tid}. A term names a task here, or <ledger>/<task> for another ledger's.")
+        if t.kind == "task":
+            need(t.value in s.tasks and not model.is_request(s.tasks[t.value]), "bad_when",
+                 f"Unknown task: {t.value}. A term names a task here.")
     return " ".join(t.text for t in terms)
 
 
@@ -306,11 +298,11 @@ def cmd_ask(store, a):
 
 def unmet(store, s, field, value):
     """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s, store's; None when each
-    the ledger judges holds: a task here ended (<task>, or <ledger>/<task> naming store's own directory), leads<N. cos
-    promises judges the rest (a PR, a time, the queue, the load, another ledger's task) before it runs ledger fire."""
-    for t in when.parse(value) if field == "when" else [when.Term("task", value, (None, value))]:
-        if t.kind == "task" and (t.value[0] is None or when.own(store.root, t.value[0])):
-            state = s.tasks.get(t.value[1], {}).get("state")
+    the ledger judges holds: a task here ended, leads<N. cos promises judges the rest (a time, the queue, the load)
+    before it runs ledger fire."""
+    for t in when.parse(value) if field == "when" else [when.Term("task", value, value)]:
+        if t.kind == "task":
+            state = s.tasks.get(t.value, {}).get("state")
             if state not in model.ENDED:
                 return f"{t.text} is {state}"
         elif t.kind == "leads" and (n := model.leads(s)) >= t.value:
