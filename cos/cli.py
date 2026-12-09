@@ -994,7 +994,8 @@ HELP = (
             "nothing (README's PR tasks)",
             "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
             "a PR read open whose flagged wake no live session takes (missed, or a flagged head with its lead's "
-            "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
+            "pane gone and no other active owner; not while the PR reads ready to merge with no flags, which cos "
+            "queue holds) files one orphan:<hash> item per wake key for the chief and rings "
             "it until Reason delivers it or finds no live chief (README's PR tasks)",
             "an open inbox item whose ring is pending (`ledger ask --ring`, as `cos tell` and `cos flag` file theirs, "
             "and no live chief reached since) rings the ledger's chief again with its text until one is reached "

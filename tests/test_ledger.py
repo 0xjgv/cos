@@ -1018,13 +1018,16 @@ class Ledger(unittest.TestCase):
         return json.loads(r.stdout) if r.returncode == 0 else json.loads(r.stderr)["error"]
 
     def test_fire_refuses_a_stored_when_holding_a_term_this_cos_refuses(self):
-        # An earlier cos filed PR terms; leads<9 holds with no lead, so only the PR term keeps it from firing.
-        rid = self.request("Release once it merges", "--promise", "--when", "leads<9")["task"]
+        # An earlier cos filed PR and <ledger>/<task> terms, its own ledger's name too; leads<9 holds with no lead,
+        # so only the retired term keeps each from firing.
         events = self.repo / ".git/ledger/events.jsonl"
-        events.write_text(events.read_text().replace('"when": "leads<9"', '"when": "https://github.com/o/r/pull/7"'))
-        written = len(self.log())
-        self.assertEqual(self.fire(rid, "when", self.armed(rid)), "not_due")
-        self.assertEqual(len(self.log()), written)
+        for n, term in enumerate(("https://github.com/o/r/pull/7", "ledger/build", "cos-y/qa")):
+            with self.subTest(term):
+                rid = self.request(f"Release {n}", "--promise", "--when", "leads<9")["task"]
+                events.write_text(events.read_text().replace('"when": "leads<9"', f'"when": "{term} leads<9"'))
+                written = len(self.log())
+                self.assertEqual(self.fire(rid, "when", self.armed(rid)), "not_due")
+                self.assertEqual(len(self.log()), written)
 
     def test_fire_files_a_held_requests_item_once_each_time_its_when_is_set(self):
         when = "build leads<2 load<4"
