@@ -53,10 +53,9 @@ and review runs one full-diff round before the PR opens,
 then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head,
 at most two,
 with a review or verify subagent resumed,
-stops at "no worse than main" or once the second fix-delta round answers,
-then fixes nothing more before `DONE:` and lists every open finding under `open_risks`,
+stops at "no worse than main" without asking anyone,
+once the second fix-delta round answers fixes no further review finding before `DONE:` and lists every open one under `open_risks`,
 regressions against main first and marked,
-without asking anyone,
 and a fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its new head.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
 The rules: the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
