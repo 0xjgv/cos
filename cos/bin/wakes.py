@@ -429,12 +429,13 @@ def observe(doc, s, base, now):
         doc.pop("settle", None)
     if s["state"] in ("MERGED", "CLOSED"):
         doc.pop("ready", None)
-        if doc.get("ended"):
-            doc.pop("due", None)
-        else:
-            end(doc, now)
+        end(doc, now)
         return
-    reopen(doc)
+    if any(doc.get(k) for k in ENDS):
+        for k in (*ENDS, "delivered"):
+            doc.pop(k, None)
+        for mine in (doc.get("sessions") or {}).values():  # the closes of that end go with it
+            mine.pop("close", None)
     ready(doc, s)
     duty = duty_session(doc)
     mine = (doc.get("sessions") or {}).get(duty["conv"]) if duty else None
@@ -458,15 +459,6 @@ def observe(doc, s, base, now):
         wake = doc.get("wake")
         offer(doc, {"key": key, "packet": wake["packet"] if wake and wake["key"] == key else base}, now,
               pending["tried"] if same else [], same and pending.get("failover", False))
-
-
-def reopen(doc):
-    """An open read of the PR: an end doc holds goes, with the wakes delivered before it and the closes it asked for."""
-    if any(doc.get(k) for k in ENDS):
-        for k in (*ENDS, "delivered"):
-            doc.pop(k, None)
-        for mine in (doc.get("sessions") or {}).values():
-            mine.pop("close", None)
 
 
 def ready(doc, s):
@@ -773,8 +765,9 @@ def ack(url, conv, reason, ask, fx=None, now=None):
                 if owes(current or {}):
                     got["popped"] = question(url, doc, row, fx or Effects())
                     receipt(url, "acks", row, popped=got["popped"])
-                else:  # a pass popped it up while this call waited for the lock
-                    got["popped"] = (current or {}).get("popped")
+                else:  # a pass popped it up while this call waited for the lock; only a pop-up that went settles the
+                    # row, and only a settled row leaves acks (kept)
+                    got["popped"] = current["popped"] if current else True
         except Error as e:
             got["unsent" if got["popped"] is None else "unmarked"] = str(e)
     return got
@@ -877,12 +870,13 @@ def guarded(kind, key, clock, step, *args):
 
 
 def apply(reads, why, clock, fx, seen, start):
-    """The effects a killed pass left asked for, so a newer read supersedes none unsent, then reads applied, PRs then
-    branches (each picking its PR among this pass's PR reads and its own), each with the cause of its failed read in
-    why, read from start and, in seen, a PR's hurried count as read, then the timers due, the effects asked for, none
-    the first drain tried, and the duties, those of a read for each PR whose read this pass stored."""
+    """The effects a killed pass left asked for, so a newer read supersedes none unsent, but the end notices and closes
+    of a PR read here, which wait for its read; then reads applied, PRs then branches (each picking its PR among this
+    pass's PR reads and its own), each with the cause of its failed read in why, read from start and, in seen, a PR's
+    hurried count as read, then the timers due, the effects asked for, none the first drain tried, and the duties,
+    those of a read for each PR whose read this pass stored."""
     ran = set()
-    drain(clock, fx, ran)
+    drain(clock, fx, ran, reads)
     prs = [facts for key, facts in reads.items() if is_pr(key) and facts]
     stored = {key for key, facts in reads.items() if is_pr(key) and guarded(
         "PR", key, clock, observed, key, facts, why.get(key), seen.get(key), start, clock, fx)}
@@ -945,10 +939,8 @@ def branch_read(key, facts, why, start, clock, prs):
     """A read of the branch key ("owner/repo branch"; facts: its first open PR's head, or None), begun at start,
     promotes the branch to the PR of its repo find_pr picks at its newest push among prs, this pass's PR reads, and
     facts; a read that failed (why, kept as its unread) promotes nothing, so no branch moves on what an earlier read
-    left. When this pass's read of that PR, the one its doc stored, reads merged or closed, the entries the branch adds
-    are told of its end (end), which a PR that had ended without them ends again for; a read open reopens it as its own
-    open read does (reopen), unless its doc read it merged, before this pass tells or prunes that end, and leaves it
-    due."""
+    left. It adds the branch's entries to that PR and leaves it due, and changes no end: the PR's own next read tells
+    them its end, or reopens it (observe)."""
     (repo, branch), now = key.split(" ", 1), clock()
     with write() as tx:
         b = tx.get("Branch", key)
@@ -963,16 +955,11 @@ def branch_read(key, facts, why, start, clock, prs):
         found = why is None and prstate.find_pr(mine, repo, branch, newest and newest["sha"])
         if found:
             url = change_key(found["url"])
-            doc, state = tx.get("PR", url), found.get("state")
-            if state == "OPEN" and not prstate.superseded(doc.get("last"), found):
-                reopen(doc)
+            doc = tx.get("PR", url)
             for s in subs:
                 subscribed(doc, subscriber(s, iso(now)), False, False, now)
                 if s["status"] == "declined":
                     declined(doc, s["conv"], now)
-            if state in ("MERGED", "CLOSED") and (doc.get("last") or {}).get("state") == state and untold(doc):
-                doc.pop("ended", None)
-                end(doc, now)
             doc.setdefault("due", 0)
             tx.put("PR", url, doc)
             # Later pushes go straight to this PR until it ends (push); the branch is pruned a week after the last.
@@ -981,14 +968,15 @@ def branch_read(key, facts, why, start, clock, prs):
 
 
 def fired(kind, doc, now):
-    """Whether doc has a timer due at now: an ack or retry timer, or a prune a week after a PR's end, once it owes no
-    send (owes) and no close (one due, or its pop-up: close_popup), or a week after a branch's last push."""
+    """Whether doc has a timer due at now: an ack or retry timer, or a prune a week after a PR's end, once it is due no
+    read (an entry added since waits for it), owes no send (owes) and no close (one due, or its pop-up: close_popup),
+    or a week after a branch's last push."""
     if kind == "Branch":
         ats = [s["push"]["at"] for s in subscribers(doc) if s["push"]] + ([doc["pr"]["at"]] if doc.get("pr") else [])
         return bool(ats) and max(ats) + PRUNE_S <= now
     pending = doc.get("pending") or {}
     return pending.get("phase") in ("delivered", "retry") and pending["due"] <= now or \
-        bool(doc.get("ended")) and prstate.epoch(doc["ended"]["at"]) + PRUNE_S <= now \
+        bool(doc.get("ended")) and "due" not in doc and prstate.epoch(doc["ended"]["at"]) + PRUNE_S <= now \
         and not any(owes(r) for rows in ("acks", "decisions") for r in doc.get(rows) or []) \
         and not any((mine.get("close") or {}).get("due") is not None or close_popup(doc, who)
                     for who, mine in (doc.get("sessions") or {}).items())
@@ -1006,17 +994,17 @@ def fire(kind, key, clock):
         shutil.rmtree(sends(key), ignore_errors=True)  # its rows' send locks, none of which a row owes now
 
 
-def drain(clock, fx, ran):
+def drain(clock, fx, ran, reads=()):
     """Runs each effect a PR doc asks for (asked) and not in ran, the effects this pass already tried (an end notice by
-    its PR and recipient alone, so a new read's end does not ask it again), adding it there, until none is left: each
-    on its doc read again just before, and only while that doc still asks for it, so one that fails goes again at the
-    next pass."""
+    its PR and recipient alone, so a new read's end does not ask it again), adding it there, until none is left, but
+    an end notice or close of a PR in reads: each on its doc read again just before, and only while that doc still
+    asks for it, so one that fails goes again at the next pass."""
     while True:
         todo = {}
         for (kind, url), doc in read().items():
             for job in asked(doc, clock()) if kind == "PR" else ():
                 name = json.dumps([url, job[0].__name__, *job[1:]], sort_keys=True)
-                if name not in ran:
+                if name not in ran and not (url in reads and job[0] in (tell_end, reap)):
                     todo[name] = (url, job)
         if not todo:
             return
@@ -1110,22 +1098,19 @@ def asks_close(doc, who, close):
 
 def close_popup(doc, who):
     """who's close while the pop-up that asks the human for it by hand is owed: its last try answered unknown, nothing
-    popped it up, doc still asks for it (asks_close) and who has not declined; else None."""
+    popped it up and doc still asks for it (asks_close), whether or not who declined; else None."""
     c = ((doc.get("sessions") or {}).get(who) or {}).get("close") or {}
     return c if c.get("result") == "unknown" and c.get("due") is None and not c.get("popped") \
-        and asks_close(doc, who, c) and (sub_of(doc, who) or {}).get("status", "declined") != "declined" else None
+        and asks_close(doc, who, c) else None
 
 
 def reap(url, doc, who, close, clock, fx):
-    """Closes the task who leads on the ended PR, while it reads ended and who told (asks_close): close_idle before the
-    bound (busy asks again BUSY_S on), close from it; an unknown answer asks again, REAPS times in all. A close its doc
-    no longer asks for (a reopen, a new end), before it goes or once an answer that would ask again comes, is
-    cancelled, which pops nobody up, as is one whose entry declined before it first went. A decline once it went
-    cancels no retry, since deliver gives again the result of a close that ran and then writes only its driver item:
-    it withholds the pop-up at their end alone (close_popup)."""
+    """Closes the task who leads on the ended PR, while it reads ended and who told (asks_close), whether or not who
+    declined since: close_idle before the bound (busy asks again BUSY_S on), close from it; an unknown answer asks
+    again, REAPS times in all. A close its doc no longer asks for (a reopen, a new end), before it goes or once an
+    answer that would ask again comes, is cancelled, which pops nobody up."""
     idle, result, entry = clock() < close["by"], None, sub_of(doc, who) or {}
-    went = "result" in close or close["busy"] > 0  # an earlier try was answered
-    if asks_close(doc, who, close) and (went or entry.get("status", "declined") != "declined"):
+    if asks_close(doc, who, close):
         kind = "close_idle" if idle else "close"
         result, why, *_ = delivered(url, fx, kind, {"conv": who, kind: url, "notice": close["notice"],
                                                     "pane": entry.get("pane") or None, "end": close["told"]})

@@ -23,6 +23,7 @@ A wait is a pass at a later clock (`later`).
   one end notice answered unknown tried once a pass at its own time,
   which its read does not replace,
   and its close asked at that end,
+  a pass whose read finds the PR open again sending neither the end notice it owed nor a close,
   a late end answer after a reopen,
   re-requests once per head,
   a failed re-request whose pop-up failed too asked again at the next read,
@@ -36,6 +37,7 @@ A wait is a pass at a later clock (`later`).
 - `PRAckTests`: only the session holding a delivered wake acks it, once, with its optional pop-up, and bad arguments raise `ValueError` and write nothing;
   an ack whose pop-up's record fails returns the ack and the pop-up's outcome with the cause apart (`unmarked`);
   a pass while `cos ack` still pops its question up, past the 10 minutes a pass waits, popping up none (the question's send lock);
+  an ack whose question a pass popped up while it waited for that lock, and whose row 20 later acks pushed out, reporting the pop-up went;
   and a question left unshown is kept past the last 20 acks until a pass pops it up.
 - `SessionTests`: a clean SessionEnd hands the wake on,
   a resume takes a missed or unacked wake (the packet the hook prints),
@@ -50,7 +52,7 @@ A wait is a pass at a later clock (`later`).
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
 - `RecheckTests`: each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a subscriber declined while another is told the end is told nothing and closed by none, and one declined while its own end notice is out is closed by none;
   an end notice outstanding for a declined entry is retired unsent, and one the cutover carried leaves the PR ended at Restate's end;
-  a lead declined while another lead's close is out gets no close;
+  a lead declined while another lead's close is out still gets its close;
   a watcher declined while another PR's duties go gets no re-request and no ready pop-up;
   a newer read that is not stored runs none of the older read's duties;
   a re-request whose last subscriber declines while it fails pops up nothing and is asked again once a new subscriber's read is stored;

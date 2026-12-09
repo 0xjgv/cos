@@ -329,6 +329,17 @@ class PRWakeTests(Wakes, unittest.TestCase):
         [close] = [r["request"] for r in self.deliveries(114, close=True)]
         self.assertEqual((len(self.deliveries(114)), self.state(114)["told"], close["end"]), (2, {conv(114, 1): end}, end))
 
+    def test_a_pass_whose_read_finds_the_pr_open_again_sends_none_of_its_end(self):
+        # An end notice answered unknown is owed at the next pass, whose read finds the PR open again: that read
+        # clears the end before the pass would send it, so neither it nor a close goes.
+        self.subscribe(161, 1)
+        self.fx.replies[conv(161, 1)] = "unknown"
+        self.observe(161, state="CLOSED", flags=())
+        del self.fx.replies[conv(161, 1)]
+        self.observe(161, "c2", flags=())
+        self.assertEqual((len(self.deliveries(161)), self.deliveries(161, close=True)), (1, []))
+        self.assertEqual([k for k in wakes.ENDS if k in self.state(161)], [])
+
     def test_a_late_end_report_after_the_pr_reopened_ends_nothing(self):
         self.subscribe(293, 1)
         url = URL.format(293)
@@ -904,6 +915,24 @@ class PRAckTests(Wakes, unittest.TestCase):
         self.assertEqual(self.ack(159, 1, "may I skip it?", ask=True)["popped"], True)
         self.assertEqual((len(self.popups(159)), len(passed), self.state(159)["acks"][-1]["popped"]), (1, 1, True))
 
+    def test_an_ack_whose_row_a_pass_popped_up_and_later_acks_pushed_out_reports_it_popped(self):
+        # cos ack stalls past the 10 minutes before it holds its row's send lock: a pass pops the question up, and 20
+        # later acks push the settled row out; only a pop-up that went settles it, so the human got the question.
+        self.subscribe(160, 1)
+        self.observe(160)
+        sending, stalled = wakes.sending, []
+
+        def stalls(url, rows, row, wait=True):
+            if not stalled:
+                stalled.append(row)
+                self.later(wakes.CLAIM_S)
+                self.put(160, lambda st: st.update(acks=wakes.kept(
+                    [*st["acks"], *(dict(row, key=f"k{i}", ask=False) for i in range(wakes.KEPT))])))
+            return sending(url, rows, row, wait)
+        with mock.patch.object(wakes, "sending", stalls):
+            got = self.ack(160, 1, "may I skip it?", ask=True)
+        self.assertEqual((got["popped"], len(self.popups(160)), len(self.state(160)["acks"])), (True, 1, wakes.KEPT))
+
     def test_an_ack_question_left_unshown_is_kept_past_the_last_20_acks_until_it_goes(self):
         self.subscribe(158, 1)
         s = self.observe(158)
@@ -1216,12 +1245,13 @@ class RecheckTests(Wakes, unittest.TestCase):
         self.assertEqual((self.told(143), self.told(143, close=True)), ([conv(143, 1)], []))
         self.assertEqual(("told" in self.state(143), "ended" in self.state(143), self.mine(143, 1)), (False, True, None))
 
-    def test_a_lead_declined_while_another_close_is_out_gets_no_close(self):
+    def test_a_lead_declined_while_another_close_is_out_still_gets_its_close(self):
+        # A close goes while its PR reads ended at the end its lead was told, whether or not that lead declined since.
         self.subscribe(144, 1, 2)
         self.declines(144, 2, lambda r: r.get("close_idle") and r["conv"] == conv(144, 1))
         self.observe(144, state="MERGED", flags=())
-        self.assertEqual((self.told(144), self.told(144, close=True)), ([conv(144, 1), conv(144, 2)], [conv(144, 1)]))
-        self.assertEqual(self.mine(144, 2)["close"]["due"], None)
+        self.assertEqual((self.told(144), self.told(144, close=True)), ([conv(144, 1), conv(144, 2)],) * 2)
+        self.assertEqual(self.mine(144, 2)["close"]["result"], "delivered")
 
     def test_a_watcher_declined_while_another_prs_duties_go_gets_no_re_request_and_no_ready_pop_up(self):
         for n in (145, 146):
