@@ -84,7 +84,7 @@ with `env -u CLAUDE_CONFIG_DIR` instead when the chief has none set),
 and records its own pane,
 not the asker's;
 no asker opens while the ledger's `asker.json` names a live process (a detached `sleep` with its start time, which is still running after) on the chief's account (its path with a trailing slash too, `~/.claude` for a default-account chief), with no `config` recorded or one that is no path;
-nor, on a disk that folds case, while `asker.json` records that account's folder in another case than the chief's `CLAUDE_CONFIG_DIR` spells it (either one in capitals, `~/.Claude` for the default account);
+nor, on a disk that folds case, while that live process's `asker.json` records the account's folder in another case than the chief's `CLAUDE_CONFIG_DIR` spells it (either one in capitals, `~/.Claude` for the default account);
 a dead asker opens on the chief's account whatever `asker.json` records (work to personal, `null` to personal, work to the default account, none recorded to personal);
 a live one on another account (a detached `sleep` recorded with its start time) stays while its `asks` state shows an answer being recorded,
 printing the line that moves it,
