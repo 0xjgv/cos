@@ -1,7 +1,8 @@
 `tests/cos-start-recover.sh` (it sources `tests/cos-start.bash`, then makes the accounts and Codex plugin the other `tests/cos-start-*.sh` make): `cos start --recover`.
 The recovered task's brief is out of the spec's shape (`cos/bin/spec.py` refuses it), and `--recover` relaunches it all the same.
 `--recover` refuses a dropped task, a live worker, a task whose PR merged (`--dry-run` too) or cannot be read (`--dry-run` still prints the unknown state with `change.py read`'s reason), or whose PR ended between the first read and the relaunch;
-a line `change.py` writes to stderr beside a state it read leaves that state as read (`OPEN`), the line added by a `python3` wrapper that runs the python3 after its own directory (`cos/shims/next-path.sh`), so a shim on PATH that searches PATH again never finds the wrapper;
+a line `change.py` writes to stderr beside a state it read leaves that state as read (`OPEN`);
+the test's `python3` wrapper adds that line, and runs the python3 after its own directory (`cos/shims/next-path.sh`), so a shim on PATH that searches PATH again never finds the wrapper;
 with a relative `TMPDIR`, the read's stderr file is the caller's, and none is left in the lead's worktree or the caller's directory;
 and, for a lead with a rex-agents record, one that exited cleanly or runs elsewhere on Reason, checked after the refresh.
 It resumes as the task's owner, placed by a launch's flags (`--new-session <ledger>-leads` with no playground yet; `tests/test_leadpane.py` has `--with` a lead in a tab with room), and writes no rex-agents record.

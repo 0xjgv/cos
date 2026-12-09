@@ -147,8 +147,21 @@ def stop(units):
 
 def run(todo, jobs, done, cut, env, timeout):
     """Run todo's units, each to done as (name, why it failed or None, seconds, output); one running past timeout
-    seconds is stopped and fails. An interrupt stops the running ones, each to cut as (name, seconds, output)."""
+    seconds is stopped and fails. An interrupt stops the units still running, each to cut as (name, seconds, output);
+    one that had ended by then goes to done all the same."""
     running = []
+
+    def settle(unit, late=False):
+        running.remove(unit)
+        secs = time.monotonic() - unit.start
+        why = (f"timed out after {timeout:g} s" if late
+               else f"exit {unit.proc.returncode}" if unit.proc.returncode else None)
+        done.append((unit.name, why, secs, unit.close()))
+        print(f"{'FAIL' if why else 'ok  '} {secs:6.1f}s {unit.name}{f' ({why})' if late else ''}", flush=True)
+
+    def ended():
+        return [u for u in running if u.proc.poll() is not None]
+
     try:
         while todo or running:
             while todo and len(running) < jobs and (held := slot()) is not None:
@@ -156,15 +169,11 @@ def run(todo, jobs, done, cut, env, timeout):
             time.sleep(0.1)
             late = [u for u in running if u.proc.poll() is None and time.monotonic() - u.start > timeout]
             stop(late)
-            for unit in [u for u in running if u.proc.poll() is not None]:
-                running.remove(unit)
-                secs = time.monotonic() - unit.start
-                why = (f"timed out after {timeout:g} s" if unit in late
-                       else f"exit {unit.proc.returncode}" if unit.proc.returncode else None)
-                done.append((unit.name, why, secs, unit.close()))
-                print(f"{'FAIL' if why else 'ok  '} {secs:6.1f}s {unit.name}{f' ({why})' if unit in late else ''}",
-                      flush=True)
+            for unit in ended():
+                settle(unit, unit in late)
     finally:
+        for unit in ended():
+            settle(unit)
         stop(running)
         for unit in running:
             cut.append((unit.name, time.monotonic() - unit.start, unit.close()))
