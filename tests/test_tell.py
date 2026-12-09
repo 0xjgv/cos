@@ -85,8 +85,8 @@ class TellTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout, "filed #3 in cos-x; rang its chief\n")
         [item] = self.items()
-        self.assertEqual((item["n"], item["task"], item["to"], item["from"], item["status"], item["text"]),
-                         (3, None, "driver", "lead-a", "open",
+        self.assertEqual((item["n"], item["task"], item["to"], item["from"], item["status"], item["ring"], item["text"]),
+                         (3, None, "driver", "lead-a", "open", "rung",
                           "lead-a: DONE: PR https://github.com/o/x/pull/7 @ abc1234, evidence .cos/evidence.json"))
         # From the lead's own session, to the address Reason lists for the chief now, not the one the lead started with.
         self.assertEqual(self.sends(), ["conv-lead me/cos-x-2@m lead-a: DONE: PR https://github.com/o/x/pull/7 @ "
@@ -95,12 +95,13 @@ class TellTests(unittest.TestCase):
         self.ledger_cmd("set", "lead-a", "state=dropped")
         self.assertEqual([i["status"] for i in self.items()], ["open"])
 
-    def test_with_no_live_chief_the_item_waits_in_the_inbox_and_the_output_says_so(self):
+    def test_with_no_live_chief_the_items_ring_stays_pending_and_the_output_says_what_rings_it(self):
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so it waits in cos-x's inbox, which "
-                                     "its chief reads at its next start\n")
-        self.assertEqual([(i["text"], i["status"]) for i in self.items()], [("lead-a: QUESTION: merge or hold?", "open")])
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so the next cos watchdog --auto pass "
+                                     "that reads this ledger rings its chief\n")
+        self.assertEqual([(i["text"], i["status"], i["ring"]) for i in self.items()],
+                         [("lead-a: QUESTION: merge or hold?", "open", "pending")])
         self.assertEqual(self.sends(), [])
 
     def test_a_send_reason_only_queues_for_a_chief_gone_offline_reaches_no_one(self):
@@ -108,9 +109,9 @@ class TellTests(unittest.TestCase):
         (self.tmp / "queued").touch()
         got = self.tell("QUESTION: merge or hold?")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so it waits in cos-x's inbox, which "
-                                     "its chief reads at its next start\n")
-        self.assertEqual(len(self.sends()), 1)
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so the next cos watchdog --auto pass "
+                                     "that reads this ledger rings its chief\n")
+        self.assertEqual((len(self.sends()), [i["ring"] for i in self.items()]), (1, ["pending"]))
 
     def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
         self.chief()

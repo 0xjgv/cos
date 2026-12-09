@@ -141,14 +141,14 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
 | `cos asker` | The session that puts your decisions to you, on your phone too ([below](#the-asker)) |
 | `cos watches [--json\|--serve [--port N]]` | Every PR cos watches, its owner and its wakes |
-| `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call |
+| `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call and its `PR` object's acks |
 | `cos start <lead> …` | Starts a lead: task, worktree, terms and launch in one rerunnable step |
 | `cos overlap --brief <file>\|<path>…` | Which open tasks and worktrees of the repo touch a brief's files, before you write or start it |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos revive [--all] [--dry-run]` | Reopens the leads a Rex kill or restart halted |
 | `cos restart-stale [--dry-run] [--name <worker>] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
 | `cos restart-me [--force] ["<note>"] \| --fresh "<handoff>"` | Has your own Claude Code session restarted in place, then continues from the note; `--fresh` starts a chief on a new conversation with the handoff |
-| `cos watchdog [--auto]` | Keeps each PR task's lead on its PR's wakes, and brings the chief a PR wake no session takes |
+| `cos watchdog [--auto]` | Keeps each PR task's lead on its PR's wakes, and brings the chief a PR wake no session takes or a message whose ring missed it |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
 | `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, audits its units by that tip's runner and records the verdict |
@@ -711,6 +711,7 @@ cos, its prompts and its leads call it as `ledger <verb>`.
   A request moves from `todo` to `active`, `done` or `dropped`, from `active` to `done` or `dropped`, from `done` to `active`, and from `dropped` to `todo` or `active`.
   `ledger set` refuses other moves (`bad_transition`); setting the current state again is allowed.
 - Inbox: `ask` opens an item for a name (`driver` by default, `human` for you); `answer` closes it, and the answer shows once in the asker's inbox.
+  `ask --ring` files its ring to the chief `pending`, which `cos watchdog --auto` rings until `rung` records it `rung` (see The inbox).
   Ending a task closes its items.
 
 ```sh
@@ -725,7 +726,9 @@ ledger channel [--last N] [text] [--json]           # recent posts, optionally f
 ledger ask login "Postgres or SQLite?"              # opens item #N; the answer arrives in your inbox
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
+ledger ask - "ana: DONE: login" --ring              # its ring pending: what cos tell and cos flag file
 ledger answer 4 "merge"                             # --as human
+ledger rung 5 --as cos                              # its chief was reached (cos alone): else not_cos, item_closed, not_pending or unknown_item
 ledger inbox [--for human | --all]                  # ends with "head: SEQ"
 ledger board [--all]
 ledger show login | ledger show 4
@@ -822,8 +825,8 @@ check rollup,
 the actionable flags and the next action.
 `PR.observe` keeps each read in the PR's `last`, but a read that is not merged once `last` is: a merged PR never reopens, so that read was taken before the merge (`prstate.superseded`).
 `cos/bin/change.py`'s `read` is the same read and the same `derive`,
-for `cos pr`,
-`cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives, and showing a merged `last` over a later read that is not merged),
+for `cos pr` (from its PR object's `last`, `no_checks` and `acks`, read by `PR.get`),
+`cos board --live` (from each PR's `last`, `no_checks` and `acks`, as `PR.observe` derives, through `prstate.object_prior`, and showing a merged `last` over a later read that is not merged),
 `cos evidence`,
 `cos close`,
 `cos start --recover` and the resume checks' `effects.pr_state`;
@@ -881,7 +884,7 @@ Each held start's rerun line keeps a `COS_QUEUE_MAX`, `COS_LEADS_MAX` or `COS_LO
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
 Two things supervise a lead.
-`cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes and brings its chief a wake no session takes.
+`cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes, brings its chief a wake no session takes, and rings its chief again with each `cos tell` item no chief took (The inbox).
 Auto-close closes it once its PR ends.
 Nothing nudges a quiet lead with no PR: the chief reads `cos board`, which marks a pane with no Rex status update for `COS_HUNG_MIN` minutes hung.
 Past that, cos does not chase a quiet lead, and `cos queue` lists a ready PR whether or not `cos evidence` passed.
@@ -946,17 +949,18 @@ Other tools read it through the admin SQL API:
 | `changes_on_head` | Whether a review requested changes on the head (each reviewer's latest opinion, else the review decision), the `changes-requested` flag |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
 | `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`) |
-| `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the `PR` object first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the object keeps the wait per head in its `no_checks` state, which a merged or closed read leaves as it is, so a PR reopened at that head resumes it, and a read with no prior (`cos pr`) starts the wait at itself |
+| `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the `PR` object first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the object keeps the wait per head in its `no_checks` state, which a merged or closed read leaves as it is, so a PR reopened at that head resumes it; `cos board --live` and `cos pr` read that wait from the object, and with Restate down `cos pr` starts it at itself |
 | `flags_since` | While `flags` is non-empty: when this head was first read with flags, kept while it keeps them; a new head resets it |
 | `updated_at`, `committed_at` | The PR's last activity and its head commit's date |
 | `head_repo`, `merged_by`, `merged_at`, `viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
 | `diff` | `additions`, `deletions`, `files` (counts over the whole PR) and `top[]` (`path`, `additions`, `deletions`): the 5 most-changed of its first 100 files |
-| `comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment and an approving review's body are left out |
+| `comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment and an approving review's body are left out. Those an ack answered stay here too |
+| `acked[]` | Each of `comments` that a `cos ack` answered at this head, with the ack's `reason` beside its fields: it sets no `pr-comments` and is not in `wake_key` |
 | `flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, in that order |
 | `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no actionable flag |
 | `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
 | `rerequest` | Logins to re-request now |
-| `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/c:<id>` and `/r:<id>` of `comments`: what a wake was sent for |
+| `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for |
 
 `$LEDGER_DIR/wakes.jsonl` holds the wakes and outcomes that builds before the `Owner` object logged, one JSON line each; nothing writes it, and `cos watches` lists its lines among its events.
 
@@ -970,7 +974,8 @@ and `cos doctor --alert` pops the human up once per GitHub owner,
 until a job runs again),
 `changes-requested` (a review requested changes on the current head),
 `review-threads` (unresolved threads) and `pr-comments` (a PR conversation comment or a review body from someone but the PR's author that the lead has not answered: it came after the head commit and after the author's own newest comment;
-a bot's conversation comment, such as a coverage report, and an approving review's body never count, a bot's review body does).
+a bot's conversation comment, such as a coverage report, and an approving review's body never count, a bot's review body does;
+nor does one a `cos ack` answered: see Answering without a push).
 When they are non-empty and differ from the last wake for that head SHA,
 flags and set of open threads,
 and a later read finds the same key with no checks pending (a conflict alone at once; at most `COS_SETTLE_MAX_MIN` minutes, 10, after the hold began),
@@ -989,7 +994,7 @@ do: merge main in and resolve the conflicts; fix the failed checks; reply to and
 ```
 
 Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
-the lead's own reply does not, and a push or the lead's own PR comment ends a `pr-comments` flag.
+the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).
@@ -1020,6 +1025,13 @@ A green read, another failing check or a new owner starts the count over; pendin
 Only the PR's owner, active on it, with the wake delivered to it, can ack.
 The ack clears the pending wake, so the ack timer fails nobody over and pops nobody up.
 The wake key stays delivered, so the same state does not wake the session again; a new state does.
+The ack also answers the PR comments and review bodies its wake named, at that head.
+Every state derived after it leaves them out of `pr-comments`: the `PR` object's, which `cos board`, `cos queue` and `cos doctor` read, and the fresh reads of `cos board --live` and `cos pr`, which take the object's acks.
+So a PR flagged by them alone reads ready once its other gates pass (review, checks, mergeable), `cos queue` lists it then, and `cos pr` shows `comments acked: <reason>`.
+It answers nothing else: a comment or review that comes after it, the same comments at a new head, and every other flag still count.
+A wake with other flags beside `pr-comments` comes once more with those alone, since its state changed, unless the PR still keeps a delivery of that state's wake (it keeps the last 20).
+The ack moves the Poller's next read up to `COS_POLL_HOT_S` from now, and the stored state changes on the next read that succeeds.
+Only an ack row of the head, with `pr-comments` in its key's flags, that names a comment answers it, so a row trimmed past the last 20 answers nothing and the flag returns.
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
 A push of another head than the missed wake's from the session it was delivered to, as `cos claim-hook` sends it through the branch (not one `Branch.promote` carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
@@ -1401,7 +1413,9 @@ The new conversation has the terms, the shared memory folder and the ledger (`co
 
 **PR tasks.** `cos watchdog --auto` keeps each lead with a PR on its PR's wakes and brings the chief a wake no live session takes.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.
-`cos watchdog` alone prints the subscribe or item each PR task would get; it writes and sends nothing.
+Each pass then rings the chief again with each inbox item whose ring is pending (The inbox), a line each; a ledger with none makes no call for it.
+It never waits for a ledger's `deliver.lock`: while another ring holds it, the item prints `its ledger's deliver.lock is held, rung again next pass`.
+`cos watchdog` alone prints the subscribe or item each PR task would get, and each pending ring as `would ring its chief`; it writes and sends nothing.
 A pass that cannot read `rex-agents status --all` subscribes and files nothing: it prints `cos watchdog: rex-agents status --all failed` and exits 1.
 Each pass reads each open PR task's `PR` object through the ingress (`PR.get` on `COS_RESTATE_INGRESS`), so it runs on every machine, not only the orchestrator whose admin API binds `127.0.0.1`; a task whose read fails gets one line and the pass goes on to the next.
 It covers each open task whose PR its `PR` object has not read merged or closed; one never read counts, so a PR that merged unseen is subscribed, then told of its end and reaped.
@@ -1444,7 +1458,7 @@ A PR term reads the PR's object, which exists only once a session subscribed to 
 A request whose `when` has not fired since it was set reads `held`, owned by `cos`, on `cos board`, with `when <terms>` after its title, where it would read `pending` for the chief; an open ask or a live child task still comes first, and a done child still closes it.
 `cos promises --auto` reads each held promise in every ledger here.
 Once every term holds, it runs `ledger fire`, which files one item on the request for the driver, from `cos` and keyed `fired:<req>`: `FIRED req-<n>: <text> (when <terms>)`, the text cut at 2000 characters, which the ledger composes from the request as it writes.
-Then it rings the ledger's live chief at its address now with that text and `(inbox #<n>)`, as `cos tell` does; with none the item waits in `ledger inbox`, which the chief reads at its next start.
+Then it rings the ledger's live chief at its address now with that text and `(inbox #<n>)`, once; with none the item waits in `ledger inbox`, which the chief reads at its next start.
 The request then reads `waiting` on the driver until the chief answers the item, and `pending` for the chief after.
 `ledger fire` checks and writes in one ledger write,
 under the ledger's own lock: it files the item only while the set the pass judged still arms the request's `when`,
@@ -1507,11 +1521,35 @@ A record's `updated_at` is when its last report arrived; it does not track progr
 A task the chief owns itself (`ledger new` with no `--lead`) has no lead: `cos board` shows it `worker=chief`, `cos revive` skips it as `no lead: the chief owns it`, `cos watchdog` files no no-pane item for its PR, and `cos decide` tells the chief.
 `cos start` on such a task sets `lead=<lead>`, and refuses a task that names another lead.
 
-**The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver`), so its parent, or a session that opens the ledger after it ends, reads it there.
+**The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver --ring`), so its parent, or a session that opens the ledger after it ends, reads it there.
 `cos tell` then rings the ledger's live chief at the Reason address it has at that moment, never the address `cos start` gave the lead, so a parent that restarts with a new address still gets its leads' messages.
-When no live chief is reached, the lead also sends the message to you with `notify: true`.
 `cos flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]`, from any agent here, files a defect it found in another repo as an open `driver` item on that repo's ledger, naming the sender and each evidence path, and rings its live chief;
 the same issue again, by `--key` or else a hash of the ledger and the issue, finds the open item and rings no one.
+Both file their item with `--ring`: its ring is `pending` until one reaches the ledger's chief, which `ledger rung` records as `rung`.
+A ring holds the ledger's `deliver.lock` from its read of the item to its `ledger rung`,
+and sends only while that read shows the item open and its ring pending,
+so two rings at once send it once and an item answered before that read is never rung (`ledger answer` takes no such lock, so an answer during the send does not stop it).
+Delivery is at least once: a ring whose send went out but whose `ledger rung` failed stays pending, and the next pass sends it again.
+When none reaches the chief,
+they print `no live chief reached` (a send Reason only queued, for a chief gone offline, included) or `Reason failed` (Reason could not be read, or its send failed),
+then `so the next cos watchdog --auto pass that reads this ledger rings its chief`,
+and each pass of `cos watchdog --auto`,
+which `cos serve` runs each minute unless switched off (PR tasks),
+rings the chief with each open item whose ring is pending,
+its text and `(inbox #<n>)`,
+until a ring reaches it or the item closes,
+so a chief that comes back gets it once.
+A `ledger rung` that fails after the send says so and leaves the ring pending, so the next pass sends it again.
+`cos doctor` lists each such item while it waits, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`.
+When no live chief is reached, the lead also sends the message to you with `notify: true`.
+A `cos tell` or `cos flag` item with no `--ring`, one filed before it existed, is never rung again;
+an answer `cos decide` could not deliver (its `decision:` item) still goes again at your next `cos decide` or `cos queue --next` or `--serve`, and an orphan PR wake through the watchdog's own retry (PR tasks).
+A Claude Code chief is rung at the conversation its session registry names, never at the one before its `/clear` (`previous`), which may run elsewhere now.
+Reason Network 0.12.17 keys a session to the conversation it saw at its last Reason tool call,
+so a chief idle after `/clear` has no address for its new conversation until it makes such a call or restarts: until then a `cos tell` or `cos flag` ring stays pending and a `cos decide` answer waits as its `decision:` item,
+and once it has an address the watchdog's next pass rings a `cos tell` or `cos flag` item,
+while a `decision:` item goes at your next `cos decide`,
+`cos queue --next` or `--serve`.
 Reason is the doorbell; the ledger is the mailbox.
 
 **Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR url>` from its own shell: it becomes a subscriber of the PR's Restate object, with its conversation, Reason address and directory, and `cos durable serve` wakes it as Who gets a WAKE says.

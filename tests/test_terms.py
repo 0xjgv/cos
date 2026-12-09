@@ -218,8 +218,8 @@ class LeadRuleTests(Fixture):
         self.assertIn('It is the only one you talk to, besides an other-harness reviewer your brief names (below): '
                       'send every message with `cos tell "<message>"`', self.text)
         self.assertIn("`, never to the user but as below, opening with one of:", self.text)
-        self.assertIn("When `cos tell` prints `no live chief reached`, also send the message to your user with "
-                      "`notify: true` before you go idle.", self.text)
+        self.assertIn("When `cos tell` prints that `cos watchdog --auto` rings your chief, never send that message "
+                      "again, but send it to your user with `notify: true` before you go idle.", self.text)
         for opening in ("`QUESTION:` a decision you need", "`DONE: PR <url> @ <sha>, evidence <path>`",
                         "`FAILED:` what blocks you"):
             self.assertIn(f"\n- {opening}", self.text)

@@ -109,7 +109,6 @@ Runs under the system python3 (3.9); stdlib only.
 """
 
 import argparse
-import fcntl
 import hashlib
 import hmac
 import json
@@ -118,7 +117,7 @@ import re
 import secrets
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from stat import S_ISREG
@@ -210,11 +209,53 @@ def chief_conversations(ledger):
 
 def send_chief(ledger, text):
     """(reached, how) of giving text to the ledger's live chief over Reason; a send Reason only queued, for a chief
-    gone offline, reaches no one."""
+    gone offline, reaches no one. Not reached, how is "Reason failed" when Reason could not be read or its send failed
+    for one of the chief's conversations, else ""."""
+    failed = False
     for conv in dict.fromkeys(chief_conversations(ledger)):
-        if effects.send(conv, text) == "delivered":
+        got = effects.send(conv, text)
+        if got == "delivered":
             return True, "sent to its session"
-    return False, ""
+        failed = failed or got == "unknown"
+    return False, "Reason failed" if failed else ""
+
+
+def ring_held(ledger, n, text=None):
+    """(pending, how) of ringing the ledger's live chief with text for inbox item #n, filed with ledger ask --ring, by
+    a caller that holds the ledger's deliver.lock (effects.deliver_lock); with no text, the item's own as its ledger
+    show under that lock gives it, then (inbox #<n>). Only while that read shows the item open and its ring pending, so
+    two rings never both send it; once the chief is reached, ledger rung marks it so no later ring sends it again.
+    pending while its ring still waits: no chief reached, or a ledger call failed."""
+    env = dict(os.environ, LEDGER_DIR=ledger)
+
+    def cause(err):  # the ledger's last line on stderr: its one-line JSON refusal, under --json
+        return (err.strip().splitlines() or ["no output"])[-1]
+    ok, out, err = run("ledger", "show", f"#{n}", "--json", "--as", "cos", env=env)
+    if not ok:
+        return True, f"ledger show #{n} failed: {cause(err)}"
+    item = json.loads(out)
+    if item["status"] != "open" or item.get("ring") != "pending":
+        return False, f"not rung: #{n} is {item['status']}" if item["status"] != "open" else \
+            "its chief was rung with it already" if item.get("ring") == "rung" else "not rung: it has no ring"
+    reached, how = send_chief(ledger, text or f"{item['text']} (inbox #{n})")
+    if not reached:
+        return True, how or "no live chief reached"
+    ok, _, err = run("ledger", "rung", str(n), "--as", "cos", "--json", env=env)
+    # Answered or marked since the read: no later ring sends it either.
+    if ok or any(f'"error": "{code}"' in err for code in ("item_closed", "not_pending")):
+        return False, "rang its chief"
+    return True, f"rang its chief, but ledger rung {n} failed: {cause(err)}"
+
+
+def ring_item(ledger, n, text=None, wait=True):
+    """ring_held of item #n under the ledger's deliver.lock, taken here; with wait false, a lock another run holds is
+    not waited for, and the item stays pending."""
+    with ExitStack() as held:
+        try:
+            held.enter_context(effects.deliver_lock(ledger, wait))
+        except BlockingIOError:
+            return True, "its ledger's deliver.lock is held"
+        return ring_held(ledger, n, text)
 
 
 def moot(t):
@@ -231,8 +272,7 @@ def deliver(ledger, n, t, text, live):
     never both send it. The item is closed once the text arrives, or when it can no longer help (moot); an asker
     not reached keeps it (waiting)."""
     env = dict(os.environ, LEDGER_DIR=ledger)
-    with open(Path(ledger) / "deliver.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with effects.deliver_lock(ledger):
         item = read_json(lambda d: isinstance(d, dict), "ledger", "show", f"#{n}", "--json", env=env)
         if item is None or item.get("status") != "open":
             return ("sent", f"item #{n} was closed already: {item.get('answer')}") if item else \
@@ -249,15 +289,20 @@ def deliver(ledger, n, t, text, live):
     return ("sent", how) if reached else ("moot", why)
 
 
+def undelivered(i):
+    """Whether inbox item i holds an answer for its asker that cos decide left undelivered: a decision: item the human
+    filed, which redeliver retries. An earlier build's heartbeat filed decision: items for a reject the human then
+    told by hand: not ours."""
+    return i.get("from") == "human" and str(i.get("key") or "").startswith(TOLD)
+
+
 def redeliver():
     """Retry each answer an earlier run left undelivered (an open decision: item); a line for each."""
     lines, live = [], None
     for ledger in effects.ledgers()[1]:
         env = dict(os.environ, LEDGER_DIR=ledger)
         inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) or []
-        # An earlier build's heartbeat filed decision: items for a reject the human then told by hand: not ours.
-        waiting = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("from") == "human"
-                   and str(i.get("key") or "").startswith(TOLD)]
+        waiting = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and undelivered(i)]
         found = effects.read_board(env) if waiting else None
         if found is None:
             lines += [f"{Path(ledger).name}: ledger read failed: its undelivered answers wait"] if waiting else []

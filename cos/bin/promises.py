@@ -17,8 +17,8 @@ which files one inbox item on the request for the driver, from cos and keyed fir
 only while that set still arms the when, the request is still held, and each term the ledger judges itself (a task
 here, by any name that finds this ledger's directory, and leads<N) still holds, so it fires once each time its when is
 set, whatever runs. The ledger composes the item's
-text from what it holds as it writes; this rings the ledger's live chief with it at its address now (flag.ring, as
-cos tell does). With no live chief the item waits in the inbox, which the chief reads at its next start. A blocked
+text from what it holds as it writes; this rings the ledger's live chief with it at its address now, once. With no
+live chief the item waits in the inbox, which the chief reads at its next start. A blocked
 task whose wait_for task is done or dropped fires the same way, keyed fired:<task>. A ledger whose `ledger fire`
 fails (its lock held past LEDGER_S) fires nothing more that pass. Nothing of a promise lives outside its ledger, so a
 chief restart loses none.
@@ -32,7 +32,6 @@ from pathlib import Path
 
 import board
 import effects
-import flag
 import ingress
 import keys
 import prstate
@@ -155,8 +154,11 @@ def fire(ledger, tid, field, armed):
         if code == "key_conflict":  # this task's alone: the ledger's other fires run
             return f"not fired: {why}"
         raise Stuck(f"ledger fire failed, so {Path(ledger).name}'s other fires wait for the next pass: {err.strip()}")
-    e = json.loads(out)
-    return "fired: " + flag.ring(ledger, e["seq"], f"{e['text']} (inbox #{e['seq']})")
+    e, name = json.loads(out), Path(ledger).name
+    reached, _ = review_queue.send_chief(ledger, f"{e['text']} (inbox #{e['seq']})")
+    return f"fired: filed #{e['seq']} in {name}; " + (
+        "rang its chief" if reached else f"no live chief reached, so it waits in {name}'s inbox, which its chief reads "
+                                         f"at its next start")
 
 
 def waits(here):

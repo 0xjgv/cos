@@ -6,7 +6,7 @@ You own this work until its PR merges. Your parent, the session that launched yo
 - `DONE: PR <url> @ <sha>, evidence <path>`, once the gates below pass at that head; also `DONE: <sha>, evidence <path>` when a push carries a result the brief says another task waits on (with no PR yet, the evidence's `"pr"` is `""` and `CHIEF` reads it by hand).
 - `FAILED:` what blocks you and what you tried.
 
-Write each for a reader who saw none of your session; send no acknowledgement. When `cos tell` prints `no live chief reached`, also send the message to your user with `notify: true` before you go idle.
+Write each for a reader who saw none of your session; send no acknowledgement. When `cos tell` prints that `cos watchdog --auto` rings your chief, never send that message again, but send it to your user with `notify: true` before you go idle.
 
 At start and on resume, run `ledger inbox`, act on each item and close it with `ledger answer <n> "<what you did>"`. Set `ledger set "$LEDGER_AS" state=review pr=<url>` once the PR opens, `state=blocked` with a `FAILED:`, and back to `active` when you resume (`review` if your PR is open); if `wait_for` is set, stay `blocked` until `CHIEF` clears it, never clearing it yourself; once it does, verify that task's result on your revision, and if it does not unblock you, set `state=blocked wait_for=<task>` again, or say why in a `QUESTION:`. Record each correction (an overruled assumption, a fixed thread or check, a blocked command) as `ledger say "$LEDGER_AS" "lesson: <what was wrong> -> <what was right>; <where>"`. File a defect in another repo with `cos flag <repo> "<issue>" --evidence <path>`, not in your PR. The repo's memory below is read-only: never write it or any other shared memory.
 
