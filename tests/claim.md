@@ -58,7 +58,7 @@ each of them with quoting in its own words too (`gh pr 'merge'`, `"merge"`, `mer
 an `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation,
 a `gh api` call of `repos/<owner>/<repo>/merges` (with `{owner}/{repo}` and `--method POST` too),
 a PUT to `pulls/$n/merge` or `pulls/${n}/merge`,
-and a deploy script after variable assignments (`AWS_PROFILE=prod python3 ...`, `A=1 B=2 ./all_wave_deployments.sh`),
+and a deploy script after variable assignments (`AWS_PROFILE=prod python3 ...`, `A=1 B=2 ./all_wave_deployments.sh`, `bash -c 'A=1 python3 deploy_web.py'`),
 while their neighbours run: `gh issue create --title 'the pr' --body 'merge it'` (a quoted text of several words is one argument),
 a GET of `pulls/<n>/merge`,
 a PUT to `pulls/<n>/update-branch`,
@@ -66,7 +66,7 @@ a PUT to `pulls/<n>/update-branch`,
 a `disablePullRequestAutoMerge` or `dequeuePullRequest` mutation,
 a `grep`,
 a commit message and an `echo` that only name the new forms,
-`rg 'A=1' deploy_web.py`,
+`make 'A=1' deploy_web.py`,
 `make A=1 deploy_web.py` and `ruff check 'scripts/deploy_web'.py`;
 a 100 KB `echo` that names nothing (of `'/'`, of blank lines, of 6,250 deploy script names out of run position) is allowed within 5 s, spawn to exit, the hook killed at 5 s otherwise, where the first two took minutes while the deploy rule searched from each command start;
 and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;

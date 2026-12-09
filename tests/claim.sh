@@ -571,18 +571,19 @@ for cmd in "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input
            "gh api repos/o/r/merges -f base=main -f head=feat" \
            "gh api --method POST /repos/{owner}/{repo}/merges -f base=main -f head=feat" \
            'gh api -X PUT repos/o/r/pulls/$n/merge' 'gh api -X PUT "repos/o/r/pulls/${n}/merge"' \
-           "AWS_PROFILE=prod python3 scripts/deploy_web.py" "cd r && A=1 B=2 ./all_wave_deployments.sh"; do
+           "AWS_PROFILE=prod python3 scripts/deploy_web.py" "cd r && A=1 B=2 ./all_wave_deployments.sh" \
+           "bash -c 'A=1 python3 deploy_web.py'"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 # Their neighbours run: a quoted text of several words is one argument, a GET of pulls/<n>/merge asks whether it
 # merged, a PUT elsewhere merges nothing, merges.md is a file, the two mutations that undo, a command that only names
-# one, and an assignment that starts no command.
+# one, and an assignment that starts no command, quoted or after make.
 for cmd in "gh issue create --title 'the pr' --body 'merge it'" "gh api repos/o/r/pulls/7/merge" \
            "gh api -X PUT repos/o/r/pulls/7/update-branch" "gh api repos/o/r/contents/docs/merges.md" \
            "gh api graphql -f query='mutation { disablePullRequestAutoMerge(input: {}) { clientMutationId } }'" \
            "gh api graphql -f query='mutation { dequeuePullRequest(input: {}) { clientMutationId } }'" \
            "grep -rn enablePullRequestAutoMerge cos" "git commit -m \"refuse gh pr 'merge' and enqueuePullRequest\"" \
-           "echo \"gh api -X 'PUT' repos/o/r/pulls/7/merge and repos/o/r/merges\"" "rg 'A=1' deploy_web.py" \
+           "echo \"gh api -X 'PUT' repos/o/r/pulls/7/merge and repos/o/r/merges\"" "make 'A=1' deploy_web.py" \
            "make A=1 deploy_web.py" "ruff check 'scripts/deploy_web'.py"; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done

@@ -265,13 +265,9 @@ It does not read a tool that is not the shell: an MCP server's merge tool, or a 
 It does not see a name the text does not hold: a variable (`m=merge; gh pr $m`), a `gh` alias, an escape in bash's `$'...'` (`$'\x6derge'`), or words `xargs` puts together.
 It reads quoting as Python's `shlex` does, so bash's `$'...'` can also hide a command from it (`$'\''` closes no quote there).
 It names no merge in `curl` to the API, a push or a ref update to the default branch, or a workflow run.
-A deploy script counts after `env`,
-`exec`,
-`time`,
-`sudo` or `eval` and in a shell's `-c` script,
-but not after another wrapper (`nohup python3 deploy_web.py`, `timeout 60 python3 deploy_web.py`),
-which hides a deploy only (`nohup gh pr merge 7` is refused),
-nor after a `python` flag that takes a value (`-X dev`).
+A deploy script counts right after `env`, `exec`, `time`, `sudo` or `eval`, with only variable assignments between, and in a shell's `-c` script.
+One of their options (`sudo -u root python3 deploy_web.py`), another wrapper (`nohup python3 deploy_web.py`, `timeout 60 python3 deploy_web.py`) or a `python` flag that takes a value (`-X dev`) hides it.
+These hide a deploy only: `nohup gh pr merge 7` and `sudo -u root gh pr merge 7` are refused.
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,

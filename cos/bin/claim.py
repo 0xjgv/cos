@@ -85,9 +85,10 @@ API_MERGE = re.compile(f"{PULL_MERGE.pattern}|{MERGES.pattern}", re.IGNORECASE)
 # heredoc's body too.
 MUTATION = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b")
 # A command's start: past any blanks, the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
-# next word (then, do, else, exec, env, time, sudo, eval), each past its variable assignments (A=1 B=2); or right after
-# a quote (sh -c 'python3 deploy_web.py'), so a closing quote's blank does not count (rg "x" deploy_web.py).
-STARTS = r"(?:(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo|eval)\b)\s*(?:[A-Za-z_]\w*=\S*\s+)*|['\"])"
+# next word (then, do, else, exec, env, time, sudo, eval); or right after a quote (sh -c 'python3 deploy_web.py'), so a
+# closing quote's blank does not count (rg "x" deploy_web.py). Its variable assignments may follow (A=1 B=2), each
+# with a value that holds no quote, so a quoted one starts no command (make 'A=1' deploy_web.py).
+STARTS = r"(?:(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo|eval)\b)\s*|['\"])(?:[A-Za-z_]\w*=[^\s'\"]*\s+)*"
 PYTHON = r"python(?:3(?:\.\d+)?)?"
 # A script in run position: run directly, or by python (by its path too) or `uv run`, each with its flags (uv's may
 # take a value), from a folder that may be quoted and hold a space.
