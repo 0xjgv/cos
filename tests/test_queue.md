@@ -18,7 +18,8 @@ ready once its evidence, a reviewer's answer and a passing record are there, its
 with a `brief` field: the counted review's answer logged before cos read its `## Rules` section,
 or with a `rules_error`,
 each naming the one step that gets it through (ask the reviewer again on its thread),
-the step and the thread's whole 36-character id kept in the row cut to 200 characters,
+the step,
+the thread's whole 36-character id and what a reply on a new thread needs (the full review, cited in consults) kept in the row cut to 200 characters,
 and ready once the answer logs its rows;
 with the `check` field set too, the record's problem first;
 judged by the one `ledger show` after the board,

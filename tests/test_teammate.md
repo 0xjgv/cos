@@ -13,16 +13,16 @@ one line in the host's log,
 and no run or log entry;
 a member removed since the host started is refused at its next question, and while `reason-network team` fails every sender is.
 `cos teammate ask` prints the answer, then `thread: <id>`, logs `from` (the asker's `LEDGER_AS`), the role's hash, cost, session, `thread`, the teammate's `model` and the asker's worktree `head` (null before its first commit), and writes `profile.json`.
-An answer logged after a record cut short (no final newline) starts its own line, so the cut record is the only one lost.
+An answer logged after a record cut short (no final newline) starts its own line, so the cut record is the only one lost, and so does one whose record a writer that takes no lock (an older cos) cuts short after this one takes the lock and before its bytes land.
 An answer waits while another writer holds the log's flock, and once that writer dies mid-record and lets go it starts its own line past the torn bytes, so only the torn record is lost.
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
-An answer of `reviewer` or `reviewer-codex` prints as any answer and logs the rows of its `## Rules` section (to `## Writers` or the answer's end, trailing blanks and CR and blank lines aside) as `rules`,
+An answer of `reviewer` or `reviewer-codex` prints as any answer and logs the rows of its `## Rules` section (to `## Writers` or the answer's end, trailing blanks and CR and blank lines aside, and a sample report quoted in a code fence before it unread) as `rules`,
 each `asked`,
 `unasked` or `deletes data`,
 `(none)` as `[]`,
 and 200 rows of 300-character rules with four-digit ids all kept.
-A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong; the stderr line says the answer was logged and that `cos evidence` needs the section on a task with a brief, and asks for no new run.
+A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong; the stderr line says the answer was logged and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
 Each refusal is tested alone: a line that is no row (another `## ` heading such as `## Unasked` or `## Rules (continued)` among them, and an id of five digits),
 one holding an escape or a lone surrogate (shown escaped),
 a rule or citation with nothing visible,
@@ -30,9 +30,11 @@ a 301-character rule,
 a repeated id,
 `(none)` beside rows,
 a section with neither,
-two `## Rules` lines and 201 rows.
+two `## Rules` lines,
+201 rows and a code fence in the section,
+which reads as one line however many rows it holds.
 A bad line long enough to push the sentence past 300 characters is cut there.
-An answer with no `## Rules` line (none, `### Rules` or `## Rules:`) is logged the same way, with its own sentence.
+An answer with no `## Rules` line (none, `### Rules`, `## Rules:`, or one only in a sample report in a code fence, closed or left open) is logged the same way, with its own sentence.
 The same answer from `echo`, `reviewers` or `code-reviewer`, and a reviewer's failed run or lesson, log neither key.
 An entry logged before `rules` existed reads back unchanged through `waiting.entries`, beside the new one, and `--thread` resumes its session.
 A global codex or agy teammate asked from a dir outside a git work tree gets the note after its role (codex's developer instructions, agy's agent file), the question is logged without it, and the asker gets the way-out line on stderr, compared literally;

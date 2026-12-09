@@ -352,9 +352,9 @@ Good:
 
 ```python
         log = teammates / name / "requests.jsonl"
-        found = [e for e in waiting.entries(log)[0] if e.get("session") == thread and e.get("outcome") == "answered"
-                 and (e.get("from") == tid or str(e.get("from")).startswith(tid + " via "))] \
-            if TEAMMATE.fullmatch(name) and log.is_file() else []
+        logged = waiting.entries(log)[0] if TEAMMATE.fullmatch(name) and log.is_file() else []
+        found = [(n, e) for n, e in enumerate(logged) if e.get("session") == thread and e.get("outcome") == "answered"
+                 and (e.get("from") == tid or str(e.get("from")).startswith(tid + " via "))]
 ```
 
 Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file go through the one reader (`verify.judge`, `cos teammate`'s thread, tidy and report read `requests.jsonl` through `waiting.entries`).

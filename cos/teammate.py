@@ -356,13 +356,11 @@ def new(name, description, harness, globally=False):
 
 
 def record(log, entry):
-    """Append entry as one line, under the log's flock every writer takes; after a record cut short with no newline,
-    start a new line, so the record is lost alone and cos evidence, which reads a record a line, still reads this one."""
-    with log.open("a+b") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)  # held to the close, so no write lands between the tail's check and this one
-        end = f.seek(0, os.SEEK_END)
-        torn = end > 0 and os.pread(f.fileno(), 1, end - 1) != b"\n"
-        f.write((torn * "\n" + json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n").encode())
+    """Append entry as one line under the log's flock, after a newline in the same write, so a record another writer cut
+    short, an older cos that takes no lock included, is lost alone; waiting.entries skips the blank line."""
+    with log.open("ab") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(("\n" + json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n").encode())
 
 
 def thread(log, thread_id):
@@ -1030,8 +1028,8 @@ def rule_rows(answer):
     """The log fields of a reviewer's answer: {"rules": rows} when its one `## Rules` section, to `## Writers` or the
     end, holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters, as [{"id",
     "rule", "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": a sentence of up to 300
-    characters on the first problem, a line in it escaped}."""
-    lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
+    characters on the first problem, a line in it escaped}; a code fence (a quoted sample) reads as a ``` line alone."""
+    lines = [line.rstrip(" \t\r\n\v\f") for line in re.sub(r"(?ms)^```.*?(?:^```.*?$|\Z)", "```", answer).split("\n")]
     if lines.count("## Rules") != 1:
         return {"rules_error": f"the answer has {'more than one' if '## Rules' in lines else 'no'} ## Rules line"}
     rows, none = [], False
@@ -1131,7 +1129,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     print(f"{reply}\n\nthread: {session}")
     if "rules_error" in found:
         print(f"cos teammate: logged {name}'s answer with no ## Rules section that parses ({found['rules_error']}); "
-              "cos evidence needs one on a task with a brief", file=sys.stderr)
+              "cos evidence needs one on a task with a brief and no review waiver", file=sys.stderr)
     return 0
 
 

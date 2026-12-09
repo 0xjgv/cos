@@ -55,9 +55,7 @@ FAILED_SHOWS = (
     ("printf 'Traceback\\nledger: cannot read /l\\n' >&2; exit 1", "ledger show failed: ledger: cannot read /l"),
     ("printf 'not json'; exit 3", "ledger show failed: exit 3"),
 )
-# Tasks of no lead, each refused by one rule alone: the chief's own (ledger new with no --lead) by its lead, and a
-# request the chief gave a lead (ledger set <req> lead=a) by its kind.
-UNLED = {"id": "a", "state": "todo", "lead": None, "fields": {}}
+# A request the chief gave a lead (ledger set <req> lead=a): its kind alone refuses it.
 REQUEST = {"id": "a", "state": "todo", "lead": "a", "fields": {"kind": "request", "from": "human", "text": "do x"}}
 
 
@@ -104,10 +102,9 @@ class Verify(unittest.TestCase):
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_text(text)
 
-    def task(self, lead="a", **fields):
-        (self.tmp / "task.json").write_text(json.dumps({"id": "a", "state": fields.pop("state", "active"), "lead": lead,
-                                                        "fields": {"check": "make test", "worktree": str(self.wt),
-                                                                   "pr": "https://github.com/o/r/pull/1", **fields}}))
+    def task(self, **fields):
+        (self.tmp / "task.json").write_text(json.dumps({"id": "a", "state": fields.pop("state", "active"), "fields": {
+            "check": "make test", "worktree": str(self.wt), "pr": "https://github.com/o/r/pull/1", **fields}}))
 
     def commit(self, files=None, delete=()):
         """The lead's head after a commit of files written and paths deleted."""
@@ -501,18 +498,17 @@ class Verify(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (2, "usage: cos verify [<task>]\n"))
         self.assertFalse((self.tmp / "state/verify").exists() and any((self.tmp / "state/verify").glob("*.json")))
 
-    def test_a_failed_ledger_show_names_its_cause_and_a_task_of_no_lead_is_refused(self):
+    def test_a_failed_ledger_show_names_its_cause_and_a_request_is_refused(self):
         for show, why in FAILED_SHOWS:
             (self.tmp / "show").write_text(show + "\n")
             with self.subTest(show):
                 r = self.verify("a")
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", f"cos verify: a: {why}\n"))
         (self.tmp / "show").unlink()
-        for t in (UNLED, REQUEST):  # each with the check and worktree a run needs
-            (self.tmp / "task.json").write_text(json.dumps(dict(t, fields=dict(
-                t["fields"], check="make test", worktree=str(self.wt)))))
-            r = self.verify("a")
-            self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "cos verify: a: not a lead's task\n"), t)
+        (self.tmp / "task.json").write_text(json.dumps(dict(REQUEST, fields=dict(  # with what a run needs
+            REQUEST["fields"], check="make test", worktree=str(self.wt)))))
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "cos verify: a: a request, not a lead's task\n"))
         self.assertFalse((self.tmp / "state/verify").exists())
 
 
@@ -607,9 +603,9 @@ def none(family, head7):
 
 def unparsed(why):
     """cos evidence's refusal when the counted review, reviewer's on th-9 at the head, logged no rules."""
-    return ("cos-evidence: a: rules: ask reviewer on --thread th-9 for its ## Rules section, in the format cos help "
-            "teammate gives (on a thread older than a day, ask the full review anew and add its new thread to the "
-            f"evidence's consults); its answer at 1111111 logged none that parses: {why}")
+    return ("cos-evidence: a: rules: ask reviewer on --thread th-9 for its ## Rules section (a reply on a new thread "
+            "needs the full review, cited in consults), in the format cos help teammate gives; its answer at 1111111 "
+            f"logged none that parses: {why}")
 
 
 class Fixture:
@@ -653,7 +649,7 @@ class Fixture:
     def task(self, evidence=".cos/evidence.json", pr=PR, state="review", **fields):
         f = {"pr": pr, "worktree": str(self.wt), "model": "claude-opus-5-5", "review_waived": "doc-only",
              "evidence": evidence, **fields}
-        self.t = {"id": "a", "state": state, "lead": "a", "fields": {k: v for k, v in f.items() if v is not DROP},
+        self.t = {"id": "a", "state": state, "fields": {k: v for k, v in f.items() if v is not DROP},
                   "history": [{"actor": "driver", "kind": "set", "task": "a", "fields": {"review_waived": "doc-only"}}]}
         self.save()
 
@@ -962,17 +958,19 @@ class Evidence(Fixture, unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout, r.stderr),
                              (1, "", "cos-evidence: usage: cos evidence <task>\n"), args)
 
-    def test_a_failed_ledger_show_names_its_cause_and_a_task_of_no_lead_is_refused(self):
+    def test_a_failed_ledger_show_names_its_cause_a_request_is_refused_and_the_chiefs_own_task_judged(self):
         for show, why in FAILED_SHOWS:
             (self.tmp / "show").write_text(show + "\n")
             with self.subTest(show):
                 self.refuses(f"cos-evidence: a: {why}")
         (self.tmp / "show").unlink()
-        self.assertEqual(self.cos()[0], 0)  # the task as Fixture sets it passes
-        for t in (UNLED, REQUEST):
-            self.t = dict(t, fields=dict(t["fields"], **self.t["fields"]), history=self.t["history"])
-            self.save()
-            self.refuses("cos-evidence: a: not a lead's task")
+        # The chief's own task (lead null, as ledger new with no --lead makes it) is judged, as cos queue judges it.
+        self.t["lead"] = None
+        self.save()
+        self.assertEqual(self.cos()[0], 0)
+        self.t = dict(REQUEST, fields=dict(REQUEST["fields"], **self.t["fields"]), history=self.t["history"])
+        self.save()
+        self.refuses("cos-evidence: a: a request, not a lead's task")
 
 
 class EvidenceRules(Fixture, unittest.TestCase):
@@ -1056,7 +1054,7 @@ class EvidenceRules(Fixture, unittest.TestCase):
                 first=("independent review: reviewer-gemini th-5 (gemini-4-neon-xhigh) at 1111111",),
                 consults=tuple(f"consult: {c['teammate']} {c['thread']}: fixed one" for c in cited)), cited)
 
-    def test_no_earlier_answer_counts_past_a_later_one_it_cannot_judge(self):
+    def test_on_a_task_with_a_brief_no_earlier_answer_counts_past_a_later_one_it_cannot_judge(self):
         # The later answer is at an earlier commit, judged by patch ids git cannot give in a worktree that is no repo:
         # the earlier answer at the head does not stand in for it.
         later = {"time": "2026-12-09T11:00:00Z", "head": OTHER, "rules": [R1, R2]}
@@ -1066,6 +1064,18 @@ class EvidenceRules(Fixture, unittest.TestCase):
         self.answers({"rules": [R1]}, later, {"time": "2026-12-09T12:00:00Z", "rules": [R1, R3]})
         self.assertEqual(self.cos(), self.judged(
             "rules: 1 asked, 1 unasked", "unasked: R3 (deletes data): a rerun overwrites the cache"))
+
+    def test_on_a_task_with_no_brief_an_earlier_answer_at_the_head_counts_past_a_later_one_it_cannot_judge(self):
+        # No rules hang on which answer counts: the PR names no base commit to judge the later answer by, and the
+        # earlier one, at the head, proves the review.
+        self.on(HEAD, None)
+        self.answers({"rules": [R1]}, {"time": "2026-12-09T11:00:00Z", "head": OTHER, "rules": [R1, R2]})
+        self.retask(drop=["brief"])
+        self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
+        # The same answers on a task with a brief: the later one stops it.
+        self.retask(brief=str(self.tmp / "brief a.md"))
+        self.refuses("cos-evidence: a: independent review: could not judge the answer at 2222222: the PR names no "
+                     "base commit")
 
     def test_an_answer_with_no_rules_that_parse_is_refused_with_the_one_step_that_gets_it_through(self):
         self.answers({})  # logged before cos read a ## Rules section
@@ -1115,8 +1125,9 @@ class EvidenceRules(Fixture, unittest.TestCase):
 
     def test_a_lead_started_before_the_review_logged_rules_passes_once_it_asks_again(self):
         # What a lead on older terms writes: the evidence's rules decisions and a brief check's file at the head; its
-        # reviewer, asked in the old words, logged no rules. Both files go unread. The file's folder is the old lead's
-        # name, built from parts so a search for that name finds no reader of it in cos.
+        # reviewer, asked in the old words, logged no rules. The evidence is read, its rules member and the brief
+        # check's file are not. The file's folder is the old lead's name, built from parts so a search for that name
+        # finds no reader of it in cos.
         self.evidence(consults=CITES, rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"}])
         check = self.wt / ".cos" / "-".join(("brief", "check")) / f"{HEAD}.md"
         check.parent.mkdir()

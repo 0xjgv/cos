@@ -1858,19 +1858,30 @@ class AskTest(RepoTest):
     def test_an_answer_after_a_torn_record_starts_its_own_line(self):
         # A record cut short (a killed ask) ends with no newline: the next answer must not join its line, where
         # cos evidence, reading one record per line, would lose it.
-        log = self.tmp / "state/teammates/echo/requests.jsonl"
         self.assertEqual(self.ask("q?")[0], 0)
-        with log.open("a") as f:
+        with self.log.open("a") as f:
             f.write('{"time": "t", "from": "b", "outco')
         self.assertEqual(self.ask("q?")[0], 0)
-        last = json.loads(log.read_text().splitlines()[-1])
-        self.assertEqual((last["from"], last["outcome"]), ("lead-x", "answered"))
-        self.assertEqual([json.loads(line)["outcome"] for line in log.read_text().splitlines()[::2]], ["answered", "answered"])
-        self.assertEqual(log.read_text().count("\n"), 3)  # the two answers and the torn record: no blank line
+        self.assertEqual(([e["outcome"] for e in self.entries()], teammate.entries(self.log)[1]),
+                         (["answered", "answered"], 1))  # the torn record alone is lost
+
+    def test_an_answer_starts_its_own_line_past_a_record_a_writer_that_takes_no_lock_tears_as_it_writes(self):
+        # An older cos's ask takes no lock: it can tear a record after this one takes the lock and before its bytes
+        # land, past any check of the tail.
+        self.assertEqual(self.ask("q?")[0], 0)
+        dumps = json.dumps
+
+        def torn_meanwhile(*args, **kwargs):
+            with self.log.open("a") as f:
+                f.write('{"time": "t", "from": "b", "outco')
+            return dumps(*args, **kwargs)
+        with mock.patch.object(teammate.json, "dumps", side_effect=torn_meanwhile):
+            teammate.record(self.log, {"from": "lead-y", "outcome": "answered"})
+        self.assertEqual(([e["from"] for e in self.entries()], teammate.entries(self.log)[1]), (["lead-x", "lead-y"], 1))
 
     def test_an_answer_waits_for_a_writer_that_holds_the_logs_lock_and_starts_past_what_it_left_torn(self):
         # Another writer holds the log's lock and dies mid-record: the answer is written only once the lock is let go,
-        # after a check of the tail under it, so it starts its own line.
+        # and starts its own line.
         log = self.tmp / "state/teammates/echo/requests.jsonl"
         self.assertEqual(self.ask("q?")[0], 0)
         with log.open("ab") as other:
@@ -2057,6 +2068,11 @@ class AskTest(RepoTest):
             self.assertNotIn("rules_error", entry)
         rc, out, err, _, entry = self.review("No rule.\n\n## Rules\n\n(none)\n")
         self.assertEqual((rc, err, entry["rules"]), (0, "", []))
+        # A sample report a finding quotes in a code fence before the section is not read.
+        quoted = ("Finding 1 quotes a report:\n```\n## Rules\n- R9: a quoted rule | UNASKED\n## Writers\n```\n"
+                  + RULES_ANSWER)
+        rc, out, err, _, entry = self.review(quoted)
+        self.assertEqual((rc, err, entry["rules"]), (0, "", RULES))
         # Each bound reached, not passed: 200 rows, each rule 300 characters, each id four digits.
         entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9800, 10000)))[4]
         self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]],
@@ -2077,6 +2093,9 @@ class AskTest(RepoTest):
                 ("- R1: one | UNASKED\n## Unasked\n- R2: two | UNASKED", f"a Rules line is neither {SHAPE}: ## Unasked"),
                 ("- R1: one | UNASKED\n## Rules (continued)\n- R2: two | UNASKED",
                  f"a Rules line is neither {SHAPE}: ## Rules (continued)"),
+                # A code fence in the section reads as one line, no row: the rows it holds are refused, not dropped.
+                ("- R1: one | UNASKED\n```\n- R2: two | UNASKED, deletes data\n```",
+                 f"a Rules line is neither {SHAPE}: ```"),
                 ("- R12345: an id past four digits | UNASKED",
                  f"a Rules line is neither {SHAPE}: - R12345: an id past four digits | UNASKED"),
                 ("(none)\n## Rules\n(none)", "the answer has more than one ## Rules line"),
@@ -2088,15 +2107,19 @@ class AskTest(RepoTest):
             self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", wrong), section)
             self.assertNotIn("rules", entry)
             self.assertEqual(err, f"cos teammate: logged reviewer's answer with no ## Rules section that parses "
-                                  f"({wrong}); cos evidence needs one on a task with a brief\n")
+                                  f"({wrong}); cos evidence needs one on a task with a brief and no review waiver\n")
             self.assertTrue(err[:-1].isprintable(), err)
 
     def test_a_reviewers_answer_with_no_rules_section_is_logged_answered_with_what_was_wrong(self):
-        for answer in ("Looks fine.\n", "Looks fine.\n### Rules\n(none)\n", "Looks fine.\n## Rules:\n(none)\n"):
+        # A sample report a finding quotes in a code fence, closed or left open, is no section.
+        for answer in ("Looks fine.\n", "Looks fine.\n### Rules\n(none)\n", "Looks fine.\n## Rules:\n(none)\n",
+                       "A report reads:\n```markdown\n## Rules\n(none)\n## Writers\n(none)\n```\nLooks fine.\n",
+                       "A report reads:\n```\n## Rules\n- R1: a quoted rule | UNASKED\n"):
             rc, out, err, _, entry = self.review(answer)
             self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), answer)
             self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (the "
-                                  "answer has no ## Rules line); cos evidence needs one on a task with a brief\n")
+                                  "answer has no ## Rules line); cos evidence needs one on a task with a brief and "
+                                  "no review waiver\n")
             self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", "the answer has no ## Rules line"))
             self.assertNotIn("rules", entry)
 

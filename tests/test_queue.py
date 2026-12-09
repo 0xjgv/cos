@@ -413,9 +413,9 @@ class Queue(unittest.TestCase):
             return prstate.one_line(f"not verified at 1111111: {why}: {line}")
 
         def unparsed(why):
-            return (f"rules: ask reviewer on --thread {THREAD} for its ## Rules section, in the format cos help "
-                    "teammate gives (on a thread older than a day, ask the full review anew and add its new thread to "
-                    f"the evidence's consults); its answer at 1111111 logged none that parses: {why}")
+            return (f"rules: ask reviewer on --thread {THREAD} for its ## Rules section (a reply on a new thread needs "
+                    "the full review, cited in consults), in the format cos help teammate gives; its answer at 1111111 "
+                    f"logged none that parses: {why}")
 
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
         self.verified(wt)
@@ -423,8 +423,10 @@ class Queue(unittest.TestCase):
         # g has no brief: ready as before. r has one, and its review logged no rules.
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled(unparsed("it was logged before cos read one")),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
-        # The row, cut to 200 characters, keeps the step that gets it through and the thread's whole id.
-        self.assertIn(f"rules: ask reviewer on --thread {THREAD} for its ## Rules section", rows()["cos-x:stalled:r"])
+        # The row, cut to 200 characters, keeps the step that gets it through, the thread's whole id and what a reply
+        # on a new thread needs.
+        self.assertIn(f"rules: ask reviewer on --thread {THREAD} for its ## Rules section (a reply on a new thread "
+                      "needs the full review, cited in consults)", rows()["cos-x:stalled:r"])
         self.reviewed(rules=[])
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
         self.reviewed(rules_error="the answer has no ## Rules line")

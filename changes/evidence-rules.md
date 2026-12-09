@@ -5,7 +5,6 @@ Gone: the lead's brief-check file (`.cos/brief-check/<head>.md`), `cos/bin/brief
 A lead started before this release still writes its brief-check file and its evidence's `rules`,
 both now ignored,
 and `cos evidence` refuses it with one line: it gets through by asking its reviewer again on its thread for the `## Rules` section in the format `cos help teammate` gives (`cos teammate ask reviewer --thread <thread> "<that request, with the format>"`),
-or,
-on a thread older than a day,
-by asking the full review anew and adding its new thread to the evidence's consults.
-`cos verify` and `cos evidence` name a failed `ledger show`'s cause, and refuse a request or other task with no lead as `not a lead's task`.
+and when that reply comes on a new thread (the old one's last answer over a day old, or its resume failed) it needs the full review,
+and the new thread cited in the evidence's consults.
+`cos verify` and `cos evidence` name a failed `ledger show`'s cause, and refuse a request the chief gave a lead as `a request, not a lead's task`.

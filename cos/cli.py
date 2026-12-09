@@ -869,7 +869,7 @@ HELP = (
             "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, on its worktree's HEAD "
             "merged onto the tip of origin's default branch, fetched as the base, checked out under "
             "<state root>/verify/work/; a merge that conflicts fails with no check run; refuses a done or dropped "
-            "task, a request or other task with no lead, one with no check field, and a dirty worktree: commit first",
+            "task, a request, one with no check field, and a dirty worktree: commit first",
             "a check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence` and "
             "`cos queue` read at the PR head (README's Local check)",
@@ -883,11 +883,10 @@ HELP = (
             "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
             "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
             "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> on --thread <thread> "
-            "for its ## Rules section, in the format cos help teammate gives (on a thread older than a day, ask the "
-            "full review anew and add its new thread to the evidence's consults); its answer at <sha7> logged none "
-            "that parses: <why>`; with the chief's waiver and no such rows it prints `unverified: rules: review "
-            "waived`; a task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the "
-            "evidence file's `rules`, if any, is not read",
+            "for its ## Rules section (a reply on a new thread needs the full review, cited in consults), in the format "
+            "cos help teammate gives; its answer at <sha7> logged none that parses: <why>`; with the chief's waiver "
+            "and no such rows it prints `unverified: rules: review waived`; a task with no brief prints `unverified: "
+            "rules: <task> has no brief` and does not fail; the evidence file's `rules`, if any, is not read",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "

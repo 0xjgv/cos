@@ -7,10 +7,10 @@ usage: cos verify [<task>]
        cos evidence <task>
 
 The task, $LEDGER_AS by default, is read with ledger show --json (task): its check and worktree fields. It refuses a
-ledger show that fails (ledger show failed: <its message>), a done or dropped task (no open task), a request or a task
-with no lead (not a lead's task), one with no check field (nothing to verify: cos evidence stays its gate), and a
-dirty worktree (commit first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the worktree's HEAD
-H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
+ledger show that fails (ledger show failed: <its message>), a done or dropped task (no open task), a request (a
+request, not a lead's task), one with no check field (nothing to verify: cos evidence stays its gate), and a dirty
+worktree (commit first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the worktree's HEAD H,
+under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
   - holds an exclusive flock on H.running while it runs (the file stays after): a second run at H refuses once a
     second of tries fails (a judge's shared lock lasts one read), and a marker no live run locks, as a SIGKILLed run
     leaves it, is no run;
@@ -326,6 +326,7 @@ def verdict(t, pr):
     mine = family(f.get("model")) or ("claude" if harness.startswith("claude:") else "gpt" if harness.startswith(
         "codex:") else "gemini" if re.fullmatch(r"agy:gemini(?:[-:].*)?", harness, re.S) else "")
     teammates, consulted, reviews = profiles.state_root() / "teammates", [], []
+    briefed = isinstance(f.get("brief"), str) and f["brief"]
     for c in consults:
         name, thread, outcome = line(c["teammate"]), line(c["thread"]), line(c["outcome"])
         log = teammates / name / "requests.jsonl"
@@ -341,7 +342,7 @@ def verdict(t, pr):
             reviews += [(n, name, thread, e) for n, e in found if mine and family(e.get("model")) not in ("", mine)]
     independent, unjudged = None, None
     # The latest answer whose head keeps accepts counts (by time, place in its log, teammate: never the consults' order)
-    # and none older past one keeps cannot judge. After the break, name, thread, at and e stay its own.
+    # and, with a brief, none older past one keeps cannot judge. After the break, name, thread, at and e stay its own.
     for _, name, thread, e in sorted(reviews, key=lambda r: (str(r[3].get("time") or ""), *r[:2]), reverse=True):
         at = str(e.get("head") or "")
         try:
@@ -350,7 +351,8 @@ def verdict(t, pr):
                 break
         except (Refused, OSError) as why:  # a scratch repo it could not make, too
             unjudged = f"{at[:7]}: {why}"
-            break
+            if briefed:  # its rules are the counted answer's; with no brief, an older answer at the head still counts
+                break
     if not independent and not waiver:
         if unjudged:  # a git failure is no verdict on the review
             problems.append(f"independent review: could not judge the answer at {unjudged}")
@@ -364,7 +366,7 @@ def verdict(t, pr):
                             "ask one here (cos teammate ask reviewer, or reviewer-<x>) with the diff, "
                             "or the chief sets review_waived=<reason>")
     rows, rules = [], []
-    if not isinstance(f.get("brief"), str) or not f["brief"]:
+    if not briefed:
         rules = [f"unverified: rules: {tid} has no brief"]
     elif independent and isinstance(e.get("rules"), list):
         rows = e["rules"]
@@ -375,9 +377,9 @@ def verdict(t, pr):
     elif waiver:
         rules = ["unverified: rules: review waived"]
     elif independent:
-        problems.append(f"rules: ask {name} on --thread {thread} for its ## Rules section, in the format cos help "
-                        "teammate gives (on a thread older than a day, ask the full review anew and add its new thread "
-                        f"to the evidence's consults); its answer at {at[:7]} logged none that parses: "
+        problems.append(f"rules: ask {name} on --thread {thread} for its ## Rules section (a reply on a new thread "
+                        "needs the full review, cited in consults), in the format cos help teammate gives; its answer "
+                        f"at {at[:7]} logged none that parses: "
                         f"{e.get('rules_error') or 'it was logged before cos read one'}")
     if problems:
         return [escaped(p) for p in problems], [], None, rows
@@ -418,7 +420,7 @@ def git(*args, extra=None, raw=False):
 
 
 def task(name):
-    """Open task name of a lead as ledger show --json reads it, else Refused saying why, without the name."""
+    """Open task name, no request, as ledger show --json reads it, else Refused saying why, without the name."""
     try:
         done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, errors="replace",
                               env=env())
@@ -434,8 +436,8 @@ def task(name):
         raise Refused(f"ledger show failed: {escaped(why)}")
     if not isinstance(t, dict) or t.get("id") != name or t.get("state") in ("done", "dropped"):
         raise Refused("no open task")
-    if not t.get("lead") or (t.get("fields") or {}).get("kind") == "request":  # the chief's own task, or a request
-        raise Refused("not a lead's task")
+    if (t.get("fields") or {}).get("kind") == "request":
+        raise Refused("a request, not a lead's task")
     return t
 
 
