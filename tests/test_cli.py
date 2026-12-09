@@ -151,7 +151,7 @@ class DispatchTests(unittest.TestCase):
 
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")
-        self.assertIn("prompt <cos|lead|lead-codemode>", cos(["help", "prompt"]).stdout)
+        self.assertIn("prompt <cos|brief|lead|lead-codemode>", cos(["help", "prompt"]).stdout)
         for args in ([], ["bogus"], ["distill"], ["improve"], ["cost"], ["retro"], ["side"], ["side", "--open"],
                      ["doorbell"]):
             got = cos(args)
@@ -258,9 +258,18 @@ class HelpTests(unittest.TestCase):
 
 class PromptTests(unittest.TestCase):
     def test_prompts_print_the_packaged_files(self):
-        for name in ("cos", "lead", "lead-codemode"):
+        for name in ("cos", "brief", "lead", "lead-codemode"):
             got = cos(["prompt", name])
             self.assertEqual((got.returncode, got.stdout), (0, (ROOT / "cos/agents" / f"{name}.md").read_text()))
+
+    def test_brief_holds_the_chiefs_brief_rules_and_the_chiefs_terms_point_at_it(self):
+        lines = cos(["prompt", "brief"]).stdout.splitlines()
+        self.assertEqual([lines[0], *(line.split(".**")[0] for line in lines[1:])],
+                         ["# Writing a brief", "- **Brief", "- **Sharpen", "- **Start", "- **Overlap"])
+        chief = (ROOT / "cos/agents/cos.md").read_text().splitlines()
+        self.assertEqual([line for line in lines[1:] if line in chief], [])
+        self.assertIn("- **Brief.** Before you draft a brief or run `cos start`, run `cos prompt brief` and follow it.",
+                      chief)
 
     def test_chief_is_substituted_like_the_old_sed(self):
         got = cos(["prompt", "lead", "--chief", "me/cos-x-2"])

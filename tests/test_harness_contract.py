@@ -277,7 +277,7 @@ class Contract(unittest.TestCase):
     # Prompts
 
     def test_the_terms_name_no_harness_tool_and_each_harness_has_its_preface(self):
-        for name in ("cos.md", "lead.md"):
+        for name in ("cos.md", "brief.md", "lead.md"):
             text = (ROOT / "cos" / "agents" / name).read_text()
             found = [(n, m.group()) for n, line in enumerate(text.splitlines(), 1) for m in HARNESS_WORDS.finditer(line)]
             self.assertEqual(found, [], f"{name} names a harness outside its preface")
@@ -291,7 +291,8 @@ class Contract(unittest.TestCase):
         self.assertIn('ledger request --promise --when "<terms>" -- "<what you will do>"', commands)
         self.assertIn('ledger set <req> when="<terms>"', commands)
         held = "ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'"
-        self.assertIn(f"`{held}`", text, "a held start is the promise cos start prints, which fires when a slot frees")
+        brief = (ROOT / "cos" / "agents" / "brief.md").read_text()
+        self.assertIn(f"`{held}`", brief, "a held start is the promise cos start prints, which fires when a slot frees")
         for command in commands + [held]:
             with self.subTest(command), contextlib.redirect_stderr(io.StringIO()):
                 try:

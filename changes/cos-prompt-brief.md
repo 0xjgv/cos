@@ -1,0 +1,1 @@
+The chief's Brief, Sharpen, Start and Overlap rules leave its terms for `cos prompt brief`, which the chief runs before it drafts a brief or runs `cos start`, so a chief turn carries about 660 fewer words.
