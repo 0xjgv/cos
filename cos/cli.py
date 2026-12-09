@@ -594,7 +594,7 @@ HELP = (
          ("report [--since <days>]",), (
             "for the ledger LEDGER_DIR names and the last <days> days (7 by default): the tasks whose PR merged; "
             "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "
-            "`reviewer-<x>` teammate's log here from the task whose outcome is not `lesson`; tokens per merged task "
+            "`reviewer-<x>` teammate's log here from the task (or `<task> via <machine>`) whose outcome is not `lesson`, `(<n> logs unread)` when a log cannot be read; tokens per merged task "
             "from its lead transcript and subagents here, or `not in reach`; lessons recorded, and each class "
             "(`lesson: [<class>] ...`) seen on two or more tasks, with those lessons; each task with `repairs` "
             "(a brief's `repairs: <PR URL>` line), the PR it repairs and the task that built it",

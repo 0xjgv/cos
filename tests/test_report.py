@@ -27,12 +27,14 @@ def pr(n):
 EVENTS = [
     ("echo", 12, "new", {"title": "Echo"}),
     ("echo", 10, "set", {"fields": {"pr": pr(15), "state": "done"}}),
+    ("india", 12, "new", {"title": "India"}),
+    ("india", 9, "set", {"fields": {"repairs": pr(99)}}),  # set before the window, listed all the same
     ("alpha", 9, "new", {"title": "Alpha fix", "lead": "lead-a"}),
     ("alpha", 9, "say", {"text": "lesson: [stale-base] rebased too late"}),
     ("charlie", 8, "new", {"title": "Charlie"}),
     ("delta", 8, "new", {"title": "Delta"}),
     ("delta", 6, "set", {"fields": {"pr": pr(14), "state": "done"}}),
-    ("delta", 6, "say", {"text": "lesson: plain words, see [docs]"}),
+    ("delta", 6, "say", {"text": "lesson: [docs](https://x) plain words, a link and no class"}),
     ("bravo", 5, "new", {"title": f"Ship {ESC}"}),
     ("charlie", 5, "set", {"fields": {"pr": pr(13), "lead_conversation": f"claude-code:{GONE}"}}),
     ("charlie", 4, "set", {"fields": {"state": "done"}}),
@@ -42,8 +44,9 @@ EVENTS = [
     ("foxtrot", 3, "new", {"title": "Foxtrot"}),
     ("golf", 3, "new", {"title": "Golf"}),
     ("hotel", 3, "new", {"title": "Hotel"}),
-    ("india", 3, "new", {"title": "India"}),
+    ("juliet", 3, "new", {"title": "Juliet"}),
     ("echo", 3, "say", {"text": "note: still watching"}),  # its updated falls in the window, its merge before it
+    ("echo", 3, "set", {"fields": {"state": "done"}}),  # a repeated done is no second merge
     ("alpha", 2, "set", {"fields": {"state": "done"}}),
     ("alpha", 2, "say", {"text": "lesson: [missed-caller] grep every caller"}),
     ("foxtrot", 2, "set", {"fields": {"state": "done"}}),
@@ -55,7 +58,7 @@ EVENTS = [
     ("bravo", 1, "set", {"fields": {"pr": pr(12), "state": "done"}}),
     ("bravo", 1, "say", {"text": f"lesson: [missed-caller] {ESC}"}),
     ("hotel", 1, "set", {"fields": {"repairs": "https://github.com/Acme/Widgets/pull/11"}}),
-    ("india", 1, "set", {"fields": {"repairs": pr(99)}}),
+    ("juliet", 1, "set", {"fields": {"repairs": "#11"}}),
 ]
 
 # Each teammate's log: alpha 3 + 2, bravo 1 + 1, charlie 1, delta 0 from the reviewer logs.
@@ -73,6 +76,7 @@ A = {"input_tokens": 1_000_000, "cache_creation_input_tokens": 400_000, "cache_r
      "output_tokens": 0}  # 1.5M units
 B = {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1_000_000,
      "output_tokens": 100_000}  # 0.6M units
+A_LAST = {**A, "output_tokens": 100_000}  # msg_a's last streamed record, 2.0M units, the one that counts
 
 EXPECTED = """\
 cos report: ledger led, the last 7 days
@@ -85,16 +89,17 @@ reviewer asks per merged task: median 1.5, max 5
   alpha 5
   bravo 2
   charlie 1
-tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5): median 2.1M, max 2.1M
-  alpha 2.1M
+tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5): median 2.6M, max 2.6M
+  alpha 2.6M
   not in reach: bravo, charlie, delta
 lessons: 6 recorded, 2 with no class
   [missed-caller] on 2 tasks: alpha, bravo
     alpha: [missed-caller] grep every caller
     bravo: "[missed-caller] x\\n\\u001b[2J\\u061c"
-repairs: 2 tasks
+repairs: 3 tasks
   hotel repairs https://github.com/Acme/Widgets/pull/11, built by alpha
   india repairs https://github.com/acme/widgets/pull/99, built by no task on this ledger
+  juliet repairs #11, no PR URL
 """
 
 
@@ -104,10 +109,13 @@ def lines(path, records):
 
 
 def snapshot(*roots):
-    """(path, bytes or None for a folder, mtime_ns) of every file and folder under roots."""
+    """(path, bytes or None for a folder, mtime_ns) of every file and folder under roots, but Library/: macOS's python3
+    caches its own startup modules there before any line of the script runs."""
     found = []
     for root in roots:
         for top, dirs, files in os.walk(root):
+            if top == str(root):
+                dirs[:] = [d for d in dirs if d != "Library"]
             found.append((top, None, os.stat(top).st_mtime_ns))
             found += [(p, Path(p).read_bytes(), os.stat(p).st_mtime_ns) for p in (os.path.join(top, f) for f in files)]
     return sorted(found)
@@ -126,8 +134,10 @@ class Report(unittest.TestCase):
         ledger = bin_dir / "ledger"
         ledger.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -B -c {shlex.quote(code)} \"$@\"\n")
         ledger.chmod(0o755)
-        self.env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(self.home), "LEDGER_DIR": str(self.led),
-                    "COS_STATE": str(self.state)}
+        # The runner's closed Restate ports, Reason path and TMPDIR stay, so a network call would fail here too.
+        kept = ("TMPDIR", "COS_RESTATE_INGRESS", "COS_RESTATE_ADMIN", "REASON_NETWORK")
+        self.env = {**{k: os.environ[k] for k in kept if k in os.environ}, "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "HOME": str(self.home), "LEDGER_DIR": str(self.led), "COS_STATE": str(self.state)}
         now = time.time()
         lines(self.led / "events.jsonl", [
             {"v": 3, "seq": seq, "actor": "driver", "task": task, "kind": kind,
@@ -137,16 +147,18 @@ class Report(unittest.TestCase):
             lines(self.log(name), [{"time": "2026-12-01T00:00:00Z", "question": "q", **r} for r in records])
         main = self.home / ".claude/projects/p" / f"{UUID}.jsonl"
         lines(main, [{"type": "assistant", "message": {"id": "msg_a", "usage": A}},
-                     {"type": "assistant", "message": {"id": "msg_a", "usage": A}},
+                     {"type": "assistant", "message": {"id": "msg_a", "usage": A_LAST}},
                      {"type": "user", "message": {"role": "user", "content": "go"}}])
         lines(main.with_suffix("") / "subagents/a.jsonl", [{"message": {"id": "msg_b", "usage": B}},
                                                            {"message": {"id": "msg_a", "usage": A}}])
+
+        (self.state / "teammates/reviewer-alias").symlink_to("reviewer")  # one log under two names counts once
 
     def log(self, name):
         return self.state / "teammates" / name / "requests.jsonl"
 
     def run_report(self, *args, **env):
-        return subprocess.run(["python3", "-B", str(REPORT), *args], capture_output=True, text=True,
+        return subprocess.run(["python3", str(REPORT), *args], capture_output=True, text=True,
                               env={**self.env, **env}, stdin=subprocess.DEVNULL, timeout=120)
 
     def test_the_ledger_sees_the_scratch_events(self):
@@ -166,6 +178,7 @@ class Report(unittest.TestCase):
                          (second.returncode, second.stdout, second.stderr))
 
     def test_it_writes_nothing(self):
+        (self.home / "Library").mkdir()  # where python3 caches its startup modules, which snapshot leaves out
         before = snapshot(self.state, self.home)
         self.assertEqual(self.run_report().returncode, 0)
         self.assertEqual(snapshot(self.state, self.home), before)
@@ -221,7 +234,7 @@ class Report(unittest.TestCase):
         self.addCleanup(log.chmod, 0o644)
         done = self.run_report()
         self.assertEqual(done.returncode, 1)
-        self.assertIn("reviewer asks per merged task: median 0.5, max 2\n  alpha 2\n  bravo 1\n", done.stdout)
+        self.assertIn("reviewer asks per merged task (1 logs unread): median 0.5, max 2\n  alpha 2\n  bravo 1\n", done.stdout)
         self.assertEqual(done.stderr, f"cos report: {log}: [Errno 13] Permission denied: '{log}'\n")
 
     def test_usage_errors_exit_2(self):

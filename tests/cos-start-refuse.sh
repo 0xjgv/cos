@@ -82,12 +82,15 @@ brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: ok.md src/*.py <path> a
 "files:" names <path>, a glob or placeholder that matches no file: list each path
 "files:" names a?b, a glob or placeholder that matches no file: list each path'
 # A repairs: line names the merged PR the work repairs: a PR URL as GitHub writes one, never an issue, a compare key,
-# PR 0 or nothing; the first such line outside a fenced block counts.
+# PR 0, a URL with more after it or nothing; a brief holds one at most, and a value that does not print is escaped.
 for url in https://github.com/o/r/issues/3 "https://github.com/o/r/compare/main...feat#led/t" https://github.com/o/r/pull/0 \
   "https://github.com/o/r/pull/3 extra" ""; do
-  brief_of "$goal" "$done_ok" "$none" "$scope"$'\n'"repairs: $url"$'\nrepairs: https://github.com/o/r/pull/4' |
+  brief_of "$goal" "$done_ok" "$none" "$scope"$'\n'"repairs: $url" |
     spec_refuses "repairs '$url'" "\"repairs:\" names ${url:-nothing}, not a PR URL: https://github.com/<owner>/<repo>/pull/<n>"
 done
+brief_of "$goal" "$done_ok" "$none" "$scope"$'\nrepairs: https://github.com/o/r/pull/4\nrepairs: x\e[2J' |
+  spec_refuses "two repairs lines" '"repairs:" names "x\u001b[2J", not a PR URL: https://github.com/<owner>/<repo>/pull/<n>
+"## Scope" holds 2 "repairs:" lines: keep the one PR the work repairs'
 [[ $(wc -l <<<"$template") -le 12 ]] || fail "the template is over 12 lines"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 && ! -e "$tmp/brief s.terms.md" ]] || fail "spec refusals changed state"
 # In the shape: a heading inside a fenced block, which is no section, numbered items, a proof on a continuation line,

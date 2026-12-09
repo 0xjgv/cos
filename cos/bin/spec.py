@@ -15,8 +15,8 @@ A brief is markdown holding these four `## ` headings, spelled so, in any order,
                      continued on the indented lines after it up to a fence (files()); backticks, a leading ./ and a
                      trailing / are dropped; none may be absolute, `.`, hold `..` or hold one of *?<> (a glob or a
                      placeholder, which matches no file; [ and ] name a route such as app/[id]/page.tsx); and
-                     optionally a line outside a fenced code block that starts `repairs:` and names the merged PR the
-                     work repairs, a PR URL as GitHub writes one (keys.change_ref, strict)
+                     optionally one line outside a fenced code block that starts `repairs:` and names the merged PR
+                     the work repairs, a PR URL as GitHub writes one (keys.change_ref, strict)
 "Text" is anything not all blanks.
 A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
 first counts.
@@ -25,6 +25,7 @@ Exit 0 for a brief in that shape, printing `repairs=<PR URL>` when it has a `rep
 exit 1, printing to stderr one `<brief>: <problem>` line per problem, then TEMPLATE. Runs under the system python3
 (3.9); stdlib only; imports keys alone.
 """
+import json
 import posixpath
 import re
 import sys
@@ -140,18 +141,21 @@ def files(text):
 
 
 def repairs(text):
-    """(the PR URL of the first `repairs:` line outside a fenced code block in `## Scope`, None without one; a problem
-    line when it names no PR URL)."""
-    fenced = False
+    """(the PR URL of the `repairs:` line outside a fenced code block in `## Scope`, None without one; a problem line
+    for each such line that names no PR URL, and for a second such line)."""
+    fenced, urls, bad = False, [], []
     for line in sections(text).get("Scope") or []:
         if FENCE.match(line):
             fenced = not fenced
         elif not fenced and line.startswith("repairs:"):
             url = line[len("repairs:"):].strip().strip("`")
-            if (keys.change_ref(url, strict=True) or ("",))[0] == "pr":
-                return url, []
-            return None, [f'"repairs:" names {url or "nothing"}, not a PR URL: https://github.com/<owner>/<repo>/pull/<n>']
-    return None, []
+            urls.append(url)
+            if (keys.change_ref(url, strict=True) or ("",))[0] != "pr":
+                shown = url if url.isprintable() else json.dumps(url)
+                bad.append(f'"repairs:" names {shown or "nothing"}, not a PR URL: https://github.com/<owner>/<repo>/pull/<n>')
+    if len(urls) > 1:
+        bad.append(f'"## Scope" holds {len(urls)} "repairs:" lines: keep the one PR the work repairs')
+    return (urls[0] if urls and not bad else None), bad
 
 
 def problems(text):
