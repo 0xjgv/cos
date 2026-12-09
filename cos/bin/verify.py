@@ -6,9 +6,10 @@ queue stalls a ready PR on.
 usage: cos verify [<task>]
        cos evidence <task>
 
-The task, $LEDGER_AS by default, is read with ledger show --json: its check and worktree fields. It refuses a done or
-dropped task, one with no check field (nothing to verify: cos evidence stays its gate), and a dirty worktree (commit
-first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the worktree's HEAD H, under
+The task, $LEDGER_AS by default, is read with ledger show --json (task): its check and worktree fields. It refuses a
+ledger show that fails (ledger show failed: <its message>), a done or dropped task (no open task), a request, one with
+no check field (nothing to verify: cos evidence stays its gate), and a dirty worktree (commit first; .cos/ is added to
+the repo's info/exclude, as cos check adds it). At the worktree's HEAD H, under
 <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
   - holds an exclusive flock on H.running while it runs (the file stays after): a second run at H refuses once a
     second of tries fails (a judge's shared lock lasts one read), and a marker no live run locks, as a SIGKILLed run
@@ -42,7 +43,8 @@ interrupt).
 read is the one reader of a record file, for checked, which judge asks, and cos/cli.py's doctor, which reads wall_s.
 
 cos evidence <task> prints judge's lines on the open task's PR head, read from GitHub (change.read), exit 0, else
-each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, no open task or no PR read.
+each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a task that task refuses or no PR
+read.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -469,13 +471,25 @@ def git(*args, extra=None, raw=False):
 
 
 def task(name):
+    """Open task name as ledger show --json reads it; Refused saying why not, without the name: a failed show (its JSON
+    message, else its stderr's last line, else its exit), a done or dropped task, or a request."""
     try:
         done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, env=env())
-        t = json.loads(done.stdout) if done.returncode == 0 else None
-    except (OSError, ValueError):
+    except OSError as e:
+        raise Refused(f"ledger show failed: {escaped(str(e))}") from None
+    try:
+        t = json.loads(done.stdout)
+    except ValueError:
         t = None
+    if done.returncode:
+        why = t.get("message") if isinstance(t, dict) else None
+        if not isinstance(why, str) or not why.strip():
+            why = (done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]
+        raise Refused(f"ledger show failed: {escaped(why)}")
     if not isinstance(t, dict) or t.get("id") != name or t.get("state") in ("done", "dropped"):
-        raise Refused(f"{name}: no open task")
+        raise Refused("no open task")
+    if (t.get("fields") or {}).get("kind") == "request":
+        raise Refused("a request, not a lead's task")
     return t
 
 
@@ -587,7 +601,10 @@ def verifier():
 
 def run(name):
     """(record, its path) of a run at task name's HEAD."""
-    f = task(name).get("fields") or {}
+    try:
+        f = task(name).get("fields") or {}
+    except Refused as e:
+        raise Refused(f"{name}: {e}") from None
     check, wt = f.get("check") or "", f.get("worktree") or ""
     if not check:
         raise Refused(f"{name}: no check field, so nothing to verify: cos evidence stays its gate")
@@ -693,8 +710,8 @@ def evidence(argv):
 
     try:
         t = task(argv[0])
-    except Refused:
-        return refused("no open task")
+    except Refused as e:
+        return refused(e)
     got = needs(t)
     if got is None:
         return refused(NEEDS)

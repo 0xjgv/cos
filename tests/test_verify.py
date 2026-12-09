@@ -44,6 +44,17 @@ class B3(unittest.TestCase):
 """
 
 
+# A ledger show that fails, as the stub's show file runs it, and the cause cos verify and cos evidence name: its JSON
+# message (a corrupt log's, escaped where it cannot be shown), else its stderr's last line, else its exit.
+FAILED_SHOWS = (
+    ("""printf '%s\\n' '{"error": "corrupt_log", "message": "/l/events.jsonl: malformed line 3\\u001b[2J"}'; exit 1""",
+     "ledger show failed: /l/events.jsonl: malformed line 3\\x1b[2J"),
+    ("printf 'Traceback\\nledger: cannot read /l\\n' >&2; exit 1", "ledger show failed: ledger: cannot read /l"),
+    ("printf 'not json'; exit 3", "ledger show failed: exit 3"),
+)
+REQUEST = {"id": "a", "state": "todo", "fields": {"kind": "request", "from": "human", "text": "do x"}}
+
+
 class Verify(unittest.TestCase):
     """A bare origin whose main holds this checkout's scripts/test.py, a Makefile running it, tests/a.sh and
     tests/test_b.py; the lead's worktree a clone of it on a branch; ledger a stub that shows task a, but under a
@@ -54,8 +65,9 @@ class Verify(unittest.TestCase):
         self.addCleanup(shutil.rmtree, t, True)
         (t / "bin").mkdir()
         ledger = t / "bin/ledger"
-        ledger.write_text(f'#!/bin/sh\n[ -z "$GIT_DIR" ] && [ "$1 $2 $3" = "show --json a" ] && '
-                          f'exec cat {t}/task.json\necho \'{{"error": "unknown_task"}}\'; exit 1\n')
+        ledger.write_text(f'#!/bin/sh\n[ -e {t}/show ] && exec sh {t}/show\n'
+                          f'[ -z "$GIT_DIR" ] && [ "$1 $2 $3" = "show --json a" ] && exec cat {t}/task.json\n'
+                          f'printf \'{{"error": "unknown_task", "message": "Unknown task: %s"}}\\n\' "$3"; exit 1\n')
         ledger.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "COS_STATE")}
         # HOME of its own: the scratch runner takes its slots there, not beside a runner this one runs under.
@@ -475,10 +487,21 @@ class Verify(unittest.TestCase):
             r = self.verify("a")
             self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", f"cos verify: {why}\n"), fields)
         r = self.verify("b")
-        self.assertEqual((r.returncode, r.stderr), (2, "cos verify: b: no open task\n"))
+        self.assertEqual((r.returncode, r.stderr), (2, "cos verify: b: ledger show failed: Unknown task: b\n"))
         r = self.verify("a", "b")
         self.assertEqual((r.returncode, r.stderr), (2, "usage: cos verify [<task>]\n"))
         self.assertFalse((self.tmp / "state/verify").exists() and any((self.tmp / "state/verify").glob("*.json")))
+
+    def test_a_failed_ledger_show_names_its_cause_and_a_request_is_no_leads_task(self):
+        for show, why in FAILED_SHOWS:
+            (self.tmp / "show").write_text(show + "\n")
+            with self.subTest(show):
+                r = self.verify("a")
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", f"cos verify: a: {why}\n"))
+        (self.tmp / "show").unlink()
+        (self.tmp / "task.json").write_text(json.dumps(REQUEST))
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "cos verify: a: a request, not a lead's task\n"))
 
 
 class Marker(unittest.TestCase):
@@ -580,8 +603,9 @@ class Fixture:
         self.tmp = t = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, t, True)
         (t / "bin").mkdir()
-        stub(t / "bin/ledger", '[ "$1 $2 $3" = "show --json a" ] && [ -e "$STUB/task.json" ] && exec cat "$STUB/task.json"\n'
-                               'echo \'{"error": "unknown_task"}\'; exit 1')
+        stub(t / "bin/ledger", '[ -e "$STUB/show" ] && exec sh "$STUB/show"\n'
+                               '[ "$1 $2 $3" = "show --json a" ] && [ -e "$STUB/task.json" ] && exec cat "$STUB/task.json"\n'
+                               'printf \'{"error": "unknown_task", "message": "Unknown task: %s"}\\n\' "$3"; exit 1')
         stub(t / "bin/gh", '[ "$1 $2 $3 $4" = "auth token --user o" ] && echo tok-o && exit\n'
                            '[ "$1 $2" = "api graphql" ] || exit 1\n'
                            '[ -e "$STUB/on-view" ] && { sh "$STUB/on-view"; rm "$STUB/on-view"; }\n'
@@ -936,11 +960,22 @@ class Evidence(Fixture, unittest.TestCase):
         self.task(evidence=DROP, state="done")
         self.refuses("cos-evidence: a: no open task")
         (self.tmp / "task.json").unlink()
-        self.refuses("cos-evidence: a: no open task")
+        self.refuses("cos-evidence: a: ledger show failed: Unknown task: a")
         for args in ([], ["a", "b"], ["--strict", "a"], ["--x", "a"]):
             r = subprocess.run([str(VERIFY), *args], env=self.env, capture_output=True, text=True, timeout=60)
             self.assertEqual((r.returncode, r.stdout, r.stderr),
                              (1, "", "cos-evidence: usage: cos evidence <task>\n"), args)
+
+    def test_a_failed_ledger_show_names_its_cause_and_a_request_is_no_leads_task(self):
+        for show, why in FAILED_SHOWS:
+            (self.tmp / "show").write_text(show + "\n")
+            with self.subTest(show):
+                self.refuses(f"cos-evidence: a: {why}")
+        (self.tmp / "show").unlink()
+        self.t = dict(REQUEST, fields=dict(REQUEST["fields"], pr=PR, worktree=str(self.wt),
+                                           evidence=".cos/evidence.json"))
+        self.save()
+        self.refuses("cos-evidence: a: a request, not a lead's task")
 
 
 class EvidenceRules(Fixture, unittest.TestCase):

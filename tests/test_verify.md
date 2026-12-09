@@ -59,8 +59,10 @@ writing no record: a dirty worktree (an edited file, or a staged name that is no
 a task with an empty `check` field,
 a done task,
 a worktree that is gone,
-an unknown task,
+an unknown task (`ledger show failed: Unknown task: b`, the ledger's message),
 and two tasks (the usage line).
+A `ledger show` that fails names its cause, `ledger show failed: <why>`, both in `cos verify` (exit 2) and in `cos evidence` (exit 1): its JSON message on stdout (a corrupt log's, a control character in it escaped), else its stderr's last line, else its exit;
+a request (`fields.kind` `request`) is refused as `a request, not a lead's task`.
 A head main already holds runs on main's tip: main takes the head, then adds a failing unit, and the record names the tip as `merged` and fails on that unit.
 `Marker`, `verify.checked` and `verify.claim` in this process: the first `checked` at a SHA with no marker reads `no record`, with no record handed back, and never reads the record, though a run makes the marker and publishes a pass as it would read;
 while `checked` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `checked` reads the failure;
@@ -89,7 +91,12 @@ The evidence SHA is 7 or more characters of the head; a stale one prints `stale:
 An absolute evidence path is read as is.
 With a `check` field it needs `cos verify`'s pass at the head: no record, a fail, another command, another head and a run in progress each refuse `verify: <why>; run cos verify`, and a pass prints `verify: make test passed at <head7> (<record>)`.
 It refuses a review of another shape, a failing criterion, a missing file, a file that is not one JSON object (cut short, or two objects), a file lacking a field, and evidence for another PR, and takes any spelling of the task PR's key;
-it refuses an old bare PR number (`change: 1 is no change key`), a PR it cannot read (`change: no read of <pr>`), a task lacking `evidence` or with a `worktree` that is no string, a done or unknown task (`no open task`), and any argument list but one task (the usage line).
+it refuses an old bare PR number (`change: 1 is no change key`),
+a PR it cannot read (`change: no read of <pr>`),
+a task lacking `evidence` or with a `worktree` that is no string,
+a done task (`no open task`),
+an unknown task (`ledger show failed: Unknown task: a`),
+and any argument list but one task (the usage line).
 An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
 A `git log` of the head that fails with `fatal: unable to read 1234: Permission denied` makes `verify.committed` raise `verify.Refused` naming that line, and `cos evidence` refuses with the one problem `could not judge: Refused: git log failed: <that line>`;
 a Code Mode lead still passes, since git is never asked;
