@@ -13,16 +13,18 @@ one line in the host's log,
 and no run or log entry;
 a member removed since the host started is refused at its next question, and while `reason-network team` fails every sender is.
 `cos teammate ask` prints the answer, then `thread: <id>`, logs `from` (the asker's `LEDGER_AS`), the role's hash, cost, session, `thread`, the teammate's `model` and the asker's worktree `head` (null before its first commit), and writes `profile.json`.
-An answer logged after a record cut short (no final newline) starts its own line, so the cut record is the only one lost, and so does one whose record a writer that takes no lock (an older cos) cuts short after this one takes the lock and before its bytes land.
+An answer logged after a record cut short (no final newline) starts its own line, so the cut record is the only one lost.
+An answer also starts its own line when an older cos, which takes no lock, cuts its record short after this cos takes the lock and before its bytes land.
 An answer waits while another writer holds the log's flock, and once that writer dies mid-record and lets go it starts its own line past the torn bytes, so only the torn record is lost.
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
-An answer of `reviewer` or `reviewer-codex` prints as any answer and logs the rows of its last `## Rules` section (to `## Writers` or the answer's end, trailing blanks and CR and blank lines aside) as `rules`,
+An answer of `reviewer` or `reviewer-x` prints as any answer and logs the rows of its only `## Rules` section (to `## Writers` or the answer's end, trailing blanks and CR and blank lines aside) as `rules`,
 each `asked`,
 `unasked` or `deletes data`,
 `(none)` as `[]`,
 and 200 rows of 300-character rules with four-digit ids all kept.
-A sample report before the section, unfenced or indented as code, is not read, and the section after it is.
+A sample report before the section, indented as code, is not read, and the section after it is.
+An answer with a second `## Rules` line, an unfenced sample's after the real section or before it, is refused with its own sentence and never logged as rows, so a sample's `(none)` never replaces the real section's deleting row.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong; the stderr line says the answer was logged and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
 Each refusal is tested alone: a line that is no row (another `## ` heading such as `## Unasked` or `## Rules (continued)` among them, and an id of five digits),
 one holding an escape or a lone surrogate (shown escaped),

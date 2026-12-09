@@ -2071,19 +2071,17 @@ class AskTest(RepoTest):
         self.assertFalse((self.tmp / "state/teammates/nobody").exists())
 
     def test_a_reviewers_answer_logs_its_rules_rows_and_prints_as_before(self):
-        for name in ("reviewer", "reviewer-codex"):
+        for name in ("reviewer", "reviewer-x"):
             rc, out, err, _, entry = self.review(RULES_ANSWER, name)
             self.assertEqual((rc, out, err), (0, f"{RULES_ANSWER}\n\nthread: s-1\n", ""), name)
             self.assertEqual((entry["outcome"], entry["rules"]), ("answered", RULES), name)
             self.assertNotIn("rules_error", entry)
         rc, out, err, _, entry = self.review("No rule.\n\n## Rules\n\n(none)\n")
         self.assertEqual((rc, err, entry["rules"]), (0, "", []))
-        # A sample report a finding quotes before the section, unfenced or indented as code, is not read: the last
-        # `## Rules` line starts the section.
-        for sample in ("## Rules\n- R9: a quoted rule | UNASKED\n## Writers\n",
-                       "    ## Rules\n    - R9: a quoted rule | UNASKED\n    ## Writers\n"):
-            rc, out, err, _, entry = self.review(f"Finding 1 quotes a report:\n{sample}{RULES_ANSWER}")
-            self.assertEqual((rc, err, entry.get("rules")), (0, "", RULES), sample)
+        # A sample report a finding quotes before the section, indented as code, is not read.
+        sample = "    ## Rules\n    - R9: a quoted rule | UNASKED\n    ## Writers\n"
+        rc, out, err, _, entry = self.review(f"Finding 1 quotes a report:\n{sample}{RULES_ANSWER}")
+        self.assertEqual((rc, err, entry.get("rules")), (0, "", RULES))
         # Each bound reached, not passed: 200 rows, each rule 300 characters, each id four digits.
         entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9800, 10000)))[4]
         self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]],
@@ -2117,6 +2115,19 @@ class AskTest(RepoTest):
             self.assertEqual(err, f"cos teammate: logged reviewer's answer with no ## Rules section that parses "
                                   f"({wrong}); cos evidence needs one on a task with a brief and no review waiver\n")
             self.assertTrue(err[:-1].isprintable(), err)
+
+    def test_an_answer_with_two_rules_lines_is_refused_never_logged_as_either_section(self):
+        # An unfenced sample after the real section never replaces its deleting R7 with (none), and one before it never
+        # stands in for it.
+        real = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
+        for answer in (f"Finding 1.\n\n{real}A report reads:\n## Rules\n(none)\n## Writers\n",
+                       f"A report reads:\n## Rules\n- R9: a quoted rule | UNASKED\n## Writers\n{real}"):
+            rc, out, err, _, entry = self.review(answer)
+            self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
+                             ("answered", None, "the answer has more than one ## Rules line"), answer)
+            self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (the "
+                                  "answer has more than one ## Rules line); cos evidence needs one on a task with a "
+                                  "brief and no review waiver\n")
 
     def test_a_reviewers_answer_with_no_rules_section_is_logged_answered_with_what_was_wrong(self):
         for answer in ("Looks fine.\n", "Looks fine.\n### Rules\n(none)\n", "Looks fine.\n## Rules:\n(none)\n",

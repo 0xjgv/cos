@@ -18,6 +18,7 @@ One reader per format, in `cos/bin/`:
 - `when.py`: the `when` grammar.
 - `human.py`: the human check.
 - `board.py`: the read side.
+- `waiting.py`: `entries`, a teammate's `requests.jsonl`.
 
 ## Commands
 
