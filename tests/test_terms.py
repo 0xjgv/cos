@@ -354,7 +354,7 @@ class ChiefRuleTests(Fixture):
 
     def test_the_chief_never_polls_or_messages_a_lead_for_status(self):
         self.assertIn("Never message a lead for status:", self.text)
-        self.assertIn("Run no background waiter for lead messages, my answers or promise triggers, and never poll.", self.text)
+        self.assertIn("Run no background waiter for lead work, my answers or ledger events, and never poll.", self.text)
 
     def test_status_is_the_board_lines_each_pr_a_markdown_link(self):
         self.assertIn("When I ask for status, give me the `cos board` lines: one per lead, every PR a Markdown link "
