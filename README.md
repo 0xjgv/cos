@@ -725,7 +725,10 @@ cost,
 `role` (the first 12 hex of PROFILE.md's sha256 as read for that answer),
 `session`,
 `thread` (the session it resumed, or null),
-`model` and `head` (the asker's HEAD, which `cos evidence` matches to a PR's head);
+`model`,
+`head` (the asker's HEAD, which `cos evidence` matches to a PR's head),
+and for an answer of a teammate named `reviewer` or `reviewer-<x>`,
+`rules` (the rows of its one `## Rules` section, each an `id`, its `rule` and its `kind`: `asked`, `unasked` or `deletes data`) or `rules_error` (what kept that section from parsing, which `ask` also prints on stderr);
 a lesson's line holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
 
 ## ledger

@@ -1,5 +1,6 @@
 """Covers cos/teammate.py: a teammate that lives on another Reason Network machine (asked there, never run here) and
-`cos teammate host` answering for this machine's teammates, `cos teammate ask` (the answer and its thread printed and logged, `--thread` resuming a
+`cos teammate host` answering for this machine's teammates, `cos teammate ask` (the answer and its thread printed and logged, a reviewer's `## Rules`
+rows or what kept them from parsing logged, `--thread` resuming a
 session within a day and an unknown or old one answering fresh with a note, a `lesson:` logged against its thread and
 never run, a failed run one line and rc 1, the asker's agent session variables dropped), a profile's `account:` (the
 Claude Code config dir a claude run gets, and its refusals), the `claude -p`, `codex exec`
@@ -32,7 +33,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import teammate  # noqa: E402
-from cos.bin import profiles  # noqa: E402
+from cos.bin import profiles, waiting  # noqa: E402
 
 SONNET = profiles.parse_harness("claude:sonnet:high")
 REAL_RUN = subprocess.run
@@ -82,6 +83,15 @@ class RepoTest(StateTest):
 
 OK_RUN = mock.Mock(returncode=0, stdout=json.dumps({"result": "ANSWER: 7", "total_cost_usd": 0.5,
                                                      "session_id": "s-1"}), stderr="")
+RULES_ANSWER = ("Two findings.\n\n## Rules \r\n"
+                '- R1: a reviewer\'s rows are logged | asked by: "logs the rows in that answer\'s log entry"\n\n'
+                "- R2: a bad row is logged as answered | UNASKED\r\n"
+                "- R3: cos close removes the worktree | UNASKED, deletes data\n"
+                "## Findings\n- past the Rules, so no row\n")
+RULES = [{"id": "R1", "rule": "a reviewer's rows are logged", "kind": "asked"},
+         {"id": "R2", "rule": "a bad row is logged as answered", "kind": "unasked"},
+         {"id": "R3", "rule": "cos close removes the worktree", "kind": "deletes data"}]
+SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
 
 
 class AnswerTest(StateTest):
@@ -1785,17 +1795,26 @@ class AskTest(RepoTest):
         self.profile = write_profile(self.repo / "teammates/echo/PROFILE.md", "description: d\n", "## Role\n")
         self.log = self.tmp / "state/teammates/echo/requests.jsonl"
 
-    def ask(self, question, thread=None, result=OK_RUN, during=lambda command: None):
+    def ask(self, question, thread=None, result=OK_RUN, during=lambda command: None, name="echo"):
         runs = []
         with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs, result, during)), \
                 mock.patch("sys.stdout") as out, mock.patch("sys.stderr") as err, \
                 mock.patch.dict(os.environ, LEDGER_AS="lead-x"):
-            rc = teammate.ask("echo", question, thread)
+            rc = teammate.ask(name, question, thread)
         printed = lambda stream: "".join(c.args[0] for c in stream.write.call_args_list)
         return rc, printed(out), printed(err), [argv for argv, _ in runs]
 
     def entries(self):
         return teammate.entries(self.log)[0]
+
+    def review(self, answer, name="reviewer", thread=None):
+        """Ask the claude teammate name, which answers answer: rc, stdout, stderr, the claude argv and its log's last
+        entry, read by waiting.entries."""
+        write_profile(self.repo / f"teammates/{name}/PROFILE.md", "description: d\n")
+        said = mock.Mock(returncode=0, stderr="", stdout=json.dumps({"result": answer, "total_cost_usd": 0.5,
+                                                                     "session_id": "s-1"}))
+        rc, out, err, claude = self.ask("review the PR", thread, said, name=name)
+        return rc, out, err, claude, waiting.entries(self.tmp / f"state/teammates/{name}/requests.jsonl")[0][-1]
 
     def answered(self, session, hours):
         self.log.parent.mkdir(parents=True, exist_ok=True)
@@ -2013,6 +2032,76 @@ class AskTest(RepoTest):
             self.assertEqual(teammate.ask("nobody", "q?"), 1)
         self.assertTrue("".join(c.args[0] for c in err.write.call_args_list).startswith("cos teammate: no teammate nobody"))
         self.assertFalse((self.tmp / "state/teammates/nobody").exists())
+
+    def test_a_reviewers_answer_logs_its_rules_rows_and_prints_as_before(self):
+        for name in ("reviewer", "reviewer-codex"):
+            rc, out, err, _, entry = self.review(RULES_ANSWER, name)
+            self.assertEqual((rc, out, err), (0, f"{RULES_ANSWER}\n\nthread: s-1\n", ""), name)
+            self.assertEqual((entry["outcome"], entry["rules"]), ("answered", RULES), name)
+            self.assertNotIn("rules_error", entry)
+        rc, out, err, _, entry = self.review("No rule.\n\n## Rules\n\n(none)\n")
+        self.assertEqual((rc, err, entry["rules"]), (0, "", []))
+        # Each bound reached, not passed: 50 rows, each rule 300 characters.
+        entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(1, 51)))[4]
+        self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]], [(f"R{n}", 300) for n in range(1, 51)])
+
+    def test_a_reviewers_answer_with_a_bad_rules_section_is_logged_answered_with_what_was_wrong(self):
+        # Each section is refused by one rule alone: the rest of it would parse.
+        for section, wrong in (
+                ("- R1 the colon is missing | UNASKED", f"a Rules line is neither {SHAPE}: - R1 the colon is missing | UNASKED"),
+                ("- R1: x\x1b[2J | UNASKED", f'a Rules line is neither {SHAPE}: "- R1: x\\u001b[2J | UNASKED"'),
+                ("- R1: x\udc80 | UNASKED", f'a Rules line is neither {SHAPE}: "- R1: x\\udc80 | UNASKED"'),
+                ("- R1: ​ | UNASKED", f'a Rules line is neither {SHAPE}: "- R1: \\u200b | UNASKED"'),
+                ('- R1: a rule | asked by: " "', f'a Rules line is neither {SHAPE}: - R1: a rule | asked by: " "'),
+                (f"- R1: {'x' * 301} | UNASKED", "R1's rule runs past 300 characters"),
+                ("- R1: one | UNASKED\n- R1: two | UNASKED", "R1 is on more than one Rules line"),
+                ("(none)\n- R1: one | UNASKED", "the Rules hold (none) beside rows"),
+                ("\n## Findings\n- R1: past the Rules | UNASKED", "the Rules hold neither (none) nor a row"),
+                ("(none)\n## Rules\n(none)", "the answer has more than one ## Rules line"),
+                ("".join(f"- R{n}: rule {n} | UNASKED\n" for n in range(1, 52)), "the Rules hold more than 50 rows"),
+                (f"- R1 {'y' * 400}", f"a Rules line is neither {SHAPE}: - R1 {'y' * 400}"[:300])):
+            answer = f"Findings.\n\n## Rules\n{section}\n"
+            rc, out, err, _, entry = self.review(answer)
+            self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), section)
+            self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", wrong), section)
+            self.assertNotIn("rules", entry)
+            self.assertEqual(err, f"cos teammate: reviewer's answer has no ## Rules section that parses ({wrong}); ask "
+                                  f"again with --thread s-1 for it\n")
+            self.assertTrue(err[:-1].isprintable(), err)
+
+    def test_a_reviewers_answer_with_no_rules_section_is_logged_answered_with_what_was_wrong(self):
+        for answer in ("Looks fine.\n", "Looks fine.\n### Rules\n(none)\n", "Looks fine.\n## Rules:\n(none)\n"):
+            rc, out, err, _, entry = self.review(answer)
+            self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), answer)
+            self.assertEqual(err, "cos teammate: reviewer's answer has no ## Rules section that parses (the answer has "
+                                  "no ## Rules line); ask again with --thread s-1 for it\n")
+            self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", "the answer has no ## Rules line"))
+            self.assertNotIn("rules", entry)
+
+    def test_only_a_reviewers_answer_logs_rules_and_its_failed_run_and_lesson_log_none(self):
+        self.assertEqual(self.review(RULES_ANSWER)[4]["rules"], RULES)
+        for name in ("echo", "reviewers", "code-reviewer"):
+            rc, out, err, _, entry = self.review(RULES_ANSWER, name)
+            self.assertEqual((rc, out, err, entry["outcome"]), (0, f"{RULES_ANSWER}\n\nthread: s-1\n", "", "answered"))
+            self.assertFalse({"rules", "rules_error"} & entry.keys(), name)
+        failed = mock.Mock(returncode=1, stdout="", stderr="boom")
+        for question, result, outcome in (("review the PR", failed, "error"), ("lesson: R1 is asked", OK_RUN, "lesson")):
+            self.ask(question, result=result, name="reviewer")
+            entry = waiting.entries(self.tmp / "state/teammates/reviewer/requests.jsonl")[0][-1]
+            self.assertEqual(entry["outcome"], outcome)
+            self.assertFalse({"rules", "rules_error"} & entry.keys(), outcome)
+
+    def test_an_entry_logged_before_rules_reads_back_and_resumes_beside_one_with_them(self):
+        log = self.tmp / "state/teammates/reviewer/requests.jsonl"
+        log.parent.mkdir(parents=True)
+        old = {"time": hours_ago(1), "from": "lead-x", "question": "review the PR", "outcome": "answered",
+               "turnaround_s": 60, "cost_usd": 0.5, "role": "0123456789ab", "session": "s-0", "thread": None,
+               "model": "claude-opus-5-5", "head": None}
+        log.write_text(json.dumps(old) + "\n")
+        rc, out, err, claude, entry = self.review(RULES_ANSWER, thread="s-0")
+        self.assertEqual((rc, err, claude[0][claude[0].index("--resume") + 1]), (0, "", "s-0"))
+        self.assertEqual((entry["thread"], entry["rules"]), ("s-0", RULES))
+        self.assertEqual(waiting.entries(log), ([old, entry], 0))
 
 
 class AccountTest(RepoTest):

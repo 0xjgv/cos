@@ -16,6 +16,13 @@ a member removed since the host started is refused at its next question, and whi
 An answer logged after a record cut short (no final newline) starts its own line, so the cut record is the only one lost.
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
+An answer of `reviewer` or `reviewer-codex` prints as any answer and logs the rows of its `## Rules` section (to the next `## ` line, trailing blanks and CR and blank lines aside) as `rules`, each `asked`, `unasked` or `deletes data`, `(none)` as `[]`, and 50 rows of 300-character rules all kept.
+A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong.
+Each refusal is tested alone: a line that is no row, one holding an escape or a lone surrogate (shown escaped), a rule or citation with nothing visible, a 301-character rule, a repeated id, `(none)` beside rows, a section with neither, two `## Rules` lines and 51 rows.
+A bad line long enough to push the sentence past 300 characters is cut there.
+An answer with no `## Rules` line (none, `### Rules` or `## Rules:`) is logged the same way, with its own sentence.
+The same answer from `echo`, `reviewers` or `code-reviewer`, and a reviewer's failed run or lesson, log neither key.
+An entry logged before `rules` existed reads back unchanged through `waiting.entries`, beside the new one, and `--thread` resumes its session.
 A global codex or agy teammate asked from a dir outside a git work tree gets the note after its role (codex's developer instructions, agy's agent file), the question is logged without it, and the asker gets the way-out line on stderr, compared literally;
 a claude teammate asked there, and a global codex teammate asked from a repo, get neither.
 An agy run asked there that ends with agy's denied-`read_file` message (its text from 2026-12-08) prints the way-out line, then the failure in cos's words, with rc 1 and an `error` entry;

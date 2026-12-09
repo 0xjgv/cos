@@ -495,7 +495,9 @@ HELP = (
             "read back as given, and a harness it cannot run or that is over your limits",
             "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, "
             "else the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
-            "background; a failed run prints one line and exits 1 (README's Teammates)",
+            "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or "
+            "`reviewer-<x>` teammate's answer logs the rows of its `## Rules` section, and one with no such section "
+            "that parses logs what was wrong and says so on stderr",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",

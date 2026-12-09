@@ -7,7 +7,8 @@ main checkout), else the global one, and answers with one run of its harness in 
 `codex exec` or an `agy -p`, each fenced to write only its run's copy of `memory/` (RUNNERS). Each reads a scoped
 teammate's repo (codex and agy a snapshot of its tracked files), and a global one asked here reads the asker's
 worktree (none outside one). The run gets the asker's environment without its agent session variables. `ask`
-prints the answer, then `thread: <id>`; `ask --thread <id>`
+prints the answer, then `thread: <id>`, and logs a `reviewer` or `reviewer-<x>` teammate's `## Rules` rows (rule_rows);
+`ask --thread <id>`
 within a day of that thread's last answer resumes its session, and any other question starts clean, so only memory
 carries over. A question that starts `lesson:` is logged, never run (a global teammate's with the asker's
 worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks each lesson
@@ -115,6 +116,10 @@ WIRE = "cos-teammate/1"
 HOST_SESSION = "teammates"
 LISTEN_S = 3600
 MESSAGE = re.compile(r'<reason-message from="([^"]+)"[^>]*\bid="([^"]+)"[^>]*>\n(.*?)\n</reason-message>', re.S)
+REVIEWER = re.compile(r"reviewer(-.+)?")  # a teammate whose answer carries the ## Rules a PR adds
+RULE_ROW = re.compile(r"- (R[0-9]+): (.*) \| (?:UNASKED(, deletes data)?|asked by: \"(.*)\")")
+RULE_SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
+CONTROL = "[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]"  # a control character but tab, or a lone surrogate
 
 
 def state(name):
@@ -1019,6 +1024,47 @@ def ask_remote(name, machine, machines, question, thread_id):
     return reply["rc"]
 
 
+def visible(s):
+    """Whether s holds a character one can see: no blank, and no format or control character such as U+200B."""
+    return any(c.isprintable() and not c.isspace() for c in s)
+
+
+def rule_rows(answer):
+    """(rows, None) for a reviewer's answer with one `## Rules` line, whose section runs to the next `## ` line (each
+    line without its trailing blanks, blank lines skipped) and holds `(none)` alone, for rows [], or up to 50 rows
+    `- R<n>: <rule> | asked by: "<line>"`, `- R<n>: <rule> | UNASKED` and `- R<n>: <rule> | UNASKED, deletes data` (a
+    rule that deletes or overwrites stored data), each rule up to 300 characters, as {"id", "rule", "kind"}, kind
+    "asked", "unasked" or "deletes data"; else (None, a sentence on the first problem, a line in it escaped)."""
+    lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
+    if lines.count("## Rules") != 1:
+        return None, f"the answer has {'more than one' if '## Rules' in lines else 'no'} ## Rules line"
+    rows, none = [], False
+    for line in lines[lines.index("## Rules") + 1:]:
+        if line.startswith("## "):
+            break
+        if not line:
+            continue
+        m = RULE_ROW.fullmatch(line)
+        if line == "(none)":
+            none = True
+        elif not m or re.search(CONTROL, line) or not visible(m[2]) or m[4] is not None and not visible(m[4]):
+            return None, f"a Rules line is neither {RULE_SHAPE}: {shown(line)}"
+        elif len(m[2]) > 300:
+            return None, f"{m[1]}'s rule runs past 300 characters"
+        elif m[1] in {r["id"] for r in rows}:
+            return None, f"{m[1]} is on more than one Rules line"
+        else:
+            rows.append({"id": m[1], "rule": m[2],
+                         "kind": "asked" if m[4] is not None else "deletes data" if m[3] else "unasked"})
+    if none and rows:
+        return None, "the Rules hold (none) beside rows"
+    if not none and not rows:
+        return None, "the Rules hold neither (none) nor a row"
+    if len(rows) > 50:
+        return None, "the Rules hold more than 50 rows"
+    return rows, None
+
+
 def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=False):
     """ask's work on this machine: the teammate at path answers as itself, logged under asker; a global one reads
     asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy. A
@@ -1079,15 +1125,22 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
         err = e
     outcome = "answered" if session else "error"
+    found = {}
+    if session and REVIEWER.fullmatch(name):
+        rows, wrong = rule_rows(reply)
+        found = {"rules": rows} if wrong is None else {"rules_error": wrong[:300]}
     record(log, {"from": asker, "question": " ".join(question.split())[:160], "outcome": outcome,
                  "turnaround_s": round(time.monotonic() - began), "cost_usd": cost, "role": version,
-                 "session": session, "thread": resume, "model": model, "head": head})
+                 "session": session, "thread": resume, "model": model, "head": head, **found})
     if not session:
         if outside and str(err).startswith("agy -p exit") and '"read_file" permission' in str(err):  # agy's fix unfences
             err = "agy was denied a file read and gave no answer"
         print(f"cos teammate: {name} could not answer: {' '.join(str(err).split())[:300]}", file=sys.stderr)
         return 1
     print(f"{reply}\n\nthread: {session}")
+    if "rules_error" in found:
+        print(f"cos teammate: {name}'s answer has no ## Rules section that parses ({found['rules_error']}); ask again "
+              f"with --thread {session} for it", file=sys.stderr)
     return 0
 
 
