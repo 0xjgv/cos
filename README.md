@@ -908,6 +908,8 @@ then the PRs merged or closed in the last 24 hours.
 A lead whose `cos teammate ask` started under an hour ago shows `waiting on <teammate> since <HH:MM>Z (queue <n>)` after its pane's state, and its hung pane reads `working`, so it is not under leads stuck.
 `<n>` counts the earlier recorded lead asks of that teammate still in flight in the ledgers under the same state root, each once, a ledger reached through a symlink too; an ask with no `LEDGER_AS` or `LEDGER_DIR` is not recorded, so none counts it.
 `cos board --live` reads GitHub now, and writes nothing.
+Without `LEDGER_DIR`, `cos board` and `cos board --live` read the one ledger under the state root whose `chief.json` cwd is the repo of the folder it runs in, matched by the file a path names, not its spelling (`flag.repo_ledgers`, as `cos flag` resolves a repo);
+with none or several, and always for `--delta`, which writes, it exits 2 naming the ledgers there and `--all`.
 
 **Delta.** `cos board --delta` is a chief's wake read.
 It prints the header lines and needs the human in full, then only the other rows that are new or changed since this conversation's last `--delta` read, each under its group or owner heading.

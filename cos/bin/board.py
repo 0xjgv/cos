@@ -12,9 +12,10 @@ when Restate or Rex does not answer it prints only the requests, then one line, 
 open tasks' PRs from GitHub instead, and Restate only for what each PR object derives with, its last read and its
 head's no-checks wait, and keeps a merged last read over a later one that is not merged, as the object does (left
 out, with one line and exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the
-state root, one section each. --delta prints, past the header lines and needs the human in full, only the rows that
-changed since this conversation's last --delta read, then the ids no longer open and a count of the rows left out, and
-writes its cursor (cursor()), the one write.
+state root, one section each; without LEDGER_DIR, all but --delta read the ledger whose chief works in this repo
+(flag.repo_ledgers). --delta prints, past the header lines and needs the human in full, only the rows that changed
+since this conversation's last --delta read, then the ids no longer open and a count of the rows left out, and writes
+its cursor (cursor()), the one write.
 
 The Restate readers cos queue and cos watches share live here too.
 
@@ -30,6 +31,7 @@ from pathlib import Path
 
 import change
 import effects
+import flag
 import identities
 import ingress
 import keys
@@ -300,13 +302,13 @@ def main(argv):
         print(f"cos board: --delta: no single conversation id in this shell ({', '.join(identities.ID_ENV)}): the "
               "full board, and no cursor written", file=sys.stderr)
         conv = None
-    if every:
-        root, found = effects.ledgers()
-    else:
-        found = [os.environ["LEDGER_DIR"]] if os.environ.get("LEDGER_DIR") else []
-        if not found:
-            print("cos board: LEDGER_DIR is not set; run it from the chief's shell, or pass --all", file=sys.stderr)
-            return 2
+    root, dirs = effects.ledgers()
+    found = dirs if every else [os.environ["LEDGER_DIR"]] if os.environ.get("LEDGER_DIR") else \
+        [] if "--delta" in argv else flag.repo_ledgers(os.getcwd()) or []
+    if not every and len(found) != 1:
+        print(f"cos board: LEDGER_DIR is not set and no one ledger's chief works in this repo; set it to one in "
+              f"{root} ({', '.join(Path(d).name for d in dirs) or 'none'}), or pass --all", file=sys.stderr)
+        return 2
     try:
         objects = read() if found else {}
         problem = None
