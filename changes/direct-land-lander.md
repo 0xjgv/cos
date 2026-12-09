@@ -1,7 +1,7 @@
 `cos land` lands a change the human approved on the cos repo's `main` with no PR: `cos serve` on the orchestrator runs `cos land --pass` each minute and on `cos land`'s wake, in a thread of its own.
 A pass takes each approved head H in decision order, builds L, `main`'s tip B merged with H, runs the entry's check at L, and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
 A pass reads the ledger before the remote.
-Right before the push it reads the remote, GitHub, the task's board row, `machine.json` and git's url rewrites again, network first and local last, so a rewrite, a pull request, a hold or an `--off` during the check stops it, and the lease refuses the push onto a `main` moved meanwhile.
+Right before the push it reads the remote, GitHub, the task's board row, `machine.json` and git's url rewrites again, network first and local last, so a `main` moved, a rewrite, a pull request, a hold or an `--off` during the check stops it, and the lease refuses a push onto a `main` moved since.
 The opt-in is the human's, and it is not done yet, so nothing lands until the human runs `cos machine --write --land 0xjgv/cos --remote <url> --check <command> --ledger <dir>` from their own terminal on the orchestrator;
 it refuses every other repo and any agent session, and `cos machine --write --land 0xjgv/cos --off` takes the repo out.
 A candidate is the human's approval (`ledger decide ... --pr <compare key>`) of a ready item at a full head of a task, under a compare key that names that task;

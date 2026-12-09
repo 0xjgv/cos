@@ -1499,8 +1499,8 @@ Its record goes in the lander's own store, `<state root>/land/0xjgv-cos/checks/<
 A pass takes the record there for that L and n whatever its verdict, so a failure whose outcome a ledger write lost is recorded by the next pass with no rerun, and only `cos land --retry` runs the check at L again.
 Every outcome is written with `ledger set --if` on each field of the task's row as the pass read it (its `pr` and `land_<q>`, and for an approval it may still build, its state, `held` and `after`), so a row changed since writes nothing, and the next pass decides.
 Right before the push the pass reads the network first and local last: the remote, GitHub, the task's board row, the entry and the orchestrator again, so only local reads come between its last network read and its push.
-There a changed entry or orchestrator stops the pass with no outcome, and a hold, an unmet `after=`, a task not in review or a row changed since the pass read it waits.
-Then it pushes L with `--force-with-lease=refs/heads/main:<B>`, never forced, so `main` moves from B to L or not at all, and a `main` moved from B refuses the push and ends the pass.
+There a `main` moved from B or a changed entry or orchestrator stops the pass with no outcome, and a hold, an unmet `after=`, a task not in review or a row changed since the pass read it waits.
+Then it pushes L with `--force-with-lease=refs/heads/main:<B>`, never forced, so `main` moves from B to L or not at all, and a `main` moved since that read refuses the push and ends the pass.
 A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote,
 a remote that git's config,
 in any scope,

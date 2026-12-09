@@ -674,6 +674,33 @@ class Refusals(Land):
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, later])
 
+    def test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed(self):
+        # Another session lands H on main and pushes the branch on: the final read shows both.
+        base = self.main()
+        self.enroll(check=f'git -C "{self.work}" push -q origin HEAD:refs/heads/main && '
+                          f'git -C "{self.work}" commit -q --allow-empty -m later && '
+                          f'git -C "{self.work}" push -q origin HEAD:refs/heads/feat')
+        head, q = self.change("feat")
+        done = self.land("--pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
+        self.passed()
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
+
+    def test_main_moved_onto_the_head_and_a_pr_of_its_branch_opened_during_the_check_write_no_refused_pr(self):
+        # Another session lands H on main and opens a PR of the branch, still at H: the final read shows both.
+        base = self.main()
+        self.enroll(check=f'git -C "{self.work}" push -q origin HEAD:refs/heads/main && '
+                          f'echo \'[{{"number": 5, "isCrossRepository": false}}]\' >"{self.tmp}/prs-feat.json"')
+        head, q = self.change("feat")
+        done = self.land("--pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(f"cos land: stopped: main moved from {base[:7]} during the pass\n", done.stdout)
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (head, None, []))
+        self.passed()
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"landed {head} #0")
+
     def test_main_reset_from_a_head_to_b_before_its_approval_writes_no_landed(self):
         # main moved onto H, then, right after the pass's first ls-remote, back to B, and the human approved H.
         base = self.main()

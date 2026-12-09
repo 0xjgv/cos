@@ -943,11 +943,11 @@ HELP = (
             "--retry runs it again, reads the remote, GitHub, the task's board row, the entry and the orchestrator "
             "again, network first and local last, then pushes with --force-with-lease=refs/heads/<default>:<B>, "
             "so the default branch moves from B to L or not at all",
-            "the ledger is read before the remote; right before the push a changed entry or orchestrator stops the "
-            "pass, a hold, an unmet after=, a task not in review or a row changed since the pass read it waits, and "
-            "a default branch moved from B refuses the push and ends the pass; an outcome a pass observes (landed by "
-            "ancestry, superseded, refused:pr) is written from its own read, so a head landed on main after it may "
-            "be recorded superseded or refused:pr",
+            "the ledger is read before the remote; right before the push a default branch moved from B or a changed "
+            "entry or orchestrator stops the pass, a hold, an unmet after=, a task not in review or a row changed "
+            "since the pass read it waits, and a default branch moved after that read refuses the push and ends the "
+            "pass; an outcome a pass observes (landed by ancestry, superseded, refused:pr) is written from its own "
+            "read, so a head landed on main after it may be recorded superseded or refused:pr",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:conflict:git:<git's message> (a conflict git names no path for, such as "
             "a directory rename split, or no history in common with B; it goes on to the next, where any other merge "

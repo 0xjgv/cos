@@ -86,13 +86,11 @@ The guarantee table:
   a push completing between the final read and the push is the table's one weaker case and has no test;
   an outcome the pass observes (`landed` by ancestry, `superseded`, `refused:pr`) is written on the row the pass read,
   so a task dropped meanwhile gets none: `test_a_task_dropped_during_the_first_github_read_gets_no_outcome` (`land_<q> not written`, the ledger's `condition_failed`, and no outcome at the next pass either);
-  limits under #5922,
-  with no test: such an outcome,
-  at the pass's first read or its final one,
-  is written from that read of the remote and GitHub,
-  so a head another session lands on main after it (during a `gh` read, say, or during the check, with the branch pushed on) may be recorded `superseded` or `refused:pr`,
-  not `landed`;
-  and the final read does not check that main is still at B: the push's lease refuses a main moved during the check (the lease case), and the next pass decides;
+  limits under #5922, with no test: such an outcome, at the pass's first read or its final one, is written from that read of the remote and GitHub, so a head another session lands on main after it (during a `gh` read, say) may be recorded `superseded` or `refused:pr`, not `landed`;
+  the final read stops the pass when its advertisement shows main moved from B,
+  before any GitHub read or outcome,
+  and the next pass records a head landed meanwhile `landed`: `test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed` (the branch pushed on: no `superseded`) and `test_main_moved_onto_the_head_and_a_pr_of_its_branch_opened_during_the_check_write_no_refused_pr` (the branch still at H: no `refused:pr`);
+  the push's lease refuses a main moved after that read (the lease case), and the next pass decides;
   the pass reads the ledger before the remote, so main moved onto H and back to B after the pass's first `ls-remote`, then H approved, writes no `landed`: `test_main_reset_from_a_head_to_b_before_its_approval_writes_no_landed` (the next pass lands H as L onto B).
 - carried work: `test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed`.
 - rename or delete of main: `test_a_remote_head_naming_another_branch_stops_the_pass` (an unborn and an existing other HEAD branch stop the pass before any check) and the lease case's deleted main.
@@ -148,3 +146,9 @@ A conflict git's merge names no path for is a conflict all the same: `test_a_con
 its pop-up naming git's message,
 and the next approval lands).
 A git that cannot say whether a head is in main (`merge-base --is-ancestor` exiting 128) or whether the clone holds a commit (`cat-file` exiting 128) stops the pass with git's error, no outcome written and nothing pushed: `test_a_git_that_cannot_say_whether_a_head_is_in_main_or_held_stops_the_pass`.
+
+Round 5's blockers (`.cos/evidence/reviewer-r5-e9562d34.md`):
+1. The final gate contradicting its own advertisement: `test_main_moved_onto_the_head_during_the_check_writes_no_outcome_and_the_next_pass_records_landed` and `test_main_moved_onto_the_head_and_a_pr_of_its_branch_opened_during_the_check_write_no_refused_pr` (main at H in the final advertisement stops the pass with no `superseded` or `refused:pr`,
+   then `landed H #0`).
+2. Declined: another process publishing the exact L before the push, so `git push` reports `= [up to date]` and the lander records its own `landed H B L`.
+   L exists only in the lander's own clone, built under its lock, so in a normal run no other process holds it.
