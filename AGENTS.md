@@ -522,8 +522,10 @@ Good:
 ```python
 def patch_id(wt, base, x):
     """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
-    wt's repo, as bytes: b"" for an empty diff or a count of merge-bases other than one; Refused when git fails."""
-    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET}
+    wt's repo, as bytes: b"" for an empty diff, a text diff that holds a NUL (patch-id reads no byte past one) or a count
+    of merge-bases other than one; Refused when git fails."""
+    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET,
+             "GIT_ATTR_SOURCE": EMPTY_TREE[len(base)], "GIT_ATTR_NOSYSTEM": "1"}  # no tree's attributes
 
     def run(what, args, data=b""):
         try:
@@ -539,7 +541,7 @@ def patch_id(wt, base, x):
     if len(forks) != 1:
         return b""
     diff = run("diff", (*DIFF, forks[0].decode(), x, "--"))
-    return (run("patch-id", ("patch-id", "--verbatim"), diff).split() or [b""])[0]
+    return b"" if b"\0" in diff else (run("patch-id", ("patch-id", "--verbatim"), diff).split() or [b""])[0]
 ```
 
 Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause;

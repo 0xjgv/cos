@@ -390,10 +390,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             # evidence judges it.
             ready = s.get("ready")
             g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
-            gated = ready and (g.get("check") or g.get("brief"))
-            problems, _, r, brief_check = (verify.judge(shown, s) if g.get("pr") == f.get("pr") else
-                                           (["its task moved to another PR while it was read"], [], None, [])) \
-                if gated else ([], [], None, [])
+            problems, _, r, brief_check = (
+                (["its task changed while it was read"], [], None, []) if ready and g != f else
+                verify.judge(shown, s) if ready and (g.get("check") or g.get("brief")) else ([], [], None, []))
             if ready and not problems:
                 # The base it was verified on ends its ask alone, not its title, which the merge question shows: how
                 # far behind it is changes as the base moves, and a question that changes is asked again.

@@ -370,15 +370,25 @@ class Queue(unittest.TestCase):
             return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
                     if i["task"] == "r" and i["kind"] in ("ready", "stalled")}
 
+        def changed(waived=""):  # r's row stalled, its title showing the board's waiver
+            return {"cos-x:stalled:r": f"not verified at 1111111: its task changed while it was read: #1 "
+                                       f"{waived}PR 1 (review APPROVED, checks SUCCESS)"}
+
         # The lead waived its own review, and the chief clears it after the board's read: the board's waiver with the
         # show's history would read as the chief's.
         self.append(kind="set", task="r", actor="r", fields={"review_waived": "lead draft"})
-        self.assertEqual(list(rows(f'{bin_}/ledger-real set r review_waived= --as driver >/dev/null\n'
-                                   f'exec {bin_}/ledger-real "$@"')), ["cos-x:stalled:r"])
+        self.assertEqual(rows(f'{bin_}/ledger-real set r review_waived= --as driver >/dev/null\n'
+                              f'exec {bin_}/ledger-real "$@"'), changed("[review waived: lead draft] "))
         # The task moves to PR 9 after the board's read.
-        why = "its task moved to another PR while it was read"
-        self.assertEqual(rows(f'{bin_}/ledger-real "$@" | sed \'s#/pull/1"#/pull/9"#g\''),
-                         {"cos-x:stalled:r": f"not verified at 1111111: {why}: #1 PR 1 (review APPROVED, checks SUCCESS)"})
+        self.assertEqual(rows(f'{bin_}/ledger-real "$@" | sed \'s#/pull/1"#/pull/9"#g\''), changed())
+        # The chief's waiver, read alike by the board and the show: ready.
+        self.append(kind="set", task="r", actor="driver", fields={"review_waived": "chief draft"})
+        plain = f'exec {bin_}/ledger-real "$@"'
+        self.assertEqual(rows(plain), {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, "
+                                                        "checks SUCCESS)"})
+        # One set moves the task to PR 9 and clears its gates after the board's read: no gate is left to judge it by.
+        self.assertEqual(rows(f'{bin_}/ledger-real set r pr=https://github.com/o/r/pull/9 check= brief= --as driver '
+                              f'>/dev/null\n{plain}'), changed("[review waived: chief draft] "))
 
     def test_a_ready_pr_whose_task_has_a_brief_is_stalled_until_a_brief_check_at_its_head_lists_its_rules(self):
         def rows():

@@ -1315,6 +1315,15 @@ class PatchId(unittest.TestCase):
     def keeps(self, base, head, at=None):
         return verify.keeps(self.repo, base, at or self.head, head)
 
+    def environ(self, **values):
+        """os.environ with values for the rest of the test, verify.env's cache emptied, which would keep the
+        environment an earlier test read."""
+        patch = mock.patch.dict(os.environ, values)
+        patch.start()
+        verify.env.cache_clear()
+        self.addCleanup(verify.env.cache_clear)
+        self.addCleanup(patch.stop)
+
     def test_a_partial_clone_fetches_no_object_to_judge_and_cannot_say(self):
         # The lead's repo holds no blob of these commits: a judge that fetched them would write to it from cos queue.
         base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
@@ -1336,9 +1345,11 @@ class PatchId(unittest.TestCase):
 
     def test_a_sha_256_repo_keeps_a_far_merge(self):
         self.repo = str(self.tmp / "repo256")
-        if subprocess.run(["git", "init", "-q", "--object-format=sha256", self.repo], env=self.env,
-                          capture_output=True).returncode:
-            self.skipTest("this git makes no SHA-256 repo")
+        done = subprocess.run(["git", "init", "-q", "--object-format=sha256", self.repo], env=self.env,
+                              capture_output=True, text=True)
+        if done.returncode and re.search(r"unknown|object-format|unsupported", done.stderr):
+            self.skipTest(f"this git makes no SHA-256 repo: {done.stderr.strip()}")
+        self.assertEqual(done.returncode, 0, done.stderr)
         self.fork = self.commit({b"f": self.text()})
         self.head = self.commit({b"f": self.text({5: "the change\n"})}, self.fork)
         base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
@@ -1346,23 +1357,86 @@ class PatchId(unittest.TestCase):
         self.assertTrue(self.keeps(base, self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})},
                                                      self.head, base)))
 
-    def test_the_diff_is_text_whatever_attributes_say(self):
-        # f -diff wherever git reads attributes would diff f whole as binary and void the keep: committed in the base,
-        # in .git/info/attributes, in the lead's worktree or in its attributes file.
-        base = self.commit({b"f": self.text({18: "main's\n"}), b".gitattributes": b"f -diff\n"}, self.fork)
-        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"}), b".gitattributes": b"f -diff\n"},
-                             self.head, base)
+    def binary(self, last):
+        """A one-pixel PPM image, binary to git by its NULs, its last byte last."""
+        return b"P6\n1 1\n255\n\0\0" + last
+
+    def test_a_binary_edit_after_a_nul_voids_and_the_unchanged_binary_keeps_a_far_merge(self):
+        # git patch-id reads a text diff's line only up to a NUL: the image must diff as a binary patch.
+        fork = self.commit({b"f": self.text(), b"p": self.binary(b"\0")})
+        head = self.commit({b"f": self.text({5: "the change\n"}), b"p": self.binary(b"\x7f")}, fork)
+        base = self.commit({b"f": self.text({18: "main's\n"}), b"p": self.binary(b"\0")}, fork)
+        self.assertTrue(verify.keeps(self.repo, base, head, self.commit(
+            {b"f": self.text({5: "the change\n", 18: "main's\n"}), b"p": self.binary(b"\x7f")}, head, base)))
+        self.assertFalse(verify.keeps(self.repo, fork, head, self.commit(
+            {b"f": self.text({5: "the change\n"}), b"p": self.binary(b"\xff")}, head)))
+
+    def test_a_text_diff_that_holds_a_nul_keeps_nothing(self):
+        # git calls a file binary by its first 8000 bytes alone, so one whose first NUL comes later diffs as text, and
+        # patch-id reads none of a line past its NUL: such a diff has no id, and so keeps no review, a far merge's
+        # included. So does an image the repo's own info/attributes diffs as text.
+        late = b"x" * 9000 + b"\0"
+        fork = self.commit({b"f": self.text(), b"l": late + b"a\n"})
+        head = self.commit({b"f": self.text({5: "the change\n"}), b"l": late + b"b\n"}, fork)
+        base = self.commit({b"f": self.text({18: "main's\n"}), b"l": late + b"a\n"}, fork)
+        self.assertFalse(verify.keeps(self.repo, base, head, self.commit(
+            {b"f": self.text({5: "the change\n", 18: "main's\n"}), b"l": late + b"b\n"}, head, base)))
+        self.assertFalse(verify.keeps(self.repo, fork, head, self.commit(
+            {b"f": self.text({5: "the change\n"}), b"l": late + b"c\n"}, head)))
+        (self.tmp / "repo/.git/info").mkdir(parents=True, exist_ok=True)
+        (self.tmp / "repo/.git/info/attributes").write_text("p diff\n")
+        fork = self.commit({b"f": self.text(), b"p": self.binary(b"\0")})
+        head = self.commit({b"f": self.text({5: "the change\n"}), b"p": self.binary(b"\x7f")}, fork)
+        self.assertFalse(verify.keeps(self.repo, fork, head, self.commit(
+            {b"f": self.text({5: "the change\n"}), b"p": self.binary(b"\xff")}, head)))
+
+    def test_no_tree_and_no_global_attributes_file_change_the_verdict(self):
+        # Read, f -diff or f binary would diff f whole as a binary patch and void the far merge, and p diff would diff
+        # the image as text and keep the edit after its NUL. The base commits each; none is read wherever it is: in
+        # the lead's worktree, the tree attr.tree names, the attributes file the repo's config names or the default one
+        # under XDG_CONFIG_HOME.
+        def files(edits, last, said=None):
+            found = {b"f": self.text(edits), b"p": self.binary(last)}
+            return found if said is None else {**found, b".gitattributes": said.encode()}
+
+        fork = self.commit(files({}, b"\0"))
+        head = self.commit(files({5: "the change\n"}, b"\x7f"), fork)
+        xdg = self.tmp / "xdg"
+        (xdg / "git").mkdir(parents=True)
+        self.environ(XDG_CONFIG_HOME=str(xdg))
+        for said in ("f -diff\n", "f binary\n", "p diff\n"):
+            base = self.commit(files({18: "main's\n"}, b"\0", said), fork)
+            merged = self.commit(files({5: "the change\n", 18: "main's\n"}, b"\x7f", said), head, base)
+            edited = self.commit(files({5: "the change\n", 18: "main's\n"}, b"\xff", said), merged)
+            for where in ("nowhere", "worktree", "attr.tree", "core.attributesFile", "XDG_CONFIG_HOME"):
+                if where == "worktree":
+                    (self.tmp / "repo/.gitattributes").write_text(said)
+                elif where == "attr.tree":
+                    self.git("config", "attr.tree", base)
+                elif where == "core.attributesFile":
+                    (self.tmp / "attributes").write_text(said)
+                    self.git("config", "core.attributesFile", str(self.tmp / "attributes"))
+                elif where == "XDG_CONFIG_HOME":
+                    (xdg / "git/attributes").write_text(said)
+                with self.subTest(said=said, where=where):
+                    self.assertTrue(verify.keeps(self.repo, base, head, merged))
+                    self.assertFalse(verify.keeps(self.repo, base, head, edited))
+                (self.tmp / "repo/.gitattributes").unlink(missing_ok=True)
+                (xdg / "git/attributes").unlink(missing_ok=True)
+                if where in ("attr.tree", "core.attributesFile"):
+                    self.git("config", "--unset", where)
+        # The repo's own info/attributes is read: one that says nothing of f, or that f diffs as text, keeps.
         info = self.tmp / "repo/.git/info/attributes"
         info.parent.mkdir(exist_ok=True)
-        for said in ("", "f diff\n", "f -diff\n"):
+        for said in ("", "f diff\n"):
             info.write_text(said)
-            self.assertTrue(self.keeps(base, merged), said)
-        info.unlink()
-        attributes = self.tmp / "repo/.gitattributes"
-        attributes.write_text("f -diff\n")
-        self.assertTrue(self.keeps(base, merged))
-        attributes.rename(self.tmp / "attributes")
-        self.git("config", "core.attributesFile", str(self.tmp / "attributes"))
+            self.assertTrue(verify.keeps(self.repo, base, head, merged), said)
+
+    def test_a_callers_attr_source_does_not_reach_git(self):
+        # GIT_ATTR_SOURCE naming a branch the repo lacks fails every git that reads attributes.
+        base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
+        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})}, self.head, base)
+        self.environ(GIT_ATTR_SOURCE="refs/heads/gone")
         self.assertTrue(self.keeps(base, merged))
 
     def test_a_base_change_inside_the_changes_context_voids_though_git_merges_it_cleanly(self):
