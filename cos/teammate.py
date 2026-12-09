@@ -2,14 +2,13 @@
 answering one question per `cos teammate ask`, in the asker's process, with no loop or mailbox.
 
 `ask` finds the nearest teammates/<name> at or above the cwd or its repo's main checkout (a worktree resolves to the
-main checkout), else the global one, and answers with one run of its harness in the teammate's directory: a
-`claude -p` (its auto-memory in `memory/` beside PROFILE.md, its `.claude/settings.json` and `.mcp.json` loaded), a
-`codex exec` or an `agy -p`, each fenced to write only its run's copy of `memory/` (RUNNERS). Each reads a scoped
-teammate's repo (codex and agy a snapshot of its tracked files), and a global one asked here reads the asker's
-worktree (none outside one). The run gets the asker's environment without its agent session variables. `ask`
-prints the answer, then `thread: <id>`; `ask --thread <id>`
-within a day of that thread's last answer resumes its session, and any other question starts clean, so only memory
-carries over. A question that starts `lesson:` is logged, never run (a global teammate's with the asker's
+main checkout), else the global one, and answers with one run of its harness in the teammate's directory: a `claude -p`
+(its auto-memory in `memory/` beside PROFILE.md, its `.claude/settings.json` and `.mcp.json` loaded), a `codex exec` or
+an `agy -p`, each fenced to write only its run's copy of `memory/` (RUNNERS). Each reads a scoped teammate's repo (codex
+and agy a snapshot of its tracked files), and a global one asked here reads the asker's worktree (none outside one). The
+run gets the asker's environment without its agent session variables. `ask` prints the answer, then `thread: <id>`;
+`ask --thread <id>` within a day of that thread's last answer resumes its session, and any other question starts clean,
+so only memory carries over. A question that starts `lesson:` is logged, never run (a global teammate's with the asker's
 worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks each lesson
 before it changes a note. Up to RUNS runs of one teammate run at once on a machine, each on its own copy of memory/,
 whose changes merge back into memory/ under run.lock (scratch).
@@ -158,9 +157,8 @@ def account_error(profile, account, why):
 
 
 def on_account(profile, account, env):
-    """env, a run's, set for profile's account: unchanged for None, without CLAUDE_CONFIG_DIR for default (Claude
-    Code's own ~/.claude), else with CLAUDE_CONFIG_DIR that account's dir (account_dir); refused when this
-    machine has none."""
+    """env, a run's, set for profile's account: unchanged for None, without CLAUDE_CONFIG_DIR for default (Claude Code's
+    own ~/.claude), else with CLAUDE_CONFIG_DIR that account's dir (account_dir); refused when this machine has none."""
     if account == "default":
         env.pop("CLAUDE_CONFIG_DIR", None)
     elif account:
@@ -261,9 +259,7 @@ def teammate_home(name, globally=False):
     outside a repo."""
     if not profiles.NAME.fullmatch(name):
         raise profiles.Error(f"bad teammate name '{name}': use lowercase letters, digits and -")
-    if globally:
-        return global_root() / name
-    return (main_checkout() or Path.cwd().resolve()) / "teammates" / name
+    return global_root() / name if globally else (main_checkout() or Path.cwd().resolve()) / "teammates" / name
 
 
 def reach():
@@ -307,8 +303,7 @@ def team():
 
 def received(text):
     """(from, id, body) of the message `reason-network listen` printed, or None when it printed none."""
-    found = MESSAGE.search(text or "")
-    return found.groups() if found else None
+    return found.groups() if (found := MESSAGE.search(text or "")) else None
 
 
 def new(name, description, harness, globally=False):
@@ -447,23 +442,21 @@ def notes(memory):
 
 
 def claude_argv(home, run_dir, terms, harness, prompt, resume, repos):
-    # Each repo it reads is a working directory, so the teammate reads it under dontAsk and the
-    # SECRETS denies reach it; a Read allow rule instead would let the repo's .env through.
-    # The run's memory/ is one too, and the one Edit allow (// is an absolute path), so it writes nowhere else; the
-    # teammate's memory/ is denied, Edit and Read, so no grant of its own settings (Edit(./memory/**)) writes there
-    # mid-merge, and it reads no note another run merged past its secret check.
-    # The teammate's own settings ride --settings: Claude Code ignores a project's .claude/settings.json in a dir
-    # nobody trusted, as a global teammate's is.
+    # Each repo it reads is a working directory, so the teammate reads it under dontAsk and the SECRETS denies reach it;
+    # a Read allow rule instead would let the repo's .env through. The run's memory/ is one too, and the one Edit allow
+    # (// is an absolute path), so it writes nowhere else; the teammate's memory/ is denied, Edit and Read, so no grant
+    # of its own settings (Edit(./memory/**)) writes there mid-merge, and it reads no note another run merged past its
+    # secret check. The teammate's own settings ride --settings: Claude Code ignores a project's .claude/settings.json
+    # in a dir nobody trusted, as a global teammate's is.
     own = json.loads((home / ".claude/settings.json").read_text()) if (home / ".claude/settings.json").is_file() else {}
-    grants, memory = own.get("permissions", {}), run_dir / "memory"
+    grants, memory, saved = own.get("permissions", {}), run_dir / "memory", home.absolute() / "memory"
     # A rule's path is a glob: one with a glob character in it would allow or deny another path.
-    if odd := [m for m in (memory, home.absolute() / "memory") if re.search(r"[*?[\]\\]", str(m))]:
+    if odd := [m for m in (memory, saved) if re.search(r"[*?[\]\\]", str(m))]:
         raise profiles.Error(f"a claude teammate's rules cannot name {str(odd[0])!r}, since a glob character in it "
                              f"would match another path; rename it")
     settings = {**own, "autoMemoryDirectory": str(memory),
                 "permissions": {**grants, "allow": [f"Edit(/{memory}/**)", *grants.get("allow", [])],
-                                "deny": [*denied(home), f"Edit(/{home.absolute() / 'memory'}/**)",
-                                         f"Read(/{home.absolute() / 'memory'}/**)",
+                                "deny": [*denied(home), f"Edit(/{saved}/**)", f"Read(/{saved}/**)",
                                          *grants.get("deny", [])]}}
     return ["claude", "-p", prompt, "--output-format", "json", "--model", harness["model"], "--effort", harness["effort"],
             *(["--resume", resume] if resume else []),
@@ -549,8 +542,7 @@ def agy_argv(home, run_dir, terms, harness, prompt, resume, repos):
     (folder / ".agents/agents/cos-teammate.md").write_text(AGY_AGENT + terms + notes(memory) + "\n")
     settings = {"agentMode": "", "toolPermission": "proceed-in-sandbox", "enableTerminalSandbox": True,
                 "allowNonWorkspaceAccess": False,
-                "permissions": {"allow": [*(f"read_file({path})" for path in repos), f"read_file({memory})",
-                                          f"write_file({memory})"],
+                "permissions": {"allow": [*(f"read_file({p})" for p in [*repos, memory]), f"write_file({memory})"],
                                 "deny": ["mcp(*)", f"write_file({home / 'PROFILE.md'})", f"write_file({folder})",
                                          f"read_file({home.absolute() / 'memory'})",
                                          *(f"read_file({p})" for p in secret_paths(home, repos) if "*" not in p)]}}
@@ -940,8 +932,7 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
-    # Before the slot: a refusal must not reach scratch's merge of memory/, which a run that never started has no
-    # edit to.
+    # Before the slot, so a refusal never reaches scratch's merge of memory/: a run that never started edited none.
     env = {**on_account(home / "PROFILE.md", harness.get("account"),
                         without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV})), **env}
     with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
@@ -991,8 +982,7 @@ def ask(name, question, thread_id=None):
         try:
             path = locate(name)
             wait.enter_context(waiting.hold(os.environ.get("LEDGER_DIR"), name, os.environ.get("LEDGER_AS")))
-            machine = home_machine(path)
-            if machine:
+            if machine := home_machine(path):
                 me, machines = team()
                 if machine != me:
                     return ask_remote(name, machine, machines, question, thread_id)
@@ -1006,8 +996,7 @@ def ask(name, question, thread_id=None):
 def ask_remote(name, machine, machines, question, thread_id):
     """Send the question to the teammates session on machine and print its reply: the answer and thread on stdout,
     its notes on stderr. Raises when the machine is not on the team, the send fails or no reply comes."""
-    person = machines.get(machine)
-    if not person:
+    if not (person := machines.get(machine)):
         raise profiles.Error(f"{name} lives on {machine}, which is not on this Reason Network team")
     to, reply_as = f"{person}/{HOST_SESSION}", f"teammate-reply-{uuid.uuid4().hex[:12]}"
     request = json.dumps({"wire": WIRE, "teammate": name, "question": question, "thread": thread_id,
@@ -1027,10 +1016,8 @@ def ask_remote(name, machine, machines, question, thread_id):
                                    f"{' '.join((sent.stderr or sent.stdout).split())[-200:]}")
             out, _ = listener.communicate(timeout=ANSWER_TIMEOUT_S + 180)
         finally:
-            if listener.poll() is None:
-                listener.kill()
-    got = received(out)
-    if not got:
+            listener.kill()  # a no-op once it exited
+    if not (got := received(out)):
         raise RuntimeError(f"no answer from {to} within {ANSWER_TIMEOUT_S + 120} s; is cos teammate host running on {machine}?")
     reply = json.loads(got[2])
     if not isinstance(reply, dict) or reply.get("wire") != WIRE or not isinstance(reply.get("rc"), int):
@@ -1052,10 +1039,9 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     held = os.open(folder, os.O_RDONLY)
     try:
         fcntl.flock(held, fcntl.LOCK_EX)
-        try:
+        before = None
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             before = profile_of(name)
-        except (OSError, ValueError, KeyError, TypeError):
-            before = None
         # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
         # A recorded profile that is gone moved, so its log follows the one found now.
         if before and before != path and before.is_file() and not same(before, path):
@@ -1130,8 +1116,7 @@ def listen(session, handle, once=False):
         try:
             done = subprocess.run([reason_network(), "listen", "--as", session, "--wait", str(LISTEN_S)],
                                   capture_output=True, text=True, timeout=LISTEN_S + 60)
-            got = received(done.stdout)
-            if got:
+            if got := received(done.stdout):
                 handle(*got)
             elif done.returncode:
                 print(f"cos teammate host: reason-network listen --as {session} exit {done.returncode}: "
@@ -1159,10 +1144,9 @@ def actions(once=False):
 def serve(me, sender, message_id, body):
     """Answer one request from sender as its teammate on this machine, and send the reply back."""
     try:
-        try:
+        request = None
+        with contextlib.suppress(ValueError):
             request = json.loads(body)
-        except ValueError:
-            request = None
         if not isinstance(request, dict) or request.get("wire") != WIRE:
             raise ValueError("not a cos teammate request")
         name, question = request.get("teammate"), request.get("question")
@@ -1291,8 +1275,7 @@ def report(since=""):
         try:
             profile = profile_of(name)
             log, skipped = entries(state(name) / "requests.jsonl")
-            memory = profile.parent / "memory"
-            notes = {p.name: len(p.read_text().splitlines()) for p in memory.glob("*.md")}
+            notes = {p.name: len(p.read_text().splitlines()) for p in (profile.parent / "memory").glob("*.md")}
         except (OSError, ValueError, KeyError, TypeError) as e:
             print(f"cos teammates: {name}: {e}", file=sys.stderr)
             rc = 1

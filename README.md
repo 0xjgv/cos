@@ -575,6 +575,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
 - Ask: `cos teammate ask <name> "<question>"` runs the teammate's harness once in its directory: on claude, `claude -p` reads what is piped to `ask`; codex and agy get nothing on stdin.
   It reads one repo besides its directory: the repo that holds `teammates/`, or for a global teammate the asker's worktree (`git rev-parse --show-toplevel` in the asker's cwd), where a lead's changes live; asked outside a git repo, from `~` say, it reads none.
   A global teammate reads none when `cos teammate host` runs it, since its cwd is not the asker's, and at `tidy` it reads the worktrees its lessons were asked from.
+  A global codex or agy teammate asked here from outside a git repo gets, after the question, that the asker's directory is in no git repo, that it reads only its folder and its memory directory, and to ask for a file's text;
+  `ask` prints on stderr `cos teammate: <name> cannot read your files, since you asked from a directory in no git repo; to show it some, commit the files in a git repo and ask from there, or put their text in the question`.
   On claude it runs one `claude -p`, with `--add-dir` that repo, the profile's model and effort, `cos/agents/teammate.md` then the role as its appended system prompt, its auto-memory in its run's copy of `memory/` (see Run at once), `dontAsk` permissions and credential files denied.
   The teammate's own `.claude/settings.json` rides `--settings`, its grants added to those, because Claude Code ignores a project's settings in a dir nobody trusted, as a global teammate's is.
   The run gets the asker's environment without its agent session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `LEDGER_AS` and the like) and without a lead's `cos/shims` on `PATH`, whose `git` a codex teammate's fence denies.
@@ -599,6 +601,10 @@ The asker decides whether a question continues an earlier answer's thread; any o
   git runs with no global config, `--thread` resumes (`codex exec <options> resume <id>`, `agy --conversation <id>`), and neither prints a cost, so the log's `cost_usd` is null.
   It prints the final message, then `thread: <id>`, the run's session (Claude Code's session, Codex's thread or agy's conversation).
   A run that fails prints `cos teammate: <name> could not answer: <why>`, exits 1 and logs an `error`.
+  When agy ends with no answer because headless mode denied a `read_file`,
+  the why is `it was denied a file read and gave no answer, since it reads only its folder, its memory and a copy of a git repo's HEAD; commit the files in a git repo and ask from there, or put their text in the question`,
+  not agy's own fix,
+  which would lift the fence.
   `PROFILE.md` is read for each question.
   An answer takes minutes, 30 at most: an agent runs it in the background.
   An ask from a lead (`LEDGER_AS` and `LEDGER_DIR` set) records its wait in its own ledger while it runs, wherever the teammate answers: `$LEDGER_DIR/teammate-waits/<name>/<id>.json`, holding the lead (`LEDGER_AS`) and when it started, and nothing in the teammate's own state.
