@@ -38,7 +38,7 @@ SCRIPTS = {"close": "close.py", "start": "cos-start", "check": "check.py", "veri
            "report": "report.py"}
 # The names an old install put on PATH for a command whose script has another name now.
 OLD_SCRIPTS = {"close": "cos-close", "check": "cos-check", "evidence": "cos-evidence"}
-PROMPTS = ("cos", "lead", "lead-codemode")
+PROMPTS = ("cos", "brief", "lead", "lead-codemode")
 COS_LABEL = "com.0xjgv.cos"
 DOCTOR_JOB = ("com.0xjgv.cos-doctor", "cos doctor --alert every 15 minutes, outside cos serve, so a hung or dead cos "
                                       "serve is seen")
@@ -529,7 +529,7 @@ HELP = (
             "window, that hold no JSON object, such as a record a killed ask cut short); exits "
             "1 when a profile, a log or a memory file cannot be read")),
         ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",
-         ("prompt <cos|lead|lead-codemode> [--chief ADDR]",), (
+         ("prompt <cos|brief|lead|lead-codemode> [--chief ADDR]",), (
             "`cos prompt lead --chief <Reason address>` fills in CHIEF, the lead's parent",
             "without `--chief` it prints the prompt as packaged")),
         ("terms", "lead --parent <addr> [...] | --hook", "print a lead's terms; reload changed terms in a session", "w",
@@ -1115,9 +1115,7 @@ def prompt(args):
         print(usage("prompt"), file=sys.stderr)
         return 2
     text = (PKG / "agents" / f"{args[0]}.md").read_text()
-    if len(args) == 3:
-        text = text.replace("CHIEF", args[2])
-    sys.stdout.write(text)
+    sys.stdout.write(text.replace("CHIEF", args[2]) if len(args) == 3 else text)
     return 0
 
 

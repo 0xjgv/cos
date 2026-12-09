@@ -12,9 +12,9 @@ a `Stop` whose session holds a wake its PR's last read still flags, with `machin
 a fresh push writes `<kind>:<id>` as its branch row's one subscriber;
 `SessionStart` under the chief's process writes the conversation into `chief.json` on every harness;
 the captured `SessionEnd` of Claude Code (`/exit`) and of Codex (`/quit`, reason `other`, which Codex sends only on a deliberate exit) marks a clean exit, and a Claude Code `SessionEnd` with reason `other` does not.
-Prompts: `cos/agents/cos.md` and `lead.md` name no harness, harness tool, path or id variable, and Claude Code and Codex each have a preface;
+Prompts: `cos/agents/cos.md`, `brief.md` and `lead.md` name no harness, harness tool, path or id variable, and Claude Code and Codex each have a preface;
 `cos.md`'s Requests section has the chief file each promise with `ledger request --promise --when "<terms>"` and give one a trigger with `ledger set <req> when=`,
-a held start's promise as `cos start`'s refusal prints it,
+`brief.md` has a held start's promise as `cos start`'s refusal prints it,
 firing on `queue<N`,
 and every `ledger` command it names parses under ledger's own parser.
 Each event run twice at once, as a Claude chief whose own settings carry cos's hooks beside its `--settings` runs them: a push leaves one subscriber on its branch row, both guards deny, a `SessionEnd` leaves one mark.
