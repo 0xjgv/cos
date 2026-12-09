@@ -27,7 +27,7 @@ account_re='^[a-z0-9][a-z0-9_-]*$'
 # A task name as the ledger takes one (cos/ledger/cli.py NAME).
 task_re='^[a-z0-9][a-z0-9_-]{0,62}$'
 repo="" branch="" title="" brief="" done_text="" dry=0 mode="" harness="" why="" account_flag="" requires="" check=""
-after="" decide=()
+repairs="" after="" decide=()
 while (( $# )); do
   case $1 in
     --dry-run) dry=1; shift; continue ;;
@@ -84,7 +84,7 @@ fi
 [[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
 if (( ! recover )); then
   [[ -f $brief ]] || die "no brief file: $brief"
-  python3 "$pkg/bin/spec.py" "$brief" || exit 1
+  repairs=$(python3 "$pkg/bin/spec.py" "$brief") || exit 1
   brief=$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || die "not a git repo: $repo"
   repo=$(cd "$repo" && pwd -P)
@@ -592,7 +592,7 @@ else
   branch=$resolved
 fi
 own_target "$wt"
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"} ${decisions[@]+"${decisions[@]}"})
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${repairs:+"$repairs"} ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"} ${decisions[@]+"${decisions[@]}"})
 # A rerun clears the mode an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from
 # these fields, and every run records its harness.
 [[ -z $state || -n $mode ]] || fields+=(mode=)
