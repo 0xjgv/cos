@@ -272,6 +272,8 @@ class LeadRuleTests(Fixture):
         self.assertIn("on the PR diff at your head before the PR opens", self.text)
         self.assertIn("and not your verdict", self.text)
         self.assertIn('`cos teammate ask <name> "<question>"` in the background', self.text)
+        self.assertIn("Copy into the question the `## Rules`, `## Writers` and `## Deleting paths` format `cos help "
+                      "teammate` gives, and ask for the whole PR's list on every round.", self.text)
         self.assertIn("When your brief names an other-harness reviewer, send it the worktree, base, scope and evidence "
                       "paths over Reason, and have its findings, with each regression against main fixed, before a new PR "
                       "opens or before you report maintenance done.", self.text)

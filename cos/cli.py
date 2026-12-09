@@ -497,6 +497,16 @@ HELP = (
             "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or "
             "`reviewer-<x>` teammate's answer logs the rows of its `## Rules` section, and one with no such section "
             "that parses logs what was wrong and says so on stderr",
+            "a question to a reviewer that carries a brief or ticket asks it to end with three sections, in order: "
+            "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round "
+            "too), each rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: "
+            "<rule> | asked by: \"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or "
+            "ticket line, nor a decision the question marks as the chief's or the human's, asks for it) or "
+            "`- R<n>: <rule> | UNASKED, deletes data` (it deletes or overwrites stored data, or lets an existing "
+            "path that does run where it did not, or again, a path Deleting paths then lists), or `(none)` alone; "
+            "`## Writers`, every writer (file:line) of each stored field or state transition whose meaning changed "
+            "and what it now does; `## Deleting paths`, the inputs that reach each path that deletes or overwrites "
+            "data",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",

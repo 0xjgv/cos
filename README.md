@@ -564,9 +564,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured).
   A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id,
   and one of a known class with no entry says `no guideline` (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads: copy the rule from `cos/agents/teammates/reviewer.md` into it),
-  and a question that carries a brief or ticket ends with three lists: the rules no line of it asks for,
-  every writer of a field or state transition whose meaning changed,
-  and the inputs to each path that deletes or overwrites data.
+  and a question that carries a brief or ticket ends with the three sections `cos help teammate` gives: `## Rules` (every behaviour rule the whole PR adds or changes with the brief line that asks for it or `UNASKED`),
+  `## Writers` (every writer of a field or state transition whose meaning changed) and `## Deleting paths` (the inputs to each path that deletes or overwrites data).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.
