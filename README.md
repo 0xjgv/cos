@@ -1795,7 +1795,7 @@ The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`
 `sha` is the head, the record's key, `base` the tip, `default_branch` its name, and `merged` the commit the check ran on (null on a conflict).
 Beside it are its run's log, `<sha>.<attempt>.log` (the UTC time and the pid), which only that record names, so no rerun writes over it, and a run that publishes no record deletes its own;
 and `<sha>.running`, whose `flock` a run holds while it runs at that SHA;
-a marker no run locks, as a killed run leaves it, is no run, and a SHA with no marker reads `no record`, since a run makes its marker before its record.
+every run leaves its marker behind, so only a run's lock on it marks a run live, and a SHA with no marker reads `no record`, since a run makes its marker before its record.
 A record passes only while no run holds its marker (a rerun reads `running`, whatever the record says, until it ends), read under a shared lock on the marker that no run can take meanwhile, and only when it is a pass throughout: verdict `pass`, exit 0, and no why (an empty one reads `failed`).
 `cos queue` ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it; the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
 Keyed by the SHA alone,

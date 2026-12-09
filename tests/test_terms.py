@@ -252,6 +252,8 @@ class LeadRuleTests(Fixture):
     def test_a_lead_runs_cos_verify_before_every_push(self):
         self.assertIn("When `ledger show \"$LEDGER_AS\"` has `check`, commit, then run `cos verify` before every push, and "
                       "push only a head it passed", self.text)
+        self.assertIn("`<state root>/verify/<sha>.running` stays after every run, so it never shows a run is live.",
+                      self.text)
 
     def test_a_fresh_context_brief_check_writes_its_file_at_the_head(self):
         self.assertIn("a fresh-context subagent reads the brief", self.text)

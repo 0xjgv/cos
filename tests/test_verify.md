@@ -11,6 +11,7 @@ it reads a record with `verify.checked` in this process.
 A good head passes: its record at `<COS_STATE>/verify/<sha>.json` names that SHA, `origin/main`'s tip as the base and the merge-base, `main` as the default branch, the head itself as `merged` (it holds the tip), `0.0.0@` as the verifier, exit 0, no why, and `units` and `skipped` null;
 its log, `<sha>.<UTC time>-<pid>.log`, holds the run's `ok` lines;
 its worktrees and the `refs/cos-verify/` ref it fetched the base into are gone, the lead's worktree is clean and its fetch wrote the lead no `FETCH_HEAD`;
+its `<sha>.running` marker stays;
 `checked` passes that SHA and command, and says `no record` for a later commit and `for another command` for another command.
 A unit the head breaks fails with `the check exited 2`.
 The check runs on the head merged onto main's tip: with `tests/c.sh` new on main after the lead branched,

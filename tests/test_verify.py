@@ -157,6 +157,8 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.git(self.wt, "for-each-ref", "refs/cos-verify"), "")
         self.assertEqual(self.git(self.wt, "status", "--porcelain"), "")
         self.assertFalse((self.wt / ".git/FETCH_HEAD").exists())
+        # The run leaves its marker behind, unlocked, which reads as no run.
+        self.assertTrue((self.tmp / "state/verify" / f"{sha}.running").exists())
         self.assertIsNone(self.judge(sha))
         # A record binds its SHA and command: a later commit has none, and another command is not this one.
         self.assertEqual(self.judge(self.commit({"y.txt": "y\n"})), "no record")
