@@ -1377,6 +1377,7 @@ where typed letters run as commands (`/remote-control` left `te-control` on a se
 The prompt is read from the pane's VT capture without its dim text: Claude Code draws its placeholder and its suggested next prompt dim, which a plain capture shows as typed.
 Claude Code's reply to `/restart` is read from what the session's transcript (`<config>/projects/<dir>/<sessionId>.jsonl`) gains after the Enter, not from the screen, which wraps a reply and scrolls an old one off.
 Claude Code refuses `/restart` while Remote Control is connected, and that refusal did not reach the transcript within 30 seconds, so `cos start` launches each Claude lead with `remoteControlAtStartup: false` in its `--settings`, which beats your own settings' `true`.
+The chief's terms have it launch its own role workers on a `claude-*` model through `rex-agents launch --settings` the same way.
 Attach Remote Control to one by hand with `/remote-control` in its pane: the pass then gives it no key and tells its chief once per version to disconnect it the same way or restart it by hand.
 A worker whose folder (its registry's `cwd`) is gone, where `/restart` answers "Can't restart this session here.
 Its folder, <cwd>, can't be found.", gets no key either, and its chief is told once per version that it is orphaned and to close it with `cos close`.
