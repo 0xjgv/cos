@@ -1067,14 +1067,14 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
         head = None
     try:
         _, terms, harness = role(path)
-        model, outside = harness["model"], local and not asker_dir and harness["kind"] != "claude"
+        model, outside = harness["model"], local and not asker_dir and not scope(path) and harness["kind"] != "claude"
         if outside:
-            print(f"cos teammate: {name} gets no copy of your files, since you asked from outside a git work tree; to "
-                  f"show it some, commit them in a git repo and ask from there, or put their text in the question",
+            print(f"cos teammate: {name} gets no copy of your directory, since you asked from outside a git work tree; "
+                  f"to show it files, commit them in a git repo and ask from there, or put their text in the question",
                   file=sys.stderr)
-            terms += (f"\n\nThe asker asked from outside a git work tree, so no copy of their files reaches you: you "
-                      f"read only your folder, {path.parent}, and your memory directory. Ask them for a file's text "
-                      f"when you need it.")
+            terms += (f"\n\nThe asker asked from outside a git work tree, so cos gave you no copy of their directory: "
+                      f"what you read is your folder, {path.parent}, and your memory directory. Ask them for a file's "
+                      f"text when you need it.")
         reply, cost, session = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness, asker,
                                       question, resume, [asker_dir] if asker_dir else [])
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
@@ -1084,8 +1084,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
                  "turnaround_s": round(time.monotonic() - began), "cost_usd": cost, "role": version,
                  "session": session, "thread": resume, "model": model, "head": head})
     if not session:
-        if outside and '"read_file" permission' in str(err):  # agy's own fix would lift the run's fence
-            err = "agy was denied a read of your files and gave no answer"
+        if outside and str(err).startswith("agy -p exit") and '"read_file" permission' in str(err):  # agy's fix unfences
+            err = "agy was denied a file read and gave no answer"
         print(f"cos teammate: {name} could not answer: {' '.join(str(err).split())[:300]}", file=sys.stderr)
         return 1
     print(f"{reply}\n\nthread: {session}")

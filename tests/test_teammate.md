@@ -10,7 +10,8 @@ An answer logged after a record cut short (no final newline) starts its own line
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
 A global codex or agy teammate asked from a dir outside a git work tree gets the note after its role (codex's developer instructions, agy's agent file), the question is logged without it, and the asker gets the way-out line on stderr, compared literally;
 a claude teammate asked there, and a global codex teammate asked from a repo, get neither.
-An agy run asked there that ends with agy's denied-`read_file` message (its text from 2026-12-08) prints the way-out line, then the failure in cos's words, with rc 1 and an `error` entry; asked from a repo, agy's own words stand, cut at 300 characters.
+An agy run asked there that ends with agy's denied-`read_file` message (its text from 2026-12-08) prints the way-out line, then the failure in cos's words, with rc 1 and an `error` entry;
+asked from a repo, agy's own words stand, cut at 300 characters, and a codex run that times out on a question quoting agy's words keeps its timeout.
 A name logged for another profile that still exists is refused with nothing run, and re-pointed once that profile is gone.
 A name logged under another spelling of the profile found now, through a link or, on a disk that ignores case, in another case, answers and re-points to the found path.
 An ask reads, checks and writes `profile.json` while it holds a flock on the name's state folder, so one that waits on it sees the record another ask wrote meanwhile.

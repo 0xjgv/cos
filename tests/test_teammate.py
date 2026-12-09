@@ -224,8 +224,8 @@ AGY_RUN = mock.Mock(returncode=0, stderr="", stdout=json.dumps(
 AGY_DENIED = ('i: no output produced \u2014 a tool required the "read_file" permission that headless mode cannot prompt '
               'for, so it was auto-denied. Add an allow-rule under permissions.allow in settings.json (e.g. '
               'read_file(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve.')
-OUTSIDE = ("cos teammate: echo gets no copy of your files, since you asked from outside a git work tree; to show it "
-           "some, commit them in a git repo and ask from there, or put their text in the question\n")
+OUTSIDE = ("cos teammate: echo gets no copy of your directory, since you asked from outside a git work tree; to show "
+           "it files, commit them in a git repo and ask from there, or put their text in the question\n")
 SECRET_FILES = (".credentials.json", "auth.json", ".env*", "*.pem", "*.key")
 
 
@@ -1909,9 +1909,9 @@ class AskTest(RepoTest):
                                               agent.append(agent_terms(args)) if args[0] == "agy" else None)
                 self.assertEqual((rc, out, err), (0, f"ANSWER: 7\n\nthread: {thread}\n", OUTSIDE))
                 terms = agent[0] if agent else codex_config(runs[0])["developer_instructions"]
-                self.assertIn(f"\n\nThe asker asked from outside a git work tree, so no copy of their files "
-                              f"reaches you: you read only your folder, {home}, and your memory directory. Ask them for "
-                              f"a file's text when you need it.", terms)
+                self.assertIn(f"\n\nThe asker asked from outside a git work tree, so cos gave you no copy of their "
+                              f"directory: what you read is your folder, {home}, and your memory directory. Ask them "
+                              f"for a file's text when you need it.", terms)
                 self.assertEqual(self.entries()[-1]["question"], "read ./file and say what limits X")
 
     def test_an_agy_run_that_a_denied_read_ended_with_no_answer_says_so_in_cos_words_outside_a_repo(self):
@@ -1920,9 +1920,16 @@ class AskTest(RepoTest):
             {"conversation_id": "c-1", "status": "ERROR", "response": "", "error": AGY_DENIED, "denied_actions": []}))
         rc, out, err, _ = self.ask("read ./file and say what limits X", result=denied)
         self.assertEqual((rc, out), (1, ""))
-        self.assertEqual(err, OUTSIDE + "cos teammate: echo could not answer: agy was denied a read of your files and "
-                         "gave no answer\n")
+        self.assertEqual(err, OUTSIDE + "cos teammate: echo could not answer: agy was denied a file read and gave no "
+                         "answer\n")
         self.assertEqual((self.entries()[-1]["outcome"], self.entries()[-1]["session"]), ("error", None))
+        # A codex run that times out on a question quoting agy's words is no agy denial.
+        write_profile(self.tmp / "config/cos/teammates/echo/PROFILE.md", "description: g\nharness: codex:gpt-6.2-astra:high\n")
+        timeout = lambda args: (_ for _ in ()).throw(subprocess.TimeoutExpired(args, 1))
+        rc, out, err, _ = self.ask('why "read_file" permission?', during=timeout)
+        self.assertEqual(rc, 1)
+        self.assertTrue(err.startswith(OUTSIDE + "cos teammate: echo could not answer: Command '['codex'"), err)
+        write_profile(self.tmp / "config/cos/teammates/echo/PROFILE.md", "description: g\nharness: agy:gemini-4-neon-xhigh\n")
         # From a repo it read a snapshot of, agy's own words stand, cut as any failure's.
         os.chdir(self.repo)
         self.git("commit", "-q", "--allow-empty", "-m", "one", cwd=self.repo)
