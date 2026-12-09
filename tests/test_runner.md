@@ -12,6 +12,7 @@ It prints the failures collected so far, then each running unit under `===== INT
 a unit not started never runs.
 A unit that ended while the runner was stopped, before its SIGTERM, is no interrupted unit: it passes or fails as it ended (`2 units (interrupted: 0 running, 0 not started), 1 failed`), with no `INTERRUPTED` line.
 A unit that ignores SIGTERM and is past its timeout when the runner is interrupted fails as timed out, not as interrupted, and the unit after it never runs.
+The runner's `run`, called in this process with stand-in units and three free slots, starts no unit after a signal that comes as the first one starts, and reports that one as interrupted.
 A unit still running `--timeout` seconds after it started is ended the same way: it prints `FAIL <seconds>s <unit> (timed out after <timeout> s)`,
 fails under `===== FAIL <unit> (timed out after <timeout> s)` with its output so far,
 and the run goes on (exit 1) with the next unit on the slot it held,

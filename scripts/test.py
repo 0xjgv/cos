@@ -163,7 +163,7 @@ def run(todo, jobs, done, cut, env, timeout, told):
 
     try:
         while (todo or running) and not told:
-            while todo and len(running) < jobs and (held := slot()) is not None:
+            while todo and not told and len(running) < jobs and (held := slot()) is not None:
                 running.append(Unit(*todo.pop(0), env, held))
             time.sleep(0.1)
             late = [u for u in running if u.proc.poll() is None and time.monotonic() - u.start > timeout]

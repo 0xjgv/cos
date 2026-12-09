@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -276,6 +277,36 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("\n2 units (interrupted: 0 running, 0 not started), 1 failed, ", out)
         self.assertTrue(out.endswith("\nFAILED: fails.sh\n"), out)
         self.assertNotIn("INTERRUPTED", out)
+
+    def test_no_unit_starts_after_a_signal_that_comes_while_a_pass_fills_the_slots(self):
+        # The runner's own run(), with three slots free and a signal that lands as the first unit starts: a window of
+        # milliseconds in a real run, so the units and the slots here are stand-ins.
+        runner = types.ModuleType("cos_test_runner")  # compiled here: an import would write bytecode beside it
+        runner.__file__ = str(RUNNER)
+        exec(compile(RUNNER.read_text(), str(RUNNER), "exec"), runner.__dict__)
+        told, started = [], []
+
+        class Unit:
+            def __init__(self, name, argv, env, held):
+                self.name, self.start = name, time.monotonic()
+                self.proc = types.SimpleNamespace(poll=lambda: None, wait=lambda timeout=None: 0)
+                started.append(name)
+                told.append(signal.SIGTERM)
+
+            def signal(self, sig):
+                pass
+
+            def kill(self):
+                pass
+
+            def close(self):
+                return f"{self.name}-output"
+
+        todo, done, cut = [("a.sh", []), ("b.sh", []), ("c.sh", [])], [], []
+        with mock.patch.object(runner, "Unit", Unit), mock.patch.object(runner, "slot", lambda: 0):
+            runner.run(todo, 3, done, cut, {}, 900, told)
+        self.assertEqual((started, [name for name, _ in todo], done), (["a.sh"], ["b.sh", "c.sh"], []))
+        self.assertEqual([(name, output) for name, _, output in cut], [("a.sh", "a.sh-output")])
 
     def test_a_unit_past_the_timeout_when_the_interrupt_comes_fails_as_timed_out(self):
         # stuck.sh ignores SIGTERM, so the runner is waiting out its timeout's stop when the interrupt comes.
