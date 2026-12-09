@@ -320,7 +320,7 @@ def fired_text(s, t, field):
     if field == "wait_for":
         if s.tasks[value]["state"] == "dropped":
             return f"FIRED {tid}: {value} was dropped; decide whether {tid} still applies, and tell its lead."
-        return f"FIRED {tid}: {value} is done; clear the wait, then tell its lead: ledger set {tid} --if wait_for={value} --if state=blocked state=active wait_for="
+        return f"FIRED {tid}: {value} is done; run `ledger set {tid} --if wait_for={value} --if state=blocked state=active wait_for=`, then tell its lead."
     text = (t["fields"].get("text") or "").strip()
     text = text if len(text) <= TEXT_MAX else f"{text[:TEXT_MAX]}… (all of it: ledger show {tid})"
     return f"FIRED {tid}: {text} (when {value})"

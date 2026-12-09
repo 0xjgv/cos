@@ -9,7 +9,7 @@ A request whose stored `when` an earlier cos wrote as a PR URL prints one `<ledg
 Every term must hold.
 A blocked task's `wait_for` fires once its task ends,
 keyed `fired:<task>`,
-holding `FIRED <task>: <wait_for> is done; clear the wait, then tell its lead: ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=`,
+holding ``FIRED <task>: <wait_for> is done; run `ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=`, then tell its lead.``,
 with one ring,
 after which the read-only pass prints it `fired already`;
 a dropped one holds `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.

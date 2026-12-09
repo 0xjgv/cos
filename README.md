@@ -1292,7 +1292,8 @@ which recopies the include files the root updated since (a worktree copy edited 
 A failed `wt-impl` costs one stderr line, never the resume.
 In a Cargo repo, `wt-impl` links a worktree's `target/` to the root's, and `cos start` (`--recover` too) replaces that link with a directory of the lead's own: cargo keys a workspace member's artifacts by its relative path and mtime, so leads sharing one target run each other's builds.
 A lead's first build is cold, and its `target/` holds its builds, often several GB, until `cos close` removes the worktree.
-`cos close` stops with `worktree <path> has uncommitted changes, the human's to keep or drop: ledger ask <task> "<question>" --to human` when `git status --porcelain` reports a change, as it does for build files in a `target/` the repo does not ignore.
+`cos close` stops with `worktree <path> has uncommitted changes, the human's to keep or drop: ledger ask - "<question naming <task>>" --to human --option "keep: <desc>" --option "drop: <desc>"` when `git status --porcelain` reports a change,
+as it does for build files in a `target/` the repo does not ignore.
 
 `cos board` counts a lead live while a rex-agents pane of the conversation its task records as `owner` is open in any Rex session (`rex-agents status --all`), so the board reads the same from any shell.
 A gone lead stays gone until a PR wake brings it back (see Revive on demand), or the chief runs `cos revive` or `cos start --recover`.
@@ -1539,7 +1540,7 @@ A blocked task's `wait_for` fires the same way,
 once each time its `wait_for` is set: a blocked task whose `wait_for` task is done,
 as the ledger holds it when it writes,
 gets one item keyed `fired:<task>`,
-`FIRED <task>: <wait_for> is done; clear the wait, then tell its lead: ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=`,
+``FIRED <task>: <wait_for> is done; run `ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=`, then tell its lead.``,
 and the ring;
 one whose `wait_for` task was dropped gets `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.
 A request's `when`, or a task's `wait_for`, set again closes the task's FIRED item still open (`superseded: <field> set again`), whose command names the old wait;

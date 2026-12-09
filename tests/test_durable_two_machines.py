@@ -538,8 +538,8 @@ class AutoCloseTests(FarLeads, unittest.TestCase):
         self.on_far(803, 1)
         self.observe(803, state="MERGED", flags=())
         got = self.closes(803, 1)
-        why = (f"cos-close: t803: worktree {wt} has uncommitted changes, the human's to keep or drop: ledger ask t803 "
-               '"<question>" --to human')
+        why = (f"cos-close: t803: worktree {wt} has uncommitted changes, the human's to keep or drop: ledger ask - "
+               '"<question naming t803>" --to human --option "keep: <desc>" --option "drop: <desc>"')
         self.assertEqual((got["result"], got["why"]), ("failed", why))
         self.assertEqual((self.show(803)["state"], len(self.panes(803)), wt.is_dir()), ("review", 1, True))
         [item] = self.items(803)

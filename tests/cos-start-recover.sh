@@ -39,7 +39,7 @@ jq '.state = "dropped"' "$tmp/r.before" >"$tmp/tasks/r.json"
 refuses "recover dropped" "cos-start: task r is dropped: nothing to recover" --recover r
 cp "$tmp/r.before" "$tmp/tasks/r.json"
 echo r >"$tmp/workers"
-refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run cos revive --dry-run, then the husk: line it prints for r alone, then cos start --recover r" --recover r
+refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run LEDGER_DIR=$(printf %q "$LEDGER_DIR") cos revive --dry-run, then the husk: line it prints for r alone, then LEDGER_DIR=$(printf %q "$LEDGER_DIR") cos start --recover r" --recover r
 : >"$tmp/workers"
 touch "$tmp/pr-merged"
 refuses "recover merged" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r
