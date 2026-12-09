@@ -1,7 +1,7 @@
 """`cos promises` (cos/bin/promises.py): a held promise, a ledger request with a `when`, fires once its terms hold, as
 one inbox item for the driver and a ring to the ledger's live chief; a blocked task's wait_for fires the same way. The
-ledger is the real one on temp ledgers; Reason, the chief's session registry and Restate's ingress are faked, and the
-clock, the load average and the queue are patched."""
+ledger is the real one on temp ledgers; Reason and the chief's session registry are faked, and the clock, the load
+average and the queue are patched."""
 import calendar
 import fcntl
 import io
@@ -16,10 +16,8 @@ import threading
 import time
 import unittest
 from contextlib import redirect_stdout
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
-from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
@@ -32,24 +30,6 @@ import review_queue  # noqa: E402
 
 PR = "https://github.com/o/r/pull/7"
 AT_1500 = calendar.timegm((2026, 12, 3, 15, 0, 0))
-
-
-class Restate(BaseHTTPRequestHandler):
-    """restate-server's ingress: PR.get answers the PR's state from prs ({} for one never read), HTTP 500 for one in
-    fail."""
-
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length") or 0))
-        url = unquote(self.path)[len("/restate/call/PR/"):-len("/get")]
-        status, data = (500, b"boom") if url in self.server.fail else \
-            (200, json.dumps(self.server.prs.get(url, {})).encode())
-        self.send_response(status)
-        self.send_header("content-length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, *args):
-        pass
 
 
 def stub(folder, name, body):
@@ -70,16 +50,10 @@ class Promises(unittest.TestCase):
         stub(self.bin, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
                                          f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
                                          f'send) shift; echo "$*" >>{shlex.quote(str(t))}/sent ;; esac')
-        self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
-        self.restate.prs, self.restate.fail = {}, set()
-        threading.Thread(target=self.restate.serve_forever, daemon=True).start()
-        self.addCleanup(self.restate.server_close)
-        self.addCleanup(self.restate.shutdown)
         self.state = t / "state"
         self.env = {"COS_STATE": str(self.state), "PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(t / "home"),
                     "XDG_STATE_HOME": str(t / "xdg"), "REASON_NETWORK": str(self.bin / "reason-network"),
-                    "COS_RESTATE_INGRESS": f"http://127.0.0.1:{self.restate.server_port}",
-                    "COS_RESTATE_ADMIN": "http://127.0.0.1:9"}
+                    "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9"}
         env = mock.patch.dict(os.environ, self.env)
         env.start()
         self.addCleanup(env.stop)
@@ -228,34 +202,17 @@ class Promises(unittest.TestCase):
         [(n, *_)] = self.fired(rid)
         self.assertEqual(self.sends(), [f"me/cos-x-2@m FIRED {rid}: Ship it after build (when build) (inbox #{n})"])
 
-    def test_a_pr_term_fires_once_its_pr_object_reads_it_merged_or_closed(self):
+    def test_a_stored_when_holding_a_pr_term_fails_its_check_and_never_fires(self):
+        # An earlier cos filed PR terms. load<4 holds at load 1.0: only the PR term keeps this one from firing.
         self.chief()
-        merged = self.promise("Start the follow-up", PR)
-        closed = self.promise("Drop the follow-up", "https://github.com/O/R/pull/8")
-        self.sweep("--auto")
-        self.restate.prs[PR] = {"last": {"state": "OPEN"}}
-        self.restate.fail.add("https://github.com/o/r/pull/8")
-        out = self.sweep("--auto")
-        self.assertEqual((self.fired(merged), self.fired(closed)), ([], []))
-        self.assertRegex(out, rf"\Acos-x/{closed}: https://github.com/o/r/pull/8 unread "
-                              r"\(restate: [^\n]*HTTP 500[^\n]*\); waits\n\Z",
-                         "a term that cannot be read does not hold, and its line says why; the ledger keeps its key")
-        self.restate.prs[PR] = {"last": {"state": "MERGED"}}
-        self.restate.fail.clear()
-        self.restate.prs["https://github.com/o/r/pull/8"] = {"last": {"state": "CLOSED"}}
-        out = self.sweep("--auto")
-        self.assertIn(f"cos-x/{merged}: {PR} holds (merged); fired: ", out)
-        self.assertEqual((len(self.fired(merged)), len(self.fired(closed))), (1, 1))
-
-    def test_a_pr_with_no_pr_object_is_unread_and_says_to_watch_it(self):
-        # No lead pushed it and no one ran cos watch, or its object was pruned: PR.get reads no state.
-        self.chief()
-        rid = self.promise("Release once it merges", PR)
+        rid = self.promise("Release once it merges", "load<4")
+        events = self.x / "events.jsonl"
+        events.write_text(events.read_text().replace('"when": "load<4"', f'"when": "{PR}"'))
+        self.assertEqual(json.loads(self.l("show", rid, "--json"))["fields"]["when"], PR)
         self.assertEqual(self.sweep("--auto"),
-                         f"cos-x/{rid}: {PR} unread (no PR object: run cos watch {PR} so cos reads it); waits\n")
-        self.restate.prs[PR] = {"subscribers": []}
-        self.assertIn("unread (no PR object: run cos watch", self.sweep("--auto"))
-        self.assertEqual(self.fired(rid), [])
+                         f"cos-x/{rid}: check failed: ValueError: {PR}: a term names a task in this ledger: for a PR, "
+                         "the PR's task; for another ledger's task, file the promise there\n")
+        self.assertEqual((self.fired(rid), self.sends(), self.status(rid)), ([], [], ("held", ["cos"])))
 
     def test_queue_leads_and_load_terms_fire_on_their_condition(self):
         self.chief()
@@ -296,24 +253,6 @@ class Promises(unittest.TestCase):
         self.load = 1.0
         self.sweep("--auto")
         self.assertEqual(len(self.fired(rid)), 1)
-
-    def test_a_task_in_another_ledger_fires_once_it_ends_there(self):
-        self.chief()
-        # A second harness's chief has a dotted ledger name.
-        y = self.ledger("cos-y.codex")
-        self.l("new", "qa", "QA teammate", ledger=y)
-        rid = self.promise("Check the tested revision", "cos-y.codex/qa")
-        # Filing needs the ledger and its task here; a ledger removed since reads unread.
-        z = self.ledger("cos-z")
-        self.l("new", "qa", "QA teammate", ledger=z)
-        gone = self.promise("Never here", "cos-z/qa")
-        shutil.rmtree(z)
-        out = self.sweep("--auto")
-        self.assertEqual(out, f"cos-x/{gone}: cos-z/qa unread (no ledger cos-z here); waits\n")
-        self.l("set", "qa", "state=active", ledger=y)
-        self.l("set", "qa", "state=done", ledger=y)
-        self.assertIn(f"cos-x/{rid}: cos-y.codex/qa holds (done); fired: ", self.sweep("--auto"))
-        self.assertEqual((len(self.fired(rid)), self.fired(gone)), (1, []))
 
     def test_a_blocked_tasks_wait_for_fires_once_its_task_ends(self):
         self.chief()
@@ -547,46 +486,12 @@ class Promises(unittest.TestCase):
         self.l("new", "build", "Build it")
         self.l("set", "build", "state=dropped")
         rid = self.promise("Ship it", "build 2026-12-03T15:00Z")
-        # A term naming the task by this ledger's own name is a task here too, and by that name in another case on a
-        # volume that finds its directory by it.
-        own = [self.promise("Ship it too", f"{name}/build 2026-12-03T15:00Z")
-               for name in ("cos-x", "cos-X") if (self.state / name).exists()]
         before = self.board()
         self.l("set", "build", "state=todo")
         self.t = AT_1500
         with self.stale(before):
             self.assertEqual(self.sweep("--auto"), "")
-        self.assertEqual((self.fired(rid), [self.fired(r) for r in own], self.sends()), ([], [[]] * len(own), []))
-
-    def test_a_term_on_the_ledger_beside_a_symlinked_one_waits_on_that_ledger(self):
-        # cos-app.codex is a symlink to another disk's cos-app, whose build was dropped; cos-app/build names the
-        # cos-app beside the symlink, whose build is active.
-        app, codex = self.ledger("cos-app"), self.state / "cos-app.codex"
-        codex.symlink_to(self.ledger("../disk/cos-app").resolve())
-        self.l("new", "build", "Build it", ledger=app)
-        self.l("set", "build", "state=active", ledger=app)
-        self.l("new", "build", "Old build", ledger=codex)
-        self.l("set", "build", "state=dropped", ledger=codex)
-        rid = self.promise("Deploy", "cos-app/build", ledger=codex)
-        self.assertEqual(self.sweep("--auto"), "")
-        self.assertEqual(self.fired(rid, ledger=codex), [])
-        self.l("set", "build", "state=done", ledger=app)
-        self.assertIn(f"cos-app.codex/{rid}: cos-app/build holds (done); fired: ", self.sweep("--auto"))
-        self.assertEqual(len(self.fired(rid, ledger=codex)), 1)
-
-    def test_a_term_naming_this_ledger_in_another_case_reads_no_second_board(self):
-        if not (self.state / "cos-X").exists():
-            self.skipTest("a case-sensitive volume finds no cos-X")
-        self.l("new", "build", "Build it")
-        rid = self.promise("Ship it", "cos-X/build")
-        boards, read = [], effects.read_board
-
-        def counted(env=None):
-            boards.append(env["LEDGER_DIR"])
-            return read(env)
-        with mock.patch.object(effects, "read_board", counted):
-            self.assertEqual(self.sweep(), f"cos-x/{rid}: cos-X/build waits (todo); waits\n")
-        self.assertEqual(boards, [str(self.x)])
+        self.assertEqual((self.fired(rid), self.sends()), ([], []))
 
     def test_a_task_blocked_again_on_the_same_wait_for_fires_again(self):
         self.chief()
@@ -704,12 +609,9 @@ class Promises(unittest.TestCase):
 class Grammar(unittest.TestCase):
     def test_each_term_parses_to_its_kind_and_value(self):
         import when
-        got = when.parse("build  cos-y/qa https://github.com/O/r.js/pull/12 2026-12-03T15:00Z 2026-12-03T15:00:30Z "
-                         "queue<5 leads<10 load<2.5")
+        got = when.parse("build  2026-12-03T15:00Z 2026-12-03T15:00:30Z queue<5 leads<10 load<2.5")
         self.assertEqual([(t.kind, t.text, t.value) for t in got], [
-            ("task", "build", (None, "build")),
-            ("task", "cos-y/qa", ("cos-y", "qa")),
-            ("pr", "https://github.com/o/r.js/pull/12", "https://github.com/o/r.js/pull/12"),
+            ("task", "build", "build"),
             ("time", "2026-12-03T15:00Z", AT_1500),
             ("time", "2026-12-03T15:00:30Z", AT_1500 + 30),
             ("queue", "queue<5", 5), ("leads", "leads<10", 10), ("load", "load<2.5", 2.5)])
@@ -719,64 +621,12 @@ class Grammar(unittest.TestCase):
         for text, why in (("", "no term"), ("#215", "#215"), ("Build", "Build"), ("req-4", "req-4 is a request"),
                           ("2026-13-03T15:00Z", "2026-13-03T15:00Z"), ("2026-12-03 15:00", "15:00"),
                           ("2026-12-03T15:00+01:00", "2026-12-03T15:00+01:00"),
-                          ("https://github.com/o/r/issues/7", "issues/7"), ("http://github.com/o/r/pull/7", "http:"),
                           ("queue<0", "queue<0"), ("leads<1.5", "leads<1.5"), ("queue<x", "queue<x"),
-                          ("load<0", "load<0"), ("load>4", "load>4"), ("cos-y/", "cos-y/"), ("a/b/c", "a/b/c"),
-                          ("../qa", "../qa"), (".cos-y/qa", ".cos-y/qa"), ("c" * 256 + "/qa", "c" * 256),
-                          # A dot segment would make the URL another PR's (/pull/12/../13 is #13): no guess.
-                          ("https://github.com/o/r/pull/12/../13", "pull/12/../13"),
-                          ("https://github.com/o/r/pull/12/./files", "pull/12/./files"),
-                          ("https://github.com/o/r/pull/12/%2E%2e/13", "pull/12/%2E%2e/13"),
-                          # Its owner or repo too (/o/../pull/12 is /pull/12), and percent-encoded, no term at all.
-                          ("https://github.com/o/../pull/12", "o/../pull"), ("https://github.com/../r/pull/12", "../r"),
-                          ("https://github.com/./r/pull/12", "./r"), ("https://github.com/o/./pull/12", "o/./pull"),
-                          ("https://github.com/o/%2e%2e/pull/12", "%2e%2e")):
+                          ("load<0", "load<0"), ("load>4", "load>4")):
             with self.subTest(text):
                 with self.assertRaises(ValueError) as caught:
                     when.parse(text)
                 self.assertIn(why, str(caught.exception))
-
-    def test_a_pr_url_with_a_dot_segment_a_backslash_or_pr_0_says_so(self):
-        import when
-        for text, why in (("https://github.com/o/r/pull/12/../13", "a PR URL holds no . or .. segment"),
-                          ("https://github.com/o/r/pull/12/%2E%2e/13", "a PR URL holds no . or .. segment"),
-                          ("https://github.com/o/../pull/12", "a PR URL holds no . or .. segment"),
-                          ("https://github.com/o/r/pull/12#notes\\text", "a PR URL holds no backslash"),
-                          ("https://github.com/o/r/pull/12\\files", "a PR URL holds no backslash"),
-                          ("https://github.com/o/r\\pull\\12", "a PR URL holds no backslash"),
-                          ("https://github.com/o/r/pull/0", "no PR is numbered 0")):
-            with self.subTest(text), self.assertRaises(ValueError) as caught:
-                when.parse(text)
-            self.assertEqual(str(caught.exception), f"{text}: {why}")
-
-    def test_a_term_an_earlier_build_stored_still_parses(self):
-        # It kept a PR URL as written: up to 20 digits, leading zeros included, and a dotted owner.
-        import when
-        for text, key in (("https://github.com/o/r/pull/00000000001", "https://github.com/o/r/pull/1"),
-                          ("https://github.com/o.x/r/pull/7", "https://github.com/o.x/r/pull/7")):
-            with self.subTest(text):
-                self.assertEqual(when.parse(text)[0].value, key)
-
-    def test_a_ledger_name_may_hold_a_dot(self):
-        import when
-        self.assertEqual(when.parse("cos-app.codex/qa")[0].value, ("cos-app.codex", "qa"))
-
-    def test_a_ledger_name_may_be_as_long_as_its_directory_name(self):
-        # cos chief's second harness ledger: a 64-character cos-<repo dir>, then .claude.
-        import when
-        for name in ("cos-" + "r" * 60 + ".claude", "c" * 255):
-            with self.subTest(len(name)):
-                self.assertEqual(when.parse(f"{name}/qa")[0].value, (name, "qa"))
-
-    def test_a_pr_url_pasted_with_more_is_kept_as_the_prs_own_key(self):
-        import when
-        pr = "https://github.com/O/r.js/pull/12"
-        for text in (pr, pr + "/", pr + "/files", pr + "#issuecomment-1", pr + "/files#diff-1", pr + "?w=1"):
-            with self.subTest(text):
-                [t] = when.parse(text)
-                self.assertEqual((t.kind, t.text, t.value), ("pr", pr.lower(), pr.lower()))
-        with self.assertRaises(ValueError, msg="a change's compare key is no PR term"):
-            when.parse("https://github.com/o/r/compare/main...feat#l/x")
 
     def test_counts_parse_whole_and_exact(self):
         import when

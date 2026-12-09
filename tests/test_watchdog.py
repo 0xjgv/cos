@@ -333,18 +333,20 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT]), "told once; a PR with no flags needs no one")
 
-    def test_a_ready_pr_whose_lead_has_no_live_pane_goes_to_the_chief_once_per_head(self):
-        ready = dict(self.read(), ready=True)
-        self.pr_task(last=ready, subscribers=[{"conv": LEAD}])
-        self.tick()
-        self.assertEqual(self.sent(), [], "its lead's pane is live")
+    def lead_pane_gone(self, last):
+        """A pass over PR 7 read as last, its lead subscribed with no live pane: (its items, the rings it sent)."""
+        self.pr_task(last=last, subscribers=[{"conv": LEAD}])
         (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
-        self.tick(MIN)
-        self.assertEqual(self.items(), [("driver", self.orphan(ready["wake_key"]), "open")])
-        self.assertEqual(self.to(), [CHIEF_AT])
-        self.assertIn(f"{self.PR} is ready to merge and its lead has no live pane", self.sent()[0][1])
-        self.tick(MIN)
-        self.assertEqual(self.to(), [CHIEF_AT], "once per head")
+        self.tick()
+        return self.items(), self.to()
+
+    def test_a_pr_only_ready_to_merge_whose_lead_has_no_live_pane_files_and_rings_nothing(self):
+        # It waits in cos queue for the human.
+        self.assertEqual(self.lead_pane_gone(dict(self.read(), ready=True)), ([], []))
+
+    def test_a_flagged_pr_not_ready_whose_lead_has_no_live_pane_files_one_item_and_rings(self):
+        last = dict(self.read(flags=("conflict",)), ready=False)
+        self.assertEqual(self.lead_pane_gone(last), ([("driver", self.orphan(last["wake_key"]), "open")], [CHIEF_AT]))
 
     def test_a_task_with_no_lead_is_the_chiefs_and_never_reads_as_a_gone_lead(self):
         # The chief's own task (ledger new with no --lead): no lead, no lead conversation, no pane of its own. The

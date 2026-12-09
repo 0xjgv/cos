@@ -1,8 +1,0 @@
-{
- "cwd": "CWD",
- "hook_event_name": "UserPromptSubmit",
- "permission_mode": "auto",
- "prompt": "PROMPT",
- "prompt_id": "7af6f4bb-d933-4fbe-9518-e9396271c6cf",
- "session_id": "CONV"
-}

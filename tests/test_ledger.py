@@ -643,11 +643,10 @@ class Ledger(unittest.TestCase):
         self.json("set", "x", "pr=")
 
     def test_a_malformed_poller_setting_stops_no_ledger_verb(self):
-        # The ledger and when.py load keys.py, which reads no setting: the poller's are prstate's alone.
+        # The ledger loads keys.py, which reads no setting: the poller's are prstate's alone.
         env = dict(self.env, COS_NO_CHECKS_S="x", COS_SETTLE_MAX_MIN="x", COS_POLL_S="x")
         self.run_l("new", "x", "X", env=env)
         self.run_l("set", "x", "pr=https://github.com/o/r/pull/1", env=env)
-        self.run_l("request", "--promise", "--when", "https://github.com/o/r/pull/1", "--", "then", env=env)
         self.assertEqual(self.run_l("--help", env=env).returncode, 0)
 
     def test_set_if_pr_and_a_lost_answers_replay_compare_change_keys(self):
@@ -926,28 +925,16 @@ class Ledger(unittest.TestCase):
 
     def test_request_when_holds_its_terms_and_refuses_a_bad_one(self):
         self.run_l("new", "build", "Build it")
-        # Another ledger is a directory beside this one (<repo>/.git/ledger) holding events.jsonl, its name dotted for
-        # a second harness's chief (cos-app.codex).
-        # cos chief names a second harness's ledger <64-character cos-<repo dir>>.<harness>.
-        long = "cos-" + "r" * 60 + ".claude"
-        for name in ("cos-y", "cos-app.codex", long):
-            self.run_l("new", "qa", "QA", env=dict(self.env, LEDGER_DIR=str(self.repo / ".git" / name)))
-        (self.repo / ".git/cos-w").mkdir()
-        terms = ("build https://github.com/o/r/pull/7 2026-12-03T15:00Z queue<5 leads<10 load<8 cos-y/qa cos-app.codex/qa "
-                 f"{long}/qa")
+        terms = "build 2026-12-03T15:00Z queue<5 leads<10 load<8"
         rid = self.request("Write the docs", "--promise", "--when", terms.replace(" ", "  "))["task"]
         self.assertEqual(self.json("show", rid)["fields"], {"kind": "request", "from": "chief", "text": "Write the docs",
                                                              "when": terms})
-        # A human's request can wait on a trigger too, and a PR URL pasted with more is kept as the PR's own.
-        for pasted in ("https://github.com/o/r/pull/7/", "https://github.com/o/r/pull/7/files",
-                       "https://github.com/o/r/pull/7#issuecomment-1"):
-            mine = self.json("show", self.request("Release when it merges", "--when", pasted)["task"])["fields"]
-            self.assertEqual((mine["from"], mine["when"]), ("human", "https://github.com/o/r/pull/7"), pasted)
+        # A human's request can wait on a trigger too.
+        mine = self.json("show", self.request("Release once build lands", "--when", "build")["task"])["fields"]
+        self.assertEqual((mine["from"], mine["when"]), ("human", "build"))
         written = len(self.log())
         for bad, why in (("soon", "soon"), ("nope", "Unknown task: nope"), (rid, f"{rid} is a request"),
-                         ("", "no term"), ("build 2026-13-03T15:00Z", "2026-13-03T15:00Z"),
-                         ("cos-z/qa", "Unknown ledger: cos-z"), ("build cos-w/qa", "Unknown ledger: cos-w"),
-                         ("cos-y/qaa", "Unknown task: qaa in cos-y")):
+                         ("", "no term"), ("build 2026-13-03T15:00Z", "2026-13-03T15:00Z")):
             r = self.run_l("request", "--promise", "--when", bad, "--json", "--", "x", ok=False)
             got = json.loads(r.stderr)
             self.assertEqual((r.returncode, got["error"]), (1, "bad_when"), bad)
@@ -965,12 +952,26 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("when", self.json("show", rid)["fields"])
         written = len(self.log())
         for task, pair, why in (("build", "when=load<4", "when is a request's field"),
-                                (rid, "when=nope", "Unknown task: nope"), (rid, "when=load>4", "load>4"),
-                                (rid, "when=cos-z/qa", "Unknown ledger: cos-z")):
+                                (rid, "when=nope", "Unknown task: nope"), (rid, "when=load>4", "load>4")):
             r = self.run_l("set", task, pair, "--json", ok=False)
             got = json.loads(r.stderr)
             self.assertEqual((r.returncode, got["error"]), (1, "bad_when"), pair)
             self.assertIn(why, got["message"])
+        self.assertEqual(len(self.log()), written)
+
+    def test_a_pr_or_another_ledgers_task_is_no_term(self):
+        # A ledger beside this one holds qa, so only a term's / refuses cos-y/qa.
+        self.run_l("new", "qa", "QA", env=dict(self.env, LEDGER_DIR=str(self.repo / ".git" / "cos-y")))
+        rid = self.request("Write the docs", "--promise")["task"]
+        written = len(self.log())
+        for term in ("https://github.com/o/r/pull/7", "cos-y/qa"):
+            for argv in (("request", "--promise", "--when", term, "--json", "--", "x"),
+                         ("set", rid, f"when={term}", "--json")):
+                with self.subTest(argv):
+                    r = self.run_l(*argv, ok=False)
+                    self.assertEqual((r.returncode, r.stderr and json.loads(r.stderr)), (1, {
+                        "error": "bad_when", "message": f"{term}: a term names a task in this ledger: for a PR, the "
+                                                        "PR's task; for another ledger's task, file the promise there"}))
         self.assertEqual(len(self.log()), written)
 
     def test_a_request_with_when_is_held_by_cos_until_it_fires(self):
@@ -1053,14 +1054,12 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.fire(rid, "when", armed)["key"], f"fired:{rid}")
         self.assertEqual(self.fire(rid, "when", armed), "not_due")
         self.run_l("answer", str(self.log()[-1]["seq"]), "done")
-        # A task term reopened since the caller judged it ended files nothing, named by this ledger's own directory
-        # (.git/ledger) too.
-        for terms in ("build load<9", "ledger/build load<9"):
-            self.run_l("set", "build", "state=dropped")
-            self.run_l("set", rid, f"when={terms}")
-            armed = self.armed(rid)
-            self.run_l("set", "build", "state=todo")
-            self.assertEqual(self.fire(rid, "when", armed), "not_due", terms)
+        # A task term reopened since the caller judged it ended files nothing.
+        self.run_l("set", "build", "state=dropped")
+        self.run_l("set", rid, "when=build load<9")
+        armed = self.armed(rid)
+        self.run_l("set", "build", "state=todo")
+        self.assertEqual(self.fire(rid, "when", armed), "not_due")
         # Nor does a request a child finished since: done, not held.
         done = self.request("Ship it", "--promise", "--when", "load<4")["task"]
         armed = self.armed(done)
@@ -1167,37 +1166,6 @@ class Ledger(unittest.TestCase):
                           self.requests()[rid]["status"]), (written, "open", "waiting"))
         self.run_l("answer", str(approval["seq"]), "yes", who="human")
         self.assertEqual(self.fire("deploy", "wait_for", self.armed("deploy"))["key"], "fired:deploy")
-
-    def test_fire_judges_a_term_naming_its_own_ledger_by_another_path_as_a_task_here(self):
-        # A ledger whose directory a case-insensitive volume also finds as cos-app, or a symlink names.
-        here = self.repo / ".git" / "cos-App"
-        self.env["LEDGER_DIR"] = str(here)
-        self.run_l("new", "build", "Build")
-        (self.repo / ".git" / "twin").symlink_to(here)
-        aliases = ["twin"] + (["cos-app"] if (here.parent / "cos-app").exists() else [])
-        for alias in aliases:
-            self.run_l("set", "build", "state=dropped")
-            rid = self.request("Ship it", "--promise", "--when", f"{alias}/build load<9")["task"]
-            armed = self.armed(rid)
-            self.run_l("set", "build", "state=todo")
-            self.assertEqual(self.fire(rid, "when", armed), "not_due", alias)
-            # Filing judges it here too: a request is no task a term names.
-            r = self.run_l("request", "--promise", "--when", f"{alias}/{rid}", "--json", "--", "x", ok=False)
-            self.assertEqual(json.loads(r.stderr)["error"], "bad_when", alias)
-
-    def test_a_ledger_term_names_the_ledger_beside_this_ones_path_not_its_symlinks_target(self):
-        # cos-app.codex is a symlink to another disk's cos-app; cos-app/<task> names the cos-app beside the symlink,
-        # where cos promises reads it, so the ledger leaves it to cos promises to judge.
-        state, disk = self.repo / "state", self.repo / "disk"
-        for where, task in ((state / "cos-app", "qa"), (disk / "cos-app", "build"), (disk / "cos-app", "qa")):
-            where.parent.mkdir(exist_ok=True)
-            self.run_l("new", task, task, env=dict(self.env, LEDGER_DIR=str(where)))
-        (state / "cos-app.codex").symlink_to(disk / "cos-app")
-        self.env["LEDGER_DIR"] = str(state / "cos-app.codex")
-        r = self.run_l("request", "--promise", "--when", "cos-app/build", "--json", "--", "x", ok=False)
-        self.assertEqual(json.loads(r.stderr)["message"], "Unknown task: build in cos-app.")
-        rid = self.request("Ship it", "--promise", "--when", "cos-app/qa")["task"]
-        self.assertEqual(self.fire(rid, "when", self.armed(rid))["key"], f"fired:{rid}", "its own qa is todo")
 
     def item(self, n):
         return tuple(self.json("show", f"#{n}")[k] for k in ("status", "answer", "by"))

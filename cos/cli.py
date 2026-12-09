@@ -797,8 +797,6 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once (Owner.stop; "
             "README's Stop gate)",
-            "as a chief's UserPromptSubmit hook (agy's PreInvocation, invocation 0) it files the human's prompt as a "
-            "ledger request (README's Requests)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
             "a cos question it denies in a session started as the asker (COS_ROLE=asker) that it cannot confirm is "
@@ -995,7 +993,7 @@ HELP = (
             "its chief that `--auto` would send, and each inbox item whose ring is pending; it writes and sends "
             "nothing (README's PR tasks)",
             "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
-            "a PR read open whose wake no live session takes (missed, or a flagged or ready head with its lead's "
+            "a PR read open whose flagged wake no live session takes (missed, or a flagged head with its lead's "
             "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
             "it until Reason delivers it or finds no live chief (README's PR tasks)",
             "an open inbox item whose ring is pending (`ledger ask --ring`, as `cos tell` and `cos flag` file theirs, "
@@ -1010,9 +1008,8 @@ HELP = (
             "`cos promises` prints each held promise (a request filed with `ledger request --when`, or given one with "
             "`ledger set <req> when=`) and each task's wait_for, in every ledger here, with each term and whether it "
             "holds now; it writes and sends nothing (README's Promise triggers)",
-            "terms, all of which must hold: <task> or <ledger>/<task> done or dropped, a PR URL its PR object reads "
-            "merged or closed (PR.get on the ingress), a UTC time passed, queue<N (cos queue's ready and stalled "
-            "items), leads<N (open tasks with a lead in the ledger), load<N (this machine's 1-minute load average); "
+            "terms, all of which must hold: <task> done or dropped (for a PR, its task), a UTC time passed, "
+            "queue<N (cos queue's ready and stalled items), leads<N (open tasks with a lead in the ledger), load<N (this machine's 1-minute load average); "
             "one it cannot read does not hold this pass",
             "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>), with `ledger "
             "fire`, which writes it only while the trigger is still due and unfired since it was set, then rings the "

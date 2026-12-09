@@ -1643,10 +1643,6 @@ class Queue(unittest.TestCase):
                 "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
         for env in (chief, lead):
             self.assertIsNone(self.ask("PreToolUse", own, "t-own", env=env))
-        # The chief's prompt is filed as a request, and no decision is handed to it to ask.
-        said = self.hook("UserPromptSubmit", chief, prompt="what needs me?", prompt_id="p1")
-        self.assertEqual(said["hookSpecificOutput"]["additionalContext"],
-                         "cos: filed req-20; ledger set <task> request=req-20 links the work it starts.")
         self.assertEqual((self.decisions(), self.sends()), ([], []))
 
     def test_the_merge_question_lists_the_unasked_rules_those_that_delete_data_first(self):

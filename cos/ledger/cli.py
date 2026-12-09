@@ -623,7 +623,7 @@ def parser():
         A("text", help="its text, after --; - reads it from stdin"),
         A("--promise", action="store_true", help="a promise the chief made"),
         A("--when", metavar="TERMS", help="held until every term holds, then fired to the chief once (cos promises): "
-                                          "<task>, <ledger>/<task>, <PR url>, <UTC time>, queue<N, leads<N, load<N; "
+                                          "<task> (for a PR, its task), <UTC time>, queue<N, leads<N, load<N; "
                                           "ledger set <req> when= arms it again"),
         A("--key", help="idempotency key: if a request has it, return that request instead of a new one"))
     add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),

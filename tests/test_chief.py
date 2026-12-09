@@ -433,7 +433,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         reload = {"type": "command", "command": "cos terms --hook || true", "timeout": 30}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
-            **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd", "PreCompact")},
+            **{e: [{"hooks": [hook]}] for e in ("Stop", "SessionEnd", "PreCompact")},
             "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]},
                              {"hooks": [{"type": "command", "command": "ledger _hook session-start --channel-only || true"}]}]})
         rec = self.recorded()
