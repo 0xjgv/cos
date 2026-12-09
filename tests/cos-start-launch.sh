@@ -233,6 +233,14 @@ start k --check "make test" >/dev/null || fail "check: exited $?"
 grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "check: no check field: $(cat "$tmp/log")"
 
+# A brief's repairs: line goes on the task as repairs=; brief k, with none, set none above.
+grep -q 'repairs=' "$tmp/log" && fail "a brief with no repairs: line set repairs: $(cat "$tmp/log")"
+{ spec 'Fix what #3 broke.'; printf 'repairs: https://github.com/o/r/pull/3\n'; } >"$tmp/brief f.md"
+rm -f "$tmp/log"
+start f >/dev/null || fail "repairs: exited $?"
+grep -qxF "ledger set f repo=$repo branch=feat-f worktree=$repo/.worktrees/feat-f account=default brief=$tmp/brief f.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium repairs=https://github.com/o/r/pull/3 owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+  fail "repairs: no repairs field: $(cat "$tmp/log")"
+
 needs_plugin="cos-start: the lead needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
 spec 'Settle the design.' >"$tmp/brief p.md"
 p_args=(p --repo "$repo" --branch feat-p --title "Lead p" --brief "$tmp/brief p.md" --done D)

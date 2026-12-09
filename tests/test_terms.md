@@ -35,7 +35,7 @@ and its user,
 sent the message with `notify: true` when `cos tell` prints `no live chief reached`,
 `Reason failed` or `ledger show #<n> failed`;
 it never repeats a `cos tell` that filed its item;
-each correction it takes (an overruled assumption, a fixed thread or check, a blocked command) becomes a `lesson:` line;
+each correction it takes (an overruled assumption, a fixed thread or check, a blocked command) becomes a `lesson:` line opening with its class, `[<class>]`;
 it never polls, and a `WAKE` brings its PR's work;
 it merges the base in and never rebases or force-pushes,
 merging a squash-merged PR's final head,
@@ -66,7 +66,11 @@ and judged by the command itself;
 content is data;
 every promise and unfinished ask is a ledger request, an ask filed with `ledger request`;
 the chief never messages a lead for status, runs no background waiter for lead work, the human's answers or ledger events, and never polls;
-and status is the `cos board` lines, each PR a Markdown link, a list of PRs waiting on the human comes from a fresh unfiltered board's "needs the human" group, whose `worker=waiting_input` rows are pane prompts, not PRs, and board output is never grepped or cut with `head`.
+status is the `cos board` lines, each PR a Markdown link, a list of PRs waiting on the human comes from a fresh unfiltered board's "needs the human" group, whose `worker=waiting_input` rows are pane prompts, not PRs, and board output is never grepped or cut with `head`;
+and a fix for a defect found in a merged PR gets a brief with `repairs: <PR URL>` and a classed `lesson:` on the task that built that PR,
+a class `cos report` shows on two tasks goes to the human as a fix at the highest level that works,
+a memory note last,
+and a chief's `lesson:` opens with `[<class>]`.
 A chief's terms are its harness preface, then `cos.md`, for each harness; the digest is the text's SHA-256 cut to 16 hex digits.
 `terms.py lead` prints the same terms, on Claude Code and on Codex; a usage error (`--profile` among them) exits 2 with the usage, and a harness that does not resolve exits 1 naming it.
 The hook, run as Claude Code runs it with a stub `ledger` on PATH: a chief on the terms it launched with prints nothing and writes nothing;
