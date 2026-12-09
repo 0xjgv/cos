@@ -413,7 +413,8 @@ class Queue(unittest.TestCase):
 
         def unparsed(why):
             return (f"rules: reviewer th-r at 1111111 logged no ## Rules section that parses ({why}); ask reviewer "
-                    "again on --thread th-r for its ## Rules section, in the format cos help teammate gives")
+                    "again on --thread th-r for its ## Rules section, in the format cos help teammate gives; a thread "
+                    "older than a day answers on a new one: add it to the evidence's consults")
 
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
         self.verified(wt)

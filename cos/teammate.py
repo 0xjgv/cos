@@ -115,7 +115,7 @@ WIRE = "cos-teammate/1"
 HOST_SESSION = "teammates"
 LISTEN_S = 3600
 MESSAGE = re.compile(r'<reason-message from="([^"]+)"[^>]*\bid="([^"]+)"[^>]*>\n(.*?)\n</reason-message>', re.S)
-RULE_ROW = re.compile(r"- (R[0-9]+): (.*) \| (?:UNASKED(, deletes data)?|asked by: \"(.*)\")")
+RULE_ROW = re.compile(r"- (R[0-9]{1,4}): (.*) \| (?:UNASKED(, deletes data)?|asked by: \"(.*)\")")
 RULE_SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
 CONTROL = "[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]"  # a control character but tab, or a lone surrogate
 
@@ -1028,15 +1028,16 @@ def visible(s):
 
 
 def rule_rows(answer):
-    """(rows, None) for a reviewer's answer whose one `## Rules` section, to the next `## ` line, holds `(none)` alone
-    or up to 100 rows in reviewer.md's format, each rule up to 300 characters, as [{"id", "rule", "kind"}], kind
-    "asked", "unasked" or "deletes data"; else (None, a sentence on the first problem, a line in it escaped)."""
+    """The log fields of a reviewer's answer: {"rules": rows} when its one `## Rules` section, to `## Writers` or the
+    end, holds `(none)` alone or up to 100 rows in reviewer.md's format, each rule up to 300 characters, as [{"id",
+    "rule", "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": a sentence of up to 300
+    characters on the first problem, a line in it escaped}."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
     if lines.count("## Rules") != 1:
-        return None, f"the answer has {'more than one' if '## Rules' in lines else 'no'} ## Rules line"
+        return {"rules_error": f"the answer has {'more than one' if '## Rules' in lines else 'no'} ## Rules line"}
     rows, none = [], False
     for line in lines[lines.index("## Rules") + 1:]:
-        if line.startswith("## "):
+        if line == "## Writers":
             break
         if not line:
             continue
@@ -1044,19 +1045,19 @@ def rule_rows(answer):
         if line == "(none)":
             none = True
         elif not m or re.search(CONTROL, line) or not visible(m[2]) or m[4] is not None and not visible(m[4]):
-            return None, f"a Rules line is neither {RULE_SHAPE}: {shown(line)}"
+            return {"rules_error": f"a Rules line is neither {RULE_SHAPE}: {shown(line)}"[:300]}
         elif len(m[2]) > 300:
-            return None, f"{m[1]}'s rule runs past 300 characters"
+            return {"rules_error": f"{m[1]}'s rule runs past 300 characters"}
         elif m[1] in {r["id"] for r in rows}:
-            return None, f"{m[1]} is on more than one Rules line"
+            return {"rules_error": f"{m[1]} is on more than one Rules line"}
         else:
             rows.append({"id": m[1], "rule": m[2],
                          "kind": "asked" if m[4] is not None else "deletes data" if m[3] else "unasked"})
     if none == bool(rows):
-        return None, "the Rules hold (none) beside rows" if none else "the Rules hold neither (none) nor a row"
+        return {"rules_error": "the Rules hold (none) beside rows" if none else "the Rules hold neither (none) nor a row"}
     if len(rows) > 100:
-        return None, "the Rules hold more than 100 rows"
-    return rows, None
+        return {"rules_error": "the Rules hold more than 100 rows"}
+    return {"rules": rows}
 
 
 def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=False):
@@ -1119,10 +1120,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
         err = e
     outcome = "answered" if session else "error"
-    found = {}
-    if session and (name == "reviewer" or name.startswith("reviewer-")):  # a reviewer's answer carries ## Rules
-        rows, wrong = rule_rows(reply)
-        found = {"rules": rows} if wrong is None else {"rules_error": wrong[:300]}
+    found = rule_rows(reply) if session and (name == "reviewer" or name.startswith("reviewer-")) else {}
     record(log, {"from": asker, "question": " ".join(question.split())[:160], "outcome": outcome,
                  "turnaround_s": round(time.monotonic() - began), "cost_usd": cost, "role": version,
                  "session": session, "thread": resume, "model": model, "head": head, **found})

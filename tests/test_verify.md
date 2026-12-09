@@ -104,7 +104,7 @@ A pass prints `rules: <n> asked, <n> unasked`, then `unasked: <id>: <rule>` for 
 `(none)`, logged as no rows, prints `rules: 0 asked, 0 unasked`, and a rule holding a terminal escape or a bidirectional control prints escaped.
 Of two answers at the head on the thread the later counts: by its log time, whatever its place in the log, else the later in the log; a later answer of `reviewer-gemini` on its own thread counts and names it, and a later answer by the lead's own family is no review, so the earlier one counts.
 A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
-`rules: reviewer th-9 at <head7> logged no ## Rules section that parses (<why>); ask reviewer again on --thread th-9 for its ## Rules section, in the format cos help teammate gives`,
+`rules: reviewer th-9 at <head7> logged no ## Rules section that parses (<why>); ask reviewer again on --thread th-9 for its ## Rules section, in the format cos help teammate gives; a thread older than a day answers on a new one: add it to the evidence's consults`,
 its error escaped;
 with no answer at all, the `none` line alone.
 With the chief's waiver and no answer it prints `unverified: rules: review waived`, and so it does for an answer that logged no rules, while one that logged rules prints them.

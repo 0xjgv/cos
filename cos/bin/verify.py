@@ -376,7 +376,8 @@ def verdict(t, pr):
     elif independent:
         problems.append(f"rules: {name} {thread} at {at[:7]} logged no ## Rules section that parses "
                         f"({e.get('rules_error') or 'logged before cos read one'}); ask {name} again on --thread "
-                        f"{thread} for its ## Rules section, in the format cos help teammate gives")
+                        f"{thread} for its ## Rules section, in the format cos help teammate gives; a thread older than a "
+                        "day answers on a new one: add it to the evidence's consults")
     if problems:
         return [escaped(p) for p in problems], [], None, rows
     lines = [f"ok {tid}: {len(criteria)} criteria pass at {sha}", *filter(None, (ran, independent, waiver)),

@@ -498,16 +498,17 @@ HELP = (
             "teammate's answer logs the rows of its `## Rules` section, and one with no such section that parses logs "
             "what was wrong and says so on stderr",
             "a question to a reviewer that carries a brief or ticket asks it to end with three sections, in order: "
-            "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), "
-            "each rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: <rule> | "
-            "asked by: \"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or ticket line, "
-            "nor a decision the question marks as the chief's or the human's, asks for it) or `- R<n>: <rule> | "
-            "UNASKED, deletes data` (it deletes or overwrites stored data, or lets an existing path that does run "
-            "where it did not, or again, a path Deleting paths then lists), or `(none)` alone; `## Writers`, every "
-            "writer (file:line) of each stored field or state transition whose meaning changed, including jobs, crons, "
-            "migrations and every caller of a changed function, and what it now does; `## Deleting paths`, the inputs "
-            "that reach each path that deletes or overwrites data, naming each actor and status, never "
-            "\"everything else\"",
+            "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), each "
+            "rule a Writers or Deleting paths entry names among them, one plain row a line, "
+            "`- R<n>: <rule> | asked by: \"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or "
+            "ticket line, nor a decision the question marks as the chief's or the human's, asks for it) or "
+            "`- R<n>: <rule> | UNASKED, deletes data` (it deletes or overwrites stored data, or lets an existing path "
+            "that does run where it did not, or again, a path Deleting paths then lists), or `(none)` alone, and nothing "
+            "else (no code fence, no bold), each id once and at most R9999, at most 100 rows, each rule at most 300 "
+            "characters; `## Writers`, every writer (file:line) of each stored field or state transition whose meaning "
+            "changed, including jobs, crons, migrations and every caller of a changed function, and what it now does; "
+            "`## Deleting paths`, the inputs that reach each path that deletes or overwrites data, naming each actor and "
+            "status, never \"everything else\"",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
@@ -883,9 +884,10 @@ HELP = (
             "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
             "per UNASKED rule; a counted answer that logged none fails as `rules: <teammate> <thread> at <sha7> logged "
             "no ## Rules section that parses (<why>); ask <teammate> again on --thread <thread> for its ## Rules "
-            "section, in the format cos help teammate gives`; with the chief's waiver and no such rows it prints "
-            "`unverified: rules: review waived`; a task with no brief prints `unverified: rules: <task> has no brief` "
-            "and does not fail; the evidence file's `rules`, if any, is not read",
+            "section, in the format cos help teammate gives; a thread older than a day answers on a new one: add it to "
+            "the evidence's consults`; with the chief's waiver and no such rows it prints `unverified: rules: review "
+            "waived`; a task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the "
+            "evidence file's `rules`, if any, is not read",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "

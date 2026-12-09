@@ -87,7 +87,7 @@ RULES_ANSWER = ("Two findings.\n\n## Rules \r\n"
                 '- R1: a reviewer\'s rows are logged | asked by: "logs the rows in that answer\'s log entry"\n\n'
                 "- R2: a bad row is logged as answered | UNASKED\r\n"
                 "- R3: cos close removes the worktree | UNASKED, deletes data\n"
-                "## Findings\n- past the Rules, so no row\n")
+                "## Writers \r\n- past the Rules, so no row\n")
 RULES = [{"id": "R1", "rule": "a reviewer's rows are logged", "kind": "asked"},
          {"id": "R2", "rule": "a bad row is logged as answered", "kind": "unasked"},
          {"id": "R3", "rule": "cos close removes the worktree", "kind": "deletes data"}]
@@ -2041,9 +2041,10 @@ class AskTest(RepoTest):
             self.assertNotIn("rules_error", entry)
         rc, out, err, _, entry = self.review("No rule.\n\n## Rules\n\n(none)\n")
         self.assertEqual((rc, err, entry["rules"]), (0, "", []))
-        # Each bound reached, not passed: 100 rows, each rule 300 characters.
-        entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(1, 101)))[4]
-        self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]], [(f"R{n}", 300) for n in range(1, 101)])
+        # Each bound reached, not passed: 100 rows, each rule 300 characters, each id four digits.
+        entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9900, 10000)))[4]
+        self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]],
+                         [(f"R{n}", 300) for n in range(9900, 10000)])
 
     def test_a_reviewers_answer_with_a_bad_rules_section_is_logged_answered_with_what_was_wrong(self):
         # Each section is refused by one rule alone: the rest of it would parse.
@@ -2056,7 +2057,12 @@ class AskTest(RepoTest):
                 (f"- R1: {'x' * 301} | UNASKED", "R1's rule runs past 300 characters"),
                 ("- R1: one | UNASKED\n- R1: two | UNASKED", "R1 is on more than one Rules line"),
                 ("(none)\n- R1: one | UNASKED", "the Rules hold (none) beside rows"),
-                ("\n## Findings\n- R1: past the Rules | UNASKED", "the Rules hold neither (none) nor a row"),
+                ("\n## Writers\n- R1: past the Rules | UNASKED", "the Rules hold neither (none) nor a row"),
+                ("- R1: one | UNASKED\n## Unasked\n- R2: two | UNASKED", f"a Rules line is neither {SHAPE}: ## Unasked"),
+                ("- R1: one | UNASKED\n## Rules (continued)\n- R2: two | UNASKED",
+                 f"a Rules line is neither {SHAPE}: ## Rules (continued)"),
+                ("- R12345: an id past four digits | UNASKED",
+                 f"a Rules line is neither {SHAPE}: - R12345: an id past four digits | UNASKED"),
                 ("(none)\n## Rules\n(none)", "the answer has more than one ## Rules line"),
                 ("".join(f"- R{n}: rule {n} | UNASKED\n" for n in range(1, 102)), "the Rules hold more than 100 rows"),
                 (f"- R1 {'y' * 400}", f"a Rules line is neither {SHAPE}: - R1 {'y' * 400}"[:300])):
