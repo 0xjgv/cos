@@ -105,6 +105,8 @@ tools: [read_file, grep_search, find_by_name, list_dir, edit_file, write_file, r
 
 """
 THREAD_DAYS = 1
+# How an asker shows a codex or agy teammate a file it cannot read.
+WAY_OUT = "commit the files in a git repo and ask from there, or put their text in the question"
 # Teammates over Reason Network: the envelope tag on questions and replies between machines, the Reason session
 # each machine's host listens as, and how long one `reason-network listen` waits before it is run again.
 WIRE = "cos-teammate/1"
@@ -561,8 +563,12 @@ def agy_argv(home, run_dir, terms, harness, prompt, resume, repos):
 
 def agy_reply(done):
     result = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
+    why = result.get("error") or done.stderr or str(result)
+    if '"read_file" permission' in str(why):  # agy's own fix for a denied read would unfence the run
+        why = (f"it was denied a file read and gave no answer, since it reads only its folder, its memory and a copy of "
+               f"a git repo's HEAD; {WAY_OUT}")
     return (result.get("response") if result.get("status") == "SUCCESS" else None), None, \
-        result.get("conversation_id"), result.get("error") or done.stderr or str(result)
+        result.get("conversation_id"), why
 
 
 @contextlib.contextmanager
@@ -993,7 +999,8 @@ def ask(name, question, thread_id=None):
         except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
             print(f"cos teammate: {' '.join(str(e).split())[:300]}", file=sys.stderr)
             return 1
-        return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree())
+        return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree(),
+                           local=True)
 
 
 def ask_remote(name, machine, machines, question, thread_id):
@@ -1033,9 +1040,11 @@ def ask_remote(name, machine, machines, question, thread_id):
     return reply["rc"]
 
 
-def answer_here(name, path, question, thread_id, asker, asker_dir=None):
+def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=False):
     """ask's work on this machine: the teammate at path answers as itself, logged under asker; a global one reads
-    asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy."""
+    asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy. A
+    local ask with no asker_dir came from a dir in no git repo, which a global codex or agy teammate cannot read: it
+    and the asker are told so."""
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
     # The folder itself is flocked from the read of profile.json to its write, so two asks of one name check and
@@ -1077,9 +1086,15 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
         head = None
     try:
         _, terms, harness = role(path)
-        model = harness["model"]
+        model, body = harness["model"], question
+        if local and not asker_dir and not scope(path) and harness["kind"] != "claude":
+            print(f"cos teammate: {name} cannot read your files, since you asked from a directory in no git repo; to "
+                  f"show it some, {WAY_OUT}", file=sys.stderr)
+            body += (f"\n\nThe asker's directory is in no git repo, so no copy of it reaches you and a read there "
+                     f"fails: you read only your folder, {path.parent}, and your memory directory. Ask them for a "
+                     f"file's text when you need it.")
         reply, cost, session = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness, asker,
-                                      question, resume, [asker_dir] if asker_dir else [])
+                                      body, resume, [asker_dir] if asker_dir else [])
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
         err = e
     outcome = "answered" if session else "error"
