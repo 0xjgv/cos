@@ -8,9 +8,11 @@ any transaction, asked for by a field a committed one wrote, and is recorded onl
 """
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -44,6 +46,7 @@ DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "cwd": "", "st
             "push": None, "offline": None}
 CLOSE_REPLIES = {"close": ("delivered", "failed", "unknown"), "close_idle": ("delivered", "failed", "unknown", "busy")}
 VERDICTS = ("approve", "reject", "note")
+ENDS = ("ended", "told", "telling", "end_at")  # a PR doc's fields of its end, which a reopen clears
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
@@ -261,15 +264,9 @@ def owes(row):
 
 
 def appended(rows, row):
-    """rows with row last, the oldest that owe no send (owes) cut until KEPT are left: a row that owes one stays."""
-    rows, kept = [*(rows or []), row], []
-    cut = len(rows) - KEPT
-    for r in rows[:-1]:
-        if cut > 0 and not owes(r):
-            cut -= 1
-        else:
-            kept.append(r)
-    return [*kept, row]
+    """rows with row last, the last KEPT kept and each older one that owes a send (owes)."""
+    rows = [*(rows or []), row]
+    return [r for r in rows[:-KEPT] if owes(r)] + rows[-KEPT:]
 
 
 def pr_label(url):
@@ -391,10 +388,11 @@ def end(doc, now):
 
 
 def close(doc, now):
-    """The PR ends once every entry not declined was told: it leaves the poll set, to be pruned a week on."""
+    """The PR ends once every entry not declined was told, at now or at the end the cutover carried (end_at): it
+    leaves the poll set, to be pruned a week on."""
     told = doc.get("told") or {}
     if all(s["status"] == "declined" or s["conv"] in told for s in subscribers(doc)):
-        doc["ended"] = {"at": iso(now)}
+        doc["ended"] = {"at": doc.pop("end_at", None) or iso(now)}
         doc.pop("due", None)
 
 
@@ -406,7 +404,7 @@ def hot(s, now):
 
 def needs_packet(doc, s):
     """Whether observe may offer s's wake with no packet doc holds (a reopen forgets what was delivered)."""
-    delivered = {} if any(doc.get(k) for k in ("ended", "told", "telling")) else doc.get("delivered") or {}
+    delivered = {} if any(doc.get(k) for k in ENDS) else doc.get("delivered") or {}
     return s["state"] == "OPEN" and bool(s["flags"]) and s["wake_key"] not in delivered \
         and (doc.get("wake") or {}).get("key") != s["wake_key"]
 
@@ -431,8 +429,8 @@ def observe(doc, s, base, now):
         else:
             end(doc, now)
         return
-    if any(doc.get(k) for k in ("ended", "told", "telling")):
-        for k in ("ended", "told", "telling", "delivered"):
+    if any(doc.get(k) for k in ENDS):
+        for k in (*ENDS, "delivered"):
             doc.pop(k, None)
         for mine in (doc.get("sessions") or {}).values():  # the closes of that end go with it
             mine.pop("close", None)
@@ -567,8 +565,9 @@ def report(doc, who, key, gen, result, why, started, now):
 
 
 def end_report(doc, who, at, ok, notice, now):
-    """Applies the answer to who's end notice of the end at: ok makes it told and arms its reap at once, bound an ack
-    delay on; not ok leaves it to the next read; an entry declined, or gone, by now is told nothing and closed by none."""
+    """Applies the answer to who's end notice of the end at: ok makes it told at at, the close's identity (deliver keeps
+    a close's result by it), and arms its reap at once, bound an ack delay on; not ok leaves it to the next read; an
+    entry declined, or gone, by now is told nothing and closed by none."""
     telling = dict(doc.get("telling") or {})
     if telling.pop(who, None) != at:
         return
@@ -576,9 +575,9 @@ def end_report(doc, who, at, ok, notice, now):
     if not telling:
         doc.pop("telling")
     if ok and (sub_of(doc, who) or {}).get("status", "declined") != "declined":
-        doc["told"] = {**(doc.get("told") or {}), who: iso(now)}
-        session_of(doc, who)["close"] = {"told": iso(now), "notice": notice, "by": now + ack_delay(), "due": now,
-                                         "try": 1, "busy": 0}
+        doc["told"] = {**(doc.get("told") or {}), who: at}
+        session_of(doc, who)["close"] = {"told": at, "notice": notice, "by": now + ack_delay(), "due": now, "try": 1,
+                                         "busy": 0}
     close(doc, now)
 
 
@@ -730,8 +729,9 @@ def stop(conv, seen, timeout=5):
 
 def ack(url, conv, reason, ask, fx=None, now=None):
     """cos ack: conv answers the wake it holds, or the one its ack timer set missed, with no push; it stays the owner
-    and the row in acks answers the comments the key names. ask pops the human up after the row is written (question)
-    and records whether it went out in the row's popped; unmarked holds why that record failed, after the pop-up."""
+    and the row in acks answers the comments the key names. ask pops the human up after the row is written (question),
+    holding the row's send lock (sending), and records whether it went out in the row's popped; unmarked holds why the
+    lock or that record failed, after the commit."""
     now = time.time() if now is None else now
     pr_key(url)
     need(conversation(conv) and isinstance(reason, str) and reason.strip() and isinstance(ask, bool),
@@ -756,9 +756,13 @@ def ack(url, conv, reason, ask, fx=None, now=None):
         hurry(doc, now + HOT)
     got = {"acked": True, "key": row["key"], "popped": None}
     if ask:
-        got["popped"] = question(url, doc, row, fx or Effects())
         try:
-            receipt(url, "acks", row, popped=got["popped"])
+            with sending(url, "acks", row) as current:
+                if owes(current or {}):
+                    got["popped"] = question(url, doc, row, fx or Effects())
+                    receipt(url, "acks", row, popped=got["popped"])
+                else:  # a pass popped it up while this call waited for the lock
+                    got["popped"] = (current or {}).get("popped")
         except Error as e:
             got["unmarked"] = str(e)
     return got
@@ -767,8 +771,9 @@ def ack(url, conv, reason, ask, fx=None, now=None):
 def decide(url, sha, verdict, reason, fx=None, now=None):
     """cos decide: the human's verdict on the PR at head sha, one per head (a note once per reason), recorded with told
     null before a reject goes out (reach), so a decide at once finds it made and sends nothing, and a pass sends it
-    CLAIM_S on if this call stops first (tell_reject); then told names who got it, "" for none. unmarked holds why that
-    receipt was not written, after the send went."""
+    CLAIM_S on if this call stops first (tell_reject), sent holding the row's send lock (sending); then told names who
+    got it, "" for none. An Error after the commit leaves the reject recorded: unsent holds it when it came before the
+    send went, which a pass then sends, and unmarked when the receipt was not written after it went."""
     now, fx = time.time() if now is None else now, fx or Effects()
     pr_key(url)
     need(isinstance(sha, str) and sha and verdict in VERDICTS and isinstance(reason, str)
@@ -783,18 +788,22 @@ def decide(url, sha, verdict, reason, fx=None, now=None):
         return {"recorded": False, "decided": decided}
     if verdict != "reject":
         return {"recorded": True, "told": None}
-    told = reach(url, doc, row, fx)
+    told = None
     try:
-        receipt(url, "decisions", row, told=told)
+        with sending(url, "decisions", row) as current:
+            if not owes(current or {}):  # a pass sent it while this call waited for the lock
+                return {"recorded": True, "told": (current or {}).get("told") or None}
+            told = reach(url, doc, row, fx)
+            receipt(url, "decisions", row, told=told)
     except Error as e:
-        return {"recorded": True, "told": told or None, "unmarked": str(e)}
+        return {"recorded": True, "told": told or None, ("unsent" if told is None else "unmarked"): str(e)}
     return {"recorded": True, "told": told or None}
 
 
 def tick(clock=time.time, fx=None, github=prstate.read):
     """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes), then
-    the ("Loop", "pass") row's at and uptime() stamped, which cos doctor reads. False when another pass runs: one pass
-    at a time holds <state root>/wakes.lock."""
+    the ("Loop", "pass") row's start, at and uptime() stamped, which cos doctor reads. False when another pass runs: one
+    pass at a time holds <state root>/wakes.lock."""
     root = db_path().parent
     root.mkdir(parents=True, exist_ok=True)
     with open(root / "wakes.lock", "a") as fh:
@@ -806,7 +815,7 @@ def tick(clock=time.time, fx=None, github=prstate.read):
         got, why, seen = due_reads(start, github)
         apply(got, why, clock, fx or Effects(), seen, start)
         with editing("Loop", "pass") as doc:
-            doc["at"], doc["up"] = clock(), uptime()
+            doc["start"], doc["at"], doc["up"] = start, clock(), uptime()
     return True
 
 
@@ -920,7 +929,8 @@ def branch_read(key, facts, why, start, clock, prs):
     """A read of the branch key ("owner/repo branch"; facts: its first open PR's head, or None), begun at start,
     promotes the branch to the PR of its repo find_pr picks at its newest push among prs, this pass's PR reads, and
     facts; a read that failed (why, kept as its unread) promotes nothing, so no branch moves on what an earlier read
-    left. A PR read merged or closed tells the entries the branch adds of its end (end)."""
+    left. When this pass's read of that PR, the one its doc stored, reads merged or closed, the entries the branch adds
+    are told of its end (end), which a PR that had ended without them ends again for; a read open leaves it due."""
     (repo, branch), now = key.split(" ", 1), clock()
     with write() as tx:
         b = tx.get("Branch", key)
@@ -940,7 +950,9 @@ def branch_read(key, facts, why, start, clock, prs):
                 subscribed(doc, subscriber(s, iso(now)), False, False, now)
                 if s["status"] == "declined":
                     declined(doc, s["conv"], now)
-            if (doc.get("last") or {}).get("state") in ("MERGED", "CLOSED") and untold(doc):
+            state = found.get("state")
+            if state in ("MERGED", "CLOSED") and (doc.get("last") or {}).get("state") == state and untold(doc):
+                doc.pop("ended", None)
                 end(doc, now)
             doc.setdefault("due", 0)
             tx.put("PR", url, doc)
@@ -950,14 +962,15 @@ def branch_read(key, facts, why, start, clock, prs):
 
 
 def fired(kind, doc, now):
-    """Whether doc has a timer due at now: an ack or retry timer, or a prune a week after a PR's end or a branch's last
-    push."""
+    """Whether doc has a timer due at now: an ack or retry timer, or a prune a week after a PR's end, once it owes no
+    send (owes), or a week after a branch's last push."""
     if kind == "Branch":
         ats = [s["push"]["at"] for s in subscribers(doc) if s["push"]] + ([doc["pr"]["at"]] if doc.get("pr") else [])
         return bool(ats) and max(ats) + PRUNE_S <= now
     pending = doc.get("pending") or {}
     return pending.get("phase") in ("delivered", "retry") and pending["due"] <= now or \
-        bool(doc.get("ended")) and prstate.epoch(doc["ended"]["at"]) + PRUNE_S <= now
+        bool(doc.get("ended")) and prstate.epoch(doc["ended"]["at"]) + PRUNE_S <= now \
+        and not any(owes(r) for rows in ("acks", "decisions") for r in doc.get(rows) or [])
 
 
 def fire(kind, key, clock):
@@ -968,12 +981,15 @@ def fire(kind, key, clock):
                 doc.clear()
             else:
                 timeout(doc, now)
+    if kind == "PR" and not doc:
+        shutil.rmtree(sends(key), ignore_errors=True)  # its rows' send locks, none of which a row owes now
 
 
 def drain(clock, fx, ran):
-    """Runs each effect a PR doc asks for (asked) and not in ran, the effects this pass already tried, adding it there,
-    until none is left: each on its doc read again just before, and only while that doc still asks for it, so one that
-    fails goes again at the next pass."""
+    """Runs each effect a PR doc asks for (asked) and not in ran, the effects this pass already tried (an end notice by
+    its PR and recipient alone, so a new read's end does not ask it again), adding it there, until none is left: each
+    on its doc read again just before, and only while that doc still asks for it, so one that fails goes again at the
+    next pass."""
     while True:
         todo = {}
         for (kind, url), doc in read().items():
@@ -999,7 +1015,7 @@ def owed(doc):
     if pending.get("phase") == "offered":
         yield "offer", prstate.epoch(pending["at"]) or 0, (offer_wake, pending)
     for who, at in (doc.get("telling") or {}).items():
-        yield "end notice", prstate.epoch(at) or 0, (tell_end, who, at)
+        yield "end notice", prstate.epoch(at) or 0, (tell_end, who)
     for who, mine in (doc.get("sessions") or {}).items():
         if (mine.get("close") or {}).get("due") is not None:
             yield "close", mine["close"]["due"], (reap, who, mine["close"])
@@ -1049,10 +1065,10 @@ def delivered(url, fx, what, request):
     return got
 
 
-def tell_end(url, doc, who, at, clock, fx):
-    """Tells who its PR ended, never resuming it, and reports the answer: failed (gone or elsewhere) is given up, and
-    an entry declined or gone since is told nothing, its notice retired."""
-    entry, result, notice = sub_of(doc, who) or {}, "declined", None
+def tell_end(url, doc, who, clock, fx):
+    """Tells who its PR ended, never resuming it, and reports the answer to that end (its telling at): failed (gone or
+    elsewhere) is given up, and an entry declined or gone since is told nothing, its notice retired."""
+    at, entry, result, notice = doc["telling"][who], sub_of(doc, who) or {}, "declined", None
     if entry.get("status", "declined") != "declined":
         text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "
                 "Carry on with what waited on it, if anything.")
@@ -1064,13 +1080,21 @@ def tell_end(url, doc, who, at, clock, fx):
         end_report(doc, who, at, result in ("delivered", "resumed", "failed"), notice, clock())
 
 
+def asks_close(doc, who, close):
+    """Whether doc still asks for who's close: it reads merged or closed, counts who told at close's told, and who has
+    not declined."""
+    return (doc.get("last") or {}).get("state") in ("MERGED", "CLOSED") \
+        and (doc.get("told") or {}).get(who) == close["told"] \
+        and (sub_of(doc, who) or {}).get("status", "declined") != "declined"
+
+
 def reap(url, doc, who, close, clock, fx):
-    """Closes the task who leads on the ended PR, while it reads ended and who told: close_idle before the bound (busy
-    asks again BUSY_S on), close from it; an unknown answer asks again, REAPS times in all. A close its doc no longer
-    asks for (a reopen, a new end, a decline) is cancelled, which pops nobody up (duties)."""
-    last, idle, result, entry = doc.get("last") or {}, clock() < close["by"], None, sub_of(doc, who) or {}
-    if last.get("state") in ("MERGED", "CLOSED") and (doc.get("told") or {}).get(who) == close["told"] \
-            and entry.get("status", "declined") != "declined":
+    """Closes the task who leads on the ended PR, while it reads ended and who told (asks_close): close_idle before the
+    bound (busy asks again BUSY_S on), close from it; an unknown answer asks again, REAPS times in all. A close its doc
+    no longer asks for (a reopen, a new end, a decline), before it goes or once an answer that would ask again comes,
+    is cancelled, which pops nobody up (duties)."""
+    idle, result, entry = clock() < close["by"], None, sub_of(doc, who) or {}
+    if asks_close(doc, who, close):
         kind = "close_idle" if idle else "close"
         result, why, *_ = delivered(url, fx, kind, {"conv": who, kind: url, "notice": close["notice"],
                                                     "pane": entry.get("pane") or None, "end": close["told"]})
@@ -1079,7 +1103,7 @@ def reap(url, doc, who, close, clock, fx):
         now, mine = clock(), (doc.get("sessions") or {}).get(who) or {}
         if mine.get("close") != close:
             return
-        if result is None:
+        if result is None or result in ("unknown", "busy") and not asks_close(doc, who, close):
             mine["close"] = dict(close, due=None, result="cancelled")
         elif idle and result == "busy":
             mine["close"] = dict(close, busy=close["busy"] + 1, due=min(now + BUSY_S, close["by"]))
@@ -1092,16 +1116,16 @@ def reap(url, doc, who, close, clock, fx):
 def duties(url, read, clock, fx):
     """The once-per-head effects url's doc asks for, each sent while the doc, read again just before it, still asks for
     it, and marked in its own write: for a PR whose read this pass stored (read), re-request reviewers past the head (a
-    failure pops up while the PR still has an entry to do it for) and pop up a ready watched PR; for any, pop up a close
-    left unknown."""
+    failure pops up while the PR still has an entry to do it for, and is marked only once it did, so a later read asks
+    again) and pop up a ready watched PR; for any, pop up a close left unknown that the doc still asks for."""
     label, doc = pr_label(url), read_pr(url)
     last = doc.get("last") or {}
     if read and last.get("state") == "OPEN" and duty_session(doc):
         who = [r for r in last.get("rerequest") or [] if (doc.get("rerequested") or {}).get(r) != last["sha"]]
         if who:
-            if not fx.rerequest(url, last["number"], who) and duty_session(read_pr(url)):
-                fx.popup(f"cos {label}: re-requesting review from {', '.join(who)} on {url} failed; request it yourself")
-            marked(url, lambda d: d.update(rerequested=keep(d.get("rerequested"), last["sha"], *who)))
+            if fx.rerequest(url, last["number"], who) or duty_session(read_pr(url)) and fx.popup(
+                    f"cos {label}: re-requesting review from {', '.join(who)} on {url} failed; request it yourself"):
+                marked(url, lambda d: d.update(rerequested=keep(d.get("rerequested"), last["sha"], *who)))
     doc = read_pr(url)
     last = doc.get("last") or {}
     if read and last.get("state") == "OPEN" and last.get("ready") is True and watched(subscribers(doc)) \
@@ -1112,10 +1136,12 @@ def duties(url, read, clock, fx):
                     "); cos queue lists it"):
             marked(url, lambda d: d.update(popped=keep(d.get("popped"), iso(clock()), last["sha"])))
     for who in list(doc.get("sessions") or {}):
-        c = (read_pr(url).get("sessions") or {}).get(who, {}).get("close") or {}
-        if c.get("result") == "unknown" and c.get("due") is None and not c.get("popped") and fx.popup(
-                f"cos {label}: {url} ended, and the task {who} leads on it was not closed here: {c['why']}; "
-                "run cos close <task> by hand"):
+        fresh = read_pr(url)
+        c = (fresh.get("sessions") or {}).get(who, {}).get("close") or {}
+        if c.get("result") == "unknown" and c.get("due") is None and not c.get("popped") \
+                and asks_close(fresh, who, c) and fx.popup(
+                    f"cos {label}: {url} ended, and the task {who} leads on it was not closed here: {c['why']}; "
+                    "run cos close <task> by hand"):
             marked(url, lambda d, who=who, c=c: ((d.get("sessions") or {}).get(who) or {}).get("close") == c
                    and d["sessions"][who]["close"].update(popped=True))
 
@@ -1134,32 +1160,38 @@ def question(url, doc, row, fx):
 
 
 def ask_human(url, doc, row, clock, fx):
-    """Pops the human up with row's question, one its cos ack did not record (question), and records it popped once
-    it went; one that did not go stays owed, for the next pass."""
-    if question(url, doc, row, fx):
-        receipt(url, "acks", row, popped=True)
+    """Pops the human up with row's question, one its cos ack did not record (question), while it holds the row's send
+    lock and the row still owes it (sending), and records it popped once it went; one that did not go stays owed, for
+    the next pass."""
+    with sending(url, "acks", row, wait=False) as current:
+        if owes(current or {}) and question(url, doc, row, fx):
+            receipt(url, "acks", row, popped=True)
 
 
 def reach(url, doc, row, fx):
-    """The address of the first active entry of doc, the owner first, Reason reaches with row's rejection, each tried
-    only while the PR's doc, read again just before, has it not declined; "" for none."""
+    """The address of the first active entry of doc, the owner first, Reason reaches with row's rejection, each sent
+    only while the PR's doc, read again once Reason named its address, has it active, to that address, else the one
+    the doc holds now; "" for none."""
     text = REJECTED.format(url=url, sha=row["sha"][:7], reason=row["reason"])
     for target in sorted((s for s in subscribers(doc) if s["status"] == "active"),
                          key=lambda s: s["conv"] != doc.get("owner")):
-        if (sub_of(read_pr(url), target["conv"]) or {}).get("status", "declined") == "declined":
-            continue
-        address = fx.address(target["conv"]) or target["address"]
-        if address and fx.send(address, text):
+        found = fx.address(target["conv"])
+        entry = sub_of(read_pr(url), target["conv"]) or {}
+        address = found or entry.get("address")
+        if entry.get("status") == "active" and address and fx.send(address, text):
             return address
     return ""
 
 
 def tell_reject(url, doc, row, clock, fx):
-    """Sends row, a reject its cos decide did not record (reach), and records who got it in the row's told, "" when
-    the PR has no active entry left; one that reached none of its active entries stays owed, for the next pass."""
-    told = reach(url, doc, row, fx)
-    if told or not any(s["status"] == "active" for s in subscribers(read_pr(url))):
-        receipt(url, "decisions", row, told=told)
+    """Sends row, a reject its cos decide did not record (reach), while it holds the row's send lock and the row still
+    owes it (sending), and records who got it in the row's told, "" when the PR has no active entry left; one that
+    reached none of its active entries stays owed, for the next pass."""
+    with sending(url, "decisions", row, wait=False) as current:
+        if owes(current or {}):
+            told = reach(url, doc, row, fx)
+            if told or not any(s["status"] == "active" for s in subscribers(read_pr(url))):
+                receipt(url, "decisions", row, told=told)
 
 
 def pop_missed(url, doc, missed, clock, fx):
@@ -1171,6 +1203,33 @@ def pop_missed(url, doc, missed, clock, fx):
     hints = "; ".join(effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone)
     if fx.popup(f"cos {url} needs {flags.replace('+', ' ')} and no subscriber can take it. Reopen one: {hints}"):
         marked(url, lambda d: d.update(notified=keep(d.get("notified"), True, sha)))
+
+
+def sends(url):
+    """The folder of url's send locks (sending), pruned with its doc."""
+    return db_path().parent / "sends" / hashlib.sha256(url.encode()).hexdigest()[:32]
+
+
+@contextlib.contextmanager
+def sending(url, rows, row, wait=True):
+    """Holds the send lock of row, of url's doc's rows (acks or decisions) as written, which each sender of its
+    question or rejection holds while it sends, so one sends at a time; the lock goes when the block ends or its
+    process exits. Yields row as the doc holds it once the lock is held, its receipt maybe set by another sender since,
+    else None: the row is gone, or, without wait, another sender holds the lock."""
+    receipt_of = "popped" if rows == "acks" else "told"
+    path = sends(url) / (hashlib.sha256(json.dumps([rows, row], sort_keys=True).encode()).hexdigest()[:32] + ".lock")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(path, "a")
+    except OSError as e:
+        raise Error(f"{path}: {e}") from None
+    with fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield None
+            return
+        yield next((r for r in read_pr(url).get(rows) or [] if dict(r, **{receipt_of: None}) == row), None)
 
 
 def receipt(url, rows, row, **fields):

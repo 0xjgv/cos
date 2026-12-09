@@ -86,8 +86,8 @@ HELP = (
             "PR or branch waits on a read is one (loop-lag), counted, on a clock that stops in sleep, from the later "
             "of that pass and cos serve's start; while the loop passes, each PR or branch whose next read, or a PR "
             "whose ack or retry timer or a send or close it owes (an offer, an end notice, a close, an ack's question "
-            "or a reject), was that far past due at the last pass is one (loop-stuck:<hash of its kind and key>): a "
-            "step of it fails each pass, and `cos wakes` prints it",
+            "or a reject), was that far past due when the last pass began is one (loop-stuck:<hash of its kind and "
+            "key>): a step of it fails each pass, and `cos wakes` prints it",
             "every ledger's open tasks with a PR against their rows in wakes.db, and each PR or pushed branch the "
             "loop reads whose doc keeps an `unread`: PRs not read in full for two reads (2 × COS_POLL_S), and PRs "
             "and pushed branches the loop's reads have left unread that long, one never read included, are one "
@@ -207,8 +207,8 @@ HELP = (
             "this machine's wakes live in <state root>/wakes.db (SQLite; the state root COS_STATE, else "
             "$XDG_STATE_HOME/cos, else ~/.local/state/cos, whatever LEDGER_DIR names), written by the hooks of the "
             "sessions here, `cos watch`, `cos unwatch`, `cos ack`, `cos decide` and each pass; a pass holds "
-            "<state root>/wakes.lock, so a second one at once does nothing and says so, and stamps its end in the "
-            "file's (\"Loop\", \"pass\") row, which `cos doctor` reads",
+            "<state root>/wakes.lock, so a second one at once does nothing and says so, and stamps its start and end "
+            "in the file's (\"Loop\", \"pass\") row, which `cos doctor` reads",
             "a pass reads from GitHub each PR and pushed branch whose read is due, 20 PRs to a `gh api graphql` "
             "call: every COS_POLL_S seconds (330), or COS_POLL_HOT_S (60) while a PR has checks running, a head "
             "committed in the last 30 minutes or a wake waiting for its confirming read, or while a branch was "
@@ -243,7 +243,8 @@ HELP = (
             "right after a subscriber is told, the pass closes the task it leads on the PR (`cos help close`): "
             "until an ack delay has passed only once its pane reads its turn is over, then whatever it reads; an "
             "`unknown` answer is asked again, three times in all, then pops you up to run `cos close` by hand",
-            "once every such subscriber is told, the PR leaves the reads, and its row goes a week later; a push "
+            "once every such subscriber is told, the PR leaves the reads, and its row goes a week later, once no "
+            "ack question or reject it holds is left to send; a push "
             "reads it again through its branch, and so does `cos watch`, so a reopened PR wakes again, but a reopen "
             "with neither goes unseen",
             "the PR's duty subscriber (its owner while active, else the first active one, else the first not declined) "
@@ -672,8 +673,10 @@ HELP = (
             "a watch:ready: item writes no ledger: its approve merges the same way, then every verdict is recorded in "
             "the PR's doc in this machine's wakes.db (a wakes.db that cannot be written records nothing and exits 1), "
             "once per head (one approve or reject, each distinct note; a repeat changes nothing) "
-            "and a reject's reason goes to the owner, else the next active subscriber (at the address Reason "
-            "resolves, else the one stored); with none reached it exits 1 so you tell it",
+            "and a reject's reason goes to the owner, else the next active subscriber (each while still active, at "
+            "the address Reason resolves, else the one its PR doc holds then); with none reached it exits 1 so you "
+            "tell it, and when wakes.db fails after the reject is recorded and before it went, it exits 1 naming the "
+            "cause, and cos serve's loop sends it 10 minutes on",
             "only the human decides: it refuses unless you run it in your own terminal (README's Only the human "
             "decides)")),
         ("watch", "<PR url> [--take]", "have the wakes loop wake this session for its PR", "w",
@@ -1395,8 +1398,9 @@ def _loop_problems():
     """What this machine's wakes.db says of the loop (`cos wakes`, which `cos serve` runs each minute), as {key: text}:
     the file unread (wakes); no pass finished, its ("Loop", "pass") stamp, for 2 x COS_POLL_S while a key waits on
     one (loop-lag); and, while the loop passes, each PR or branch whose next read, or a PR whose ack or retry timer or
-    an effect it owes (wakes.owed: a send or a close), was that far past due at the last pass (loop-stuck:<hash of its
-    kind and key>), a step of it failing each pass, the oldest of its deadlines but 0. A key written due at 0, never
+    an effect it owes (wakes.owed: a send or a close), was that far past due when the last pass began (its start, else
+    its at as an older cos stamped it), so that pass was to run it (loop-stuck:<hash of its kind and key>), a step of it
+    failing each pass, the oldest of its deadlines but 0. A key written due at 0, never
     read yet, counts toward the lag alone: the next pass reads it, and it hides no other deadline of its key; a missed
     wake's pop-up, owed at 0 too, counts as its PR's next read. The lag counts by
     serve.uptime(), as _sweep_problems does, from the later of the last pass and cos serve's start (its serve.lock), so
@@ -1424,6 +1428,7 @@ def _loop_problems():
     except (OSError, ValueError):
         started = 0
     at = stamp.get("at")
+    began = stamp.get("start", at)
     if up - max(x if isinstance(x, (int, float)) and x <= up else 0 for x in (stamp.get("up"), started)) > bound:
         if not dues:
             return {}
@@ -1435,7 +1440,7 @@ def _loop_problems():
     return {"loop-stuck:" + hashlib.sha256(f"{kind} {key}".encode()).hexdigest()[:16]: (
         f"{kind} {_shown(key)}: its {what} was due {prstate.ago(now - due)} ago while the wakes loop passes, so a step "
         "of it fails each pass: `cos wakes` prints it, and `cos serve` logs it to ~/.local/state/cos/cos-launchd.log")
-        for (kind, key), (what, due) in sorted(dues.items()) if due and at and at - due > bound}
+        for (kind, key), (what, due) in sorted(dues.items()) if due and began and began - due > bound}
 
 
 def _reason(*command):

@@ -704,11 +704,13 @@ class DoctorTests(unittest.TestCase):
                 for key, doc in found.items():
                     tx.put(kind, key, doc)
 
-    def passed(self, ago_s, asleep=0):
+    def passed(self, ago_s, asleep=0, took=None):
         """The wakes loop's last pass, its ("Loop", "pass") row, ago_s seconds ago by the uptime clock and ago_s +
-        asleep by the wall's; None: no pass yet."""
-        seed(self.state, {("Loop", "pass"): {} if ago_s is None else {"at": time.time() - ago_s - asleep,
-                                                                      "up": cli.serve_loop.uptime() - ago_s}})
+        asleep by the wall's, begun took seconds before that (none: no start, as an older cos stamped it); None: no
+        pass yet."""
+        at = None if ago_s is None else time.time() - ago_s - asleep
+        seed(self.state, {("Loop", "pass"): {} if at is None else {
+            "at": at, "up": cli.serve_loop.uptime() - ago_s, **({} if took is None else {"start": at - took})}})
 
     def started(self, ago_s):
         """cos serve started ago_s seconds ago by the uptime clock, as its serve.lock says."""
@@ -948,9 +950,11 @@ class DoctorTests(unittest.TestCase):
 
     def test_a_fresh_pass_with_nothing_past_due_is_healthy_and_a_late_one_while_reads_wait_is_one_loop_lag(self):
         self.prs({PR7: {"due": time.time() + 300}})
-        got = cos(["wakes"], argv0=self.bin / "cos", env=self.env)  # one pass: no read due yet; its end stamped
+        got = cos(["wakes"], argv0=self.bin / "cos", env=self.env)  # one pass: no read due yet; its start and end stamped
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "", ""))
-        self.assertLess(abs(stored(self.state)[("Loop", "pass")]["at"] - time.time()), 60)
+        stamp = stored(self.state)[("Loop", "pass")]
+        self.assertLess(abs(stamp["at"] - time.time()), 60)
+        self.assertTrue(stamp["at"] - 60 < stamp["start"] <= stamp["at"], stamp)
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (0, []), got.stdout)
         self.assertEqual(self.doctor("--alert").stdout, "")
@@ -1036,6 +1040,16 @@ class DoctorTests(unittest.TestCase):
                         "missed": {"key": "aaaaaaa1/ci-failed/x", "packet": "p"}}})
         self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())],
                          [f"PROBLEM PR {PR7}: its next read"])
+
+    def test_a_read_due_after_the_last_pass_began_is_not_stuck_however_long_that_pass_took(self):
+        """A pass of slow deliveries ends 14 minutes after it began, and the read it took as it began is next due a
+        minute after its start: that pass ran it, so it is not stuck; one due 13 minutes before the start is."""
+        self.passed(30, took=14 * 60)
+        began = time.time() - 30 - 14 * 60
+        self.prs({PR7: {"due": began + 60}})
+        self.assertEqual(self.problems(self.doctor()), [])
+        self.prs({PR7: {"due": began - 13 * 60}})
+        self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())], [f"PROBLEM PR {PR7}: its next read"])
 
     def test_a_read_due_at_0_hides_no_overdue_end_notice_of_its_pr(self):
         key = "loop-stuck:" + hashlib.sha256(f"PR {PR7}".encode()).hexdigest()[:16]

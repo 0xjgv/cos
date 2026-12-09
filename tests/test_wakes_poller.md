@@ -24,7 +24,8 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
 - `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest, each read by a pass within `DRIFT_S` of its due and not before;
   a hot PR whose read takes 10 s read at each of three passes starting 0.3, 60.1 and 120.2 s in, its next read due from when its read began;
   a branch with a pending push 33 minutes old read in the same call as its repo's PR, which a later `cos watch` made due and which reads merged at that push, so the pusher and the watcher both get the end notice in that pass and the PR ends;
-  a pusher moved onto a PR the same pass read merged and ended (its one watcher had declined) told of the end and closed;
+  a pusher moved onto a PR the same pass read merged and ended (its one watcher had declined) told of the end and closed, and, its end notice answered unknown, told and closed at the next read;
+  a pusher moved onto a PR that had ended, whose branch's read finds it open again, told no end and closed by none, the PR read at the next pass;
   and a merge that makes its PR due at once (`review_queue.read_now`) while that PR's read is out keeping its next read due at once, for a PR already due at once too.
 - `BaseTests`: a conflict wakes once per base head, a base that moves under a failed check wakes nobody, and a check GitHub never started wakes nobody while a real failure beside it does.
 - `CrashTests`: a pass killed by a `BaseException`,

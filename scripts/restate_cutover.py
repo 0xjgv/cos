@@ -30,10 +30,11 @@ reviewers it re-requested and the ready pop-ups it showed, with the PR's own old
 ({reviewer: sha}, a mark at the PR's head kept over another) and popped, whichever Owner held them.
 A PR that ended under a week ago (PRUNE_S) and has an entry of this machine (ends) keeps the same but its pending.
 Each PR keeps its told and telling of those entries, but for an entry told whose close its Owner had not finished (no
-reply for that told, or unknown before its REAPS-th try), which is being told again from now (closes): Restate kept no
-end notice's outcome, and a close that names none is refused. On a read that found the PR merged or closed, each entry
-neither declined nor told is being told too (wakes.end), and the PR ends, at Restate's end when it had one, only once
-each such entry was told, read again until then.
+reply for that told, or unknown before its REAPS-th try), which is being told again (closes), at that told, the close's
+identity, so the close replays a result deliver kept for it: Restate kept no end notice's outcome, and a close that
+names none is refused. On a read that found the PR merged or closed, each entry neither declined nor told is being told
+too (wakes.end), and the PR ends, at Restate's end when it had one (end_at until then), only once each such entry was
+told, read again until then.
 Each branch keeps its entries of this machine, due 0 (branches), and its pointer to a PR wakes.db holds after the
 import (pointers).
 
@@ -268,7 +269,7 @@ def convert(objects, me, now, held):
         again = unfinished(url, old, owned, convs)
         doc["told"] = {c: at for c, at in (old.get("told") or {}).items() if c in convs and c not in again}
         doc["telling"] = {**{c: at for c, at in (old.get("telling") or {}).items() if c in convs},
-                          **dict.fromkeys(again, wakes.iso(now))}
+                          **{c: old["told"][c] for c in again}}
         tally["closes"] += len(again)
         if end:
             tally["ends"] += 1
@@ -284,9 +285,9 @@ def convert(objects, me, now, held):
             # As a pass ends it: each entry neither declined nor told is being told, and the PR, read until then,
             # ends once each was, at Restate's end when it had one.
             doc.pop("ready", None)
+            if end:
+                doc["end_at"] = old["ended"]["at"]
             wakes.end(doc, now)
-            if "ended" in doc and end:
-                doc["ended"] = old["ended"]
         for name in ("told", "telling"):
             if not doc.get(name):
                 doc.pop(name, None)
@@ -378,8 +379,7 @@ def cutover():
         print(f"restate_cutover: not carried, {db.name} already holds it: {shown(key)} (Restate's entries, history, "
               "wake and end state for it are lost; its sessions come back by their next push, cos watch or the "
               "watchdog)")
-    if kept:
-        print("restate_cutover: the one supported path is make install from a clean clone into an absent wakes.db")
+    print("restate_cutover: the one supported path is make install from a clean clone into an absent wakes.db")
     return 0
 
 

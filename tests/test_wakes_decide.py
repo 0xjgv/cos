@@ -1,5 +1,7 @@
 import os
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -169,12 +171,89 @@ class DecideTests(Wakes, unittest.TestCase):
                                                      "at": wakes.iso(self.t), "told": None}]))
         for n in range(wakes.KEPT):
             self.decide(7, "n1", "note", f"note {n}")
-        self.assertEqual((len(self.decisions(7)), self.decisions(7)[0]), (wakes.KEPT, ("r1", "reject", "split it", None)))
+        self.assertEqual((len(self.decisions(7)), self.decisions(7)[0]),
+                         (wakes.KEPT + 1, ("r1", "reject", "split it", None)), "the last 20 and the older one still owed")
         self.later(600)
         [sent] = self.sends(7)
         self.assertTrue(sent.startswith(f"send a7/s1 cos decide: the human rejected your PR {URL.format(7)} @ r1: "
                                         "split it\n"), sent)
         self.assertEqual(self.decisions(7)[0], ("r1", "reject", "split it", "a7/s1"))
+
+    def test_an_older_reject_left_unsent_displaces_none_of_the_last_20_decisions(self):
+        # An old reject not sent yet, a newer one sent, then 19 notes: the newer one is among the last 20, so it stays
+        # and an approve at its head is still refused.
+        self.subscribe(13, 1)
+        row = {"verdict": "reject", "reason": "split it", "at": wakes.iso(self.t)}
+        self.put(13, lambda st: st.update(decisions=[dict(row, sha="r1", told=None), dict(row, sha="r2", told="a13/s1")]))
+        for n in range(wakes.KEPT - 1):
+            self.decide(13, "n1", "note", f"note {n}")
+        self.assertEqual([d[0] for d in self.decisions(13)], ["r1", "r2", *["n1"] * (wakes.KEPT - 1)])
+        self.assertEqual(self.decide(13, "r2", "approve")["recorded"], False)
+
+    def test_a_pass_while_cos_decide_still_sends_its_reject_past_the_10_minutes_sends_none_of_it(self):
+        # cos decide's send to session 1 is still out past the 10 minutes a pass waits, then fails, and it goes on to
+        # session 2: the pass that lands meanwhile finds the reject's send lock held and sends nothing.
+        self.subscribe(14, 1, 2)
+        send, passed = self.fx.send, []
+
+        def slow(address, text):
+            if address == "a14/s1" and not passed:
+                passed.append(self.t)
+                self.later(wakes.CLAIM_S + 60)
+                return False
+            return send(address, text)
+        self.fx.send = slow
+        self.assertEqual(self.decide(14, "h1", "reject", "split it"), {"recorded": True, "told": "a14/s2"})
+        self.assertEqual(([e.split(" ", 2)[1] for e in self.sends(14)], len(passed)), (["a14/s2"], 1))
+        self.assertEqual(self.decisions(14), [("h1", "reject", "split it", "a14/s2")])
+
+    def test_a_cos_decide_that_waits_on_its_rejects_send_lock_sends_nothing_once_a_pass_sent_it(self):
+        self.subscribe(15, 1)
+        url, got = URL.format(15), []
+        row = {"sha": "h1", "verdict": "reject", "reason": "split it", "at": wakes.iso(self.t), "told": None}
+        with wakes.sending(url, "decisions", row):  # a pass holds it while it sends, then records who it told
+            worker = threading.Thread(target=lambda: got.append(self.decide(15, "h1", "reject", "split it")))
+            worker.start()
+            for _ in range(500):
+                if self.state(15).get("decisions"):
+                    break
+                time.sleep(0.01)
+            wakes.receipt(url, "decisions", row, told="a15/s1")
+        worker.join(30)
+        self.assertEqual((got, self.sends(15)), ([{"recorded": True, "told": "a15/s1"}], []))
+
+    def test_a_reject_goes_to_no_subscriber_that_went_offline_or_declined_before_its_send(self):
+        # Session 2 ends while the send to session 1 is out, which fails; session 3 declines while Reason looks up its
+        # address: neither is sent the reject.
+        self.subscribe(16, 1, 2, 3)
+        send, address = self.fx.send, self.fx.address
+
+        def first_fails(to, text):
+            if to == "a16/s1":
+                list(wakes.session(conv(16, 2), False, now=self.t))
+                send(to, text)
+                return False
+            return send(to, text)
+
+        def declining(c):
+            if c == conv(16, 3):
+                wakes.decline(URL.format(16), c, now=self.t)
+            return address(c)
+        self.fx.send, self.fx.address = first_fails, declining
+        self.assertEqual(self.decide(16, "h1", "reject", "split it"), {"recorded": True, "told": None})
+        self.assertEqual([e.split(" ", 2)[1] for e in self.sends(16)], ["a16/s1"])
+        self.assertEqual(self.decisions(16), [("h1", "reject", "split it", "")])
+
+    def test_a_decide_whose_read_fails_after_its_record_says_the_reject_stands_unsent(self):
+        self.subscribe(17, 1)
+        item, broke = {"pr": URL.format(17), "sha": "m" * 40}, wakes.Error(f"{wakes.db_path()}: disk I/O error")
+        with mock.patch.object(wakes, "Effects", return_value=self.fx), \
+                mock.patch.object(wakes, "read_pr", side_effect=broke):
+            got = review_queue.act_watch(item, "watch:ready:o/r#17", "reject", "split it")
+        self.assertEqual(got, (1, f"recorded in {URL.format(17)}'s PR doc: reject watch:ready:o/r#17\n"
+                                  f"cos decide: the rejection is not sent ({broke}), so cos serve's loop sends it 10 "
+                                  "minutes on"))
+        self.assertEqual((self.decisions(17), self.sends(17)), ([("m" * 40, "reject", "split it", None)], []))
 
 
 if __name__ == "__main__":

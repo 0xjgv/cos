@@ -222,16 +222,14 @@ class ImportTests(Cutover, unittest.TestCase):
                          ("delivered", [], True), "a pending with no phase was delivered")
         self.assertNotIn("pending", got[("PR", u(7))], "a pending with no wake of its key")
         self.assertEqual(got[("PR", u(7))]["delivered"], {"k7": conv(7, 1)}, "so the first read offers it again")
-        eleven = got[("PR", u(11))]
-        again = eleven["telling"].pop(conv(11, 1))
-        self.assertTrue(self.before - 1 <= prstate.epoch(again) <= self.after,
-                        "the end notice of a close left unfinished goes again at the first pass")
-        told = self.old[("PR", u(11))]["told"][conv(11, 1)]
+        eleven, old = got[("PR", u(11))], self.old[("PR", u(11))]
+        told = old["told"][conv(11, 1)]
         self.assertEqual(eleven, {
-            "subscribers": [stored(11, k) for k in (1, 2, 3, 5)],
-            **{k: self.old[("PR", u(11))][k] for k in ("last", "telling", "acks")}, "due": 0,
-            "told": {conv(11, k): told for k in (2, 5)}},
-            "an end under a week old ends once each entry is told, read until then")
+            "subscribers": [stored(11, k) for k in (1, 2, 3, 5)], **{k: old[k] for k in ("last", "acks")}, "due": 0,
+            "telling": {**old["telling"], conv(11, 1): told}, "told": {conv(11, k): told for k in (2, 5)},
+            "end_at": old["ended"]["at"]},
+            "an end under a week old ends at its own end once each entry is told, read until then; the end notice of "
+            "a close left unfinished goes again at the first pass, at the told its close is known by")
         self.assertEqual(got[("PR", u(8))], {"subscribers": [stored(8, 1), stored(8, 3)], "due": 0,
                                              "last": self.old[("PR", u(8))]["last"]})
         self.assertEqual({key for key in got if key[0] == "PR"}, {("PR", u(n)) for n in (1, 2, 5, 6, 7, 8, 11)})
@@ -254,7 +252,8 @@ class ImportTests(Cutover, unittest.TestCase):
             "ends=1 closes=1 branches=3 pointers=2",
             "restate_cutover: skipped: ended=1 elsewhere=1 kept=0 other_machine=5 no_machine=1 unreadable=2 stale=1 "
             "bare_branches=1 owners=1",
-            f"restate_cutover: not carried, no entry of this machine: {u(4)} ({OTHER}, none)"])
+            f"restate_cutover: not carried, no entry of this machine: {u(4)} ({OTHER}, none)",
+            "restate_cutover: the one supported path is make install from a clean clone into an absent wakes.db"])
 
     def test_the_stop_gate_still_owes_the_held_wake(self):
         self.assertEqual(wakes.stop(conv(1, 1), [])["owed"],
@@ -281,9 +280,13 @@ class ImportTests(Cutover, unittest.TestCase):
         self.assertEqual(self.state(6)["missed"]["key"], last(6)["wake_key"], "with no one left, missed")
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(11)], [conv(11, 3), conv(11, 1)],
                          "the end notice still being told goes, and so does the one an unfinished close needs")
-        self.assertEqual([(r["request"]["conv"], r["request"]["notice"], "close_idle" in r["request"])
-                          for r in self.deliveries(11, close=True)], [(conv(11, 3), "gone", True), (conv(11, 1), "gone", True)],
-                         "then each close, carrying how its notice went")
+        old = self.old[("PR", URL.format(11))]
+        self.assertEqual([(r["request"]["conv"], r["request"]["notice"], "close_idle" in r["request"], r["request"]["end"])
+                          for r in self.deliveries(11, close=True)],
+                         [(conv(11, 3), "gone", True, old["telling"][conv(11, 3)]),
+                          (conv(11, 1), "gone", True, old["told"][conv(11, 1)])],
+                         "then each close, carrying how its notice went and the end deliver keeps its result by")
+        self.assertEqual(self.state(11)["ended"], old["ended"], "the PR ends at Restate's end")
 
     def test_a_second_run_reads_and_writes_nothing(self):
         before = wakes.read()

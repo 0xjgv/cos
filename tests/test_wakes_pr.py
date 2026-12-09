@@ -314,6 +314,20 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual((self.state(113)["last"]["state"], sorted(self.state(113)["told"]), len(self.sends(113))),
                          ("MERGED", [conv(113, 1), conv(113, 3)], 2))
 
+    def test_one_pass_tries_an_end_notice_once_though_its_read_asks_for_it_again(self):
+        # The pass's first drain tries the end notice an earlier read asked for, which goes unknown; its merged read
+        # asks for it again at a new time, which waits for the next pass.
+        self.subscribe(114, 1)
+        self.put(114, lambda st: st.update(last=pr_state(114, state="MERGED", flags=()),
+                                           telling={conv(114, 1): wakes.iso(self.t - 100)}))
+        self.fx.replies[conv(114, 1)] = "unknown"
+        self.observe(114, state="MERGED", flags=())
+        self.assertEqual((len(self.deliveries(114)), self.state(114)["telling"]),
+                         (1, {conv(114, 1): wakes.iso(self.t)}))
+        del self.fx.replies[conv(114, 1)]
+        self.later(1)
+        self.assertEqual((len(self.deliveries(114)), self.state(114)["told"]), (2, {conv(114, 1): wakes.iso(self.t - 1)}))
+
     def test_a_late_end_report_after_the_pr_reopened_ends_nothing(self):
         self.subscribe(293, 1)
         url = URL.format(293)
@@ -339,6 +353,17 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(self.gh_posts(130), [f"{post} -f reviewers[]=alice -f reviewers[]=bob",
                                               f"{post} -f reviewers[]=alice"])
         self.assertEqual(self.state(130)["rerequested"], {"bob": "aaaaaaa1", "alice": "aaaaaaa2"})
+
+    def test_a_failed_re_request_whose_pop_up_fails_goes_again_at_the_next_read(self):
+        self.subscribe(132, 1)
+        self.fx.gh_down = True
+        self.fx.failing.add("--notify")
+        self.observe(132, flags=(), rerequest=["alice"])
+        self.assertNotIn("rerequested", self.state(132))
+        self.fx.gh_down = False
+        self.fx.failing.discard("--notify")
+        self.observe(132, "c2", flags=(), rerequest=["alice"])
+        self.assertEqual((len(self.gh_posts(132)), self.state(132)["rerequested"]), (2, {"alice": "aaaaaaa1"}))
 
     def test_a_failed_re_request_pops_up_once_and_is_not_retried_at_that_head(self):
         self.subscribe(131, 1)
@@ -369,6 +394,20 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(self.state(117), {})
         self.assertIn("subscribers", self.state(118))
         self.assertIn("due", self.state(118))
+
+    def test_an_ended_pr_that_owes_an_ack_question_is_pruned_once_it_goes(self):
+        # A week after its end, the ack question its session asked has not popped up yet: the PR stays until it does,
+        # then goes with its send locks.
+        self.subscribe(120, 1)
+        self.observe(120, state="MERGED", flags=())
+        self.put(120, lambda st: st.update(acks=[{"key": "k", "conv": conv(120, 1), "reason": "may I skip it?",
+                                                  "ask": True, "popped": None, "at": wakes.iso(self.t)}]))
+        self.fx.failing.add("--notify")
+        self.later(wakes.PRUNE_S)
+        self.assertEqual((len(self.popups(120)), self.state(120)["acks"][0]["popped"]), (1, None))
+        self.fx.failing.discard("--notify")
+        self.later(60)
+        self.assertEqual((len(self.popups(120)), self.state(120), wakes.sends(URL.format(120)).exists()), (2, {}, False))
 
     def test_a_reopened_pr_wakes_again_for_the_same_state(self):
         self.subscribe(119, 1)
@@ -850,6 +889,20 @@ class PRAckTests(Wakes, unittest.TestCase):
         st = self.state(157)
         self.assertEqual((len(self.popups(157)), "pending" in st, st["acks"][-1]["popped"]), (1, False, None))
 
+    def test_a_pass_while_cos_ack_still_pops_its_question_up_past_the_10_minutes_pops_up_none(self):
+        self.subscribe(159, 1)
+        self.observe(159)
+        popup, passed = self.fx.popup, []
+
+        def slow(text):
+            if not passed:
+                passed.append(self.t)
+                self.later(wakes.CLAIM_S + 60)
+            return popup(text)
+        self.fx.popup = slow
+        self.assertEqual(self.ack(159, 1, "may I skip it?", ask=True)["popped"], True)
+        self.assertEqual((len(self.popups(159)), len(passed), self.state(159)["acks"][-1]["popped"]), (1, 1, True))
+
     def test_an_ack_question_left_unshown_is_kept_past_the_last_20_acks_until_it_goes(self):
         self.subscribe(158, 1)
         s = self.observe(158)
@@ -859,7 +912,8 @@ class PRAckTests(Wakes, unittest.TestCase):
                                                    for i in range(1, wakes.KEPT + 1))]))
         self.assertEqual(self.ack(158, 1)["key"], s["wake_key"])
         acks = self.state(158)["acks"]
-        self.assertEqual((len(acks), acks[0]["key"], acks[-1]["key"]), (wakes.KEPT, "k0", s["wake_key"]))
+        self.assertEqual([a["key"] for a in acks], ["k0", *(f"k{i}" for i in range(2, wakes.KEPT + 1)), s["wake_key"]],
+                         "the last 20 and the older one still owed")
         self.later(600)
         [pop] = self.popups(158)
         self.assertIn("a158/s1 asks you: may I skip it?", pop)
@@ -1166,15 +1220,21 @@ class RecheckTests(Wakes, unittest.TestCase):
         self.assertEqual((len(self.gh_posts(145)), len(self.popups(145))), (1, 1))
         self.assertEqual((self.gh_posts(146), self.popups(146)), ([], []))
 
-    def test_a_re_request_whose_last_subscriber_declines_while_it_fails_pops_up_nothing(self):
+    def test_a_re_request_whose_last_subscriber_declines_while_it_fails_pops_up_nothing_and_goes_again(self):
+        # Its failure reached no one, so it is not marked: the next read stored with an entry to do it for asks again.
         self.subscribe(150, 1)
+        rerequest = self.fx.rerequest
 
         def declining(url, number, who):
+            self.fx.rerequest = rerequest
             wakes.decline(url, conv(150, 1), now=self.t)
             return False
         self.fx.rerequest = declining
         self.observe(150, flags=(), rerequest=["alice"])
-        self.assertEqual((self.popups(150), self.state(150)["rerequested"]), ([], {"alice": "aaaaaaa1"}))
+        self.assertEqual((self.popups(150), "rerequested" in self.state(150)), ([], False))
+        self.subscribe(150, 2)
+        self.observe(150, "c2", flags=(), rerequest=["alice"])
+        self.assertEqual((len(self.gh_posts(150)), self.state(150)["rerequested"]), (1, {"alice": "aaaaaaa1"}))
 
     def test_a_newer_read_that_is_not_stored_runs_no_duty_of_the_older_read(self):
         self.subscribe(147, 1)

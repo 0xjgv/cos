@@ -13,6 +13,10 @@ The fake deliver (`Outside.closes`) answers each request; what `cos close` does 
   busy using up no try,
   three tries of an unknown close and then one pop-up,
   a close cancelled by its lead's decline after an unknown answer popping nobody up,
+  and by a decline while its last try is out,
+  recorded cancelled,
+  not unknown,
+  a close left unknown whose pop-up failed popping nobody up once its lead declined,
   a gone lead's close naming its notice gone,
   a refused close never asked again,
   and a lead whose notice failed asked with its notice missed.

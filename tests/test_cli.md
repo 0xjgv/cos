@@ -90,12 +90,13 @@ while a `machine.json` with no orchestrator,
 or none at all,
 is none,
 `ledger` on PATH the one installed beside `cos`;
-and from this machine's wakes.db, the loop: a fresh pass (the `("Loop", "pass")` row `cos wakes` stamps) with nothing past due no problem;
+and from this machine's wakes.db, the loop: a fresh pass (the `("Loop", "pass")` row `cos wakes` stamps with its start and end) with nothing past due no problem;
 no pass for 2 × COS_POLL_S, or none yet with `cos serve` started longer ago, while PR or branch reads wait one `loop-lag` problem naming how many wait and the last pass, popped up once over two runs, and none once no read waits;
 no lag and no stuck PR when the machine slept since the last pass, or `cos serve` started since, until the bound passes again on `serve.uptime()`;
 with a fresh pass, a PR whose ack or retry timer is 13 minutes past due one `loop-stuck:<hash of its kind and key>` problem naming the PR and the timer, popped up once, one 5 minutes past due none, a branch whose key holds control and format characters named escaped, and an old pass the lag instead;
 an ended PR's close 49 minutes past due the lag with a pass 50 minutes old, and with a fresh pass one `loop-stuck` naming its close, then its unsent end notice, and a PR's stuck next read named though a missed wake's pop-up is owed;
 an end notice 1,000 s past due named though its PR's next read is due at 0;
+a read due a minute after the last pass began, which ended 14 minutes later, none, and one due 13 minutes before that start one `loop-stuck`;
 a PR subscribed since the last pass none;
 a wakes.db that does not read (a directory) one `wakes` problem naming the file and the cause;
 and no wakes.db made where none is),

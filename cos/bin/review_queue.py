@@ -1002,6 +1002,10 @@ def act_watch(item, qid, verdict, reason):
     lines, code = [f"recorded in {item['pr']}'s PR doc: {verdict} {qid}"], 0
     if merged:
         lines.append(f"merged {item['pr']} at {item['sha'][:7]} ({merged})")
+    elif got.get("unsent"):
+        lines.append(f"cos decide: the rejection is not sent ({got['unsent']}), so cos serve's loop sends it "
+                     f"{wakes.CLAIM_S // 60} minutes on")
+        code = 1
     elif verdict == "reject" and not got.get("told"):
         lines.append(f"cos decide: no subscriber of {item['pr']} was reached; tell it yourself: {reason}")
         code = 1

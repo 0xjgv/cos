@@ -8,6 +8,9 @@ Covers a ready PR in `cos/bin/wakes.py`: the human's pop-up once per head while 
   and bad verdicts raising `ValueError`, a reject that reaches nobody still recorded (told ""), a note once per reason, and a reject at a new head sent to the stored address Reason does not resolve;
   two rejects at once sending one message, the second returning the first's decision;
   a decide whose receipt write fails after its reject went reporting the reject recorded and sent and its receipt unwritten, which `cos decide` prints with exit 1;
-  a pass while `cos decide` sends its reject not sending it too, under an ack delay of 2 s;
-  a reject trying no subscriber that declined while the send to an earlier one was out;
-  and a reject left unsent kept past the last 20 decisions until a pass sends it.
+  a decide whose read fails after its record reporting the reject recorded and not sent, which `cos decide` prints with exit 1, the reject left for a pass;
+  a pass while `cos decide` sends its reject not sending it too, under an ack delay of 2 s, nor past the 10 minutes a pass waits, while `cos decide` holds the reject's send lock;
+  a `cos decide` that waited for that lock while a pass sent the reject sending nothing and returning who the pass told;
+  a reject trying no subscriber that declined while the send to an earlier one was out, and sent to none that went offline before its turn or declined while Reason looked up its address;
+  a reject left unsent kept past the last 20 decisions until a pass sends it;
+  and an older reject left unsent displacing none of the last 20, so a sent reject among them still refuses an approve at its head.

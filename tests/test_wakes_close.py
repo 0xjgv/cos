@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wake_harness import URL, Wakes, conv, sub  # noqa: E402
 
 import prstate  # noqa: E402
+import wakes  # noqa: E402
 
 KINDS = ("close", "close_idle")
 
@@ -236,6 +237,35 @@ class AutoCloseTests(Closes, unittest.TestCase):
             self.later(4)
         self.assertEqual((self.kinds(806), self.close(806)["result"], self.close(806)["due"], self.popups(806)),
                          ([("close_idle", "unknown")], "cancelled", None, []))
+
+    def test_a_lead_that_declines_while_its_last_close_is_out_is_cancelled_and_pops_up_nothing(self):
+        for kind in ("close_idle", "close"):
+            self.answers(807, kind, "unknown: a ledger board could not be read")
+        went = self.fx.during
+
+        def declining(r):
+            went(r)
+            if len(self.went) == wakes.REAPS:
+                wakes.decline(URL.format(807), conv(807, 1), now=self.t)
+        self.fx.during = declining
+        self.ended(807, 1)
+        for _ in range(3):
+            self.later(4)
+        self.assertEqual((self.kinds(807), self.close(807)["result"], self.close(807)["due"], self.popups(807)),
+                         ([("close_idle", "unknown"), ("close", "unknown"), ("close", "unknown")], "cancelled", None, []))
+
+    def test_a_close_left_unknown_whose_lead_declined_before_its_pop_up_went_pops_up_nothing(self):
+        for kind in ("close_idle", "close"):
+            self.answers(808, kind, "unknown: a ledger board could not be read")
+        self.fx.failing.add("--notify")
+        self.ended(808, 1)
+        for _ in range(2):
+            self.later(4)
+        self.assertEqual((self.kinds(808)[-1], self.close(808)["try"], len(self.popups(808))), (("close", "unknown"), 3, 1))
+        self.fx.failing.discard("--notify")
+        self.decline(808, 1)
+        self.later(4)
+        self.assertEqual(len(self.popups(808)), 1)
 
     def test_a_live_lead_its_end_notice_did_not_reach_goes_to_the_driver_unclosed(self):
         url = URL.format(805)
