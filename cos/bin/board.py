@@ -11,8 +11,8 @@ grouped by owner, come from the ledger alone. No gh call and no write; when Rest
 only the requests, then one line, and exits 1. --live reads the open tasks' PRs from GitHub instead, and Restate only
 for what each PR object derives with, its last read and its head's no-checks wait, and keeps a merged last read over a
 later one that is not merged, as the object does (left out, with one line and exit 1, when it does not answer); it
-writes nothing either. --all prints every ledger under the state root, one section each; without LEDGER_DIR, a read
-writing no cursor takes its repo's ledger (flag.repo_ledgers). --delta prints, past the header lines and needs the human
+writes nothing either. --all prints every ledger under the state root, one section each; without LEDGER_DIR, plain
+and --live read their repo's ledger (flag.repo_ledgers). --delta prints, past the header lines and needs the human
 in full, only the rows that changed since this conversation's last --delta read, then the ids no longer open and a count
 of the rows left out, and writes its cursor (cursor()), the one write.
 
