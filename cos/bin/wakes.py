@@ -340,7 +340,7 @@ def end(doc, now):
 def close(doc, now):
     """The PR ends once every entry not declined was told: it leaves the poll set, to be pruned a week on."""
     told = doc.get("told") or {}
-    if not doc.get("telling") and all(s["status"] == "declined" or s["conv"] in told for s in subscribers(doc)):
+    if all(s["status"] == "declined" or s["conv"] in told for s in subscribers(doc)):
         doc["ended"] = {"at": iso(now)}
         doc.pop("due", None)
 
@@ -426,10 +426,10 @@ def duty_session(doc):
 
 def subscribed(url, doc, new, take, branch, now):
     """new joins or updates its entry (merge); its push may answer the wake it holds or, forwarded by a branch, the
-    missed one it was given; a take hands it the wake. {"changed"}, and "ended" when a forward finds no live PR."""
+    missed one it was given; a take hands it the wake. {"changed"}."""
     subs, ended, me = subscribers(doc), doc.get("ended"), new["conv"]
     if branch and (not subs or ended):
-        return {"changed": False, "ended": True}
+        return {"changed": False}
     # cos watchdog's subscribe only fills a gap: its read may be older than the entry's own push or watch.
     if new["via"] == "ledger" and any(s["conv"] == me for s in subs):
         return {"changed": False}
@@ -612,9 +612,7 @@ def push(repo, branch, sub, now=None):
             got = subscribed(promoted["url"], doc, new, False, True, now)
             tx.put("PR", promoted["url"], doc)
             forwarded = got["changed"]
-            if got.get("ended"):
-                b.pop("pr")
-            elif new["push"]["at"] > promoted["at"]:
+            if new["push"]["at"] > promoted["at"]:
                 b["pr"] = dict(promoted, at=new["push"]["at"])
         subs = subscribers(b)
         old = next((s["push"] for s in subs if s["conv"] == new["conv"] and s["push"]), None)
@@ -804,7 +802,7 @@ def apply(reads, clock, fx):
     drain(clock, fx)
     for (kind, url), doc in read().items():
         if kind == "PR":
-            guarded("PR", url, clock, duties, url, doc, clock, fx)
+            guarded("PR", url, clock, duties, url, doc, url in reads, clock, fx)
 
 
 def observed(key, facts, clock, fx):
@@ -967,12 +965,13 @@ def reap(url, doc, who, close, clock, fx):
                                  due=(close["by"] if idle else now + ack_delay()) if again else None)
 
 
-def duties(url, doc, clock, fx):
-    """The once-per-head effects doc asks for, each marked in its own write: re-request reviewers past the head (a
-    failure pops up), pop up a ready watched PR, a missed wake with each offline resume line, and a close left unknown."""
+def duties(url, doc, read, clock, fx):
+    """The once-per-head effects doc asks for, each marked in its own write: for a PR read in this pass, re-request
+    reviewers past the head (a failure pops up) and pop up a ready watched PR; for any, pop up a missed wake with each
+    offline resume line, and a close left unknown."""
     import effects
     last, subs, label = doc.get("last") or {}, subscribers(doc), pr_label(url)
-    if last.get("state") == "OPEN" and duty_session(doc):
+    if read and last.get("state") == "OPEN" and duty_session(doc):
         who = [r for r in last.get("rerequest") or [] if (doc.get("rerequested") or {}).get(r) != last["sha"]]
         if who:
             if not fx.rerequest(url, last["number"], who):
@@ -1031,3 +1030,21 @@ class Effects:
 
     def send(self, address, text):
         return self.effects.run(self.effects.REASON, "send", address, text, timeout=60)[0]
+
+
+def main(argv):
+    """cos wakes: one pass, as cos serve runs each minute."""
+    if argv:
+        print("usage: cos wakes", file=sys.stderr)
+        return 2
+    try:
+        if not tick():
+            print("cos wakes: another pass holds wakes.lock", file=sys.stderr)
+    except Error as e:
+        print(f"cos wakes: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
