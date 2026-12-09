@@ -273,8 +273,8 @@ class PromptTests(unittest.TestCase):
                          "ba413cdfd6f4b4471dbed006fd37ff7402493c4b50972f3d756a00a630596417")
         chief = (ROOT / "cos/agents/cos.md").read_text().splitlines()
         self.assertEqual([line for line in lines[1:] if line in chief], [])
-        self.assertIn("- **Brief.** Before you draft a brief, run `cos start` or handle a lead at its usage cap, run "
-                      "`cos prompt brief` and follow it.", chief)
+        self.assertIn("- **Brief.** Run `cos prompt brief` and follow it before you draft a brief, run `cos start` or "
+                      "handle a lead at its usage cap.", chief)
 
     def test_chief_is_substituted_like_the_old_sed(self):
         got = cos(["prompt", "lead", "--chief", "me/cos-x-2"])
