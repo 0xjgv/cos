@@ -57,6 +57,16 @@ whose failure (its last stderr line in the reason) is `failed`,
 `already has a Rex pane` too while no pane of the lead runs,
 and an unread `rex-agents status --all` `unknown`;
 run as a script with `resume` it prints the refusal for `cos start --recover` and exits 1.
+`Holder`: `branch_holder`,
+on a real repo and two temp ledgers with a stub `read_board`: a task is not its own holder when `LEDGER_DIR` names its ledger as it is,
+through a link to it,
+through a link to its state root or by a relative path,
+and,
+on a disk that folds case (skipped elsewhere),
+in another case,
+while another task of that ledger and another ledger's task of the same name hold the branch,
+named with the ledger as the state root lists it;
+an ended task, another branch and another repo hold nothing, and a board that cannot be read is `READ_FAILED` with its ledger.
 `RexStatusWait`: against a stub `rex-agents` that answers in 2 s, with `effects.REX_STATUS_S` at 1 s and `effects.SUPERVISOR_S` at 15 s, `cos watchdog` and `cos restart-stale`, each with `--auto`, wait for it and exit 0, while `cos board` gives up after 1 s with why, then its own line.
 `MakeTestEnv`, under `make test`'s environment only: `REASON_NETWORK` names nothing that runs, so `deliver.popup` with a notify person sends nothing.
 `COS_INVOKED_AS` is empty there, so `cos check`'s own invocation never shows in a script's rerun line.

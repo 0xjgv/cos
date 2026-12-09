@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart, same
 from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
@@ -17,9 +17,8 @@ PKG = Path(__file__).parent
 # The chief runs on Fable at high effort with low verbosity, set per session: --model fable --effort high and the
 # Concise output style.
 # The events cos's hook reads, passed to the chief per session, PreCompact too. Where the user's own Claude Code
-# settings run it too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once, a
-# prompt is filed once.
-CHIEF_HOOKS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+# settings run it too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once.
+CHIEF_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 # A first argument that makes claude print and exit: no chief runs, so nothing is checked or recorded.
 NO_SESSION = {"-h", "--help", "-v", "--version"}
 # Flags that make claude return while its session runs on: the pid cos chief records would not be the chief's.
@@ -169,8 +168,12 @@ def where_runs(rec, procs):
 
 def own_config(config):
     """config, or None for the default account's ~/.claude: claude run with CLAUDE_CONFIG_DIR=~/.claude keeps its
-    state in ~/.claude/.claude.json, not the default's ~/.claude.json, and loses the user's MCP servers."""
-    return config if config and os.path.realpath(config) != os.path.realpath(Path.home() / ".claude") else None
+    state in ~/.claude/.claude.json, not the default's ~/.claude.json, and loses the user's MCP servers. ~/.claude
+    however config spells it: resolved to its spelling (before the folder exists too), or naming its folder (another
+    case on a disk that folds case)."""
+    default = Path.home() / ".claude"
+    return config if config and os.path.realpath(config) != os.path.realpath(default) and not same(config, default) \
+        else None
 
 
 def reopening(ledger, rec):
@@ -225,7 +228,7 @@ def resumed(ledger, args):
     # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
     config = Path(rec.get("config") or Path.home() / ".claude")
     caller = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
-    if os.path.realpath(config) != os.path.realpath(caller) or not any(config.glob(f"projects/*/{rec['conv']}.jsonl")):
+    if not same(config, caller) or not any(config.glob(f"projects/*/{rec['conv']}.jsonl")):
         return args
     print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) has exited; resuming it. "
           "`cos chief --fresh` starts a new conversation.", file=sys.stderr)

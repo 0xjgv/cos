@@ -35,7 +35,9 @@ class Store:
             try:
                 event = json.loads(line)
             except ValueError:
-                raise Corrupt(f"malformed line {n}") from None
+                event = None
+            if not isinstance(event, dict):  # JSON that is no object (3, [], null) is no event either
+                raise Corrupt(f"malformed line {n}")
             if event.get("seq") != len(events) + 1:
                 raise Corrupt(f"sequence gap at line {n}")
             if event.get("v") != 3:

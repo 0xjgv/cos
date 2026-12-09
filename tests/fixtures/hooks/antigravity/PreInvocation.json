@@ -1,9 +1,0 @@
-{
- "conversationId": "CONV",
- "cwd": "CWD",
- "hookEventName": "PreInvocation",
- "initialNumSteps": 1,
- "invocationNum": 0,
- "lastUserInput": "PROMPT",
- "modelName": "gemini-4-neon-low"
-}

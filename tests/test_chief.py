@@ -109,10 +109,16 @@ sys.stdin.readline()
         bare = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
         # The chief's own account, spelled as it is or with a trailing slash, ~/.claude for the default; an
         # asker.json from before asker.json recorded one (no config key), or with a config that is no path.
+        # On a disk that folds case, either in another case too: one folder is one account.
+        for made in (self.root / "config", self.root / "home" / ".claude"):
+            made.mkdir(parents=True, exist_ok=True)
+        folded = [({"config": str(self.root / "CONFIG")}, self.env), ({"config": str(self.root / "home" / ".Claude")}, bare),
+                  ({"config": str(self.root / "home" / ".claude")}, dict(bare, CLAUDE_CONFIG_DIR=str(self.root / "home" / ".CLAUDE")))]
         for config, env in (({"config": str(self.root / "config")}, self.env),
                             ({"config": f"{self.root / 'config'}/"}, self.env),
                             ({"config": str(self.root / "home" / ".claude")}, bare),
-                            ({}, self.env), ({"config": {"dir": "x"}}, self.env)):
+                            ({}, self.env), ({"config": {"dir": "x"}}, self.env),
+                            *(folded if (self.root / "CONFIG").exists() else [])):
             with self.subTest(config=config):
                 pid, start = self.detached()
                 (self.root / "ledger" / "asker.json").write_text(json.dumps(
@@ -433,7 +439,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         reload = {"type": "command", "command": "cos terms --hook || true", "timeout": 30}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
-            **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd", "PreCompact")},
+            **{e: [{"hooks": [hook]}] for e in ("Stop", "SessionEnd", "PreCompact")},
             "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]},
                              {"hooks": [{"type": "command", "command": "ledger _hook session-start --channel-only || true"}]}]})
         rec = self.recorded()
@@ -654,12 +660,19 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(self.launched(result)[self.launched(result).index("--resume") + 1], "old-chief")
         self.assertIn("ledger's last chief (old-chief) has exited; resuming it.", result.stderr)
         self.assertIn(f"CLAUDE_CONFIG_DIR={work}", self.splits()[-1])
+        # As it does when the caller spells that account in another case, on a disk that folds case.
+        if (self.root / "WORK").exists():
+            self.record(live=False, config=str(work))
+            result = self.cli("chief", "--report", env=dict(self.env, CLAUDE_CONFIG_DIR=str(self.root / "WORK")))
+            self.assertEqual(self.launched(result)[self.launched(result).index("--resume") + 1], "old-chief")
 
     def test_a_default_account_chief_records_and_exports_no_config_dir(self):
         # CLAUDE_CONFIG_DIR=~/.claude is not the default: claude then keeps its state in ~/.claude/.claude.json, not
         # ~/.claude.json, and loses the user's MCP servers.
         default = str(self.root / "home" / ".claude")
-        for given in (None, default):
+        Path(default).mkdir(parents=True, exist_ok=True)
+        folds = (self.root / "home" / ".CLAUDE").exists()  # ~/.Claude is ~/.claude on a disk that folds case
+        for given in (None, default, *([str(self.root / "home" / ".Claude")] if folds else [])):
             with self.subTest(given):
                 (self.root / "ledger" / "chief.json").unlink(missing_ok=True)
                 env = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}

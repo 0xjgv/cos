@@ -517,6 +517,9 @@ HELP = (
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
             "time, as each teammate whose PROFILE.md names this machine, and replies to each sender; `cos serve` "
             "runs it, and com.0xjgv.cos keeps that running with PATH and REX_SERVER",
+            "`host` asks a teammate only for a sender whose Reason person is on this machine's team "
+            "(`reason-network team`, read at each question); any other, and anyone while the team cannot be read, "
+            "gets the reason as the reply's error and nothing runs",
             "`host` also listens as cos-actions in its own thread and runs one action, deliver, for the "
             "orchestrator's Reason person alone (`cos machine --write --orchestrator <person>`; anyone else is "
             "refused with one log line and no reply): a packet for a session here, {id, conv, pane, cwd, packet, "
@@ -805,8 +808,6 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once (Owner.stop; "
             "README's Stop gate)",
-            "as a chief's UserPromptSubmit hook (agy's PreInvocation, invocation 0) it files the human's prompt as a "
-            "ledger request (README's Requests)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
             "a cos question it denies in a session started as the asker (COS_ROLE=asker) that it cannot confirm is "
@@ -840,12 +841,13 @@ HELP = (
         ("check", "[<task>]", "run a lead's check at its worktree's HEAD and log it", "wL", ("check [<task>]",), (
             "runs the task's `check` field (`cos start --check`) from its worktree root as "
             "`bash -o pipefail -c \"<check>\"`, by default $LEDGER_AS's; "
-            "refuses a done or dropped task, and a dirty worktree: commit first",
+            "refuses a done or dropped task, a dirty worktree (commit first) and one `git status` cannot read",
             "writes .cos/check/<sha>.log: sha, tree, command, host, start time, the output, then the exit and wall "
             "seconds; for development: `cos evidence` reads `cos verify`'s record instead",
             "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
             "and leaves an earlier log at the SHA as it was",
-            "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
+            "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty or so that "
+            "`git status` cannot read it")),
         ("verify", "[<task>]", "run a lead's check on its HEAD merged onto the default branch and record the verdict",
          "wL",
          ("verify [<task>]",), (
@@ -996,8 +998,9 @@ HELP = (
             "its chief that `--auto` would send, and each inbox item whose ring is pending; it writes and sends "
             "nothing (README's PR tasks)",
             "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
-            "a PR read open whose wake no live session takes (missed, or a flagged or ready head with its lead's "
-            "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
+            "a PR read open whose flagged wake no live session takes (missed, or a flagged head with its lead's "
+            "pane gone and no other active owner; not while the PR reads ready to merge with no flags, which cos "
+            "queue holds) files one orphan:<hash> item per wake key for the chief and rings "
             "it until Reason delivers it or finds no live chief (README's PR tasks)",
             "an open inbox item whose ring is pending (`ledger ask --ring`, as `cos tell` and `cos flag` file theirs, "
             "and no live chief reached since) rings the ledger's chief again with its text until one is reached "
@@ -1011,9 +1014,8 @@ HELP = (
             "`cos promises` prints each held promise (a request filed with `ledger request --when`, or given one with "
             "`ledger set <req> when=`) and each task's wait_for, in every ledger here, with each term and whether it "
             "holds now; it writes and sends nothing (README's Promise triggers)",
-            "terms, all of which must hold: <task> or <ledger>/<task> done or dropped, a PR URL its PR object reads "
-            "merged or closed (PR.get on the ingress), a UTC time passed, queue<N (cos queue's ready and stalled "
-            "items), leads<N (open tasks with a lead in the ledger), load<N (this machine's 1-minute load average); "
+            "terms, all of which must hold: <task> done or dropped (for a PR, its task), a UTC time passed, "
+            "queue<N (cos queue's ready and stalled items), leads<N (open tasks with a lead in the ledger), load<N (this machine's 1-minute load average); "
             "one it cannot read does not hold this pass",
             "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>), with `ledger "
             "fire`, which writes it only while the trigger is still due and unfired since it was set, then rings the "

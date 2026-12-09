@@ -227,8 +227,8 @@ done
 real_ledger request --promise --when 'leads<5' -- 'held: a request is no lead' >/dev/null
 # judged <term>: what cos promises judges term on the board the stub ledger shows cos start.
 judged() { python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import promises, when
-print(" ".join(str(promises.judge(t, sys.argv[2], json.load(open(sys.argv[3])), None)[0]) for t in when.parse(sys.argv[4])))' \
-  "$root/bin" "$real" "$tmp/board.cos-chief" "$1"; }
+print(" ".join(str(promises.judge(t, json.load(open(sys.argv[2])), None)[0]) for t in when.parse(sys.argv[3])))' \
+  "$root/bin" "$tmp/board.cos-chief" "$1"; }
 real_ledger board --json >"$tmp/board.cos-chief"
 got=$("$root/bin/cos-start" a "${ok_args[@]}" --dry-run 2>&1 >/dev/null) && fail "real ledger at the cap: started"
 [[ $got == "$(crowded 5 5 5 'l1 l2 l3 l4 l5' --dry-run)" ]] || fail "real ledger at the cap: stderr $got"

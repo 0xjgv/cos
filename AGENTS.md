@@ -3,7 +3,7 @@
 `cos` is the chief of staff's tools as one Python package (Python >= 3.11, stdlib only but for `cos/durable/`, which imports `restate-sdk`, the package's one dependency).
 The tools are the Bash and Python scripts in `cos/bin/`, all shipped as package data and run by `cos/cli.py` (its `SCRIPTS` table); prompts live in `cos/agents/`.
 Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/durable/` imports `prstate.py`,
-`keys.py` (the one parser of a change's key, which `prstate.py` and every other reader of a key import, and `cos/ledger/` and `when.py` load by its path),
+`keys.py` (the one parser of a change's key, which `prstate.py` and every other reader of a key import, and `cos/ledger/` loads by its path),
 `identities.py`,
 `ingress.py`,
 `watches.py`,
@@ -34,7 +34,7 @@ whose `close` stops what is left of a lead and which imports `actions.py`,
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
 `cos handoff` runs `handoff.py` (which imports `effects.py`, `flag.py` for the repo's ledgers and the sender, `overlap.py` and `spec.py`, and `review_queue.py` when it rings a chief),
 `cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
-`cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `board.py`, `claim.py`, `effects.py`, `ingress.py`, `prstate.py` and `review_queue.py`),
+`cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `board.py`, `effects.py`, `ingress.py`, `prstate.py` and `review_queue.py`),
 and `cos teammate host` imports `deliver.py` (its deliver action, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
@@ -284,7 +284,9 @@ class Store:
             try:
                 event = json.loads(line)
             except ValueError:
-                raise Corrupt(f"malformed line {n}") from None
+                event = None
+            if not isinstance(event, dict):  # JSON that is no object (3, [], null) is no event either
+                raise Corrupt(f"malformed line {n}")
             if event.get("seq") != len(events) + 1:
                 raise Corrupt(f"sequence gap at line {n}")
             if event.get("v") != 3:
@@ -314,7 +316,8 @@ def write(store, actor, build):
         return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
 ```
 
-Check: end a scratch ledger with half a JSON object and no newline, then read, append and read again, and see every complete record and the new one come back; then put a nonblank line that is not JSON before the last record and see the reader raise `Corrupt`.
+Check: end a scratch ledger with half a JSON object and no newline, then read, append and read again, and see every complete record and the new one come back;
+then put a nonblank line that is not JSON before the last record, then one that is JSON and no object (`[]`), and see the reader raise `Corrupt` for each.
 
 ### check-under-lock: a check and the write it guards run under one lock
 
@@ -434,7 +437,14 @@ Good:
                              (".\u017fsh/config", True), (".env.d/setting", True),
                              (".codex/hooks/x/.codex/hooks/y/run.py", True),
                              (".env.EXAMPLE", True), (".codex/HOOKS.JSON", True), (".codex/HOOKS/x.sh", True),
-                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True)):  # \u017f, long s, casefolds to s
+                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True),  # \u017f, long s, casefolds to s
+                             # Each of these by one rule alone: a key by its name outside .ssh/, a token file by its
+                             # name, a key store and a state file by their suffix, a folder by its path from the top.
+                             ("id_rsa", True), ("deploy/id_ed25519", True), ("keys/ID_ECDSA_SK", False),
+                             ("old/id_dsa.bak", True), (".npmrc", True), ("ci/.pypirc", False),
+                             (".git-credentials", True), ("keys/release.p12", True), ("infra/prod.tfstate", True),
+                             ("infra/prod.tfstate.backup", True), (".kube/config", True),
+                             (".gnupg/secring.gpg", False)):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)

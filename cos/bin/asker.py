@@ -32,7 +32,7 @@ import claim
 import leadpane
 import profiles
 import review_queue
-from identities import REASON_ENV, SESSION_ENV, lstart
+from identities import REASON_ENV, SESSION_ENV, lstart, same
 
 USAGE = "usage: cos asker [--wait]"
 PREFIX = "cos-asker:"
@@ -99,8 +99,13 @@ def account(config):
     path; a config that is no string, from a damaged record, is no account (False)."""
     if config is not None and not isinstance(config, str):
         return False
-    real = os.path.realpath(config) if config else None
-    return None if real == os.path.realpath(Path.home() / ".claude") else real
+    real, default = os.path.realpath(config) if config else None, Path.home() / ".claude"
+    return None if real is None or real == os.path.realpath(default) or same(real, default) else real
+
+
+def one_account(a, b):
+    """Whether a and b, each account()'s, are one account: the default twice, or one folder however each spells it."""
+    return a == b or isinstance(a, str) and isinstance(b, str) and same(a, b)
 
 
 def recording(ledger, rec):
@@ -164,7 +169,8 @@ def open_pane(ledger, block, cwd, config):
     asker it stops still runs."""
     rec = recorded(ledger) or {}
     procs = live(rec)
-    moved = bool(procs) and account(rec.get("config", False)) not in (False, account(config))
+    theirs = account(rec.get("config", False))
+    moved = bool(procs) and theirs is not False and not one_account(theirs, account(config))
     if procs and not moved:
         return None, "running"
     if moved:

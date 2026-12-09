@@ -57,8 +57,8 @@ a last chief whose `chief.json` names another account than the caller's (work to
 untouched in claude's environment (the stub writes it to `env.json`) and in the new record,
 with one line naming the old chief's account and its reopen line (`env -u CLAUDE_CONFIG_DIR` for the default account),
 and its asker opens there too;
-on the caller's own account it is resumed, saying so;
-a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude`, records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
+on the caller's own account it is resumed, saying so, as it is when the caller spells that account's folder in another case on a disk that folds case;
+a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude` (`~/.Claude` too on a disk that folds case), records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
 with `--fresh` after the chief's flags, as `cos restart-me --fresh` types it, it is the last argument too, and the record names the new `--session-id` conversation, the old one as `previous`, and the flags without `--fresh`;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
@@ -84,6 +84,7 @@ with `env -u CLAUDE_CONFIG_DIR` instead when the chief has none set),
 and records its own pane,
 not the asker's;
 no asker opens while the ledger's `asker.json` names a live process (a detached `sleep` with its start time, which is still running after) on the chief's account (its path with a trailing slash too, `~/.claude` for a default-account chief), with no `config` recorded or one that is no path;
+nor, on a disk that folds case, while that live process's `asker.json` records the account's folder in another case than the chief's `CLAUDE_CONFIG_DIR` spells it (either one in capitals, `~/.Claude` for the default account);
 a dead asker opens on the chief's account whatever `asker.json` records (work to personal, `null` to personal, work to the default account, none recorded to personal);
 a live one on another account (a detached `sleep` recorded with its start time) stays while its `asks` state shows an answer being recorded,
 printing the line that moves it,

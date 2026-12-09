@@ -63,7 +63,7 @@ def migrate(root, dirs):
     for config in map(Path, dirs):
         old = config / "projects" / slug / "memory"
         if old.is_symlink():
-            if old.resolve() != to:
+            if old.resolve() != to and not (old.exists() and os.path.samefile(old, to)):  # to in another case
                 print(f"skipped {old}: a link to {os.readlink(old)}, not {to}")
             continue
         if not old.is_dir():
