@@ -177,7 +177,7 @@ remember_launch() {
 workers=$(rex-agents status --all 2>/dev/null | jq -ec --arg n "$lead" '[.workers[] | select(.name == $n) | .owner]' 2>/dev/null) ||
   die "rex-agents status --all failed"
 if [[ $workers != "[]" ]]; then
-  (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run LEDGER_DIR=$(sq "$LEDGER_DIR") cos revive --dry-run, then the husk: line it prints for $lead alone, then LEDGER_DIR=$(sq "$LEDGER_DIR") cos start --recover $(q "$lead")"
+  (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run cos revive --dry-run, then the husk: line it prints for $lead alone, then cos start --recover $(q "$lead")"
   task_owner=$(jq -r '.fields.owner // ""' <<<"$shown" 2>/dev/null)
   task_owner=${task_owner:-$owner}
   if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
@@ -602,4 +602,4 @@ launch_steps "$wt" "$brief"
 # Active once launched, not at the lead's first ledger set: cos revive resumes only an active, review or blocked task,
 # so a lead killed before that call would stay down.
 step active "ledger set $(q "$lead" state=active)"
-(( dry )) || echo "cos-start: started $lead in $wt; link it to the request it serves: LEDGER_DIR=$(sq "$LEDGER_DIR") ledger set $(q "$lead") request=<req>"
+(( dry )) || echo "cos-start: started $lead in $wt; link it to the request it serves: ledger set $(q "$lead") request=<req>"

@@ -836,7 +836,7 @@ The chief files a request for each promise it makes (`ledger request --promise`)
 The ledger keeps each request's text verbatim in its `events.jsonl`, so a secret in one stays there.
 
 A request's children are the tasks linked to it (`ledger set <task> request=<req>`,
-which `cos start` ends with for its lead as `LEDGER_DIR=<ledger> ledger set <lead> request=<req>`,
+which `cos start` ends with for its lead as `ledger set <lead> request=<req>`,
 refused unless `<req>` is a request that is neither done nor dropped: reopen it first) and the inbox items asked on it (`ledger ask <req> "<question>" --to human`).
 No task waits for a request (`wait_for=<req>` is refused): `cos board` reads a wait from the tasks it lists, and a request is none of them.
 Its status and owner are derived from them, never written:
