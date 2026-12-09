@@ -7,14 +7,14 @@ merged or closed in the last 24h, then the open requests.
 It reads the ledger (ledger board --all), the leads' panes from Rex (rex-agents status --all, then each lead's own
 pane), the teammate asks in flight (waiting.live: a lead in one shows its wait, and a hung pane reads working) and one
 admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it (PR.last); the requests,
-grouped by owner, come from the ledger alone. No gh call and no write;
-when Restate or Rex does not answer it prints only the requests, then one line, and exits 1. --live reads the
-open tasks' PRs from GitHub instead, and Restate only for what each PR object derives with, its last read and its
-head's no-checks wait, and keeps a merged last read over a later one that is not merged, as the object does (left
-out, with one line and exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the
-state root, one section each. --delta prints, past the header lines and needs the human in full, only the rows that
-changed since this conversation's last --delta read, then the ids no longer open and a count of the rows left out, and
-writes its cursor (cursor()), the one write.
+grouped by owner, come from the ledger alone. No gh call and no write; when Restate or Rex does not answer it prints
+only the requests, then one line, and exits 1. --live reads the open tasks' PRs from GitHub instead, and Restate only
+for what each PR object derives with, its last read and its head's no-checks wait, and keeps a merged last read over a
+later one that is not merged, as the object does (left out, with one line and exit 1, when it does not answer); it
+writes nothing either. --all prints every ledger under the state root, one section each; without LEDGER_DIR, plain
+and --live read their repo's ledger (flag.repo_ledgers). --delta prints, past the header lines and needs the human
+in full, only the rows that changed since this conversation's last --delta read, then the ids no longer open and a count
+of the rows left out, and writes its cursor (cursor()), the one write.
 
 The Restate readers cos queue and cos watches share live here too.
 
@@ -30,6 +30,7 @@ from pathlib import Path
 
 import change
 import effects
+import flag
 import identities
 import ingress
 import keys
@@ -294,19 +295,21 @@ def main(argv):
         return 2
     live, every = "--live" in argv, "--all" in argv
     conv = identities.current() if "--delta" in argv else None
+    mine = os.environ.get("LEDGER_DIR")
+    root, dirs = effects.ledgers() if every or not mine else (None, [])
+    found = dirs if every else [mine] if mine else [] if "--delta" in argv else flag.repo_ledgers(os.getcwd()) or []
+    if not every and len(found) != 1:
+        why = "--delta writes its cursor there" if "--delta" in argv else \
+            "not exactly one ledger's chief works in this repo"
+        print(f"cos board: LEDGER_DIR is not set and {why}; set it to one in {root} "
+              f"({', '.join(Path(d).name for d in dirs) or 'none'}), or pass --all", file=sys.stderr)
+        return 2
     # Two harnesses' ids (a session that inherited another's) name no one conversation: it could read another's cursor.
     ids = [k for k in identities.ID_ENV if os.environ.get(k)]
     if conv is not None and (len(ids) != 1 or not identities.conversation(conv)):
         print(f"cos board: --delta: no single conversation id in this shell ({', '.join(identities.ID_ENV)}): the "
               "full board, and no cursor written", file=sys.stderr)
         conv = None
-    if every:
-        root, found = effects.ledgers()
-    else:
-        found = [os.environ["LEDGER_DIR"]] if os.environ.get("LEDGER_DIR") else []
-        if not found:
-            print("cos board: LEDGER_DIR is not set; run it from the chief's shell, or pass --all", file=sys.stderr)
-            return 2
     try:
         objects = read() if found else {}
         problem = None

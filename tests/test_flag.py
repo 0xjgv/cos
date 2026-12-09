@@ -168,6 +168,14 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(len(self.items(self.cos_x)), len(targets))
         self.assertEqual(self.items(self.me), [])
 
+    def test_a_chief_cwd_spelled_through_a_link_names_its_repo(self):
+        (self.tmp / "link").symlink_to(self.src)
+        linked = self.ledger("cos-linked", self.tmp / "link")
+        got = self.flag(str(self.src), "src breaks", cwd=self.tmp)
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertIn("filed #1 in cos-linked;", got.stdout)
+        self.assertEqual(len(self.items(linked)), 1)
+
     def test_a_directory_on_disk_comes_before_a_ledger_it_shares_a_name_with(self):
         named_x = self.ledger("x", self.src)
         self.assertIn("filed #1 in cos-x;", self.flag("x", "x breaks", cwd=self.tmp).stdout)
