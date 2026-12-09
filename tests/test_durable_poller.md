@@ -10,6 +10,7 @@ no call reading a later key alone,
 no `observe`,
 and `unread` gone once a read works;
 a PR whose node reads whole but for a null rollup that GitHub's error names left unread with the error as its cause and nothing stored in its `PR` object, the other PR of the batch observed, then read once the error is gone;
+a branch read in the same call as the Poller's one PR, which GitHub's error names, promoted to its PR and that PR read, the unread one alone kept in `unread`;
 an emptied Poller keeping no `unread`;
 a branch promoted to the PR at its subscriber's push, its subscribers landing on the PR in order, the Branch keeping only the PR's URL and its tree key swapped for the PR's;
 a reused branch promoted to its new PR, not the older merged one;

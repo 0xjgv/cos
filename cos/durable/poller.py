@@ -21,8 +21,8 @@ RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), in
 
 
 class Unread(Exception):
-    """No PR of a read's keys was read. Its repr is its message alone: Restate keeps a failed step's repr, and tick
-    stores it as the cause."""
+    """No key of a read that holds a PR was read. Its repr is its message alone: Restate keeps a failed step's repr,
+    and tick stores it as each key's cause."""
 
     def __repr__(self):
         return str(self)
@@ -30,11 +30,12 @@ class Unread(Exception):
 
 def read(keys) -> dict:
     """{"states": prstate.read's facts of keys, "why": its cause for each key a failure left unread}; Unread, so the
-    read is tried again, when keys hold a PR and no PR was read, naming how many and the cause most of them share."""
+    read is tried again, when keys hold a PR and a failure left every key unread, naming how many PRs and the cause
+    most of them share. A read that read any key is kept: a branch read beside PRs GitHub cannot find is promoted."""
     got, why = prstate.read(keys)
     prs = [k for k in keys if is_pr(k)]
-    if prs and all(got[k] is None for k in prs):
-        causes = [why.get(k) or "no cause known" for k in prs]
+    if prs and all(k in why for k in keys):
+        causes = [why[k] for k in prs]
         raise Unread(f"no PR read of {len(prs)}: {max(sorted(set(causes)), key=causes.count)}")
     return {"states": got, "why": why}
 

@@ -185,6 +185,21 @@ class PollerTests(unittest.TestCase):
         wait_until(lambda: self.h.state("PR", url("err", 2)).get("last", {}).get("sha") == "s2"
                    and "unread" not in self.h.state("Poller", "err"), timeout=30)
 
+    def test_a_branch_read_beside_the_one_pr_github_cannot_read_is_still_promoted(self):
+        # The read's only PR is unread, and the read is kept: tried again and given up, it would promote nothing.
+        now = int(time.time())
+        self.fixture("gh-errors-solo", [{"type": "NOT_FOUND", "path": ["p0", "pullRequest"], "message": "no PR 1"}])
+        self.fixture("branch-solo-r-feat", [node("solo", 3, sha="s3")])
+        self.fixture("pr-solo-r-3", node("solo", 3, sha="s3"))
+        self.watch("solo", url("solo", 1))
+        self.addCleanup(self.send, "Poller", "solo", "remove", {"key": url("solo", 3)})
+        self.send("Branch", "solo/r feat", "subscribe", {"sub": sub(1, "s3", now)})
+        wait_until(lambda: self.h.state("Poller", "solo").get("keys") == [url("solo", 1), url("solo", 3)]
+                   and self.h.state("PR", url("solo", 3)).get("last", {}).get("sha") == "s3", timeout=30)
+        unread = self.h.state("Poller", "solo")["unread"]
+        self.assertEqual({k: e["why"] for k, e in unread.items()}, {url("solo", 1): "NOT_FOUND: no PR 1"})
+        self.assertEqual(self.rows(f"PR/{url('solo', 1)}/observe"), [])
+
     def test_an_emptied_poller_keeps_no_unread(self):
         down = self.h.stubs / "gh-down-gone"
         down.touch()

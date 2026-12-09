@@ -34,7 +34,11 @@ the grace is an open change's alone (merged and closed, past a wait on their hea
 the grace changes no `wake_key`, of a clean, a conflicting and a threaded head;
 `flags_since` is kept while one head stays flagged, more flags included, and starts over at a new head, at flags new on a clean head and for an earlier build's read with none;
 none with no flags.
-Its `wake_key` (`WakeKey`): a failed check's key ends in `/ci:` and 12 hex digits, the same for a read of the same failed run again, another for a run that failed again at the same head (its job's URL new) and for a second check, with no URL, failing beside it;
+Its `wake_key` (`WakeKey`): a failed check's key holds `/ci:` and 12 hex digits (its last part with no comment to answer),
+the same for a read of the same failed run again,
+another for a run that failed again at the same head (its job's URL new) and for a second check,
+with no URL,
+failing beside it;
 a last read stored under the key an earlier build wrote for the same state (no `ci:` part) keeps that key on the upgrade's first read and each read after,
 a run that fails again then takes a key in today's form,
 a stored key of another state of the head is not kept,

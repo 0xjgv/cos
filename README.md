@@ -861,7 +861,7 @@ where a null check rollup would read as no checks and null review threads as non
 So every PR or branch an error names is unread, and the others of its batch are kept; an error that names none of them, or a reply with no `data` object, leaves the whole batch unread.
 A batch left unread whole is read again one PR or branch per call only when GitHub refused the query before it ran (`errors` and no `data` member) and not for a rate limit, since one PR can cause that (a number that is no `Int`);
 no JSON at all (a timeout, a `gh` that could not start, a refused connection), a REST error body (a dead login), a query that failed as it ran (`data` `null`) and a rate limit fail each of them alike, so they cost that one call.
-A read that reads no PR is tried 3 times, so a batch of 20 that prints no JSON costs 3 `gh` calls a read, where it cost 63.
+A read of keys that hold a PR in which a failure left every key unread is tried 3 times, so a batch of 20 that prints no JSON costs 3 `gh` calls a read, where it cost 63; a read that read any key is kept, so a branch read beside PRs GitHub cannot find is still promoted.
 Each failure keeps its cause (`gh timed out after 60 s`, `gh could not start: …`, `gh exited 1: <the last line of its stderr>`, or GitHub's error, its type then its message): the owner's `Poller` holds `unread`,
 each key its last read left unread with since when,
 when that read failed and why,
@@ -1029,7 +1029,7 @@ thread: a.py:3 alice: rename this https://github.com/o/r/pull/12#discussion_r1
 do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, then end your turn.
 ```
 
-Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
+Each wake key (`wake_key`, below) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, a check that fails again in a new run, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 

@@ -125,7 +125,7 @@ age and cause,
 filed once and printed by plain `cos doctor`,
 while an unread key the Poller no longer holds,
 an entry with no dates and one that is no object count for nothing;
-a pushed branch unread for 30 minutes is counted beside two PRs (`2 open PRs and 1 pushed branch`) and named the stalest, its cause `x\n\e[2J\u061c` shown quoted and escaped on the one line;
+a pushed branch unread for 30 minutes is counted beside two PRs (`2 open PRs and 1 pushed branch`) and named the stalest, its cause, `x`, a newline, `ESC[2J` and U+061C, shown quoted and escaped on the one line as `"x\n\u001b[2J\u061c"`;
 a PR read 22 minutes ago whose reads fail is late once, by its last read, and a failed read 14 minutes old leaves the advice at the Poller not reading, or at the load when it is over the cores;
 a key holding a bidirectional format character is shown escaped too;
 A #212-like PR flagged `conflict` for 33 minutes with no push since and a `cos verify` record of 1587 s at its head is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the Poller's lag;

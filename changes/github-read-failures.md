@@ -1,9 +1,11 @@
 A failed or partial GitHub read is never stored as a PR's facts, a failure keeps its cause, and a CI run that fails again at the same head wakes its lead.
-GitHub answers a query it could run in part with `data` and `errors`, a field it could not read `null` in a PR that reads whole beside it: the Poller read such a PR as having no checks and no threads, so it could reach `cos queue` as ready while red.
-Now every PR or branch an error's `path` names is left unread for that read, what its object last read stands, and the others of its batch are kept; an error that names none of them leaves the batch unread.
+GitHub answers a query it could run in part with `data` and `errors`: a field it could not read is `null` in a PR that reads whole beside it.
+The Poller read such a PR as having no checks and no threads, so it could reach `cos queue` as ready while red.
+Now every PR or branch an error's `path` names is left unread for that read and keeps the facts of its last read, and the others of its batch are kept; an error that names none of them leaves the batch unread.
 A batch of 20 that prints no JSON at all (a timeout, a `gh` that could not start, a refused connection), a REST error body (a dead login), a reply whose `data` is `null` or a rate limit is no longer read again one PR per call: over a read's 3 tries it costs 3 `gh` calls, where it cost 63.
 One PR per call stays for a query GitHub refused before it ran (`errors` and no `data` member, as for a PR number that is no `Int`), which costs 21 calls a try as before; a reply with `data: null` cost 1 call before and still does.
 `prstate.gh` raises `Failed` when asked (`check=True`): `gh timed out after <n> s`, `gh could not start: <error>`, or `gh exited <status>: <the last line of its stderr>`.
+A read that read some of its keys is no longer tried again and thrown away because no PR among them was read: it is tried again only when it holds a PR and read no key at all, so a Poller whose one PR GitHub cannot find still promotes its pushed branches.
 Each owner's `Poller` keeps `unread`, {key: {since, at, why}} for each PR and branch its last read left unread, cleared by a read that leaves none.
 `cos doctor` and `cos doctor --alert` count a PR or pushed branch left unread for two of the Poller's reads (2 × `COS_POLL_S`) as late, one never read included, which no last read showed before, whether a task names it or not;
 the `poller-lag` problem quotes the newest failed read with its key, age and cause, escaped, and says to fix that cause instead of restarting the Poller when a read failed in the last two polls.
