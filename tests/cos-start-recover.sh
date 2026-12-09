@@ -40,6 +40,11 @@ refuses "recover dropped" "cos-start: task r is dropped: nothing to recover" --r
 cp "$tmp/r.before" "$tmp/tasks/r.json"
 echo r >"$tmp/workers"
 refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run LEDGER_DIR=$(printf %q "$LEDGER_DIR") cos revive --dry-run, then the husk: line it prints for r alone, then LEDGER_DIR=$(printf %q "$LEDGER_DIR") cos start --recover r" --recover r
+# A ledger path that is not ASCII prints as ASCII escapes in a UTF-8 locale, which a terminal shows and pastes intact.
+loc=$(locale -a | grep -i -x -E 'c\.utf-?8|en_US\.utf-?8') && loc=${loc%%$'\n'*} || fail "no UTF-8 locale"
+odd="$tmp/state/資料 x" && esc=$(export LC_ALL=C; printf %q "$odd")
+[[ $esc == *'\350\263\207'* ]] || fail "escaped ledger path: $esc"
+LC_ALL=$loc LEDGER_DIR=$odd refuses "recover live, UTF-8 ledger path" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run LEDGER_DIR=$esc cos revive --dry-run, then the husk: line it prints for r alone, then LEDGER_DIR=$esc cos start --recover r" --recover r
 : >"$tmp/workers"
 touch "$tmp/pr-merged"
 refuses "recover merged" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r

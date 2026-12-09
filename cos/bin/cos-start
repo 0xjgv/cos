@@ -8,7 +8,7 @@ pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
 usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] [--code-mode] [--after <task>] [--beside <task>]... [--dry-run]
        cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
-q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
+q() { local s; s=$(export LC_ALL=C; printf '%q ' "$@"); printf '%s' "${s% }"; }
 sq() { local r="'\\''"; printf "'%s'" "${1//\'/$r}"; }
 
 case ${1-} in
@@ -602,4 +602,4 @@ launch_steps "$wt" "$brief"
 # Active once launched, not at the lead's first ledger set: cos revive resumes only an active, review or blocked task,
 # so a lead killed before that call would stay down.
 step active "ledger set $(q "$lead" state=active)"
-(( dry )) || echo "cos-start: started $lead in $wt; link it to the request it serves: ledger set $(q "$lead") request=<req>"
+(( dry )) || echo "cos-start: started $lead in $wt; link it to the request it serves: LEDGER_DIR=$(q "$LEDGER_DIR") ledger set $(q "$lead") request=<req>"

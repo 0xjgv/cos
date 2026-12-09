@@ -20,7 +20,7 @@ grep -qxF 'ledger say a start failed: launch: rex-agents: error: Rex is down' "$
 rm "$tmp/launch-down" "$tmp/log"
 out=$(start a) || fail "rerun: exited $?"
 wt="$repo/.worktrees/feat-a"
-[[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt; link it to the request it serves: ledger set a request=<req>" ]] || fail "rerun: got '$out'"
+[[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt; link it to the request it serves: LEDGER_DIR=$LEDGER_DIR ledger set a request=<req>" ]] || fail "rerun: got '$out'"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
 ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home mode=
 rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env COS_TERMS=$(digest "$tmp/brief a.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback

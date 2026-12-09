@@ -120,7 +120,7 @@ task review ".fields.pr = \"$compare\""
 refuses "compare key" "cos-close: a: change: $compare is a compare key; nothing reads one yet"
 task review
 touch "$wt/notes.txt"
-refuses "untracked file" "cos-close: a: worktree $wt has uncommitted changes, the human's to keep or drop: ledger ask - \"<question naming a>\" --to human --option \"keep: <desc>\" --option \"drop: <desc>\""
+refuses "untracked file" "cos-close: a: worktree $wt has uncommitted changes, the human's to keep or drop: ledger ask - \"<question naming a>\" --to human --option \"<your pick, keep or drop>: <desc>\" --option \"<the other>: <desc>\""
 rm "$wt/notes.txt"
 task review 'del(.fields.worktree)'
 refuses "no worktree field" "cos-close: a: needs fields pr, branch and worktree"
@@ -336,7 +336,7 @@ task review
 pids+=("$busy")
 disown -a
 touch "$wt/notes.txt"
-refuses "dirty, a process in it" "cos-close: a: worktree $wt has uncommitted changes, the human's to keep or drop: ledger ask - \"<question naming a>\" --to human --option \"keep: <desc>\" --option \"drop: <desc>\""
+refuses "dirty, a process in it" "cos-close: a: worktree $wt has uncommitted changes, the human's to keep or drop: ledger ask - \"<question naming a>\" --to human --option \"<your pick, keep or drop>: <desc>\" --option \"<the other>: <desc>\""
 alive "$busy" || fail "dirty, a process in it: $busy was stopped"
 rm "$wt/notes.txt"
 echo OPEN >"$tmp/pr-state"

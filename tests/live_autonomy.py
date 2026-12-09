@@ -1453,7 +1453,7 @@ class Live:
             # As cos close's refusal reaches the driver: deliver.closing's text, filed by effects.ask.
             text = f"{url} ended, and cos close {DEMO} did not run or did not finish: cos-close: {DEMO}: worktree {wt} " \
                    f"has uncommitted changes, the human's to keep or drop: ledger ask - \"<question naming {DEMO}>\" " \
-                   "--to human --option \"keep: <desc>\" --option \"drop: <desc>\""
+                   "--to human --option \"<your pick, keep or drop>: <desc>\" --option \"<the other>: <desc>\""
             args = (DEMO, text, "--as", "heartbeat", "--key", f"auto-close:{DEMO}:inv_1live")
         else:
             text = f"{DEMO}: {QUESTION}"  # as cos tell files it

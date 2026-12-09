@@ -1292,7 +1292,7 @@ which recopies the include files the root updated since (a worktree copy edited 
 A failed `wt-impl` costs one stderr line, never the resume.
 In a Cargo repo, `wt-impl` links a worktree's `target/` to the root's, and `cos start` (`--recover` too) replaces that link with a directory of the lead's own: cargo keys a workspace member's artifacts by its relative path and mtime, so leads sharing one target run each other's builds.
 A lead's first build is cold, and its `target/` holds its builds, often several GB, until `cos close` removes the worktree.
-`cos close` stops with `worktree <path> has uncommitted changes, the human's to keep or drop: ledger ask - "<question naming <task>>" --to human --option "keep: <desc>" --option "drop: <desc>"` when `git status --porcelain` reports a change,
+`cos close` stops with `worktree <path> has uncommitted changes, the human's to keep or drop: ledger ask - "<question naming <task>>" --to human --option "<your pick, keep or drop>: <desc>" --option "<the other>: <desc>"` when `git status --porcelain` reports a change,
 as it does for build files in a `target/` the repo does not ignore.
 
 `cos board` counts a lead live while a rex-agents pane of the conversation its task records as `owner` is open in any Rex session (`rex-agents status --all`), so the board reads the same from any shell.
