@@ -146,6 +146,8 @@ as in a repo with none;
 an empty `.git/info/attributes`, or one saying `f diff`, keeps the far merge too.
 A caller's `GIT_ATTR_SOURCE` naming a branch the repo lacks does not reach git, which would fail.
 The diff reads the repo's objects through `GIT_OBJECT_DIRECTORY`, not an alternates file: a repo whose path holds a newline keeps a far base merge, and so does the sixth of a chain of `git clone --shared` clones, at git's limit of alternates.
-Only the diff drops the caller's git config: with a stub `git` that reads the repo as another user's (`GIT_TEST_ASSUME_DIFFERENT_OWNER`) wherever `-C` names it, a global config holding `safe.directory = *` keeps a far merge, and one without it fails `git merge-base failed` (`verify.Refused`).
+The repo's own `git merge-base` and `git rev-parse` keep the caller's git config: with a stub `git` that reads the repo as another user's (`GIT_TEST_ASSUME_DIFFERENT_OWNER`) wherever `-C` names it,
+a global config holding `safe.directory = *` keeps a far merge,
+and one without it fails `git merge-base failed` (`verify.Refused`).
 A global `init.defaultBranch` git refuses as a branch name leaves a far base merge kept: the scratch repo's `git init` reads no config of the caller's.
 A SHA-256 repo keeps a far base merge too, skipped only where git says it does not know the object format; any other failure of its `git init` fails the test with git's stderr.
