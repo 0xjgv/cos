@@ -7,7 +7,7 @@ A script finds its siblings and prompts relative to its own path (a Bash script 
 `cos durable serve` runs `cos/durable/` as the endpoint restate-server calls.
 `cos serve` (`cos/serve.py`) is the one process launchd keeps alive.
 `cos/bin/ingress.py` is restate-server's stdlib client.
-`grep -n -E '^(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path.
+`grep -n -E '^ *(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path.
 
 One reader per format, in `cos/bin/`:
 - `keys.py`: a change's key, parsed from a PR URL.
