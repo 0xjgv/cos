@@ -145,35 +145,32 @@ def stop(units):
         unit.kill()
 
 
-def run(todo, jobs, done, cut, env, timeout):
+def run(todo, jobs, done, cut, env, timeout, told):
     """Run todo's units, each to done as (name, why it failed or None, seconds, output); one running past timeout
-    seconds is stopped and fails. An interrupt stops the units still running, each to cut as (name, seconds, output);
-    one that had ended by then goes to done all the same."""
+    seconds is stopped and fails. Once told holds a signal, no unit starts: one that has ended goes to done all the
+    same, and the units still running are stopped, each to cut as (name, seconds, output)."""
     running = []
 
-    def settle(unit, late=False):
-        running.remove(unit)
-        secs = time.monotonic() - unit.start
-        why = (f"timed out after {timeout:g} s" if late
-               else f"exit {unit.proc.returncode}" if unit.proc.returncode else None)
-        done.append((unit.name, why, secs, unit.close()))
-        print(f"{'FAIL' if why else 'ok  '} {secs:6.1f}s {unit.name}{f' ({why})' if late else ''}", flush=True)
-
-    def ended():
-        return [u for u in running if u.proc.poll() is not None]
+    def settle(late=()):
+        for unit in [u for u in running if u.proc.poll() is not None]:
+            secs = time.monotonic() - unit.start
+            why = (f"timed out after {timeout:g} s" if unit in late
+                   else f"exit {unit.proc.returncode}" if unit.proc.returncode else None)
+            done.append((unit.name, why, secs, unit.close()))
+            running.remove(unit)
+            print(f"{'FAIL' if why else 'ok  '} {secs:6.1f}s {unit.name}{f' ({why})' if unit in late else ''}",
+                  flush=True)
 
     try:
-        while todo or running:
+        while (todo or running) and not told:
             while todo and len(running) < jobs and (held := slot()) is not None:
                 running.append(Unit(*todo.pop(0), env, held))
             time.sleep(0.1)
             late = [u for u in running if u.proc.poll() is None and time.monotonic() - u.start > timeout]
             stop(late)
-            for unit in ended():
-                settle(unit, unit in late)
+            settle(late)
+        settle()
     finally:
-        for unit in ended():
-            settle(unit)
         stop(running)
         for unit in running:
             cut.append((unit.name, time.monotonic() - unit.start, unit.close()))
@@ -206,13 +203,15 @@ def main():
         return
     if not todo:
         sys.exit("no unit to run")
-    for sig in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, signal.default_int_handler)
-    start, done, cut, interrupted = time.monotonic(), [], [], False
-    try:
-        run(todo, args.j, done, cut, env, args.timeout)
-    except KeyboardInterrupt:
-        interrupted = True
+    # A signal is kept, never raised: a second one, as a terminal's SIGHUP after a SIGTERM, must not cut short the
+    # report of what the first one stopped. An interrupt (Ctrl-C) ignored when the runner started stays ignored.
+    told = []
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if sig != signal.SIGINT or signal.getsignal(sig) != signal.SIG_IGN:
+            signal.signal(sig, lambda signum, frame: told.append(signum))
+    start, done, cut = time.monotonic(), [], []
+    run(todo, args.j, done, cut, env, args.timeout, told)
+    interrupted = bool(told)
     failed = [d for d in done if d[1]]
     for name, why, _, output in failed:
         print(f"\n===== FAIL {name} ({why})\n{output}", end="")

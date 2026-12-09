@@ -75,9 +75,9 @@ class RunnerTests(unittest.TestCase):
             (root / "tests" / name).write_text(text)
         return root
 
-    def start(self, root, **kw):
-        runner = subprocess.Popen([sys.executable, "scripts/test.py", "-j", "2"], cwd=root, stdout=subprocess.PIPE,
-                                  text=True, **kw)
+    def start(self, root, *args, **kw):
+        runner = subprocess.Popen([sys.executable, "scripts/test.py", *(args or ("-j", "2"))], cwd=root,
+                                  stdout=subprocess.PIPE, text=True, **kw)
         self.addCleanup(runner.stdout.close)
         self.addCleanup(lambda: runner.poll() is None and (runner.kill(), runner.wait()))
         return runner
@@ -237,7 +237,9 @@ class RunnerTests(unittest.TestCase):
         self.sleeper(root)
         self.sleeper(root, "idle")
         started = self.pids(root, "sleeper", "child", "stubborn", "idle")
-        runner.send_signal(signal.SIGTERM)
+        # Signals in a row, as a closed terminal or a tree kill sends: those after the first change nothing.
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            runner.send_signal(sig)
         out = runner.stdout.read()
         self.assertEqual(runner.wait(10), 130)
         self.assertIn("===== FAIL a-fails.sh (exit 1)\na-fails-output\n", out)
@@ -274,6 +276,23 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("\n2 units (interrupted: 0 running, 0 not started), 1 failed, ", out)
         self.assertTrue(out.endswith("\nFAILED: fails.sh\n"), out)
         self.assertNotIn("INTERRUPTED", out)
+
+    def test_a_unit_past_the_timeout_when_the_interrupt_comes_fails_as_timed_out(self):
+        # stuck.sh ignores SIGTERM, so the runner is waiting out its timeout's stop when the interrupt comes.
+        root = self.tree({"stuck.sh": "trap '' TERM\necho stuck-output\necho $$ >stuck.pid\nsleep 30\n",
+                          "z-never.sh": "touch never.txt\n"})
+        runner = self.start(root, "-j", "1", "--timeout", "1")
+        stuck = self.sleeper(root, "stuck")
+        time.sleep(2.5)
+        runner.send_signal(signal.SIGTERM)
+        out = runner.stdout.read()
+        self.assertEqual(runner.wait(10), 130)
+        self.assertRegex(out, r"^FAIL +[\d.]+s stuck\.sh \(timed out after 1 s\)\n")
+        self.assertIn("\n===== FAIL stuck.sh (timed out after 1 s)\nstuck-output\n", out)
+        self.assertIn("\n1 units (interrupted: 0 running, 1 not started), 1 failed, ", out)
+        self.assertTrue(out.endswith("\nFAILED: stuck.sh\n"), out)
+        self.assertFalse((root / "never.txt").exists())
+        self.gone([stuck], "the unit that ignored SIGTERM")
 
     def test_a_unit_past_the_timeout_is_killed_with_its_group_fails_as_timed_out_and_frees_its_slot(self):
         root = self.tree({"hanger.sh": HANGER, "z-after.sh": AFTER})

@@ -7,10 +7,11 @@ A filter that keeps no unit is refused (exit 2, `no unit matches <filter>`, nami
 With one unit at a time, the `.sh` files and `test_durable*` classes start first, by name, then the other classes by their test count, most first.
 Each unit runs in a process group of its own.
 The hanging unit here prints a line, then waits on two children, one that SIGTERM ends and one that ignores it, as that one's own child does; its EXIT trap kills neither.
-On SIGTERM the runner sends each running unit's group SIGTERM, so a `.sh` unit's EXIT trap runs, then SIGKILL, so none of the unit's children is left.
+On SIGTERM, with a SIGHUP, a SIGINT and a second SIGTERM right after it, which change nothing, the runner sends each running unit's group SIGTERM, so a `.sh` unit's EXIT trap runs, then SIGKILL, so none of the unit's children is left.
 It prints the failures collected so far, then each running unit under `===== INTERRUPTED <unit> (after <seconds>s)` with its output so far, counts them and the units not started (`1 units (interrupted: 2 running, 1 not started)`), names them on an `INTERRUPTED:` line after `FAILED:`, and exits 130;
 a unit not started never runs.
 A unit that ended while the runner was stopped, before its SIGTERM, is no interrupted unit: it passes or fails as it ended (`2 units (interrupted: 0 running, 0 not started), 1 failed`), with no `INTERRUPTED` line.
+A unit that ignores SIGTERM and is past its timeout when the runner is interrupted fails as timed out, not as interrupted, and the unit after it never runs.
 A unit still running `--timeout` seconds after it started is ended the same way: it prints `FAIL <seconds>s <unit> (timed out after <timeout> s)`,
 fails under `===== FAIL <unit> (timed out after <timeout> s)` with its output so far,
 and the run goes on (exit 1) with the next unit on the slot it held,
