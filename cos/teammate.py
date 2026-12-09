@@ -1026,18 +1026,17 @@ def visible(s):
 
 def rule_rows(answer):
     """The log fields of a reviewer's answer: {"rules": rows} when no line starts ``` or ~~~ after spaces and list or
-    quote markers, and its only `## Rules` section, to `## Writers` or the end, holds `(none)` alone or up to 200 rows
-    in reviewer.md's format, each rule up to 300 characters, as [{"id", "rule", "kind"}], kind "asked", "unasked" or
-    "deletes data"; else {"rules_error": up to 300 characters on the first problem, a line in it escaped}."""
+    quote markers, its only `## Rules` section, to `## Writers` or the end, holds `(none)` alone or up to 200 rows in
+    reviewer.md's format, each rule up to 300 characters, and no unindented row is outside it: [{"id", "rule", "kind"}],
+    kind "asked", "unasked" or "deletes data"; else {"rules_error": the first problem in up to 300 characters, escaped}."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
     if any(re.match(r"\s*(?:[-*+>]\s*|\d+[.)]\s+)*(?:```|~~~)", line) for line in lines):
         return {"rules_error": "the answer holds a ``` or ~~~ line; write code indented, not fenced"}
     if len(heads := [n for n, line in enumerate(lines) if line == "## Rules"]) != 1:
         return {"rules_error": f"the answer has {'more than one' if heads else 'no'} ## Rules line"}
+    end = next((n for n in range(heads[0], len(lines)) if lines[n] == "## Writers"), len(lines))
     rows, none = [], False
-    for line in filter(None, lines[heads[0] + 1:]):
-        if line == "## Writers":
-            break
+    for line in filter(None, lines[heads[0] + 1:end]):
         m = RULE_ROW.fullmatch(line)
         if line == "(none)":
             none = True
@@ -1054,6 +1053,8 @@ def rule_rows(answer):
         return {"rules_error": "the Rules hold (none) beside rows" if none else "the Rules hold neither (none) nor a row"}
     if len(rows) > 200:
         return {"rules_error": "the Rules hold more than 200 rows"}
+    if stray := [m[1] for n, line in enumerate(lines) if not heads[0] <= n < end and (m := RULE_ROW.fullmatch(line))]:
+        return {"rules_error": f"{stray[0]} is a rule row outside the ## Rules section"}
     return {"rules": rows}
 
 

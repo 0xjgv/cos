@@ -25,6 +25,8 @@ each `asked`,
 and 200 rows of 300-character rules with four-digit ids all kept.
 A sample report before the section, indented as code, is not read, and the section after it is.
 An answer with a second `## Rules` line, an unfenced sample's after the real section or before it, is refused with its own sentence and never logged as rows, so a sample's `(none)` never replaces the real section's deleting row.
+An answer whose real section is headed `## Rules:` beside an unfenced sample's `## Rules` and `(none)`, in either order, is refused for the real deleting row outside the sample's section, naming its id, and never logged as `[]`;
+a sample indented as code, before the real section or after it under `## Writers`, holds no row, and the real section parses.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong; the stderr line says the answer was logged and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
 Each refusal is tested alone: a line that is no row (another `## ` heading such as `## Unasked` or `## Rules (continued)` among them, and an id of five digits),
 one holding an escape or a lone surrogate (shown escaped),

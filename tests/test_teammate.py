@@ -2129,6 +2129,25 @@ class AskTest(RepoTest):
                                   "answer has more than one ## Rules line); cos evidence needs one on a task with a "
                                   "brief and no review waiver\n")
 
+    def test_a_rule_row_outside_the_rules_section_is_refused_never_logged_as_no_rules(self):
+        # The real section headed `## Rules:` and an unfenced sample's exact `## Rules` with (none), in either order:
+        # the sample's heading is the only one, and the real deleting R7 outside it refuses the answer.
+        real = "## Rules:\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
+        sample = "A report reads:\n## Rules\n(none)\n## Writers\n"
+        for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
+            rc, out, err, _, entry = self.review(answer)
+            self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
+                             ("answered", None, "R7 is a rule row outside the ## Rules section"), answer)
+            self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (R7 "
+                                  "is a rule row outside the ## Rules section); cos evidence needs one on a task "
+                                  "with a brief and no review waiver\n")
+        # A sample indented as code, before the real section or after it under Writers, holds no row.
+        real = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
+        sample = "A report reads:\n    ## Rules\n    - R9: a quoted rule | UNASKED\n    ## Writers\n"
+        for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
+            self.assertEqual(self.review(answer)[4].get("rules"),
+                             [{"id": "R7", "rule": "saving replaces a stored draft", "kind": "deletes data"}], answer)
+
     def test_a_reviewers_answer_with_no_rules_section_is_logged_answered_with_what_was_wrong(self):
         for answer in ("Looks fine.\n", "Looks fine.\n### Rules\n(none)\n", "Looks fine.\n## Rules:\n(none)\n",
                        "A report reads:\n    ## Rules\n    (none)\nLooks fine.\n"):

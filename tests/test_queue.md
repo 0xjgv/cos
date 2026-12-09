@@ -16,7 +16,7 @@ evidence at another head,
 or a run in progress there though the record there passed;
 ready once its evidence, a reviewer's answer and a passing record are there, its merge question's title plain;
 with a `brief` field: the counted review's answer logged before cos read its `## Rules` section,
-or with a `rules_error`,
+or with a `rules_error` (one `cos teammate ask` logs for a real section headed `## Rules:` with a deleting row beside a sample's `## Rules` and `(none)`, in either order, among them),
 each naming the one step that gets it through (ask the reviewer again on its thread),
 the step,
 the thread's whole 36-character id,

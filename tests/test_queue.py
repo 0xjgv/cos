@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import reaper
+from cos import teammate
 from cos.bin import prstate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -436,6 +437,14 @@ class Queue(unittest.TestCase):
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
         self.reviewed(rules_error="the answer has no ## Rules line")
         self.assertEqual(rows()["cos-x:stalled:r"], stalled(unparsed("the answer has no ## Rules line")))
+        # The real section headed `## Rules:` beside a sample's exact `## Rules` and (none), as cos teammate ask logs
+        # it: stalled on the deleting R7 outside the sample's section, never ready on its empty list.
+        real = "## Rules:\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
+        sample = "A report reads:\n## Rules\n(none)\n## Writers\n"
+        for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
+            self.reviewed(**teammate.rule_rows(answer))
+            self.assertEqual(rows()["cos-x:stalled:r"],
+                             stalled(unparsed("R7 is a rule row outside the ## Rules section")), answer)
         # Its first problem names it: with a check field and no record, the record's.
         self.append(kind="set", task="r", fields={"check": "make test"})
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled("verify: no record; run cos verify"),
