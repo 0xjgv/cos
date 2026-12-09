@@ -1830,7 +1830,7 @@ A pull request with no checks, or only checks GitHub never started, counts as gr
 
 Leads keep ownership of their PRs when follow-up requests arrive.
 Their brief names the starting revision, review scope and verified test runner.
-For new work whose shape is open, the chief sharpens the brief first (see `cos/agents/cos.md`'s Sharpen rule) and quotes the user's request under `User's words`.
+For new work whose shape is open, the chief sharpens the brief first (see `cos/agents/brief.md`'s Sharpen rule, printed by `cos prompt brief`) and quotes the user's request under `User's words`.
 Existing-PR maintenance reviews the assigned changes; a new feature reviews the full diff.
 Detailed logs stay in evidence files, and messages carry decisions and changes.
 

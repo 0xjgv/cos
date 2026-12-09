@@ -5,6 +5,7 @@ jobs as LaunchAgents, or staged as LaunchDaemons for an admin, and the retired j
 `cos durable` usage and status, and `cos update`."""
 
 import ast
+import hashlib
 import concurrent.futures
 import contextlib
 import io
@@ -263,13 +264,17 @@ class PromptTests(unittest.TestCase):
             self.assertEqual((got.returncode, got.stdout), (0, (ROOT / "cos/agents" / f"{name}.md").read_text()))
 
     def test_brief_holds_the_chiefs_brief_rules_and_the_chiefs_terms_point_at_it(self):
-        lines = cos(["prompt", "brief"]).stdout.splitlines()
+        out = cos(["prompt", "brief"]).stdout
+        lines = out.splitlines()
         self.assertEqual([lines[0], *(line.split(".**")[0] for line in lines[1:])],
                          ["# Writing a brief", "- **Brief", "- **Sharpen", "- **Start", "- **Overlap"])
+        # The four bullets word for word as cos.md held them at 075a2c40, lines 42-45.
+        self.assertEqual(hashlib.sha256(out.partition("\n")[2].encode()).hexdigest(),
+                         "ba413cdfd6f4b4471dbed006fd37ff7402493c4b50972f3d756a00a630596417")
         chief = (ROOT / "cos/agents/cos.md").read_text().splitlines()
         self.assertEqual([line for line in lines[1:] if line in chief], [])
-        self.assertIn("- **Brief.** Before you draft a brief or run `cos start`, run `cos prompt brief` and follow it.",
-                      chief)
+        self.assertIn("- **Brief.** Before you draft a brief, run `cos start` or handle a lead at its usage cap, run "
+                      "`cos prompt brief` and follow it.", chief)
 
     def test_chief_is_substituted_like_the_old_sed(self):
         got = cos(["prompt", "lead", "--chief", "me/cos-x-2"])
@@ -283,7 +288,7 @@ class PromptTests(unittest.TestCase):
         for args in (["prompt"], ["prompt", "alpha"], ["prompt", "lead", "--chef", "x"], ["prompt", "lead", "--chief"]):
             got = cos(args)
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
-            self.assertIn("usage: cos prompt", got.stderr)
+            self.assertEqual(got.stderr, "usage: cos prompt <cos|brief|lead|lead-codemode> [--chief ADDR]\n")
 
 class ProfileLaunchTests(unittest.TestCase):
     def setUp(self):
