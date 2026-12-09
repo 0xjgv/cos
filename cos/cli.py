@@ -397,9 +397,8 @@ HELP = (
             "why=<reason>; refused with `--recover`",
             "a Codex lead (`--harness codex:<gpt-*>`) builds only when the human asks for another model family, never "
             "by default, since no Codex lead has run on a real ledger (docs/experiments/harness-conformance.md); it "
-            "lacks part of the lead contract, each with the chief's workaround: `cos evidence` reports its brief "
-            "check unverified (run the brief check yourself), and it runs on the account in `cos "
-            "start`'s CODEX_HOME (export CODEX_HOME for the personal account before `cos start`)",
+            "lacks part of the lead contract, with the chief's workaround: it runs on the account in `cos start`'s "
+            "CODEX_HOME (export CODEX_HOME for the personal account before `cos start`)",
             "every start records the resolved model ID and effort as model= and effort= on the task, and `--recover` "
             "relaunches on them rather than on the harness's alias, which may since name another model (a task with "
             "none recorded relaunches on its harness, and records them)",
@@ -867,11 +866,6 @@ HELP = (
          "check a lead's evidence file against its PR head",
          "rL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
-            "it fails when the lead's own Claude Code transcript, not a subagent's, shows no fresh-context Agent call "
-            "(any subagent_type but fork) after the second the evidence SHA was committed: the brief check",
-            "it prints `unverified: brief check: <why>` and does not fail when the transcript is not on this machine "
-            "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
-            "or its transcript cannot be read",
             "on a task with a brief, it fails unless the brief check's file at the PR head "
             "(.cos/brief-check/<head>.md: a `# sha: <head>` "
             "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "

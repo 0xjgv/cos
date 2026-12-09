@@ -75,8 +75,7 @@ its worktree `<tmp>/work tree`,
 its evidence file there at the PR head,
 `ledger` a stub showing it,
 and `gh` a stub that answers `cos-gh`'s token ask for owner `o` and reads PR 1 open at that head on a base commit.
-Each case asserts the exact stdout, stderr and exit: a pass prints `ok a: 2 criteria pass at <sha>`, the brief check's line, the review's, each consult, the rules line, each `review:` place and each `unproven:` risk, exit 0;
-a refusal prints each problem as `cos-evidence: a: <problem>` on stderr, exit 1.
+Each case asserts the exact stdout, stderr and exit: a pass prints `ok a: 2 criteria pass at <sha>`, the review's line, each consult, the rules line, each `review:` place and each `unproven:` risk, exit 0; a refusal prints each problem as `cos-evidence: a: <problem>` on stderr, exit 1.
 `Evidence`: a valid file passes, `gh` reading with the owner's token;
 each consult prints, one this machine's teammate log never answered for `a` (another outcome, another asker, another teammate, a path as its name) marked `unverified`, a remote asker's `a via <sender>` counted;
 consults of another shape refused.
@@ -98,9 +97,6 @@ a done task (`no open task`),
 an unknown task (`ledger show failed: Unknown task: a`),
 and any argument list but one task (the usage line).
 An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
-A `git log` of the head that fails with `fatal: unable to read 1234: Permission denied` makes `verify.committed` raise `verify.Refused` naming that line, and `cos evidence` refuses with the one problem `could not judge: Refused: git log failed: <that line>`;
-a Code Mode lead still passes, since git is never asked;
-one that fails with `fatal: bad revision 'x'` is no such commit (`None`), and one whose `fatal: bad object 1234` follows `error: unable to open .git/objects/pack: Permission denied` raises `git log failed: fatal: bad object 1234`.
 With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr the one line `[Errno 32] Broken pipe`, no traceback; with its stderr such a pipe, its usage line and a report of two problems each exit 1 with nothing on stdout, where a traceback's exit is 120.
 `EvidenceRules`, for a task with a brief: each UNASKED rule of the brief check's file at the head must be carried in the evidence's rules by its id, never its text, and prints `rules: <n> asked, <n> unasked` and `unasked: <id> (<decision>): <rule>` as the file words it, 200 rules included;
 a rule `removed` in the evidence that the file still names is refused, `UNASKED, deletes data` is no part of a rule's text and ends a line alone;
@@ -112,8 +108,7 @@ a missing file, a gone worktree (one ending in a newline is read whole, `\x0a`),
 Rules with no line, `(none)` beside a rule, an id on two lines and an id twice in the evidence each refuse;
 the evidence's rules of another shape refuse;
 a task with no brief, or a brief stored as a number, reads no file and prints `unverified: rules: a has no brief`, while a brief of one newline holds it.
-`EvidenceGit`, the worktree a repo whose head was committed at 2026-12-01T12:00:00Z: the brief check is a fresh-context Agent call in the lead's own transcript after the commit's second, never one before it, a `fork`, or one in a subagent's transcript;
-a Code Mode lead, a transcript that is a directory (`cos audit failed: IsADirectoryError`), and a lead of no Claude Code transcript here each print `unverified: brief check`;
+`EvidenceGit`, the worktree a repo: a codex lead's task (`harness` `codex:gpt-6.2-astra`, conversation `codex:<id>`), its brief check's file at the head naming one asked rule and its review a `claude-opus-5-5` reviewer's, passes with the exact stdout a claude lead's would print;
 the record `cos verify` writes at the head passes `cos evidence` end to end.
 An answer at an earlier head stands while the head's change keeps its patch id against the PR's base commit: a merge since it of the PR's base commit, or of an older one, keeps, and so does an answer at the head itself;
 a base line now inside the change's context (two lines below it, or a resolved conflict beside it),

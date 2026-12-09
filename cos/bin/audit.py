@@ -13,14 +13,11 @@ One tool call is counted once, though a forked transcript copies its parent's. I
 
 Exit 0 when every skill has a signal, 1 when one has none, 2 on bad usage or a task or transcript not found.
 
-agent_after finds the first fresh-context Agent call after a commit, which verify.judge reads for the brief check.
-
 Runs under the system python3 (3.9); stdlib only.
 """
 import os
 import re
 import sys
-from datetime import datetime
 
 import actions
 import effects
@@ -71,27 +68,6 @@ def audit(path, skills):
             if k:
                 found[s].append((k, f, n))
     return found
-
-
-def epoch(stamp):
-    try:
-        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
-    except (AttributeError, ValueError):
-        return None
-
-
-def agent_after(path, since):
-    """The lead's first fresh-context Agent call issued after the second since names, as (subagent_type, file, line),
-    or None. Only the main transcript counts: a subagent's own Agent calls (a review skill's reviewers) are not the
-    lead's check, and one issued within since's second may predate a commit git dates to that second."""
-    for r, b, f, n in tool_uses([path]):
-        inp, t = b.get("input"), epoch(r.get("timestamp"))
-        if b.get("name") not in ("Agent", "Task") or not isinstance(inp, dict) or t is None or t < since + 1:
-            continue
-        kind = inp.get("subagent_type") or "general-purpose"
-        if kind != "fork":
-            return kind, f, n
-    return None
 
 
 def transcript(target):

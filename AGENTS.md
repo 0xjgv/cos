@@ -14,7 +14,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too; it imports `waiting.py`, and `flag.py` for the ledger of the repo it runs in),
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief, `human.py`, the human check `cos/ledger/` loads by its path for `ledger decide`, and `verify.py` for a ready PR's verdict),
 `cos verify` and `cos evidence` run `verify.py` (which imports `keys.py`, `profiles.py` and `briefcheck.py`, the one reader of a brief check's file and the one rule for which tasks it holds;
-its `judge`, the verdict on a PR head for `cos evidence` and `cos queue`, imports `actions.py`, `audit.py` and `effects.py` when it runs and calls `keeps`, the one rule for a later head keeping an earlier one's review;
+its `judge`, the verdict on a PR head for `cos evidence` and `cos queue`, calls `keeps`, the one rule for a later head keeping an earlier one's review;
 its `read` is the one reader of a record, for its `checked` (a record's verdict and the record a pass read, from one read, whose base `cos queue` shows) and for `cos/cli.py`, which imports `verify.py` for the doctor's stuck bound),
 `cos evidence`,
 `cos close` and `cos start --recover` run `change.py` (the one live read of a change's state, `prstate.states` then `prstate.derive`, which `effects.py`, `board.py` and `cos pr` import too),

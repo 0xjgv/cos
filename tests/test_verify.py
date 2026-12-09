@@ -707,9 +707,9 @@ class Fixture:
 class Evidence(Fixture, unittest.TestCase):
     def test_a_valid_file_at_the_head_passes_and_gh_reads_as_the_owner(self):
         self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", f"unverified: brief check: {HEAD} is not a commit in {self.wt}",
-            "review waived by driver: doc-only", "unverified: rules: a has no brief",
-            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+            f"ok a: 2 criteria pass at {HEAD}", "review waived by driver: doc-only",
+            "unverified: rules: a has no brief", "review: bin/x:12: the retry loop ends on the first error",
+            "unproven: not run on Linux"])
         self.assertEqual((self.tmp / "token").read_text(), "tok-o\n")
 
     def test_each_consult_prints_and_one_this_machines_log_never_answered_for_the_task_is_unverified(self):
@@ -730,8 +730,8 @@ class Evidence(Fixture, unittest.TestCase):
             {"teammate": "../teammates/reviewer", "thread": "th-1", "question": "q", "outcome": "x"}])
         unanswered = "(no answer to a on that thread in this machine's teammate log)"
         self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", f"unverified: brief check: {HEAD} is not a commit in {self.wt}",
-            "review waived by driver: doc-only", "consult: reviewer th-1: fixed the retry",
+            f"ok a: 2 criteria pass at {HEAD}", "review waived by driver: doc-only",
+            "consult: reviewer th-1: fixed the retry",
             f"unverified: consult: reviewer th-2: declined {unanswered}",
             f"unverified: consult: reviewer th-3: copied {unanswered}", "consult: reviewer th-4: hosted",
             f"unverified: consult: design-advisor th-1: kept {unanswered}",
@@ -763,14 +763,13 @@ class Evidence(Fixture, unittest.TestCase):
         self.evidence(consults=CITES)
         self.reviewed(model="gpt-6.2-astra", head=HEAD)
         self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", f"unverified: brief check: {HEAD} is not a commit in {self.wt}",
-            "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111", "consult: reviewer th-9: fixed one",
-            "unverified: rules: a has no brief", "review: bin/x:12: the retry loop ends on the first error",
-            "unproven: not run on Linux"])
+            f"ok a: 2 criteria pass at {HEAD}", "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111",
+            "consult: reviewer th-9: fixed one", "unverified: rules: a has no brief",
+            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         # A record another ask is still writing (no newline, cut short) leaves the earlier answers readable.
         with (self.teammates / "reviewer/requests.jsonl").open("a") as log:
             log.write('{"time": "t", "from": "b", "outco')
-        self.assertEqual(self.passes()[2], "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111")
+        self.assertEqual(self.passes()[1], "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111")
         # A line cos teammate skips, the answer behind a BOM, is no answer here either.
         self.reviewed(model="gpt-6.2-astra", head=HEAD)
         log = self.teammates / "reviewer/requests.jsonl"
@@ -790,7 +789,7 @@ class Evidence(Fixture, unittest.TestCase):
         self.refuses(none("gpt", "1111111"))
         self.reviewed("reviewer-claude", model="claude-opus-5-5", head=HEAD)
         self.evidence(consults=[dict(CITES[0], teammate="reviewer-claude")])
-        self.assertEqual(self.passes()[2], "independent review: reviewer-claude th-9 (claude-opus-5-5) at 1111111")
+        self.assertEqual(self.passes()[1], "independent review: reviewer-claude th-9 (claude-opus-5-5) at 1111111")
         self.evidence(consults=CITES)
         # agy's family is its model's, gemini's in each spelling, and none for another model.
         for harness in ("agy:gemini-4-neon-xhigh", "agy:gemini", "agy:gemini:x"):
@@ -803,7 +802,7 @@ class Evidence(Fixture, unittest.TestCase):
 
     def test_only_the_chiefs_waiver_with_a_reason_stands_in_for_the_review(self):
         self.waive("driver", "doc-only: a README line")
-        self.assertEqual(self.passes()[2], "review waived by driver: doc-only: a README line")
+        self.assertEqual(self.passes()[1], "review waived by driver: doc-only: a README line")
         # Any other actor set it last, one that names no task too, or the chief left it blank.
         for actor, reason, why in (("a", "mine", "review_waived set by a; only the chief (driver) may waive"),
                                    ("ana", "doc-only", "review_waived set by ana; only the chief (driver) may waive"),
@@ -861,9 +860,8 @@ class Evidence(Fixture, unittest.TestCase):
             self.refuses("cos-evidence: a: verify: running; run cos verify")
         self.assertEqual(self.passes(), [
             f"ok a: 2 criteria pass at {HEAD}", f"verify: make test passed at 1111111 ({rec})",
-            f"unverified: brief check: {HEAD} is not a commit in {self.wt}", "review waived by driver: doc-only",
-            "unverified: rules: a has no brief", "review: bin/x:12: the retry loop ends on the first error",
-            "unproven: not run on Linux"])
+            "review waived by driver: doc-only", "unverified: rules: a has no brief",
+            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         self.on(OTHER, BASE)
         self.refuses(f"cos-evidence: a: stale: evidence at {HEAD}, PR head {OTHER}",
                      "cos-evidence: a: verify: no record; run cos verify")
@@ -905,27 +903,6 @@ class Evidence(Fixture, unittest.TestCase):
         self.refuses(f"cos-evidence: a: {self.ev}: not a regular file of at most 1048576 bytes")
         self.ev.rmdir()
         self.refuses(f"cos-evidence: a: no evidence file {self.ev}")
-
-    def test_a_git_that_fails_to_read_the_head_is_no_verdict_and_one_that_finds_no_commit_leaves_it_unverified(self):
-        def log_fails(line):  # git log alone fails, with line its last; the rest run the git after its own directory
-            stub(self.tmp / "bin/git", f'for a; do [ "$a" = log ] && {{ echo "{line}" >&2; exit 128; }}; done\n'
-                                       f'. {shlex.quote(str(ROOT / "cos/shims/next-path.sh"))}\nexec "$bin" "$@"')
-
-        log_fails("fatal: unable to read 1234: Permission denied")
-        failed = "git log failed: fatal: unable to read 1234: Permission denied"
-        with mock.patch.dict(os.environ, PATH=self.env["PATH"]):
-            with self.assertRaisesRegex(verify.Refused, f"^{failed}$"):
-                verify.committed(str(self.wt), HEAD)
-            self.refuses(f"cos-evidence: a: could not judge: Refused: {failed}")
-            # A Code Mode lead's brief check is never read, so git is never asked.
-            self.retask(mode="codemode")
-            self.assertEqual(self.passes()[1], "unverified: brief check: a Code Mode lead's subagent calls are not read")
-            log_fails("fatal: bad revision 'x'")
-            self.assertIsNone(verify.committed(str(self.wt), HEAD))
-            # A line no absent commit explains, beside one that would, is a failure.
-            log_fails("error: unable to open .git/objects/pack: Permission denied\nfatal: bad object 1234")
-            with self.assertRaisesRegex(verify.Refused, "^git log failed: fatal: bad object 1234$"):
-                verify.committed(str(self.wt), HEAD)
 
     def test_a_reader_that_closed_stdout_or_stderr_fails_it_at_the_first_write_without_a_traceback(self):
         def closed(*args, out=None):
@@ -1013,9 +990,9 @@ class EvidenceRules(Fixture, unittest.TestCase):
         self.refuses(lack)
         self.evidence(rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"}])
         self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", f"unverified: brief check: {HEAD} is not a commit in {self.wt}",
-            "review waived by driver: doc-only", "rules: 1 asked, 1 unasked", "unasked: R2 (assumption): a 404 drops "
-            "the row", "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+            f"ok a: 2 criteria pass at {HEAD}", "review waived by driver: doc-only", "rules: 1 asked, 1 unasked",
+            "unasked: R2 (assumption): a 404 drops the row", "review: bin/x:12: the retry loop ends on the first error",
+            "unproven: not run on Linux"])
         self.brief_check(*(f"- R{i}: rule number {i} of a long brief check | UNASKED" for i in range(1, 201)))
         self.evidence(rules=[{"id": f"R{i}", "rule": "x", "decision": "assumption"} for i in range(1, 201)])
         self.assertIn("rules: 0 asked, 200 unasked", self.passes())
@@ -1177,68 +1154,37 @@ class EvidenceRules(Fixture, unittest.TestCase):
 
 
 class EvidenceGit(Fixture, unittest.TestCase):
-    """The worktree a repo: the brief check read from the lead's transcript, cos verify's record end to end, and an
-    answer at an earlier head judged by its patch id against the PR's base commit."""
+    """The worktree a repo: a codex lead's brief check, cos verify's record end to end, and an answer at an earlier
+    head judged by its patch id against the PR's base commit."""
 
     def setUp(self):
         super().setUp()
         self.git("init", "-q")
-        with mock.patch.dict(self.env, GIT_COMMITTER_DATE="@1796126400 +0000"):
-            self.git("commit", "-q", "--allow-empty", "-m", "change")
+        self.git("commit", "-q", "--allow-empty", "-m", "change")
         self.sha = self.git("rev-parse", "HEAD")
         self.on(self.sha, BASE)
-        self.conv = "0b7e3c1a-1111-2222-3333-444455556666"
-        self.transcript = self.tmp / f"claude/projects/-w/{self.conv}.jsonl"
-        self.transcript.parent.mkdir(parents=True)
-        self.task(lead_conversation=f"claude-code:{self.conv}")
         self.evidence()
 
     def git(self, *args, data=None):
         return subprocess.run(["git", "-C", str(self.wt), *args], env=self.env, check=True, capture_output=True,
                               input=data, text=True).stdout.strip()
 
-    def calls(self, *records):
-        """The lead's transcript: an Agent call (<time>, <subagent_type>) or a Bash call (<time>,) per record."""
-        def one(at, kind=None):
-            use = {"type": "tool_use", "id": f"{at}{kind}", "name": "Agent",
-                   "input": {"subagent_type": kind, "prompt": "Read the brief"}} if kind else \
-                {"type": "tool_use", "id": at, "name": "Bash", "input": {"command": "git commit -m change"}}
-            return json.dumps({"type": "assistant", "timestamp": at, "message": {"role": "assistant", "content": [use]}})
-        return "".join(one(*r) + "\n" for r in records)
-
-    def test_the_brief_check_is_a_fresh_context_agent_call_in_the_leads_transcript_after_the_commit(self):
-        refused = (f"cos-evidence: a: brief check: no fresh-context Agent call in {self.transcript} after {self.sha} "
-                   "was committed (2026-12-01T12:00:00Z)")
-        bash = ("2026-12-01T11:59:58.000Z",)
-        # None; one only before the change; a fork, which has its parent's context; one within the commit's second.
-        for records in ([bash], [("2026-12-01T11:30:00.000Z", "general-purpose"), bash],
-                        [bash, ("2026-12-01T12:05:00.000Z", "fork")], [bash, ("2026-12-01T12:00:00.900Z", "general-purpose")]):
-            self.transcript.write_text(self.calls(*records))
-            self.refuses(refused)
-        self.transcript.write_text(self.calls(("2026-12-01T11:30:00.000Z", "Explore"), bash,
-                                              ("2026-12-01T12:05:00.123Z", "general-purpose")))
-        self.assertEqual(self.passes()[1], f"brief check: general-purpose {self.transcript}:3")
-        # One only in a subagent's transcript (a review skill's reviewer) is not the lead's.
-        subagents = self.transcript.with_suffix("") / "subagents"
-        subagents.mkdir(parents=True)
-        self.transcript.write_text(self.calls(bash))
-        (subagents / "agent-a1.jsonl").write_text(self.calls(("2026-12-01T12:05:00.000Z", "general-purpose")))
-        self.refuses(refused)
-
-    def test_a_brief_check_it_cannot_read_is_unverified(self):
-        self.transcript.write_text(self.calls(("2026-12-01T11:59:58.000Z",)))
-        self.retask(mode="codemode")
-        self.assertEqual(self.passes()[1], "unverified: brief check: a Code Mode lead's subagent calls are not read")
-        self.retask(drop=["mode"])
-        self.transcript.unlink()
-        self.transcript.mkdir()
-        self.assertTrue(self.passes()[1].startswith("unverified: brief check: cos audit failed: IsADirectoryError:"))
-        self.transcript.rmdir()
-        self.transcript.write_text(self.calls(("2026-12-01T11:59:58.000Z",)))
-        for lead in (f"claude-code:{self.conv.replace('1111', '9999')}", f"codex:{self.conv}"):
-            self.retask(lead_conversation=lead)
-            self.assertEqual(self.passes()[1], "unverified: brief check: no Claude Code transcript of a's lead on this "
-                                               "machine")
+    def test_a_codex_leads_brief_check_is_judged_by_its_file_as_a_claude_leads(self):
+        self.unwaive()
+        self.retask(model="gpt-6.2-astra", harness="codex:gpt-6.2-astra", brief=str(self.tmp / "brief a.md"),
+                    lead_conversation="codex:0b7e3c1a-1111-2222-3333-444455556666")
+        check = self.wt / f".cos/brief-check/{self.sha}.md"
+        check.parent.mkdir()
+        check.write_text(f'# sha: {self.sha}\n## Rules\n- R1: a retry waits 2s | asked by: "retry a 503"\n'
+                         "## Writers\n(none)\n## Deleting paths\n(none)\n")
+        self.evidence(consults=CITES)
+        self.reviewed(model="claude-opus-5-5", head=self.sha)
+        self.assertEqual(self.cos(), (0, "".join(f"{x}\n" for x in (
+            f"ok a: 2 criteria pass at {self.sha}",
+            f"independent review: reviewer th-9 (claude-opus-5-5) at {self.sha[:7]}",
+            "consult: reviewer th-9: fixed one", "rules: 1 asked, 0 unasked",
+            "review: bin/x:12: the retry loop ends on the first error",
+            "unproven: not run on Linux")), ""))
 
     def test_the_record_cos_verify_writes_at_the_head_passes(self):
         # It fetches the base from origin, here for this alone.
@@ -1255,7 +1201,6 @@ class EvidenceGit(Fixture, unittest.TestCase):
 
     def test_an_answer_at_an_earlier_head_stands_while_the_heads_change_on_the_base_keeps_its_patch_id(self):
         self.unwaive()
-        self.retask(drop=["lead_conversation"])
 
         def tree(f, g):
             entries = "".join(f"100644 blob {self.git('hash-object', '-w', '--stdin', data=text)}\t{name}\n"
@@ -1295,7 +1240,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
         # A base merge since the answer, one of an older base commit, keeps; the PR head, cos verify's merge too.
         for head, on in ((merged, base), (merged, nxt), (change, base)):
             at(head, on)
-            self.assertEqual(self.passes()[2], keep, (head, on))
+            self.assertEqual(self.passes()[1], keep, (head, on))
         # A base line now inside the change's 3 lines of context: two lines below it, or a conflict resolved beside it.
         self.assertNotEqual(subprocess.run(["git", "-C", str(self.wt), "merge-tree", "--write-tree", change, below],
                                            env=self.env, capture_output=True).returncode, 0)
@@ -1330,7 +1275,6 @@ class EvidenceGit(Fixture, unittest.TestCase):
                                timeout=120)
             return r.returncode, r.stdout, r.stderr
 
-        self.retask(drop=["lead_conversation"])
         tree = self.git("rev-parse", f"{self.sha}^{{tree}}")
         answered, head = (self.git("commit-tree", "-p", self.sha, "-m", m, tree) for m in ("answered", "head"))
         self.on(head, self.sha)
@@ -1338,7 +1282,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
         self.reviewed(model="gpt-6.2-astra", head=answered)
         code, out, err = cos()
         self.assertEqual((code, err), (0, ""), out)
-        self.assertEqual(out.splitlines()[2], "review waived by driver: doc-only")
+        self.assertEqual(out.splitlines()[1], "review waived by driver: doc-only")
         # With no waiver, the answer alone is no verdict, naming why.
         self.unwaive()
         code, out, err = cos()
@@ -1351,7 +1295,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
                                   "model": "gpt-6.2-astra", "head": head}) + "\n")
         code, out, err = cos()
         self.assertEqual((code, err), (0, ""), out)
-        self.assertEqual(out.splitlines()[2], f"independent review: reviewer th-9 (gpt-6.2-astra) at {head[:7]}")
+        self.assertEqual(out.splitlines()[1], f"independent review: reviewer th-9 (gpt-6.2-astra) at {head[:7]}")
 
 
 class PatchId(unittest.TestCase):

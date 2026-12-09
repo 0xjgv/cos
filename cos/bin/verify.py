@@ -80,8 +80,6 @@ RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|re
 DIFF = ("-c", "core.attributesFile=/dev/null", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
         "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short")
-# git's words for a commit or repo that is not there, which leave a brief check unverified, not failed.
-ABSENT = r"not a git repository|bad revision|unknown revision|bad object|ambiguous argument|No such file"
 # A judge reads the lead's repo and writes nothing there: a partial clone's missing object fails it, never fetched.
 QUIET = {"GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
 # No hook of the lead's repo runs in a checkout or fetch of cos verify's, and a checkout holds the whole commit,
@@ -233,20 +231,6 @@ def keeps(wt, base, at, head):
     return bool(mine) and mine == patch_id(wt, base, head)
 
 
-def committed(wt, sha):
-    """(epoch, UTC time) git dates commit sha to in worktree wt's repo, None when wt holds no such commit; Refused,
-    naming git's last line, when git fails otherwise."""
-    done = subprocess.run([*GIT, "-C", wt, "-c", "log.showSignature=false", "log", "-1", "--format=%ct %cd",
-                           "--date=format-local:%Y-%m-%dT%H:%M:%SZ", sha, "--"], capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL, env={**env(), **QUIET, "TZ": "UTC"}, timeout=60)
-    m = re.fullmatch(r"([0-9]+) ([^ \n]+)", done.stdout.rstrip("\n")) if done.returncode == 0 else None
-    # Each message git printed, one per error:, fatal: or warning: line and the lines it runs on to (a path's newline).
-    said = re.split(r"\n(?=(?:error|fatal|warning): )", done.stderr.strip())
-    if done.returncode and not all(re.search(ABSENT, x) for x in said):
-        raise Refused(f"git log failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
-    return m.groups() if m else None
-
-
 def needs(t):
     """(pr, worktree, evidence file) of task t, the file under the worktree unless its path is absolute; None unless
     each field is a string, not empty."""
@@ -325,30 +309,6 @@ def verdict(t, pr):
             ran = f"verify: {f['check']} passed at {head[:7]} ({records() / f'{head}.json'})"
         else:
             problems.append(f"verify: {why}; run cos verify")
-
-    check = None
-    if not stale:
-        check, when = "unverified: brief check: a Code Mode lead's subagent calls are not read", None
-        if f.get("mode") != "codemode":
-            check, when = f"unverified: brief check: {sha} is not a commit in {wt}", committed(wt, sha)
-        if when:
-            import actions  # here, not at load: cos verify's own run needs none of them
-            import audit
-            import effects
-            conv = effects.lead_conversation(t)
-            path = actions.transcript(conv) if conv else None
-            if path is None:
-                check = f"unverified: brief check: no Claude Code transcript of {tid}'s lead on this machine"
-            else:
-                try:
-                    agent = audit.agent_after(path, int(when[0]))
-                except (OSError, ValueError) as e:
-                    check = f"unverified: brief check: cos audit failed: {type(e).__name__}: {e}"
-                else:
-                    check = "brief check: {} {}:{}".format(*agent) if agent else None
-                    if not agent:
-                        problems.append(f"brief check: no fresh-context Agent call in {path} after {sha} was "
-                                        f"committed ({when[1]})")
 
     brief_check = briefcheck.at_head(f.get("brief"), wt, head)
     if brief_check is None:
@@ -434,7 +394,7 @@ def verdict(t, pr):
                             "or the chief sets review_waived=<reason>")
     if problems:
         return [escaped(p) for p in problems], [], None, brief_check
-    lines = [f"ok {tid}: {len(criteria)} criteria pass at {sha}", *filter(None, (ran, check, independent, waiver)),
+    lines = [f"ok {tid}: {len(criteria)} criteria pass at {sha}", *filter(None, (ran, independent, waiver)),
              *consulted, *rules, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
              *(f"unproven: {line(risk)}" for risk in doc["open_risks"])]
     return [], [escaped(x) for x in lines], record, brief_check

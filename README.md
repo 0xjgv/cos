@@ -1663,7 +1663,6 @@ it names its review places,
 each `consults` entry it lists holds `teammate`,
 `thread`,
 `question` and `outcome` as strings,
-the lead's transcript shows a fresh-context `Agent` (or `Task`) call in a later second than that SHA's commit (a readable transcript without one fails; a lead in Code Mode, a transcript or commit not on this machine, or a `cos audit` that fails passes with `unverified: brief check`),
 the evidence carries each rule the brief check marked UNASKED (Rules list, below),
 the head had an independent review or the chief's waiver (below) and,
 with a `check` field,
@@ -1671,14 +1670,12 @@ with a `check` field,
 then,
 with a `check` field,
 a `verify: <check> passed at <sha7> (<record>)` line,
-a `brief check: <subagent_type> <file>:<line>` line (or `unverified: brief check: <why>` when this machine holds no transcript of the lead, the lead runs Code Mode, the SHA is no commit in the worktree or `cos audit` fails),
 an `independent review: <teammate> <thread> (<model>) at <sha7>` line,
 a `review waived by driver: <reason>` line or both,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
 a `rules: <n> asked, <m> unasked` line and one `unasked: <id> (<decision>): <rule>` line per UNASKED rule (or `unverified: rules: <task> has no brief`),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else it exits 1 with one `cos-evidence: <task>: <problem>` line per problem on stderr.
-The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
 
 **Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.
 The brief check writes `.cos/brief-check/<head>.md` in the worktree at every head: a `# sha: <head>` line,
