@@ -226,7 +226,6 @@ A Claude Code chief's `PreCompact` hook prints the instructions for its compacti
 They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
 They drop briefs, the terms, memory notes, board and inbox listings, file contents and the output of any command the chief can run again, and end by naming plain `cos board` and `ledger inbox`.
 In any other session, a lead's included, and on any harness but Claude Code, it prints nothing.
-Claude Code attaches again, after each compaction, up to five files its Read tool opened, so the chief's terms have it read a brief with `cat`, and only when it judges that lead's DONE.
 Codex runs a hook with `zsh -c`, which reads `~/.zshenv` first, so a `PATH` set there could pick another `cos`: a Codex lead's hook names the `PATH` `cos start` gives the lead.
 Claude Code and agy run a hook with `sh -c`, which reads no startup file (measured with a decoy `cos` first on a scratch `ZDOTDIR`'s `PATH`).
 The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2, which Claude Code and Codex read as a refusal of every shell command (a live Codex worker showed it).
