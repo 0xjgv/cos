@@ -1,45 +1,24 @@
 # Repository Guidelines
 
 `cos` is the chief of staff's tools as one Python package (Python >= 3.11, stdlib only, with no dependency).
-The tools are the Bash and Python scripts in `cos/bin/`, all shipped as package data and run by `cos/cli.py` (its `SCRIPTS` table); prompts live in `cos/agents/`.
-Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos wakes` runs `wakes.py` (the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute,
-which imports `claim.py`,
-`prstate.py`,
-`keys.py` (the one parser of a change's key, which `prstate.py` and every other reader of a key import, and `cos/ledger/` loads by its path),
-`identities.py`,
-`machine.py`,
-`effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`) and `deliver.py`),
-`cos claim-hook` runs `claim.py` (which imports `wakes.py`, and `review_queue.py` for the asker's AskUserQuestion calls, with `human.py` for the process table and `effects.py` to tell the chief of a session it refuses as not the recorded asker),
-`cos asker` runs `asker.py` (which imports `claim.py`, `leadpane.py`, `profiles.py` for the state root its pane's command names and `review_queue.py`; `cos chief` imports it to open its pane),
-`cos start` runs `spec.py` (the one reader of a brief's four sections) and `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it, `deliver.py` and `profiles.py`),
-`cos board` runs `board.py` (the read side: each PR doc's `last` and subscribers from one `wakes.db` read, which `review_queue.py` and `watches.py` import too; it imports `waiting.py`, and `flag.py` for the ledger of the repo it runs in),
-`cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief, `human.py`, the human check `cos/ledger/` loads by its path for `ledger decide`, and `verify.py` for a ready PR's verdict),
-`cos verify` and `cos evidence` run `verify.py` (which imports `keys.py`, `profiles.py` and `briefcheck.py`, the one reader of a brief check's file and the one rule for which tasks it holds;
-its `judge`, the verdict on a PR head for `cos evidence` and `cos queue`, imports `actions.py`, `audit.py` and `effects.py` when it runs and calls `keeps`, the one rule for a later head keeping an earlier one's review;
-its `read` is the one reader of a record, for its `checked` (a record's verdict and the record a pass read, from one read, whose base `cos queue` shows) and for `cos/cli.py`, which imports `verify.py` for the doctor's stuck bound),
-`cos evidence`,
-`cos close` and `cos start --recover` run `change.py` (the one live read of a change's state, `prstate.states` then `prstate.derive`, which `effects.py`, `board.py` and `cos pr` import too),
-`cos watchdog` runs `watchdog.py` (which imports `review_queue.py`, `revive.py`, `wakes.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
-`cos close` runs `close.py` (which imports `change.py`,
-`shell.py` (what the Bash tools got from the shell: task values as jq read them, unbuffered lines and commands started as the shell started them),
-`identities.py` and `restart.py`,
-whose `close` stops what is left of a lead and which imports `actions.py`,
-`deliver.py`,
-`effects.py`,
-`identities.py`,
-`machine.py`,
-`revive.py` and `claim.py`),
-`cos check` runs `check.py` (which imports `shell.py`),
-`cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
-`cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
-`cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
-`cos handoff` runs `handoff.py` (which imports `effects.py`, `flag.py` for the repo's ledgers and the sender, `overlap.py` and `spec.py`, and `review_queue.py` when it rings a chief),
-`cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
-`cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `effects.py`, `prstate.py`, `review_queue.py` and `wakes.py`),
-and `wakes.py` imports `deliver.py` (the deliver a pass runs, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
-A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
-`cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs `cos wakes` each minute beside `cos teammate host`, `cos doctor --alert` and its other minute loops;
+The tools are the Bash and Python scripts in `cos/bin/`, shipped as package data and dispatched by `cos/cli.py`; prompts live in `cos/agents/`.
+Every Python file in `cos/bin/` is written for the system `python3` (3.9).
+A script finds its siblings and prompts relative to its own path (a Bash script by `$(dirname "$(realpath "$0")")`), never through `~/.utils` or PATH, so the installed package is self-contained.
+`cos serve` (`cos/serve.py`) is the one process launchd keeps alive; it runs `cos wakes`, the pass of `wakes.py`, each minute.
 `scripts/restate_cutover.py`, which `make install` runs first, carries a machine's Restate state into its `wakes.db` once.
+`grep -n -E '^ *(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path.
+
+One reader per format, in `cos/bin/`:
+- `keys.py`: a change's key, parsed from a PR or compare URL.
+- `spec.py`: a brief's four sections.
+- `briefcheck.py`: a brief check's file, and which tasks it holds.
+- `verify.py`: `read`, a verify record; `judge`, the verdict on a PR head; `keeps`, whether a later head keeps a review.
+- `change.py`: a change's live state.
+- `terms.py`: the terms.
+- `when.py`: the `when` grammar.
+- `human.py`: the human check.
+- `board.py`: the read side.
+- `wakes.py`: `<state root>/wakes.db`, which every other module reads and writes through it.
 
 ## Commands
 
