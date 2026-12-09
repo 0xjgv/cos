@@ -226,7 +226,6 @@ A Claude Code chief's `PreCompact` hook prints the instructions for its compacti
 They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
 They drop briefs, the terms, memory notes, board and inbox listings, file contents and the output of any command the chief can run again, and end by naming plain `cos board` and `ledger inbox`.
 In any other session, a lead's included, and on any harness but Claude Code, it prints nothing.
-Claude Code attaches again, after each compaction, up to five files its Read tool opened, so the chief's terms have it read a brief with `cat`, and only when it judges that lead's DONE.
 Codex runs a hook with `zsh -c`, which reads `~/.zshenv` first, so a `PATH` set there could pick another `cos`: a Codex lead's hook names the `PATH` `cos start` gives the lead.
 Claude Code and agy run a hook with `sh -c`, which reads no startup file (measured with a decoy `cos` first on a scratch `ZDOTDIR`'s `PATH`).
 The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2, which Claude Code and Codex read as a refusal of every shell command (a live Codex worker showed it).
@@ -1378,7 +1377,6 @@ where typed letters run as commands (`/remote-control` left `te-control` on a se
 The prompt is read from the pane's VT capture without its dim text: Claude Code draws its placeholder and its suggested next prompt dim, which a plain capture shows as typed.
 Claude Code's reply to `/restart` is read from what the session's transcript (`<config>/projects/<dir>/<sessionId>.jsonl`) gains after the Enter, not from the screen, which wraps a reply and scrolls an old one off.
 Claude Code refuses `/restart` while Remote Control is connected, and that refusal did not reach the transcript within 30 seconds, so `cos start` launches each Claude lead with `remoteControlAtStartup: false` in its `--settings`, which beats your own settings' `true`.
-The chief's terms have it launch its own role workers on a `claude-*` model through `rex-agents launch --settings` the same way.
 Attach Remote Control to one by hand with `/remote-control` in its pane: the pass then gives it no key and tells its chief once per version to disconnect it the same way or restart it by hand.
 A worker whose folder (its registry's `cwd`) is gone, where `/restart` answers "Can't restart this session here.
 Its folder, <cwd>, can't be found.", gets no key either, and its chief is told once per version that it is orphaned and to close it with `cos close`.
