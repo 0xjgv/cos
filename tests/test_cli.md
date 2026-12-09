@@ -94,6 +94,7 @@ and from this machine's wakes.db, the loop: a fresh pass (the `("Loop", "pass")`
 no pass for 2 × COS_POLL_S, or none yet with `cos serve` started longer ago, while PR or branch reads wait one `loop-lag` problem naming how many wait and the last pass, popped up once over two runs, and none once no read waits;
 no lag and no stuck PR when the machine slept since the last pass, or `cos serve` started since, until the bound passes again on `serve.uptime()`;
 with a fresh pass, a PR whose ack or retry timer is 13 minutes past due one `loop-stuck:<hash of its kind and key>` problem naming the PR and the timer, popped up once, one 5 minutes past due none, a branch whose key holds control and format characters named escaped, and an old pass the lag instead;
+an ended PR's close 49 minutes past due the lag with a pass 50 minutes old, and with a fresh pass one `loop-stuck` naming its close, then its unsent end notice, and a PR's stuck next read named though a missed wake's pop-up is owed;
 a PR subscribed since the last pass none;
 a wakes.db that does not read (a directory) one `wakes` problem naming the file and the cause;
 and no wakes.db made where none is),
@@ -144,7 +145,7 @@ a PR past its bound is no problem while its lead's `cos teammate ask` (held by t
 the lag's item answered, a run whose wakes.db does not read only a `wakes` problem, `poller-lag` kept in `.doctor-alerted.json`, so the lag still standing once it reads files no second item;
 a `loop-stuck:` key kept alike, so a stuck PR still standing once it reads pops up once;
 two open PRs of one GitHub owner (one of them in two tasks) reading CI blocked for billing are one `ci-blocked:<owner>` problem naming the count and the first PR, popped up once over two runs, no chief's item, printed by plain `cos doctor` too, and cleared once the PRs read green;
-an item filed under the state root `LEDGER_DIR` names, the one its ledgers and wakes.db were read from, even with `COS_STATE` elsewhere;
+an item filed under the state root `LEDGER_DIR` names, the one its ledgers were read from, even with `COS_STATE` elsewhere, where the PR's read in wakes.db stays;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
 only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
 `cos install-launchd` against a stub `launchctl` and a temp `/Library/LaunchDaemons` (every machine's `cos serve` and doctor jobs and no restate-server job,

@@ -1006,12 +1006,12 @@ def main(kind=None):
                     # A clean SessionEnd: the session goes offline on each PR it is listed on in wakes.db and hands
                     # on a wake it holds, which the loop's next pass offers; the file's lock is waited for within
                     # END_S of the hook's start.
-                    wakes.session(conv, False, timeout=max(STARTED + END_S - time.monotonic(), 0.01))
+                    list(wakes.session(conv, False, timeout=max(STARTED + END_S - time.monotonic(), 0.01)))
                 else:
                     # A SessionStart resume: the session is active again on each PR it is listed on in wakes.db, and
-                    # each wake it takes there is printed.
+                    # each wake it takes there is printed, one PR at a time, before the next PR's is taken.
                     for url, packet in wakes.session(conv, True, **where(hook.get("cwd") or os.getcwd())):
-                        print(f"cos: a WAKE for {url} came while this session was closed:\n{packet}")
+                        print(f"cos: a WAKE for {url} came while this session was closed:\n{packet}", flush=True)
             except (wakes.Error, OSError) as e:
                 log(f"{conv} {event}: {e}")
         return

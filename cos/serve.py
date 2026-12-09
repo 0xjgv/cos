@@ -67,15 +67,17 @@ def supervised(key, env=os.environ):
 
 def supervise(key, *args):
     """Run a cos command each minute while `supervised(key)` says on, read at each tick, so a switch needs no restart;
-    with key None, always (the wakes loop has no switch). Each tick stamps the command's name, on or off, and so does
-    the start: the stamp says the loop runs."""
+    with key None, always (the wakes loop has no switch). A tick starts REVIVE_S after the last one started, or as soon
+    as it ends when it ran longer. Each tick stamps the command's name, on or off, and so does the start: the stamp says
+    the loop runs."""
     stamp(args[0], SWEEP_DEADLINE_S)
     time.sleep(DOCTOR_FIRST_S)
     while True:
+        began = time.monotonic()
         if key is None or supervised(key)[0]:
             cos(*args)
         stamp(args[0], SWEEP_DEADLINE_S)
-        time.sleep(REVIVE_S)
+        time.sleep(max(0, began + REVIVE_S - time.monotonic()))
 
 
 def keep(name, target):

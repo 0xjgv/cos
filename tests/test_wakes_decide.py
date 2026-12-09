@@ -101,7 +101,7 @@ class DecideTests(Wakes, unittest.TestCase):
         self.assertEqual(self.decide(2, "e1", "reject", "no"), {"recorded": True, "told": None})
         for reason in ("first", "second", "first"):
             self.decide(2, "e1", "note", reason)
-        self.assertEqual(self.decisions(2), [("e1", "reject", "no", None), ("e1", "note", "first", None),
+        self.assertEqual(self.decisions(2), [("e1", "reject", "no", ""), ("e1", "note", "first", None),
                                              ("e1", "note", "second", None)])
         self.assertEqual(self.sends(2), [])
         wakes.subscribe(url, {"conv": "claude-code:gone-2b", "address": "me/g2b", "via": "watch"}, now=self.t)
@@ -109,6 +109,17 @@ class DecideTests(Wakes, unittest.TestCase):
                          {"recorded": False, "decided": self.state(2)["decisions"][0]})
         self.assertEqual(self.decide(2, "e2", "reject", "queued"), {"recorded": True, "told": "me/g2b"})
         self.assertEqual([e.split(" ", 2)[1] for e in self.sends(2)], ["me/g2b"])
+
+    def test_a_decide_whose_receipt_fails_after_its_reject_went_says_which_step_failed(self):
+        self.subscribe(6, 1)
+        item, locked = {"pr": URL.format(6), "sha": "k" * 40}, wakes.Error(f"{wakes.db_path()}: database is locked")
+        with mock.patch.object(wakes, "Effects", return_value=self.fx), \
+                mock.patch.object(wakes, "marked", side_effect=locked):
+            got = review_queue.act_watch(item, "watch:ready:o/r#6", "reject", "split it")
+        self.assertEqual(got, (1, f"recorded in {URL.format(6)}'s PR doc: reject watch:ready:o/r#6\ntold a6/s1\n"
+                                  f"cos decide: who was told is not recorded ({locked}), so cos serve's loop sends the "
+                                  "rejection again an ack delay on"))
+        self.assertEqual(self.decisions(6), [("k" * 40, "reject", "split it", None)])
 
     def test_two_rejects_at_once_send_one_message(self):
         self.subscribe(5, 1)

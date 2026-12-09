@@ -53,10 +53,8 @@ BILLING = ("The job was not started because recent account payments have failed 
 
 @contextlib.contextmanager
 def at(root):
-    """wakes, in this process, on root's wakes.db, the one the test's cos runs (COS_STATE, no LEDGER_DIR) read: wakes
-    takes LEDGER_DIR's parent first, and the runner sets LEDGER_DIR to junk."""
+    """wakes, in this process, on root's wakes.db, the one the test's cos runs (COS_STATE) read."""
     with mock.patch.dict(os.environ, {"COS_STATE": str(root)}):
-        os.environ.pop("LEDGER_DIR", None)
         yield
 
 
@@ -735,7 +733,7 @@ class Queue(unittest.TestCase):
         self.assertIn(f"cos decide: no subscriber of {url} was reached; tell it yourself: split it",
                       self.decide("watch:ready:o/r#7", "reject", "--reason", "split it", code=1))
         self.assertEqual(self.decided(7), [(sha, "note", "nice", None), (sha, "note", "nicer", None),
-                                           (sha, "reject", "split it", None)])
+                                           (sha, "reject", "split it", "")])
         self.assertEqual((self.sends(), self.merges()), ([], [f"pr merge {url} --squash --match-head-commit {sha}"]))
         (self.tmp / "merge-fails").write_text("")
         self.watch(watched(7))
@@ -982,7 +980,7 @@ class Queue(unittest.TestCase):
             f"wakes.decide('https://github.com/o/r/pull/7', '{'7' * 40}', 'reject', 'split it')\"\n")
         self.assertIn("cos decide: merged https://github.com/o/r/pull/7, but watch:ready:o/r#7 was decided at 7777777 "
                       "already; nothing recorded", self.decide_noted("watch:ready:o/r#7", "approve", code=1))
-        self.assertEqual(self.decided(7), [("7" * 40, "reject", "split it", None)])
+        self.assertEqual(self.decided(7), [("7" * 40, "reject", "split it", "")])
         self.assertEqual(self.doc(7)["due"], 0)
         self.assertEqual(self.noted()[2:], [{"items": ["cos-x:ready:g"], "sent": [], "refused": 1,
                                              "verdicts": ["reject"]}])

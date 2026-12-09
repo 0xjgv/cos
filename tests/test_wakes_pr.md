@@ -33,10 +33,17 @@ A wait is a pass at a later clock (`later`).
   a take beats an offer still out,
   a late answer to an older offer changes nothing,
   one session's records on two PRs stay apart,
-  and the CI round shows from 2.
+  the CI round shows from 2,
+  and a resume cut short after its first PR's packet leaves the next PR's wake for the next resume.
 - `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up;
   a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
+- `RecheckTests`: each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a subscriber declined while another is told the end, or while its own end notice is out, is told nothing and closed by none;
+  an end notice outstanding for a declined entry is retired unsent;
+  a lead declined while another lead's close is out gets no close;
+  a watcher declined while another PR's duties go gets no re-request and no ready pop-up;
+  a newer read that is not stored runs none of the older read's duties;
+  and a missed wake answered while another PR's pop-up goes pops up nothing.
 - `StopGateTests`, `StopRecordTests`: `wakes.stop`, a read, owes each delivered wake the session holds unanswered and the hook has not named, and gives a reason only while `machine.json`'s `stop_gate` is `block`.
 - `SettleRuleTests`, `AckRuleTests`: `prstate`'s settle and ack rules.
   A check that fails as the others finish counts as the same burst, though which checks failed is in the key.
@@ -44,4 +51,8 @@ A wait is a pass at a later clock (`later`).
 - `SettleTests`, `SettleAckTests`: the settle across reads, the settle kept after a failed send even while a check reruns, the hot delay for a held wake or a running check and the cold one for an idle PR, and a settling key retiring the pending wake.
 - `BranchPushTests`: a branch's pushes kept per conversation until a tree read promotes them to the PR, later pushes forwarded to it until it ends, and the branch pruned a week after its last push.
 - `AckAnswersCommentsTests`: an ack answers the comments its key named at its head, so the PR reads ready and is a `cos queue` item, and `cos doctor`'s stuck bound skips it; an ack that lands while a read's packet is built outside the transaction is read with that read.
-- `StoreTests`: a write that raises writes nothing, a file that is no database raises `wakes.Error` naming it, a second pass while one runs does nothing, and `tick` reads each due key once with one `github` call (`prstate.read`'s facts and causes).
+- `StoreTests`: a write that raises writes nothing,
+  a file that is no database raises `wakes.Error` naming it,
+  a read of a file a first create left empty writes nothing and the next writer makes its shape,
+  a second pass while one runs does nothing,
+  and `tick` reads each due key once with one `github` call (`prstate.read`'s facts and causes).

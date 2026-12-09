@@ -14,15 +14,14 @@ import re
 import sqlite3
 import sys
 import time
-from pathlib import Path
 
 try:
-    from . import claim, prstate  # as cos.bin.wakes: its siblings, never a top-level keys module loaded earlier
+    from . import prstate, profiles  # as cos.bin.wakes: its siblings, never a top-level keys module loaded earlier
     from .identities import conversation
     from .keys import change_key, change_ref, is_pr
 except ImportError:
-    import claim
     import prstate
+    import profiles
     from identities import conversation
     from keys import change_key, change_ref, is_pr
 
@@ -54,7 +53,8 @@ class Error(Exception):
 
 
 def db_path():
-    return Path(claim.state_root()) / "wakes.db"
+    """This machine's wakes.db, under the state root cos serve locks (profiles.state_root), whatever LEDGER_DIR names."""
+    return profiles.state_root() / "wakes.db"
 
 
 class Tx:
@@ -113,12 +113,26 @@ def write(timeout=5, begin="BEGIN IMMEDIATE"):
 
 
 def read(timeout=5):
-    """{(kind, key): doc} for every row, from one snapshot (a deferred BEGIN, which takes no write lock); none before
-    the loop's first write, which a read never makes for it, so cos board and the other readers write nothing."""
-    if not db_path().exists():
+    """{(kind, key): doc} for every row, from one snapshot of the file, which it never makes nor shapes; none before
+    the first write makes the file and its shape (a first create cut short leaves none), which a read leaves to the
+    next writer, so cos board and the other readers write nothing. It opens the file mode=rw, not ro, and runs no write:
+    a read-only connection leaves the -wal and -shm files that the last connection to close removes otherwise."""
+    path = db_path()
+    if not path.exists():
         return {}
-    with write(timeout, "BEGIN") as tx:
-        rows = tx.db.execute("SELECT kind, key, doc FROM docs").fetchall()
+    try:
+        db = sqlite3.connect(f"{path.absolute().as_uri()}?mode=rw", uri=True, timeout=timeout, isolation_level=None)
+    except sqlite3.Error as e:
+        raise Error(f"{path}: {e}") from None
+    try:
+        shape = db.execute("PRAGMA user_version").fetchone()[0]
+        if shape not in (0, 1):
+            raise sqlite3.DatabaseError(f"shape {shape}, which this cos does not read")
+        rows = db.execute("SELECT kind, key, doc FROM docs").fetchall() if shape else []
+    except sqlite3.Error as e:
+        raise Error(f"{path}: {e}") from None
+    finally:
+        db.close()
     return {(kind, key): json.loads(doc) for kind, key, doc in rows}
 
 
@@ -391,6 +405,8 @@ def observe(doc, s, base, now):
     if any(doc.get(k) for k in ("ended", "told", "telling")):
         for k in ("ended", "told", "telling", "delivered"):
             doc.pop(k, None)
+        for mine in (doc.get("sessions") or {}).values():  # the closes of that end go with it
+            mine.pop("close", None)
     ready(doc, s)
     duty = duty_session(doc)
     mine = (doc.get("sessions") or {}).get(duty["conv"]) if duty else None
@@ -523,14 +539,14 @@ def report(doc, who, key, gen, result, why, started, now):
 
 def end_report(doc, who, at, ok, notice, now):
     """Applies the answer to who's end notice of the end at: ok makes it told and arms its reap at once, bound an ack
-    delay on; not ok leaves it to the next read."""
+    delay on; not ok leaves it to the next read; an entry declined, or gone, by now is told nothing and closed by none."""
     telling = dict(doc.get("telling") or {})
     if telling.pop(who, None) != at:
         return
     doc["telling"] = telling
     if not telling:
         doc.pop("telling")
-    if ok:
+    if ok and (sub_of(doc, who) or {}).get("status", "declined") != "declined":
         doc["told"] = {**(doc.get("told") or {}), who: iso(now)}
         session_of(doc, who)["close"] = {"told": iso(now), "notice": notice, "by": now + ack_delay(), "due": now,
                                          "try": 1, "busy": 0}
@@ -643,18 +659,25 @@ def decline(url, conv, now=None):
 
 
 def session(conv, live, pane="", cwd="", now=None, timeout=5):
-    """A session's SessionEnd (live False, gone) or SessionStart resume (back) on each PR it is listed on, waiting at
-    most timeout seconds for the file's lock; [(url, packet)] for its hook to print."""
+    """A session's SessionEnd (live False, gone) on each PR it is listed on, in one write, or its SessionStart resume
+    (back), in one write per PR, each waiting at most timeout seconds for the file's lock. Yields (url, packet) for each
+    packet its hook prints once that PR's write is in, so a hook stopped as it prints loses that packet alone."""
     now = time.time() if now is None else now
     need(conversation(conv) and isinstance(live, bool), f"{conv!r} is no conversation or {live!r} no bool")
-    printed = []
-    with write(timeout) as tx:
-        for url, doc in tx.all("PR").items():
-            if any(s["conv"] == conv for s in subscribers(doc)):
-                text = back(url, doc, conv, {"pane": pane, "cwd": cwd}, now) if live else gone(doc, conv, now)
-                printed += [(url, text)] if text else []
-                tx.put("PR", url, doc)
-    return printed
+    if not live:
+        with write(timeout) as tx:
+            for url, doc in tx.all("PR").items():
+                if sub_of(doc, conv):
+                    gone(doc, conv, now)
+                    tx.put("PR", url, doc)
+        return
+    for url in sorted(url for (kind, url), doc in read(timeout).items() if kind == "PR" and sub_of(doc, conv)):
+        with write(timeout) as tx:
+            doc = tx.get("PR", url)
+            text = back(url, doc, conv, {"pane": pane, "cwd": cwd}, now)
+            tx.put("PR", url, doc)
+        if text:
+            yield url, text
 
 
 def stop(conv, seen, timeout=5):
@@ -701,19 +724,15 @@ def ack(url, conv, reason, ask, fx=None, now=None):
                "at": iso(now), **({"late": True} if missed else {})}
         doc["acks"] = [*(doc.get("acks") or []), row][-KEPT:]
         hurry(doc, now + HOT)
-    popped = None
-    if ask:
-        import effects
-        hint = effects.resume_hint({"fields": {"owner": conv, "cwd": entry["worktree"]}})
-        popped = (fx or Effects()).popup(f"cos {url}: {entry['address'] or conv} asks you: {reason} (its session: {hint})")
-        marked(url, lambda d: [r.update(popped=popped) for r in d.get("acks") or [] if r == row])
+    popped = ask_human(url, doc, row, None, fx or Effects()) if ask else None
     return {"acked": True, "key": row["key"], "popped": popped}
 
 
 def decide(url, sha, verdict, reason, fx=None, now=None):
     """cos decide: the human's verdict on the PR at head sha, one per head (a note once per reason), recorded with told
-    null before a reject goes to the first active subscriber Reason reaches, the owner first, so a decide at once
-    finds it made and sends nothing; then told names who got it."""
+    null before a reject goes out (tell_reject), so a decide at once finds it made and sends nothing, and a pass sends
+    it once an ack delay has passed if this call stops first; then told names who got it, "" for none. unmarked holds
+    why that receipt was not written, after the send went."""
     now, fx = time.time() if now is None else now, fx or Effects()
     pr_key(url)
     need(isinstance(sha, str) and sha and verdict in VERDICTS and isinstance(reason, str)
@@ -726,28 +745,29 @@ def decide(url, sha, verdict, reason, fx=None, now=None):
             doc["decisions"] = [*(doc.get("decisions") or []), row][-KEPT:]
     if decided:
         return {"recorded": False, "decided": decided}
-    text = REJECTED.format(url=url, sha=sha[:7], reason=reason)
-    for target in sorted((s for s in subscribers(doc) if s["status"] == "active" and verdict == "reject"),
-                         key=lambda s: s["conv"] != doc.get("owner")):
-        address = fx.address(target["conv"]) or target["address"]
-        if address and fx.send(address, text):
-            marked(url, lambda d: [r.update(told=address) for r in d.get("decisions") or [] if r == row])
-            return {"recorded": True, "told": address}
-    return {"recorded": True, "told": None}
+    if verdict != "reject":
+        return {"recorded": True, "told": None}
+    told = reach(url, doc, row, fx)
+    try:
+        receipt(url, "decisions", row, told=told)
+    except Error as e:
+        return {"recorded": True, "told": told or None, "unmarked": str(e)}
+    return {"recorded": True, "told": told or None}
 
 
 def tick(clock=time.time, fx=None, github=prstate.read):
     """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes), then
     the ("Loop", "pass") row's at and uptime() stamped, which cos doctor reads. False when another pass runs: one pass
     at a time holds <state root>/wakes.lock."""
-    root = Path(claim.state_root())
+    root = db_path().parent
     root.mkdir(parents=True, exist_ok=True)
     with open(root / "wakes.lock", "a") as fh:
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False
-        apply(*due_reads(clock(), github), clock, fx or Effects())
+        got, why, seen = due_reads(clock(), github)
+        apply(got, why, clock, fx or Effects(), seen)
         with editing("Loop", "pass") as doc:
             doc["at"], doc["up"] = clock(), uptime()
     return True
@@ -759,10 +779,15 @@ def tree(key):
 
 
 def due_reads(now, github):
-    """({key: facts or None}, {key: why its read failed}) for each PR and pushed branch due a read, from github; when
-    no key of a read that holds a PR was read, a line on stderr naming the cause most of its PRs share."""
-    keys = [key if kind == "PR" else tree(key) for (kind, key), doc in read().items()
-            if doc.get("due", now + 1) <= now and (kind == "PR" or doc.get("subscribers"))]
+    """({key: facts or None}, {key: why its read failed}, {PR key: the due it was read at}) for each PR and pushed
+    branch due a read, and each pushed branch of a repo with a PR due (so a push at its head is promoted before its
+    read can end it), from github; when no key of a read that holds a PR was read, a line on stderr naming the cause
+    most of its PRs share."""
+    docs = read()
+    seen = {key: doc["due"] for (kind, key), doc in docs.items() if kind == "PR" and doc.get("due", now + 1) <= now}
+    repos = {prstate.repo_of(key).lower() for key in seen}
+    keys = [*seen, *(tree(key) for (kind, key), doc in docs.items() if kind == "Branch" and doc.get("subscribers")
+                     and (doc.get("due", now + 1) <= now or key.split(" ", 1)[0] in repos))]
     got, why = github(keys) if keys else ({}, {})
     prs = [k for k in keys if is_pr(k)]
     if prs and all(k in why for k in keys):
@@ -770,35 +795,33 @@ def due_reads(now, github):
         print(f"cos wakes: GitHub answered none of {len(causes)} PR reads "
               f"({prstate.one_line(max(sorted(set(causes)), key=causes.count))}); nothing observed, each is read again "
               "at its delay", file=sys.stderr, flush=True)
-    return got, why
+    return got, why, seen
 
 
 def guarded(kind, key, clock, step, *args):
-    """step(*args); an exception costs that step alone: a stderr line naming key, whose next read moves on. An Error
-    (wakes.db locked or unwritable) ends the pass, before another effect and its stamp."""
+    """step(*args)'s value; an exception costs that step alone: a stderr line naming key, whose next read moves on, and
+    None. An Error (wakes.db locked or unwritable), from step or from that write, ends the pass, before another effect
+    and its stamp."""
     try:
-        step(*args)
+        return step(*args)
     except Error:
         raise
     except Exception as exc:
         print(f"cos wakes: {kind} {key}: {step.__name__}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
-        try:
-            with editing(kind, key) as doc:
-                if "due" in doc:
-                    doc["due"] = clock() + POLL
-        except Error as e:
-            print(f"cos wakes: {kind} {key}: its next read did not move on: {e}", file=sys.stderr, flush=True)
+        with editing(kind, key) as doc:
+            if "due" in doc:
+                doc["due"] = clock() + POLL
 
 
-def apply(reads, why, clock, fx):
+def apply(reads, why, clock, fx, seen=None):
     """The effects a killed pass left asked for, so a newer read supersedes none unsent, then reads applied, PRs then
     branches (each picking its PR among this pass's PR reads and its own), each with the cause of its failed read in
-    why, then the timers due, the effects asked for and the duties."""
+    why and, in seen, the due a PR was read at, then the timers due, the effects asked for and the duties, those of a
+    read for each PR whose read this pass stored."""
     drain(clock, fx)
     prs = [facts for key, facts in reads.items() if is_pr(key) and facts]
-    for key, facts in reads.items():
-        if is_pr(key):
-            guarded("PR", key, clock, observed, key, facts, why.get(key), clock, fx)
+    stored = {key for key, facts in reads.items() if is_pr(key) and guarded(
+        "PR", key, clock, observed, key, facts, why.get(key), (seen or {}).get(key), clock, fx)}
     for url, facts in reads.items():
         m = not is_pr(url) and prstate.TREE.fullmatch(url)
         if m:
@@ -808,9 +831,9 @@ def apply(reads, why, clock, fx):
         if fired(kind, doc, clock()):
             guarded(kind, key, clock, fire, kind, key, clock)
     drain(clock, fx)
-    for (kind, url), doc in read().items():
+    for kind, url in read():
         if kind == "PR":
-            guarded("PR", url, clock, duties, url, doc, bool(reads.get(url)), clock, fx)
+            guarded("PR", url, clock, duties, url, url in stored, clock, fx)
 
 
 def unread(doc, why, now):
@@ -823,9 +846,10 @@ def unread(doc, why, now):
                          "why": str(why)[:200]}
 
 
-def observed(key, facts, why, clock, fx):
+def observed(key, facts, why, seen, clock, fx):
     """Applies a read of PR key (observe), its packet built first from the doc as read and used while that doc's
-    prior holds; facts None move its next read on, and why, the cause of a failed read, is kept (unread)."""
+    prior holds; facts None move its next read on, and why, the cause of a failed read, is kept (unread). A due sooner
+    than seen, the one it was read at, was asked for since (hurry) and stands. True when it stored a read."""
     doc = read().get(("PR", key)) or {}
     for _ in range(3):
         now = clock()
@@ -838,14 +862,17 @@ def observed(key, facts, why, clock, fx):
             if s and (prstate.object_prior(fresh) != prstate.object_prior(doc) or base is None and needs_packet(fresh, s)):
                 doc = fresh
                 continue
+            asked = fresh.get("due")
             if s:
                 observe(fresh, s, base, now)
             elif "due" in fresh:
                 last = fresh.get("last")
                 fresh["due"] = now + (HOT if last and last.get("state") and hot(last, now) else POLL)
+            if "due" in fresh and asked is not None and seen is not None and asked < seen:
+                fresh["due"] = min(fresh["due"], asked)
             unread(fresh, why, now)
             tx.put("PR", key, fresh)
-            return
+            return bool(s)
     raise RuntimeError("its doc changed under each of 3 reads")
 
 
@@ -901,7 +928,8 @@ def fire(kind, key, clock):
 
 
 def drain(clock, fx):
-    """Runs each effect a PR doc asks for (asked), each at most once a pass, until none is left."""
+    """Runs each effect a PR doc asks for (asked), each at most once a pass, until none is left: each on its doc read
+    again just before, and only while that doc still asks for it."""
     ran = set()
     while True:
         todo = {}
@@ -909,33 +937,51 @@ def drain(clock, fx):
             for job in asked(doc, clock()) if kind == "PR" else ():
                 name = json.dumps([url, job[0].__name__, *job[1:]], sort_keys=True)
                 if name not in ran:
-                    todo[name] = (url, doc, job)
+                    todo[name] = (url, job)
         if not todo:
             return
-        for name, (url, doc, (step, *args)) in todo.items():
+        for name, (url, job) in todo.items():
             ran.add(name)
-            guarded("PR", url, clock, step, url, doc, *args, clock, fx)
+            doc = read_pr(url)
+            if job in asked(doc, clock()):
+                guarded("PR", url, clock, job[0], url, doc, *job[1:], clock, fx)
+
+
+def owed(doc):
+    """(what, due, job) for each effect doc asks for, job its step and the step's arguments: the offer pending, each end
+    notice being told, each close not answered, each question an ack --ask and each rejection a decide recorded and
+    did not send (due an ack delay after its record, so the call that wrote it goes first), and the pop-up of a missed
+    wake an offline entry could take."""
+    pending, grace = doc.get("pending") or {}, ack_delay()
+    if pending.get("phase") == "offered":
+        yield "offer", prstate.epoch(pending["at"]) or 0, (offer_wake, pending)
+    for who, at in (doc.get("telling") or {}).items():
+        yield "end notice", prstate.epoch(at) or 0, (tell_end, who, at)
+    for who, mine in (doc.get("sessions") or {}).items():
+        if (mine.get("close") or {}).get("due") is not None:
+            yield "close", mine["close"]["due"], (reap, who, mine["close"])
+    for row in doc.get("acks") or []:
+        if row.get("ask") and row.get("popped") is None:
+            yield "question", (prstate.epoch(row["at"]) or 0) + grace, (ask_human, row)
+    for row in doc.get("decisions") or []:
+        if row.get("verdict") == "reject" and row.get("told") is None:
+            yield "rejection", (prstate.epoch(row["at"]) or 0) + grace, (tell_reject, row)
+    missed = doc.get("missed")
+    if missed and missed["key"].split("/")[0] not in (doc.get("notified") or {}) \
+            and any(s["status"] == "offline" for s in subscribers(doc)):
+        yield "missed pop-up", 0, (pop_missed, missed)
 
 
 def asked(doc, now):
-    """The effects doc asks for: the offer pending, each end notice being told, each close due."""
-    if (doc.get("pending") or {}).get("phase") == "offered":
-        yield offer_wake, doc["pending"]
-    for who, at in (doc.get("telling") or {}).items():
-        yield tell_end, who, at
-    for who, mine in (doc.get("sessions") or {}).items():
-        if (mine.get("close") or {}).get("due") is not None and mine["close"]["due"] <= now:
-            yield reap, who, mine["close"]
+    """The job of each effect doc owes that is due at now."""
+    return [job for _, due, job in owed(doc) if due <= now]
 
 
 def offer_wake(url, doc, pending, clock, fx):
     """Delivers the offered wake (resuming a gone session), its CI round from 2 and its footer naming the next, and
-    reports the answer, as the doc reads now: an offer it no longer holds goes unsent, and one to an entry gone or
-    declined since is reported unsent, which offers the wake on."""
+    reports the answer: one to an entry gone or declined since is reported unsent, which offers the wake on."""
     import effects
-    doc, result, why = read().get(("PR", url)) or {}, None, ""
-    if doc.get("pending") != pending:
-        return
+    result, why = None, ""
     to, key, last = pending["to"], pending["key"], doc.get("last") or {}
     entry, mine = sub_of(doc, to) or {}, (doc.get("sessions") or {}).get(to) or {}
     ci = effects.ci_round(mine.get("ci"), url, to, last) if last.get("wake_key") == key else None
@@ -963,14 +1009,16 @@ def delivered(url, fx, what, request):
 
 
 def tell_end(url, doc, who, at, clock, fx):
-    """Tells who its PR ended, never resuming it, and reports the answer: failed (gone or elsewhere) is given up."""
-    entry = sub_of(doc, who) or {}
-    text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "
-            "Carry on with what waited on it, if anything.")
-    result, _, *more = delivered(url, fx, "end notice", {"conv": who, "pane": entry.get("pane") or None,
-                                                         "cwd": entry.get("cwd") or "", "packet": text,
-                                                         "resume": False, "fyi": url})
-    notice = "delivered" if result == "delivered" else "gone" if more and more[0].get("gone") is True else "missed"
+    """Tells who its PR ended, never resuming it, and reports the answer: failed (gone or elsewhere) is given up, and
+    an entry declined or gone since is told nothing, its notice retired."""
+    entry, result, notice = sub_of(doc, who) or {}, "declined", None
+    if entry.get("status", "declined") != "declined":
+        text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "
+                "Carry on with what waited on it, if anything.")
+        result, _, *more = delivered(url, fx, "end notice", {"conv": who, "pane": entry.get("pane") or None,
+                                                             "cwd": entry.get("cwd") or "", "packet": text,
+                                                             "resume": False, "fyi": url})
+        notice = "delivered" if result == "delivered" else "gone" if more and more[0].get("gone") is True else "missed"
     with editing("PR", url) as doc:
         end_report(doc, who, at, result in ("delivered", "resumed", "failed"), notice, clock())
 
@@ -978,9 +1026,10 @@ def tell_end(url, doc, who, at, clock, fx):
 def reap(url, doc, who, close, clock, fx):
     """Closes the task who leads on the ended PR, while it reads ended and who told: close_idle before the bound (busy
     asks again BUSY_S on), close from it; an unknown answer asks again, REAPS times in all."""
-    last, idle, result = doc.get("last") or {}, clock() < close["by"], None
-    if last.get("state") in ("MERGED", "CLOSED") and (doc.get("told") or {}).get(who) == close["told"]:
-        kind, entry = "close_idle" if idle else "close", sub_of(doc, who) or {}
+    last, idle, result, entry = doc.get("last") or {}, clock() < close["by"], None, sub_of(doc, who) or {}
+    if last.get("state") in ("MERGED", "CLOSED") and (doc.get("told") or {}).get(who) == close["told"] \
+            and entry.get("status", "declined") != "declined":
+        kind = "close_idle" if idle else "close"
         result, why, *_ = delivered(url, fx, kind, {"conv": who, kind: url, "notice": close["notice"],
                                                     "pane": entry.get("pane") or None, "end": close["told"]})
         result = result if result in CLOSE_REPLIES[kind] else "unknown"
@@ -998,37 +1047,81 @@ def reap(url, doc, who, close, clock, fx):
                                  due=(close["by"] if idle else now + ack_delay()) if again else None)
 
 
-def duties(url, doc, read, clock, fx):
-    """The once-per-head effects doc asks for, each marked in its own write: for a PR read in this pass, re-request
-    reviewers past the head (a failure pops up) and pop up a ready watched PR; for any, pop up a missed wake with each
-    offline resume line, and a close left unknown."""
-    import effects
-    last, subs, label = doc.get("last") or {}, subscribers(doc), pr_label(url)
+def duties(url, read, clock, fx):
+    """The once-per-head effects url's doc asks for, each sent while the doc, read again just before it, still asks for
+    it, and marked in its own write: for a PR whose read this pass stored (read), re-request reviewers past the head (a
+    failure pops up) and pop up a ready watched PR; for any, pop up a close left unknown."""
+    label, doc = pr_label(url), read_pr(url)
+    last = doc.get("last") or {}
     if read and last.get("state") == "OPEN" and duty_session(doc):
         who = [r for r in last.get("rerequest") or [] if (doc.get("rerequested") or {}).get(r) != last["sha"]]
         if who:
             if not fx.rerequest(url, last["number"], who):
                 fx.popup(f"cos {label}: re-requesting review from {', '.join(who)} on {url} failed; request it yourself")
             marked(url, lambda d: d.update(rerequested=keep(d.get("rerequested"), last["sha"], *who)))
-        if last.get("ready") is True and watched(subs) and last["sha"] not in (doc.get("popped") or {}):
-            checks = (last.get("checks") or {}).get("rollup") or ""
-            if fx.popup(f"cos {label}: {last.get('title') or ''} {url} is ready to merge (review "
-                        f"{last.get('review') or ''}, {'no checks' if checks == 'NONE' else prstate.blocked(last) or 'checks green'}"
-                        "); cos queue lists it"):
-                marked(url, lambda d: d.update(popped=keep(d.get("popped"), iso(clock()), last["sha"])))
-    missed, notified = doc.get("missed"), doc.get("notified") or {}
-    gone = sorted((s for s in subs if s["status"] == "offline"), key=lambda s: -((s["push"] or {}).get("at") or 0))
-    sha, flags = (missed or {"key": "//"})["key"].split("/")[:2]
-    if missed and gone and sha not in notified:
-        hints = "; ".join(effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone)
-        if fx.popup(f"cos {url} needs {flags.replace('+', ' ')} and no subscriber can take it. Reopen one: {hints}"):
-            marked(url, lambda d: d.update(notified=keep(d.get("notified"), True, sha)))
-    for who, mine in (doc.get("sessions") or {}).items():
-        c = mine.get("close") or {}
+    doc = read_pr(url)
+    last = doc.get("last") or {}
+    if read and last.get("state") == "OPEN" and last.get("ready") is True and watched(subscribers(doc)) \
+            and last["sha"] not in (doc.get("popped") or {}):
+        checks = (last.get("checks") or {}).get("rollup") or ""
+        if fx.popup(f"cos {label}: {last.get('title') or ''} {url} is ready to merge (review "
+                    f"{last.get('review') or ''}, {'no checks' if checks == 'NONE' else prstate.blocked(last) or 'checks green'}"
+                    "); cos queue lists it"):
+            marked(url, lambda d: d.update(popped=keep(d.get("popped"), iso(clock()), last["sha"])))
+    for who in list(doc.get("sessions") or {}):
+        c = (read_pr(url).get("sessions") or {}).get(who, {}).get("close") or {}
         if c.get("result") == "unknown" and c.get("due") is None and not c.get("popped") and fx.popup(
                 f"cos {label}: {url} ended, and the task {who} leads on it was not closed here: {c['why']}; "
                 "run cos close <task> by hand"):
-            marked(url, lambda d, who=who: session_of(d, who)["close"].update(popped=True))
+            marked(url, lambda d, who=who, c=c: ((d.get("sessions") or {}).get(who) or {}).get("close") == c
+                   and d["sessions"][who]["close"].update(popped=True))
+
+
+def read_pr(url):
+    return read().get(("PR", url)) or {}
+
+
+def ask_human(url, doc, row, clock, fx):
+    """Pops the human up with row's question, an ack --ask, and records whether it went out in the row's popped."""
+    import effects
+    entry = sub_of(doc, row["conv"]) or {}
+    hint = effects.resume_hint({"fields": {"owner": row["conv"], "cwd": entry.get("worktree") or ""}})
+    popped = fx.popup(f"cos {url}: {entry.get('address') or row['conv']} asks you: {row['reason']} (its session: {hint})")
+    receipt(url, "acks", row, popped=popped)
+    return popped
+
+
+def reach(url, doc, row, fx):
+    """The address of the first active entry of doc, the owner first, Reason reaches with row's rejection; "" for
+    none."""
+    text = REJECTED.format(url=url, sha=row["sha"][:7], reason=row["reason"])
+    for target in sorted((s for s in subscribers(doc) if s["status"] == "active"),
+                         key=lambda s: s["conv"] != doc.get("owner")):
+        address = fx.address(target["conv"]) or target["address"]
+        if address and fx.send(address, text):
+            return address
+    return ""
+
+
+def tell_reject(url, doc, row, clock, fx):
+    """Sends row, a reject a decide recorded and did not send (reach), and records who got it in the row's told."""
+    receipt(url, "decisions", row, told=reach(url, doc, row, fx))
+
+
+def pop_missed(url, doc, missed, clock, fx):
+    """Pops the human up with the missed wake and each offline entry's resume line, newest push first, and marks its
+    head notified once it went."""
+    import effects
+    gone = sorted((s for s in subscribers(doc) if s["status"] == "offline"), key=lambda s: -((s["push"] or {}).get("at") or 0))
+    sha, flags = missed["key"].split("/")[:2]
+    hints = "; ".join(effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone)
+    if fx.popup(f"cos {url} needs {flags.replace('+', ' ')} and no subscriber can take it. Reopen one: {hints}"):
+        marked(url, lambda d: d.update(notified=keep(d.get("notified"), True, sha)))
+
+
+def receipt(url, rows, row, **fields):
+    """fields set on the row of url's doc's rows (acks or decisions) that is row, while it is."""
+    marked(url, lambda d: [r.update(fields) for r in d.get(rows) or [] if r == row])
 
 
 def marked(url, change):

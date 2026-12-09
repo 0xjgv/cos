@@ -452,7 +452,7 @@ class PrTests(unittest.TestCase):
         stub(self.tmp, "ledger", f'[ "$1 $2 $3" = "board --all --json" ] && cat {self.tmp}/board.json')
         stub(self.tmp, "gh", f'echo "$*" >>{self.tmp}/gh.log; case "$1 $2" in "api graphql") cat {self.tmp}/pr.json ;; '
                              f'"auth token") exit 1 ;; *) exit 9 ;; esac')
-        # The state root, and so wakes.db, is tmp with LEDGER_DIR set (its parent) or not (COS_STATE).
+        # The ledgers' state root is tmp with LEDGER_DIR set (its parent) or not (COS_STATE); wakes.db is COS_STATE's.
         self.ledger = self.tmp / "cos-x"
         self.env = dict(os.environ, PATH=f"{self.tmp}:{os.environ['PATH']}", LEDGER_DIR=str(self.ledger),
                         COS_STATE=str(self.tmp))
@@ -815,18 +815,20 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual((self.pops(), self.alerted()), ([], ["poller-lag"]), "the chief's, not the human's")
 
     def test_an_item_is_filed_under_the_state_root_its_ledgers_were_read_from(self):
-        """LEDGER_DIR names the state root the ledgers and wakes.db are read from (claim.state_root), over COS_STATE:
-        cos flag files under that root too, not under COS_STATE's."""
+        """LEDGER_DIR names the state root the ledgers are read from (claim.state_root), over COS_STATE: cos flag files
+        under that root too, not under COS_STATE's, while wakes.db stays the machine's, under COS_STATE."""
         self.cos_chief()
         self.task("cos-b", "t212", pr=PR212)
-        self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}})
         elsewhere = self.dir / "elsewhere"
         elsewhere.mkdir()
+        with state_root(elsewhere), wakes.write() as tx:
+            tx.put("PR", PR212, {"last": pr_read(PR212, 22 * 60)})
         self.env.update(LEDGER_DIR=str(self.state / "cos-b"), COS_STATE=str(elsewhere))
         got = self.doctor("--alert")
         self.assertEqual(got.stderr, "")
         self.env["COS_STATE"] = str(self.state)
         self.assertEqual([i["key"] for i in self.inbox()], ["poller-lag"])
+        self.assertFalse((self.state / "wakes.db").exists(), "the doctor read wakes.db under COS_STATE alone")
 
     def test_the_poller_lag_problem_says_whether_the_load_explains_it(self):
         self.real_ledger()
@@ -1011,6 +1013,29 @@ class DoctorTests(unittest.TestCase):
         self.passed(12 * 60 + 5)
         self.assertEqual([p.split(" (")[0] for p in self.problems(self.doctor())],
                          ["PROBLEM the wakes loop finished no pass for 2 x COS_POLL_S"], "no pass: its lag, not a stuck PR")
+
+    def test_an_ended_prs_overdue_close_or_unsent_end_notice_is_work_the_loop_owes(self):
+        """An ended PR has no next read: its close, or an end notice it has not sent, is what a late or stuck loop
+        leaves undone; a missed wake's pop-up, owed at 0, leaves its PR's next read to count."""
+        key = "loop-stuck:" + hashlib.sha256(f"PR {PR7}".encode()).hexdigest()[:16]
+        close = {"told": "t", "notice": "delivered", "by": time.time() - 2940, "due": time.time() - 2940, "try": 1,
+                 "busy": 0}
+        self.prs({PR7: {"ended": {"at": "t"}, "sessions": {"claude-code:x": {"close": close}}}})
+        self.passed(3000)
+        self.assertEqual([p.split(" (")[0] for p in self.problems(self.doctor())],
+                         ["PROBLEM the wakes loop finished no pass for 2 x COS_POLL_S"])
+        self.passed(30)
+        got = self.doctor("--alert")
+        self.assertEqual((got.stdout.split(" was due")[0], self.alerted()), (f"PROBLEM PR {PR7}: its close", [key]))
+        self.prs({PR7: {"telling": {"claude-code:x": wakes.iso(time.time() - 15 * 60)}}})
+        self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())],
+                         [f"PROBLEM PR {PR7}: its end notice"])
+        # A missed wake's pop-up, owed at 0, hides no stuck read of its PR.
+        offline = dict(wakes.subscriber({"conv": "claude-code:x"}, "t"), status="offline")
+        self.prs({PR7: {"due": time.time() - 15 * 60, "subscribers": [offline],
+                        "missed": {"key": "aaaaaaa1/ci-failed/x", "packet": "p"}}})
+        self.assertEqual([p.split(" was due")[0] for p in self.problems(self.doctor())],
+                         [f"PROBLEM PR {PR7}: its next read"])
 
     def test_a_pr_subscribed_since_the_last_pass_is_not_stuck(self):
         """cos watch, or a push, leaves a PR for the next pass to read: until that pass it is not stuck."""
@@ -1600,6 +1625,7 @@ class LaunchdTests(unittest.TestCase):
              f'[ "$1" = bootout ] && [ -e "{root}/bootout-fails" ] && exit 5\n'
              f'[ "$1" = print ] || exit 0\n'
              f'[ -e "{root}/print-fails" ] && case $2 in *restate-server) echo "Bad request." >&2; exit 5;; esac\n'
+             f'[ -e "{root}/print-fails-${{2##*/}}" ] && {{ echo "Bad request." >&2; exit 5; }}\n'
              f'case $2 in gui/*/*|system/*) ;; *) [ -e "{root}/gui" ]; exit;; esac\n'
              f'grep -qx "${{2##*/}}" "{root}/loaded.txt" 2>/dev/null || exit 113\n'
              f'cat "{root}/pid-${{2##*/}}" 2>/dev/null; exit 0')
@@ -1839,20 +1865,24 @@ class LaunchdTests(unittest.TestCase):
         d, b = (lambda name: shlex.quote(f"{self.daemons}/{name}")), (lambda name: shlex.quote(f"{self.boot}/{name}"))
         self.assertEqual(got.stdout.splitlines(), [
             "No screen login here, so the jobs are LaunchDaemons; as an admin, run once:",
-            "  sudo launchctl bootout system/com.0xjgv.cos-durable", f"  sudo rm {d('com.0xjgv.cos-durable.plist')}",
-            "  sudo launchctl bootout system/com.0xjgv.distill", f"  sudo rm {d('com.0xjgv.distill.plist')}",
-            "  sudo launchctl bootout system/com.0xjgv.restate-server", f"  sudo rm {d('com.0xjgv.restate-server.plist')}",
+            f"  sudo launchctl bootout system/com.0xjgv.cos-durable && sudo rm {d('com.0xjgv.cos-durable.plist')}",
+            f"  sudo launchctl bootout system/com.0xjgv.distill && sudo rm {d('com.0xjgv.distill.plist')}",
+            f"  sudo launchctl bootout system/com.0xjgv.restate-server && sudo rm {d('com.0xjgv.restate-server.plist')}",
             "  sudo launchctl bootout system/com.0xjgv.cos-doctor",
             f"  sudo install -m 644 -o root -g wheel {b('com.0xjgv.cos-doctor.plist')} {d('com.0xjgv.cos-doctor.plist')}",
             f"  sudo launchctl bootstrap system {d('com.0xjgv.cos-doctor.plist')}",
             f"  sudo install -m 644 -o root -g wheel {b('com.0xjgv.cos.plist')} {d('com.0xjgv.cos.plist')}",
             f"  sudo launchctl bootstrap system {d('com.0xjgv.cos.plist')}"])
         self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])
-        # A restate-server daemon that is not loaded only goes from the folder.
-        self.loaded("cos-durable", "cos-doctor", "distill")
+        # A daemon launchd has not loaded only goes from the folder; one launchd does not say of is booted out
+        # first, and its file goes only once that worked.
+        self.loaded("cos-durable", "cos-doctor")
+        (self.root / "print-fails-com.0xjgv.distill").touch()
         lines = self.install().stdout.splitlines()
-        self.assertIn(f"  sudo rm {d('com.0xjgv.restate-server.plist')}", lines)
-        self.assertNotIn("  sudo launchctl bootout system/com.0xjgv.restate-server", lines)
+        self.assertEqual(lines[1:4], [
+            f"  sudo launchctl bootout system/com.0xjgv.cos-durable && sudo rm {d('com.0xjgv.cos-durable.plist')}",
+            f"  sudo launchctl bootout system/com.0xjgv.distill && sudo rm {d('com.0xjgv.distill.plist')}",
+            f"  sudo rm {d('com.0xjgv.restate-server.plist')}"])
 
     def test_refresh_restarts_an_unchanged_cos_daemon_with_no_sudo(self):
         (self.root / "gui").unlink()

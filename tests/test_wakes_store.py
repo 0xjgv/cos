@@ -128,6 +128,21 @@ class Store(unittest.TestCase):
         self.assertEqual(got, [(0, "")] * len(urls))
         self.assertEqual(sorted(key for _, key in self.docs()), sorted(urls))
 
+    def test_a_session_whose_ledger_is_outside_the_state_root_shares_the_machines_wakes_db_and_lock(self):
+        # LEDGER_DIR at a ledger elsewhere (README's ledger override): its cos watch and a pass run beside it both use
+        # <COS_STATE>/wakes.db and wakes.lock, which a pass without LEDGER_DIR reads.
+        ledger = {"LEDGER_DIR": str(self.root / "elsewhere" / "cos-x")}
+        done = subprocess.run([sys.executable, "-m", "cos.cli", "watch", URL], capture_output=True, text=True,
+                              timeout=60, env=dict(self.env, CLAUDE_CODE_SESSION_ID="w-1", **ledger))
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        done = subprocess.run([sys.executable, "-c", TICK], capture_output=True, text=True, timeout=60,
+                              env=dict(self.env, **ledger))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([s["conv"] for s in self.docs()[("PR", URL)]["subscribers"]], ["claude-code:w-1"])
+        self.assertIn(("Loop", "pass"), self.docs())
+        self.assertTrue((self.state / "wakes.lock").exists())
+        self.assertFalse((self.root / "elsewhere").exists())
+
     def test_cos_wakes_on_a_file_it_cannot_use_exits_1_naming_the_file_and_the_cause(self):
         self.seed(["Loop", "pass", {"at": 0}])  # nothing due a read: the pass writes its stamp alone
         with self.locked():

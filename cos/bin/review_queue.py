@@ -59,7 +59,8 @@ verdict, reason, the PR head sha, time), then acts:
   stalled          approve prints the PR to merge on GitHub and tells the task's lead
   watch:ready      approve merges as above; every verdict is recorded in the PR's doc
                    (wakes.decide, once per head: approve or reject, and each distinct note), which sends a
-                   reject's reason to its owner, else the next active subscriber (none reached: exit 1)
+                   reject's reason to its owner, else the next active subscriber (none reached, or
+                   who was told not recorded, which the loop then sends again an ack delay on: exit 1)
   ready            approve tells the task's lead it merged
   ready, stalled   reject sends the reason to the task's lead. One approve or reject per item and
                    head: either leaves the queue until the PR's head moves
@@ -998,14 +999,19 @@ def act_watch(item, qid, verdict, reason):
         return 1, f"cos decide: {done}nothing recorded: {exc}"
     if not isinstance(got, dict) or not got.get("recorded"):
         return 1, f"cos decide: {done}{qid} was decided at {item['sha'][:7]} already; nothing recorded"
-    lines = [f"recorded in {item['pr']}'s PR doc: {verdict} {qid}"]
+    lines, code = [f"recorded in {item['pr']}'s PR doc: {verdict} {qid}"], 0
     if merged:
         lines.append(f"merged {item['pr']} at {item['sha'][:7]} ({merged})")
     elif verdict == "reject" and not got.get("told"):
-        return 1, "\n".join(lines + [f"cos decide: no subscriber of {item['pr']} was reached; tell it yourself: {reason}"])
+        lines.append(f"cos decide: no subscriber of {item['pr']} was reached; tell it yourself: {reason}")
+        code = 1
     elif verdict == "reject":
         lines.append(f"told {got['told']}")
-    return 0, "\n".join(lines)
+    if got.get("unmarked"):
+        lines.append(f"cos decide: who was told is not recorded ({got['unmarked']}), so cos serve's loop sends the "
+                     "rejection again an ack delay on")
+        code = 1
+    return code, "\n".join(lines)
 
 
 PAGE = """<!doctype html>

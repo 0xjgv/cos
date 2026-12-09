@@ -101,7 +101,7 @@ class CloseAtOnceTests(Closes, unittest.TestCase):
         self.observe(813, "c2")
         self.assertNotIn("told", self.state(813))
         self.later(60)
-        self.assertEqual((self.kinds(813), self.close(813)["due"]), ([("close_idle", "busy")], None))
+        self.assertEqual((self.kinds(813), self.close(813)), ([("close_idle", "busy")], None), "the reopen retired it")
         # Closed again: a new end, told again, starts its own close.
         self.t += 1
         self.observe(813, "c3", state="CLOSED", flags=())
@@ -155,6 +155,16 @@ class CloseAtOnceTests(Closes, unittest.TestCase):
         self.assertGreaterEqual(self.asked(819)[-1][2], by, "no close before the bound")
         self.assertEqual((self.close(819)["result"], self.close(819)["try"]), ("delivered", 2))
         self.assertEqual(self.popups(819), [])
+
+
+    def test_a_reopen_retires_a_close_left_unknown_so_no_close_by_hand_pop_up_comes(self):
+        self.answers(823, "close_idle", "unknown: no ledger here")
+        self.ended(823, 1, state="CLOSED")
+        self.assertEqual((self.close(823)["result"], self.close(823)["try"]), ("unknown", 2))
+        self.observe(823, "c2", flags=())
+        self.later(600)
+        self.later(600)
+        self.assertEqual((self.close(823), self.kinds(823), self.popups(823)), (None, [("close_idle", "unknown")], []))
 
 
 class AutoCloseTests(Closes, unittest.TestCase):

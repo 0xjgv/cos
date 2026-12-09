@@ -140,7 +140,6 @@ class CutoverTests(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"COS_STATE": str(self.state)})
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("LEDGER_DIR", None)  # claim.state_root, which wakes.read uses, reads LEDGER_DIR first
 
     def cos(self, *args, sid="", code=0, cwd=None, stdin=None, **more):
         got = subprocess.run([str(self.bin / "cos"), *args], cwd=cwd or self.cwd, input=stdin, capture_output=True,

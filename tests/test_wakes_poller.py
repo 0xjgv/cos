@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wake_harness import URL, Wakes, conv, pr_facts, sub  # noqa: E402
 
 import prstate  # noqa: E402
+import review_queue  # noqa: E402
 import wakes  # noqa: E402
 
 # gh as prstate.read calls it through cos-gh: each `api graphql` call's variables go to gh.log, and its batched reply
@@ -253,7 +254,7 @@ class PollerTests(Polled, unittest.TestCase):
     def test_a_failed_read_of_a_doc_out_of_the_reads_keeps_no_unread(self):
         # The cause lives on the key's own doc, and only while it is due a read: a doc gone before its failed read is
         # applied gets no row back.
-        wakes.observed(URL.format(9), None, "gh timed out after 60 s", self.clock, self.fx)
+        wakes.observed(URL.format(9), None, "gh timed out after 60 s", None, self.clock, self.fx)
         self.assertEqual(self.docs(), {})
 
     def test_a_failed_read_of_a_pr_whose_stored_last_holds_no_checks_keeps_its_cause(self):
@@ -431,6 +432,41 @@ class CadenceTests(Polled, unittest.TestCase):
         self.tick()
         self.assertEqual((self.due_in(self.branch("fresh")), self.due_in(self.branch("stale"))), (60, 330))
 
+    def test_a_pending_branch_is_read_with_its_repos_due_pr_so_a_merge_at_its_push_reaches_its_pusher(self):
+        # Session 1's push is 33 minutes old, so its branch reads at the cold delay; PR 5, watched later by session 9,
+        # is due at once and reads merged at that push: both are read in one pass, and both sessions are told.
+        self.fixture("branch-o-r-feat", [])
+        self.push(5, 1, "x", int(self.t) - 33 * 60)
+        self.tick()
+        self.t += 100
+        self.fixture("pr-o-r-5", node(5, state="MERGED", sha="x"))
+        self.subscribe(5, 9)
+        self.tick()
+        self.assertEqual(self.branch("feat"), {"pr": {"url": URL.format(5), "at": int(self.t) - 100 - 33 * 60}})
+        self.t += 330
+        self.tick()
+        self.assertEqual(self.reads(), [["feat"], ["5", "feat"], ["5"]])
+        self.assertEqual(sorted(r["request"]["conv"] for r in self.deliveries(5)), [conv(5, 1), conv(5, 9)])
+        self.assertIn("ended", self.state(5))
+
+    def test_a_merge_while_a_read_is_out_keeps_the_read_it_asked_for(self):
+        # cos queue merges PR 6 while the pass's read of it, taken open just before, is out: its end goes out at the
+        # next pass, not a cold delay on.
+        self.fixture("pr-o-r-6", node(6))
+        self.subscribe(6, 1)
+        self.tick()
+        self.t += 330
+
+        def merging(keys):
+            review_queue.read_now({"pr": URL.format(6)})
+            return prstate.read(keys)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(wakes.tick(self.clock, self.fx, merging))
+        self.assertEqual(self.state(6)["due"], 0)
+        self.fixture("pr-o-r-6", node(6, state="MERGED"))
+        self.tick()
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(6)], [conv(6, 1)])
+
     def test_a_wake_held_to_settle_gets_its_confirming_read_at_the_hot_delay(self):
         self.fixture("pr-o-r-1", node(1, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""})))
         self.subscribe(1, 1)
@@ -493,9 +529,9 @@ def kill(*_):
 
 
 class CrashTests(Wakes, unittest.TestCase):
-    """A pass killed mid-wake. Each effect is asked for by a field a committed write left, and is recorded only by a
-    later write, so a new pass runs a wake the killed one never sent, and sends one it sent unrecorded at most once
-    more."""
+    """A pass, a cos ack or a cos decide killed mid-effect. Each effect is asked for by a field a committed write left,
+    and is recorded only by a later write, so a new pass runs an effect the killed one never sent, and sends one it
+    sent unrecorded at most once more."""
 
     def test_a_pass_killed_between_a_wakes_send_and_its_record_sends_it_once_more_and_records_it(self):
         self.subscribe(901, 1, 2)
@@ -552,6 +588,84 @@ class CrashTests(Wakes, unittest.TestCase):
         held.execute("ROLLBACK")
         self.assertEqual(len(self.fx.requests), 1, "no wake after the write that failed")
         self.assertNotIn(("Loop", "pass"), wakes.read())
+
+    def test_a_write_that_fails_after_a_step_that_failed_ends_the_pass_before_its_stamp(self):
+        # The step's own failure costs it alone, but the write that moves its next read on finds another writer holding
+        # wakes.db's lock, which goes before the stamp's write.
+        self.subscribe(907, 1)
+        held = sqlite3.connect(str(wakes.db_path()), isolation_level=None)
+        self.addCleanup(held.close)
+        real, broke = wakes.write, []
+
+        @contextlib.contextmanager
+        def write(timeout=5, begin="BEGIN IMMEDIATE"):
+            if not broke:
+                with real(timeout, begin) as tx:
+                    yield tx
+                return
+            broke.clear()
+            held.execute("BEGIN IMMEDIATE")
+            try:
+                with real(0.2, begin) as tx:
+                    yield tx
+            finally:
+                held.execute("ROLLBACK")
+
+        def failed(r):
+            broke.append(r)
+            raise RuntimeError("deliver broke")
+        self.fx.during = failed
+        read = lambda keys: ({k: pr_facts(907) for k in keys}, {})
+        with mock.patch.object(wakes, "write", write), contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaisesRegex(wakes.Error, "database is locked"):
+            wakes.tick(self.clock, self.fx, read)
+        self.assertIn("offer_wake: RuntimeError: deliver broke", err.getvalue())
+        self.assertNotIn(("Loop", "pass"), wakes.read())
+
+    def test_a_missed_wakes_pop_up_a_killed_pass_left_unsent_goes_before_a_green_read_clears_it(self):
+        self.call_subscribe(908, sub(908, 1))  # its session gone: the wake is missed
+        self.fx.popup = kill
+        with self.assertRaises(Killed):
+            self.observe(908)
+        self.assertEqual((self.state(908)["missed"]["key"].split("/")[1], "notified" in self.state(908)),
+                         ("ci-failed", False))
+        del self.fx.popup
+        self.observe(908, "c2", flags=())
+        [pop] = self.popups(908)
+        self.assertIn("needs ci-failed and no subscriber can take it", pop)
+        self.assertEqual(("missed" in self.state(908), self.state(908)["notified"]), (False, {"aaaaaaa1": True}))
+
+    def test_an_ack_question_a_killed_cos_ack_left_unshown_pops_up_an_ack_delay_on_once(self):
+        self.subscribe(909, 1)
+        self.observe(909)
+        self.fx.popup = kill
+        with self.assertRaises(Killed):
+            wakes.ack(URL.format(909), conv(909, 1), "may I skip it?", True, fx=self.fx, now=self.t)
+        del self.fx.popup
+        self.assertEqual(self.state(909)["acks"][-1]["popped"], None)
+        self.later(599)
+        self.assertEqual(self.popups(909), [], "its cos ack may still be popping it up")
+        self.later(1)
+        self.later(600)
+        [pop] = self.popups(909)
+        self.assertIn("a909/s1 asks you: may I skip it?", pop)
+        self.assertEqual(self.state(909)["acks"][-1]["popped"], True)
+
+    def test_a_reject_a_killed_cos_decide_left_unsent_goes_an_ack_delay_on_once(self):
+        self.subscribe(910, 1)
+        self.fx.send = kill
+        with self.assertRaises(Killed):
+            wakes.decide(URL.format(910), "d" * 40, "reject", "split it", fx=self.fx, now=self.t)
+        del self.fx.send
+        self.assertEqual(self.state(910)["decisions"][-1]["told"], None)
+        self.later(599)
+        self.assertEqual(self.sends(910), [], "its cos decide may still be sending it")
+        self.later(1)
+        self.later(600)
+        [sent] = self.sends(910)
+        self.assertTrue(sent.startswith(f"send a910/s1 cos decide: the human rejected your PR {URL.format(910)} @ "
+                                        "ddddddd: split it\n"), sent)
+        self.assertEqual(self.state(910)["decisions"][-1]["told"], "a910/s1")
 
     def test_a_pass_killed_while_a_reads_packet_is_built_sends_it_at_the_next_read(self):
         # Before the read is written: its doc is still due, so the next tick reads it again and wakes for it.

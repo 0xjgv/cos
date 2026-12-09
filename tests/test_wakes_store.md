@@ -8,4 +8,5 @@ the pass's failed read moved that PR's next read on and stamped the `("Loop", "p
 and each watched PR holds its one subscriber.
 Two SessionStart resume hooks of one session, queued on the lock, print its missed wake once, and then two of its Stop hooks at once refuse the stop once and write one `stops.jsonl` row.
 Twenty-four processes that make the file at once each write their row.
+A `cos watch` and a pass run with `LEDGER_DIR` at a ledger outside the state root write `<COS_STATE>/wakes.db` and lock `<COS_STATE>/wakes.lock`, and make nothing beside that ledger.
 `cos wakes` exits 1 with `cos wakes: <path>: database is locked` while another connection holds the lock past its 5 s, and with `cos wakes: <path>: unable to open database file` when a directory stands at the file's path.

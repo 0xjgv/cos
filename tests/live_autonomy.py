@@ -984,7 +984,6 @@ class Harness:
                         COS_POLL_S="1", **env)
         self.patch = mock.patch.dict(os.environ, COS_STATE=self.env["COS_STATE"])
         self.patch.start()
-        os.environ.pop("LEDGER_DIR", None)  # claim.state_root, which wakes.read uses, reads LEDGER_DIR first
         self.clean, self.halt = 0.0, threading.Event()
         self.thread = threading.Thread(target=self.loop, daemon=True)
         self.thread.start()

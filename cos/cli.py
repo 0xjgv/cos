@@ -85,8 +85,9 @@ HELP = (
             "file and the cause (wakes); no pass finished (its (\"Loop\", \"pass\") row) for 2 × COS_POLL_S while a "
             "PR or branch waits on a read is one (loop-lag), counted, on a clock that stops in sleep, from the later "
             "of that pass and cos serve's start; while the loop passes, each PR or branch whose next read, or a PR "
-            "whose ack or retry timer, was that far past due at the last pass is one (loop-stuck:<hash of its kind "
-            "and key>): a step of it fails each pass, and `cos wakes` prints it",
+            "whose ack or retry timer or a send or close it owes (an offer, an end notice, a close, an ack's question "
+            "or a reject), was that far past due at the last pass is one (loop-stuck:<hash of its kind and key>): a "
+            "step of it fails each pass, and `cos wakes` prints it",
             "every ledger's open tasks with a PR against their rows in wakes.db, and each PR or pushed branch the "
             "loop reads whose doc keeps an `unread`: PRs not read in full for two reads (2 × COS_POLL_S), and PRs "
             "and pushed branches the loop's reads have left unread that long, one never read included, are one "
@@ -168,8 +169,8 @@ HELP = (
             "run it again when PATH or REX_SERVER changes: com.0xjgv.cos and "
             "com.0xjgv.cos-doctor keep this shell's values",
             "first stops this install's heartbeat loops and retired commands, and boots out and removes each job "
-            "file that runs this cos and is not one of these, and each retired job's whatever it runs "
-            "(com.0xjgv.distill, cos-durable, cos-teammates, cos-heartbeat and restate-server, whose state dir stays); "
+            "file that runs this cos and is not one of these (com.0xjgv.distill, cos-durable, cos-teammates and "
+            "cos-heartbeat), and restate-server's whatever it runs, whose state dir stays; "
             "a job loaded with the same file keeps running, a disabled one stays off",
             "a loaded restate-server stays while <state root>/wakes.db holds no import of its state: the other jobs "
             "are refreshed and it exits 1 naming the fix, `python3 scripts/restate_cutover.py` from a cos checkout, "
@@ -203,8 +204,9 @@ HELP = (
         ("wakes", "", "run one pass of the loop that wakes sessions for their PRs", "w", ("wakes",), (
             "`cos serve` runs it each minute; by hand it runs one pass and prints each step that fails, naming its "
             "PR or branch",
-            "this machine's wakes live in <state root>/wakes.db (SQLite), written by the hooks of the sessions here, "
-            "`cos watch`, `cos unwatch`, `cos ack`, `cos decide` and each pass; a pass holds "
+            "this machine's wakes live in <state root>/wakes.db (SQLite; the state root COS_STATE, else "
+            "$XDG_STATE_HOME/cos, else ~/.local/state/cos, whatever LEDGER_DIR names), written by the hooks of the "
+            "sessions here, `cos watch`, `cos unwatch`, `cos ack`, `cos decide` and each pass; a pass holds "
             "<state root>/wakes.lock, so a second one at once does nothing and says so, and stamps its end in the "
             "file's (\"Loop\", \"pass\") row, which `cos doctor` reads",
             "a pass reads from GitHub each PR and pushed branch whose read is due, 20 PRs to a `gh api graphql` "
@@ -244,9 +246,9 @@ HELP = (
             "once every such subscriber is told, the PR leaves the reads, and its row goes a week later; a push "
             "reads it again through its branch, and so does `cos watch`, so a reopened PR wakes again, but a reopen "
             "with neither goes unseen",
-            "the PR's duty subscriber (its owner while active, else the first active one) has the pass re-request a "
-            "reviewer past the head (README's Re-request; a failed one pops you up) and pop you up once per head for "
-            "a ready PR while a `cos watch` subscriber has not declined it",
+            "the PR's duty subscriber (its owner while active, else the first active one, else the first not declined) "
+            "has the pass re-request a reviewer past the head (README's Re-request; a failed one pops you up) and pop "
+            "you up once per head for a ready PR while a `cos watch` subscriber has not declined it",
             "a pushed branch's read moves its subscribers onto the PR at their newest push, else its open PR, never "
             "an older merged one; the branch then sends each later push straight to that PR, so the owner's push "
             "acks its wake with no read between, and its row goes 7 days after its last push",
@@ -770,7 +772,7 @@ HELP = (
             "or the default branch",
             "as a SessionEnd hook it takes the session off its PRs and hands a wake it holds on, which the wakes "
             "loop's next pass offers; as a SessionStart resume hook it puts it back and prints a wake it missed; "
-            "both read and write only wakes.db",
+            "both through wakes.db, with no network call, beside the end record below and a chief's chief.json",
             "SessionEnd records a clean end in .sessions/ended/<conversation> (its reason; a hangup's `other`, from a "
             "closed or killed pane, is not clean), which the next SessionStart removes, so `cos revive` "
             "never resumes it",
@@ -1386,9 +1388,10 @@ def _processes():
 def _loop_problems():
     """What this machine's wakes.db says of the loop (`cos wakes`, which `cos serve` runs each minute), as {key: text}:
     the file unread (wakes); no pass finished, its ("Loop", "pass") stamp, for 2 x COS_POLL_S while a key waits on
-    one (loop-lag); and, while the loop passes, each PR or branch whose next read, or a PR whose ack or retry timer,
-    was that far past due at the last pass (loop-stuck:<hash of its kind and key>), a step of it failing each pass. A
-    key written due at 0, never read yet, counts toward the lag alone: the next pass reads it. The lag counts by
+    one (loop-lag); and, while the loop passes, each PR or branch whose next read, or a PR whose ack or retry timer or
+    an effect it owes (wakes.owed: a send or a close), was that far past due at the last pass (loop-stuck:<hash of its
+    kind and key>), a step of it failing each pass. A key written due at 0, never read yet, counts toward the lag
+    alone: the next pass reads it; a missed wake's pop-up, owed at 0 too, counts as its PR's next read. The lag counts by
     serve.uptime(), as _sweep_problems does, from the later of the last pass and cos serve's start (its serve.lock), so
     neither a sleep nor a restart is a lag before the next pass; a stamp from before a boot counts from the boot."""
     wakes = _wakes()
@@ -1404,6 +1407,8 @@ def _loop_problems():
         found = [("next read", doc["due"])] if "due" in doc and (kind == "PR" or doc.get("subscribers")) else []
         if kind == "PR" and pending.get("phase") in ("delivered", "retry"):
             found.append((f"{'ack' if pending['phase'] == 'delivered' else 'retry'} timer", pending["due"]))
+        if kind == "PR":
+            found += [(what, due) for what, due, _ in wakes.owed(doc) if due]
         if kind in ("PR", "Branch") and found:
             dues[(kind, key)] = min(found, key=lambda what: what[1])
     stamp, up = docs.get(("Loop", "pass")) or {}, serve_loop.uptime()
@@ -2063,17 +2068,15 @@ def _daemon(text, home):
 
 
 # shortcut: delete once no machine runs restate-server
-def _restate_job(domain):
-    """True while launchd has restate-server's job loaded in domain, None while it has none, else why launchctl did
-    not say."""
+def _launchd_job(domain, label):
+    """True while launchd has label's job loaded in domain, None while it has none, else why launchctl did not say."""
     try:
-        done = subprocess.run(["launchctl", "print", f"{domain}/{RESTATE_LABEL}"], capture_output=True, text=True,
-                              timeout=20)
+        done = subprocess.run(["launchctl", "print", f"{domain}/{label}"], capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired) as e:
-        return f"`launchctl print {domain}/{RESTATE_LABEL}` failed: {e}"
+        return f"`launchctl print {domain}/{label}` failed: {e}"
     if done.returncode in (0, 113):  # 113: no such job
         return done.returncode == 0 or None
-    return (f"`launchctl print {domain}/{RESTATE_LABEL}` exited {done.returncode} "
+    return (f"`launchctl print {domain}/{label}` exited {done.returncode} "
             f"({' '.join(done.stderr.split())[-200:] or 'no message'})")
 
 
@@ -2081,7 +2084,7 @@ def _unimported_restate(domain):
     """Why domain's restate-server job stays, else None: launchctl did not say whether it is loaded, or it is and
     wakes.db holds no ("Cutover", "restate") row, so retiring it now would leave its state uncarried (`cos update`'s
     refresh runs no cutover)."""
-    job = _restate_job(domain)
+    job = _launchd_job(domain, RESTATE_LABEL)
     if job is not True:
         return job and f"{job}, so whether it runs is unknown; run `cos install-launchd --refresh` again"
     wakes = _wakes()
@@ -2143,7 +2146,7 @@ def install_launchd(args):
         for label in retired:
             agent = folder / f"{label}.plist"
             out = subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
-            if label == RESTATE_LABEL and out.returncode and (job := _restate_job(domain)):
+            if label == RESTATE_LABEL and out.returncode and (job := _launchd_job(domain, RESTATE_LABEL)):
                 kept = f"kept {agent}: `launchctl bootout {domain} {agent}` " + (
                     "left it loaded" if job is True else f"ran, then {job}") + "; run `cos install-launchd` again"
                 continue
@@ -2214,10 +2217,10 @@ def install_launchd(args):
         (boot / f"{label}.plist").unlink(missing_ok=True)
     if retired or admin:
         print("No screen login here, so the jobs are LaunchDaemons; as an admin, run once:")
-        for label in retired:
-            if _output("launchctl", "print", f"system/{label}") is not None:
-                print(f"  sudo launchctl bootout system/{label}")
-            print(f"  sudo rm {shlex.quote(str(folder / f'{label}.plist'))}")
+        for label in retired:  # its file goes only once its job is out, unless launchd says it has none
+            gone = f"sudo rm {shlex.quote(str(folder / f'{label}.plist'))}"
+            print(f"  {gone}" if _launchd_job("system", label) is None else
+                  f"  sudo launchctl bootout system/{label} && {gone}")
         for label, loaded in admin:
             staged, daemon = shlex.quote(str(boot / f"{label}.plist")), shlex.quote(str(folder / f"{label}.plist"))
             if loaded:

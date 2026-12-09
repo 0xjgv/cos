@@ -30,7 +30,6 @@ def seed(root, docs):
     """docs ({(kind, key): doc}) written to root's wakes.db as the loop and the hooks write them; an empty doc deletes
     its row."""
     with mock.patch.dict(os.environ, {"COS_STATE": str(root)}):
-        os.environ.pop("LEDGER_DIR", None)  # wakes takes the state root from LEDGER_DIR first; the runner's is junk
         with wakes.write() as tx:
             for (kind, key), doc in docs.items():
                 tx.put(kind, key, doc)
@@ -147,7 +146,7 @@ class Wakes:
                                            "COS_GH_BIN": str(self.dir / "no-gh")})
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("LEDGER_DIR", None)  # claim.state_root reads LEDGER_DIR first
+        os.environ.pop("LEDGER_DIR", None)  # machine.json and deliveries.json are claim.state_root's, LEDGER_DIR's first
         refuse = AssertionError("a call reached the real outside: pass it the test's fx")
         for patch in (mock.patch.object(wakes, "POLL", int(self.POLL_S)),
                       mock.patch.object(wakes, "HOT", min(int(self.POLL_S), 60)),
@@ -194,7 +193,7 @@ class Wakes:
         return got
 
     def session(self, n, k, live, **at):
-        got = wakes.session(conv(n, k), live, now=self.t, **at)
+        got = list(wakes.session(conv(n, k), live, now=self.t, **at))
         self.run_pass()
         return got
 

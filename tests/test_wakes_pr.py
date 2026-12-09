@@ -321,7 +321,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         def reopen(r):  # the PR reopens while its end notice is out
             if r.get("fyi") and "telling" in self.state(293):
                 self.fx.during = None
-                wakes.observed(url, pr_facts(293), None, self.clock, self.fx)
+                wakes.observed(url, pr_facts(293), None, None, self.clock, self.fx)
         self.fx.during = reopen
         self.observe(293, "c1", state="CLOSED", flags=())
         st = self.state(293)
@@ -915,6 +915,19 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(203), [("1", "offline", "no ack")])
         self.assertEqual(self.state(203)["missed"]["key"], s["wake_key"])
 
+    def test_a_resume_stopped_after_its_first_packet_leaves_the_next_for_the_next_resume(self):
+        # One session on two PRs, gone when each wake came: its hook prints the first packet and is killed.
+        for n in (232, 233):
+            self.call_subscribe(n, sub(232, 1))
+            self.observe(n)
+        urls = sorted(URL.format(n) for n in (232, 233))
+        self.assertEqual([("missed" in self.state(n), self.statuses(n)[0][1]) for n in (232, 233)],
+                         [(True, "offline")] * 2)
+        first = next(iter(wakes.session(conv(232, 1), True, now=self.t)))
+        rest = list(wakes.session(conv(232, 1), True, now=self.t))
+        self.assertEqual([first[0], *(url for url, _ in rest)], urls)
+        self.assertTrue(rest[0][1].startswith("WAKE ci-failed · PR #233 @ aaaaaaa"), rest[0][1])
+
     def test_a_session_that_died_holding_a_wake_unacked_gets_it_again_when_resumed(self):
         self.subscribe(231, 1)
         s = self.observe(231)
@@ -993,7 +1006,7 @@ class SessionTests(Wakes, unittest.TestCase):
     def test_a_malformed_session_call_raises(self):
         for c, live in (("nope", True), (conv(207, 1), "yes"), (conv(207, 1), None)):
             with self.subTest(conv=c, live=live), self.assertRaises(ValueError):
-                wakes.session(c, live, now=self.t)
+                list(wakes.session(c, live, now=self.t))
         self.assertEqual(self.state(207), {})
 
     def test_a_take_supersedes_an_offer_still_waiting_on_its_report(self):
@@ -1059,6 +1072,97 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertTrue(got[1].startswith("send a213/s1 WAKE ci-failed · PR #213 @ aaaaaaa"), got[1])
         self.assertNotIn("chief", got[2], "a session has no chief to tell")
         self.assertEqual(self.mine(213, 1)["ci"]["round"], 1, "a green read started the rounds over")
+
+
+class RecheckTests(Wakes, unittest.TestCase):
+    """Each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a hook
+    that lands while another effect is out (a decline, a late ack) is seen by the next one."""
+
+    def declines(self, n, k, when):
+        """While a deliver request when(r) picks is out, session k declines PR n."""
+        self.fx.during = lambda r: when(r) and wakes.decline(URL.format(n), conv(n, k), now=self.t)
+
+    def told(self, n, close=False):
+        return [r["request"]["conv"] for r in self.deliveries(n, close)]
+
+    def test_a_subscriber_declined_while_another_is_told_the_end_is_told_nothing_and_closed_by_none(self):
+        self.subscribe(141, 1, 2)
+        self.declines(141, 2, lambda r: r.get("fyi") and r["conv"] == conv(141, 1))
+        self.observe(141, state="MERGED", flags=())
+        self.assertEqual((self.told(141), self.told(141, close=True)), ([conv(141, 1)], [conv(141, 1)]))
+        st = self.state(141)
+        self.assertEqual((list(st["told"]), "telling" in st, "ended" in st, self.mine(141, 2)),
+                         ([conv(141, 1)], False, True, None))
+
+    def test_an_end_notice_outstanding_for_a_declined_entry_is_retired_unsent(self):
+        # As the cutover can carry it: Restate was telling session 2, which had declined.
+        self.subscribe(142, 1, 2)
+        self.decline(142, 2)
+        self.put(142, lambda st: st.update(last=pr_state(142, state="MERGED", flags=()), telling={
+            conv(142, 2): wakes.iso(self.t)}, told={conv(142, 1): wakes.iso(self.t)}))
+        self.run_pass()
+        st = self.state(142)
+        self.assertEqual((self.told(142), self.told(142, close=True)), ([], []))
+        self.assertEqual((list(st["told"]), "telling" in st, "ended" in st), ([conv(142, 1)], False, True))
+
+    def test_a_subscriber_declined_while_its_own_end_notice_is_out_is_closed_by_none(self):
+        self.subscribe(143, 1)
+        self.declines(143, 1, lambda r: r.get("fyi"))
+        self.observe(143, state="MERGED", flags=())
+        self.assertEqual((self.told(143), self.told(143, close=True)), ([conv(143, 1)], []))
+        self.assertEqual(("told" in self.state(143), "ended" in self.state(143), self.mine(143, 1)), (False, True, None))
+
+    def test_a_lead_declined_while_another_close_is_out_gets_no_close(self):
+        self.subscribe(144, 1, 2)
+        self.declines(144, 2, lambda r: r.get("close_idle") and r["conv"] == conv(144, 1))
+        self.observe(144, state="MERGED", flags=())
+        self.assertEqual((self.told(144), self.told(144, close=True)), ([conv(144, 1), conv(144, 2)], [conv(144, 1)]))
+        self.assertEqual(self.mine(144, 2)["close"]["due"], None)
+
+    def test_a_watcher_declined_while_another_prs_duties_go_gets_no_re_request_and_no_ready_pop_up(self):
+        for n in (145, 146):
+            self.subscribe(n, 1)
+        rerequest = self.fx.rerequest
+
+        def declining(url, number, who):
+            if number == 145:
+                wakes.decline(URL.format(146), conv(146, 1), now=self.t)
+            return rerequest(url, number, who)
+        self.fx.rerequest = declining
+        self.run_pass({URL.format(n): pr_facts(n, flags=(), review="APPROVED", rerequest=["alice"]) for n in (145, 146)})
+        self.assertEqual((len(self.gh_posts(145)), len(self.popups(145))), (1, 1))
+        self.assertEqual((self.gh_posts(146), self.popups(146)), ([], []))
+
+    def test_a_newer_read_that_is_not_stored_runs_no_duty_of_the_older_read(self):
+        self.subscribe(147, 1)
+        self.fx.failing.add("--notify")
+        self.observe(147, flags=(), review="APPROVED")
+        self.fx.failing.discard("--notify")
+
+        def broke(s):
+            raise RuntimeError("packet broke")
+        self.fx.building = broke
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.observe(147, "c2", flags=("conflict",), review="APPROVED")
+        self.assertIn("observed: RuntimeError: packet broke", err.getvalue())
+        self.assertEqual((len(self.popups(147)), self.state(147)["last"]["flags"]), (1, []),
+                         "the failed ready pop-up of the older read alone")
+
+    def test_a_missed_wake_answered_while_another_prs_pop_up_goes_pops_up_nothing(self):
+        wake = {"key": "aaaaaaa1/ci-failed", "packet": "WAKE ci-failed"}
+        for n in (148, 149):
+            wakes.subscribe(URL.format(n), sub(n, 1), now=self.t)
+            self.put(n, lambda st, n=n: st.update(subscribers=[dict(s, status="offline") for s in st["subscribers"]],
+                                                  missed=wake, wake=wake, delivered={wake["key"]: conv(n, 1)}))
+        popup = self.fx.popup
+
+        def acking(text):
+            if URL.format(148) in text:
+                wakes.ack(URL.format(149), conv(149, 1), "handled it on GitHub", False, fx=self.fx, now=self.t)
+            return popup(text)
+        self.fx.popup = acking
+        self.run_pass()
+        self.assertEqual((len(self.popups(148)), self.popups(149), "missed" in self.state(149)), (1, [], False))
 
 
 class DeliverTests(Wakes, unittest.TestCase):
@@ -1724,6 +1828,15 @@ class StoreTests(Wakes, unittest.TestCase):
         path.write_bytes(b"not a database, " * 100)
         with self.assertRaisesRegex(wakes.Error, f"^{path}: file is not a database"):
             wakes.read()
+
+    def test_a_read_of_a_file_a_first_create_left_empty_writes_nothing_and_the_next_writer_makes_its_shape(self):
+        path = self.dir / "state" / "wakes.db"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+        self.assertEqual(wakes.read(), {})
+        self.assertEqual(path.stat().st_size, 0)
+        self.subscribe(605, 1)
+        self.assertEqual([s["conv"] for s in self.state(605)["subscribers"]], [conv(605, 1)])
 
     def test_a_second_pass_while_one_runs_does_nothing(self):
         self.subscribe(602, 1)

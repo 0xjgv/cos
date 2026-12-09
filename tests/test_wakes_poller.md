@@ -21,7 +21,9 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   an ended PR read no more until a push or a subscribe brings it back,
   a PR of another repo whose head is the branch left unpromoted,
   and a reused branch with no open PR not promoted to an older PR read open before this pass.
-- `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest.
+- `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest;
+  a branch with a pending push 33 minutes old read in the same call as its repo's PR, which a later `cos watch` made due and which reads merged at that push, so the pusher and the watcher both get the end notice and the PR ends;
+  and a merge that makes its PR due at once (`review_queue.read_now`) while that PR's read is out keeping its next read due at once.
 - `BaseTests`: a conflict wakes once per base head, a base that moves under a failed check wakes nobody, and a check GitHub never started wakes nobody while a real failure beside it does.
 - `CrashTests`: a pass killed by a `BaseException`,
   as a kill ends it,
@@ -29,4 +31,7 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   after the offer is written and before the send (the next pass sends it with no new read),
   and while the read's packet is built (the next tick reads it again and sends it);
   a wake a killed pass left unsent sent first by the next pass, before a newer read of its PR replaces it;
-  and a write that fails for the lock (`wakes.Error`) ending the pass before another effect and its `("Loop", "pass")` stamp, `cos wakes` exiting 1.
+  a missed wake's pop-up a killed pass left unsent popped up first by the next pass, before a green read clears the missed wake;
+  an ack question (`cos ack --ask`) and a reject (`cos decide`) a killed call left unsent sent once by the first pass an ack delay after their record, and by no later one;
+  a write that fails for the lock (`wakes.Error`) ending the pass before another effect and its `("Loop", "pass")` stamp, `cos wakes` exiting 1;
+  and a step that fails (its deliver raising) whose write moving its next read on finds the lock held ending the pass too, before the stamp, with the step's failure on stderr.

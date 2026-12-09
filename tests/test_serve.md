@@ -15,5 +15,6 @@ with and without `--host-only`, its host and cos commands stubbed in the child, 
 with `.sweeps` a regular file still starting each of its 5 loops, with one line for the stamp it cannot remove and one for each loop's stamp;
 one pass of `supervise`, its `cos` and `time.sleep` patched, switched on and off, stamping `.sweeps/restart-stale` with its 900 s deadline and `serve.uptime()`, and one of `doctor` stamping `.sweeps/doctor` with 2700;
 each loop stamping before its first wait, with no command run yet;
+a supervised loop starting each tick a minute after the last one started, or at once after one that ran longer (ticks of 20 s, 90 s and none sleep 40 s, none and 60 s);
 a stamp that cannot be written printing one line each time while the loop goes on;
 bad usage refused.

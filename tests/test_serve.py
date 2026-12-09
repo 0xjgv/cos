@@ -102,6 +102,15 @@ class SweepStampTests(unittest.TestCase):
                 self.assertEqual(deadline, "900")
                 self.assertTrue(0 <= up < 5 and age < 5, (up, age))
 
+    def test_a_supervised_loop_starts_each_tick_a_minute_after_the_last_one_started(self):
+        # Ticks of 20 s, 90 s and none on a clock the test moves: the next starts 40 s on, at once, then 60 s on.
+        clock, took = [1000.0], iter([20, 90, 0])
+        serve.cos.side_effect = lambda *args: clock.__setitem__(0, clock[0] + next(took)) or 0
+        serve.time.sleep.side_effect = [None, None, None, Stop]
+        with mock.patch.object(serve.time, "monotonic", side_effect=lambda: clock[0]), self.assertRaises(Stop):
+            serve.supervise(None, "wakes")
+        self.assertEqual([c.args[0] for c in serve.time.sleep.call_args_list], [60, 40, 0, 60])
+
     def test_a_doctor_pass_stamps_its_deadline(self):
         with self.assertRaises(Stop):
             serve.doctor()

@@ -5,7 +5,8 @@ The fake deliver (`Outside.closes`) answers each request; what `cos close` does 
 
 - `CloseAtOnceTests`: a close_idle right after the end notice, to the lead and the watcher alike, with the notice, pane and end it names;
   busy asked again a minute later and kept nowhere;
-  a busy chain ended by a reopen, and a new end starting its own;
+  a busy chain ended by a reopen, which retires its close, and a new end starting its own;
+  a reopen retiring a close left unknown, so no pop-up asks for a close by hand;
   the bound, an ack delay after the notice, carried by every retry, and a plain close at it;
   and an unknown or resumed answer asked again at the bound.
 - `AutoCloseTests` (an ack delay of 4 s): a plain close at the bound whatever the pane reads,
