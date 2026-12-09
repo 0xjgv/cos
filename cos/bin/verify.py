@@ -74,8 +74,7 @@ EVIDENCE_MAX = 1 << 20  # bytes: the most of a lead's evidence file read
 SHA = re.compile(r"[0-9a-f]{40,64}")
 TEAMMATE = re.compile(r"[a-z0-9][a-z0-9-]*")  # a teammate's name, its log's directory under <state root>/teammates
 RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|removed")
-# The diff whose patch id names a change on the PR's base, run in a repo with no config, every option pinned: prefixes,
-# context, algorithm, renames, submodules, binary files as full binary patches, and no attributes file.
+# The diff whose patch id names a change on the PR's base, in a repo with no config or attributes, its options pinned.
 DIFF = ("-c", "core.attributesFile=/dev/null", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
         "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short")
