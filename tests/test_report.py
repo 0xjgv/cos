@@ -267,12 +267,13 @@ class Report(unittest.TestCase):
     @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_an_unlistable_subagents_folder_is_named_and_its_tokens_left_out(self):
         subagents = self.home / ".claude/projects/p" / UUID / "subagents"
-        subagents.chmod(0)
-        self.addCleanup(subagents.chmod, 0o755)
-        done = self.run_report()
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("  not in reach: alpha, bravo, charlie, delta, kilo\n", done.stdout)
-        self.assertEqual(done.stderr, f"cos report: {subagents}: [Errno 13] Permission denied: '{subagents}'\n")
+        for folder in (subagents, subagents.parent):  # the folder itself, then the parent that holds it
+            folder.chmod(0)
+            done = self.run_report()
+            folder.chmod(0o755)
+            self.assertEqual(done.returncode, 1, folder)
+            self.assertIn("  not in reach: alpha, bravo, charlie, delta, kilo\n", done.stdout)
+            self.assertEqual(done.stderr, f"cos report: {subagents}: [Errno 13] Permission denied: '{subagents}'\n")
 
     @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_no_readable_reviewer_log_prints_no_counts(self):

@@ -52,5 +52,5 @@ after a done before the window,
 while one whose done and PR both came before the window is left out quietly,
 though a note and a repeated `state=done` and `pr=` today keep it updated.
 A merge dates by the move into done made while the current PR was set, a `pr=` that cleared it counted.
-An unlistable `subagents/` folder is named with its cause, exit 1, and its task's tokens are left out as not in reach; a state root holding a newline and an escape sequence, with no reviewer log, prints escaped.
+An unlistable `subagents/` folder, or one under an unreadable parent, is named with its cause, exit 1, and its task's tokens are left out as not in reach; a state root holding a newline and an escape sequence, with no reviewer log, prints escaped.
 Usage errors (`--since 0`, `--since x`, `--since` alone, an extra argument after `--since 7`, a bare argument) exit 2 with the usage line and print nothing on stdout.

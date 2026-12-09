@@ -133,7 +133,9 @@ def tokens(fields, errors):
         return None
     calls, subagents = {}, os.path.join(os.path.splitext(path)[0], "subagents")
     try:
-        os.path.isdir(subagents) and os.listdir(subagents)  # session_files' glob reads an unlistable one as empty
+        os.listdir(subagents)  # session_files' glob reads an unlistable folder, or one under an unreadable parent, as empty
+    except FileNotFoundError:
+        pass
     except OSError as e:
         errors.append(f"{subagents}: {e}")
         return None
