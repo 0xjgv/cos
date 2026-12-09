@@ -60,14 +60,14 @@ def repo_ledgers(directory, registered=False):
     root = effects.state_root()
     try:
         names = sorted(n for n in os.listdir(root) if not n.startswith("."))
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
         names = []
     # Each name on its own, so one entry the scan cannot read hides no other.
     found, unread = [], []
     for n in names:
         try:
             regular = stat.S_ISREG(os.stat(f"{root}/{n}/chief.json").st_mode)
-        except (FileNotFoundError, NotADirectoryError):
+        except FileNotFoundError:
             continue
         except OSError as e:
             unread.append(e)

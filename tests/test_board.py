@@ -691,15 +691,16 @@ class Board(unittest.TestCase):
             self.assertIn("  tb - active no PR", got.stdout, args)
             self.assertNotIn("ta - ", got.stdout, args)
         self.assertIn("  ta - active no PR", self.cos("board", cwd=self.tmp / "a").stdout)
-        # --delta with no conversation id writes no cursor, so it reads this repo's ledger too, in full.
-        got = self.cos("board", "--delta", cwd=here)
-        self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("  tb - active no PR", got.stdout)
-        self.assertIn("no cursor written", got.stderr)
         # LEDGER_DIR still decides when set, whatever folder the board runs in.
         got = self.cos("board", cwd=here, env={"LEDGER_DIR": str(a)})
         self.assertIn("  ta - active no PR", got.stdout)
         self.assertNotIn("tb - ", got.stdout)
+        # ... and lists no other ledger: a state root it may search but not list still reads LEDGER_DIR's.
+        (self.tmp / "state").chmod(0o311)
+        self.addCleanup((self.tmp / "state").chmod, 0o755)
+        got = self.cos("board", cwd=here, env={"LEDGER_DIR": str(a)})
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("  ta - active no PR", got.stdout)
 
     def test_without_ledger_dir_no_one_ledger_and_delta_are_refused(self):
         a, b = self.make("cos-a", [("ta", {})]), self.make("cos-b", [("tb", {})])
@@ -716,6 +717,10 @@ class Board(unittest.TestCase):
             args = ("board", "--delta") if "--delta" in why else ("board",)
             got = self.cos(*args, cwd=cwd, env=env)
             self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", refusal.format(why)), cwd)
+        # With no conversation id --delta would write no cursor, and still refuses: only LEDGER_DIR names its ledger.
+        got = self.cos("board", "--delta", cwd=self.tmp / "a")
+        self.assertEqual((got.returncode, got.stdout), (2, ""))
+        self.assertTrue(got.stderr.endswith(refusal.format("--delta writes its cursor there")), got.stderr)
         self.assertEqual(list(self.tmp.glob("state/*/board-cursor")), [])
         self.assertEqual(self.admin.seen, [])
 

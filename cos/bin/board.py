@@ -301,11 +301,11 @@ def main(argv):
         print(f"cos board: --delta: no single conversation id in this shell ({', '.join(identities.ID_ENV)}): the "
               "full board, and no cursor written", file=sys.stderr)
         conv = None
-    root, dirs = effects.ledgers()
-    found = dirs if every else [os.environ["LEDGER_DIR"]] if os.environ.get("LEDGER_DIR") else \
-        [] if conv else flag.repo_ledgers(os.getcwd()) or []
+    mine = os.environ.get("LEDGER_DIR")
+    root, dirs = effects.ledgers() if every or not mine else (None, [])
+    found = dirs if every else [mine] if mine else [] if "--delta" in argv else flag.repo_ledgers(os.getcwd()) or []
     if not every and len(found) != 1:
-        why = "--delta writes its cursor there" if conv else "no one ledger's chief works in this repo"
+        why = "--delta writes its cursor there" if "--delta" in argv else "no one ledger's chief works in this repo"
         print(f"cos board: LEDGER_DIR is not set and {why}; set it to one in {root} "
               f"({', '.join(Path(d).name for d in dirs) or 'none'}), or pass --all", file=sys.stderr)
         return 2
