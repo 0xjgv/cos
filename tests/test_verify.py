@@ -132,7 +132,7 @@ class Verify(unittest.TestCase):
                                               "command", "exit", "verdict", "why")},
                          {"sha": sha, "base": base, "default_branch": "main", "merge_base": base, "merged": sha,
                           "verifier": "0.0.0@", "command": "make test", "exit": 0, "verdict": "pass", "why": []})
-        self.assertNotIn("units", rec)
+        self.assertEqual((rec["units"], rec["skipped"]), (None, None))  # the shape an older cos read
         self.assertEqual(len(rec["load"]), 2)
         # The log is this attempt's own: its SHA, the UTC time and the pid.
         self.assertRegex(rec["log"], rf"/{sha}\.\d{{8}}T\d{{6}}Z-\d+\.log$")

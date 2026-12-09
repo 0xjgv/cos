@@ -34,7 +34,7 @@ first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the 
   - writes H.json through a temp file: sha (H), base (B), default_branch (its name), merge_base (M), merged (C),
     verifier (<cos version>@<commit>), command, exit, verdict (pass or fail), why (each failure), wall_s, load (the
     1-minute load average before and after the check), log (its path) and at (UTC). A record an older cos wrote
-    holds units and skipped too, which nothing reads.
+    held units and skipped, which stay null.
 It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a line, and exits 0 on a pass, 1 on a
 fail, 2 when it refuses or cannot run, 130 when interrupted (no record, unless one was published right before the
 interrupt).
@@ -75,11 +75,13 @@ TEAMMATE = re.compile(r"[a-z0-9][a-z0-9-]*")  # a teammate's name, its log's dir
 RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|removed")
 # The diff whose patch id names a change on the PR's base, every option pinned, so neither the lead's config nor its
 # environment changes the id: prefixes, quoting, context, algorithm, renames, submodules, binary files by blob ids.
-DIFF = ("-c", "core.quotePath=true", "-c", "diff.suppressBlankEmpty=false", "-c", "diff.noprefix=false",
+DIFF = ("-c", "core.quotePath=true", "-c", "core.attributesFile=/dev/null", "-c", "diff.suppressBlankEmpty=false", "-c", "diff.noprefix=false",
         "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
         "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short",
         "--no-relative")
+# git's words for a commit or repo that is not there, which leave a brief check unverified, not failed.
+ABSENT = r"not a git repository|bad revision|unknown revision|bad object|ambiguous argument|No such file"
 # A judge reads the lead's repo and writes nothing there: a partial clone's missing object fails it, never fetched.
 QUIET = {"GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
 # No hook of the lead's repo runs in a checkout or fetch of cos verify's, and a checkout holds the whole commit,
@@ -205,7 +207,8 @@ def answers(log):
 def patch_id(wt, base, x):
     """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
     wt's repo, as bytes: b"" for an empty diff or a count of merge-bases other than one; Refused when git fails."""
-    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET}
+    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET,
+             "GIT_ATTR_SOURCE": base, "GIT_ATTR_NOSYSTEM": "1"}  # attributes of the base commit alone
 
     def run(what, args, data=b""):
         try:
@@ -238,14 +241,14 @@ def keeps(wt, base, at, head):
 
 
 def committed(wt, sha):
-    """(epoch, UTC time) git dates commit sha to in worktree wt's repo, else None."""
-    try:
-        done = subprocess.run([*GIT, "-C", wt, "-c", "log.showSignature=false", "log", "-1", "--format=%ct %cd",
-                               "--date=format-local:%Y-%m-%dT%H:%M:%SZ", sha, "--"], capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, env={**env(), **QUIET, "TZ": "UTC"}, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+    """(epoch, UTC time) git dates commit sha to in worktree wt's repo, None when wt holds no such commit; Refused,
+    naming git's last line, when git fails otherwise."""
+    done = subprocess.run([*GIT, "-C", wt, "-c", "log.showSignature=false", "log", "-1", "--format=%ct %cd",
+                           "--date=format-local:%Y-%m-%dT%H:%M:%SZ", sha, "--"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, env={**env(), **QUIET, "TZ": "UTC"}, timeout=60)
     m = re.fullmatch(r"([0-9]+) ([^ \n]+)", done.stdout.rstrip("\n")) if done.returncode == 0 else None
+    if done.returncode and not re.search(ABSENT, done.stderr):
+        raise Refused(f"git log failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
     return m.groups() if m else None
 
 
@@ -284,8 +287,10 @@ def verdict(t, pr):
     head, url = pr["sha"], pr["url"]
     try:
         doc = json.loads(read_regular(ev, EVIDENCE_MAX, follow=True))
-    except OSError:
+    except FileNotFoundError:
         return [escaped(f"no evidence file {ev}")], [], None, []
+    except OSError as e:
+        return [escaped(str(e))], [], None, []
     except (ValueError, RecursionError):
         doc = None
     if not isinstance(doc, dict):
@@ -614,7 +619,7 @@ def run(name):
         fork = git("-C", wt, "merge-base", base, sha)
         merged, conflicts = merge(wt, sha, base, fork)
         record = {"sha": sha, "base": base, "default_branch": default, "merge_base": fork, "merged": merged,
-                  "verifier": verifier(), "command": check}
+                  "verifier": verifier(), "command": check, "units": None, "skipped": None}
         if merged is None:  # nothing lands to run the check on
             return publish(path, dict(record, exit=None, verdict="fail",
                                       why=[f"conflicts with {default}@{base[:7]}: {', '.join(conflicts)}"],
@@ -706,15 +711,14 @@ def evidence(argv):
     if got is None:
         return refused(NEEDS)
     import change  # here, not at load: only cos evidence reads GitHub
+    import shell
     s, why = change.live(got[0])
     if why:
         return refused(escaped(why))
     problems, lines, _, _ = judge(t, s)
     for problem in problems:
         refused(problem)
-    for shown in lines:
-        print(shown)
-    return 1 if problems else 0
+    return 1 if problems or not all([shell.write(1, f"{x}\n") for x in lines]) else 0
 
 
 if __name__ == "__main__":

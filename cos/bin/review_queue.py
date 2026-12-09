@@ -390,7 +390,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             # evidence judges it.
             ready = s.get("ready")
             gated = ready and (f.get("check") or f.get("brief"))
-            problems, _, r, brief_check = verify.judge(shown, s) if gated else ([], [], None, [])
+            problems, _, r, brief_check = verify.judge(dict(shown, fields=f), s) if gated else ([], [], None, [])
             if ready and not problems:
                 # The base it was verified on ends its ask alone, not its title, which the merge question shows: how
                 # far behind it is changes as the base moves, and a question that changes is asked again.
