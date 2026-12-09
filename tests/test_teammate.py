@@ -92,13 +92,16 @@ RULES = [{"id": "R1", "rule": "a reviewer's rows are logged", "kind": "asked"},
          {"id": "R2", "rule": "a bad row is logged as answered", "kind": "unasked"},
          {"id": "R3", "rule": "cos close removes the worktree", "kind": "deletes data"}]
 SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
-# A sample report in a code fence: of backticks, of tildes, of backticks indented two spaces, of four backticks around
-# a three-backtick example, and opened after a list item's or a quote's marker, its closer indented under the item.
+# A code fence: of backticks around a sample report, of tildes, of backticks indented two spaces, of four backticks
+# around a three-backtick example, opened after a list item's or a quote's marker (its closer indented under the item),
+# around plain code, a diff block that adds a fence line, and four backticks left open around a closed three-backtick one.
 FENCED = ("```markdown\n## Rules\n(none)\n## Writers\n(none)\n```\n", "~~~\n## Rules\n(none)\n## Writers\n(none)\n~~~\n",
           "  ```\n## Rules\n(none)\n## Writers\n(none)\n  ```\n",
           "````markdown\n```\n## Rules\n(none)\n## Writers\n(none)\n```\n````\n",
-          "- ```\n## Rules\n(none)\n  ```\n", "1. ```\n## Rules\n(none)\n   ```\n", "> ```\n## Rules\n(none)\n> ```\n")
-FENCE_REFUSED = "a ``` or ~~~ line follows the last ## Rules line, or an odd count of them precedes it"
+          "- ```\n## Rules\n(none)\n  ```\n", "1. ```\n## Rules\n(none)\n   ```\n", "> ```\n## Rules\n(none)\n> ```\n",
+          "```python\nwrite(x)\n```\n", "```diff\n+```python\n+write(x)\n```\n",
+          "````markdown\n```\n## Rules\n(none)\n## Writers\n(none)\n")
+FENCE_REFUSED = "the answer holds a ``` or ~~~ line; write code indented, not fenced"
 
 
 class AnswerTest(StateTest):
@@ -2075,9 +2078,10 @@ class AskTest(RepoTest):
             self.assertNotIn("rules_error", entry)
         rc, out, err, _, entry = self.review("No rule.\n\n## Rules\n\n(none)\n")
         self.assertEqual((rc, err, entry["rules"]), (0, "", []))
-        # A sample report a finding quotes before the section, in a code fence or not, is not read: the last
+        # A sample report a finding quotes before the section, unfenced or indented as code, is not read: the last
         # `## Rules` line starts the section.
-        for sample in (*FENCED, "## Rules\n- R9: a quoted rule | UNASKED\n## Writers\n"):
+        for sample in ("## Rules\n- R9: a quoted rule | UNASKED\n## Writers\n",
+                       "    ## Rules\n    - R9: a quoted rule | UNASKED\n    ## Writers\n"):
             rc, out, err, _, entry = self.review(f"Finding 1 quotes a report:\n{sample}{RULES_ANSWER}")
             self.assertEqual((rc, err, entry.get("rules")), (0, "", RULES), sample)
         # Each bound reached, not passed: 200 rows, each rule 300 characters, each id four digits.
@@ -2100,11 +2104,7 @@ class AskTest(RepoTest):
                 ("- R1: one | UNASKED\n## Unasked\n- R2: two | UNASKED", f"a Rules line is neither {SHAPE}: ## Unasked"),
                 ("- R1: one | UNASKED\n## Rules (continued)\n- R2: two | UNASKED",
                  f"a Rules line is neither {SHAPE}: ## Rules (continued)"),
-                # A code fence in the section, past it, or a sample report fenced after it: never a row dropped.
-                ("- R1: one | UNASKED\n```\n- R2: two | UNASKED, deletes data\n```", FENCE_REFUSED),
                 ("- R1: one | UNASKED\n## Writers\n- cos/x.py:1 writes it:\n  ~~~\n  write(x)\n  ~~~", FENCE_REFUSED),
-                *((f"- R1: one | UNASKED, deletes data\n## Writers\n- cos/x.py:1\nA report reads:\n{sample}",
-                   FENCE_REFUSED) for sample in FENCED),
                 ("- R12345: an id past four digits | UNASKED",
                  f"a Rules line is neither {SHAPE}: - R12345: an id past four digits | UNASKED"),
                 ("".join(f"- R{n}: rule {n} | UNASKED\n" for n in range(1, 202)), "the Rules hold more than 200 rows"),
@@ -2129,20 +2129,17 @@ class AskTest(RepoTest):
             self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", "the answer has no ## Rules line"))
             self.assertNotIn("rules", entry)
 
-    def test_a_sample_report_a_code_fence_may_hold_is_refused_never_logged_as_the_reviewers_rules(self):
-        # Alone, closed or left open, a fenced sample's heading is the last one, with a fence-like line after it or an
-        # odd count before it.
-        for sample in (*FENCED, "```\n## Rules\n- R1: a quoted rule | UNASKED\n"):
-            entry = self.review(f"A report reads:\n{sample}Looks fine.\n")[4]
-            self.assertEqual((entry["outcome"], entry.get("rules"), entry["rules_error"]),
-                             ("answered", None, FENCE_REFUSED), sample)
-        # A finding that starts with a code span of three backticks, which opens no fence, then a fenced sample of an
-        # empty list: the real section's deleting R7 is never replaced by the sample's (none).
+    def test_an_answer_that_holds_a_code_fence_anywhere_is_refused_never_logged_as_the_reviewers_rules(self):
+        # Alone, before the real section or after it under Writers: no fence's extent is read, so the real section's
+        # deleting R7 is never replaced by a fenced sample's (none). A line that starts with a code span of three
+        # backticks, which opens no fence, is refused too.
         real = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
-        for finding in ("```a``b``` is the draft key.\n", "1. ```a``b``` is the draft key.\n"):
-            entry = self.review(f"{finding}A report with no rule reads:\n```\n## Rules\n(none)\n## Writers\n(none)\n```\n\n"
-                                f"{real}")[4]
-            self.assertEqual((entry.get("rules"), entry["rules_error"]), (None, FENCE_REFUSED), finding)
+        for fence in (*FENCED, "```a``b``` is the draft key.\n"):
+            for answer in (f"A report reads:\n{fence}Looks fine.\n", f"Finding 1 quotes:\n{fence}\n{real}",
+                           f"Finding 1.\n\n{real}A report reads:\n{fence}"):
+                entry = self.review(answer)[4]
+                self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
+                                 ("answered", None, FENCE_REFUSED), answer)
         self.assertEqual(self.review(f"Finding 1.\n\n{real}")[4]["rules"],
                          [{"id": "R7", "rule": "saving replaces a stored draft", "kind": "deletes data"}])
 

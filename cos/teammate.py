@@ -1025,17 +1025,16 @@ def visible(s):
 
 
 def rule_rows(answer):
-    """The log fields of a reviewer's answer: {"rules": rows} when no ``` or ~~~ line follows its last `## Rules` line,
-    an even count precedes it, and that section, to `## Writers` or the end, holds `(none)` alone or up to 200 rows in
-    reviewer.md's format, each rule up to 300 characters, as [{"id", "rule", "kind"}], kind "asked", "unasked" or
+    """The log fields of a reviewer's answer: {"rules": rows} when no line starts ``` or ~~~ after spaces and list or
+    quote markers, and its last `## Rules` section, to `## Writers` or the end, holds `(none)` alone or up to 200 rows
+    in reviewer.md's format, each rule up to 300 characters, as [{"id", "rule", "kind"}], kind "asked", "unasked" or
     "deletes data"; else {"rules_error": up to 300 characters on the first problem, a line in it escaped}."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
+    if any(re.match(r"\s*(?:[-*+>]\s*|\d+[.)]\s+)*(?:```|~~~)", line) for line in lines):
+        return {"rules_error": "the answer holds a ``` or ~~~ line; write code indented, not fenced"}
     heads = [n for n, line in enumerate(lines) if line == "## Rules"]
-    fences = [n for n, line in enumerate(lines) if re.match(r"\s*(?:[-*+>]\s*|\d+[.)]\s+)*(?:```|~~~)", line)]
     if not heads:
         return {"rules_error": "the answer has no ## Rules line"}
-    if fences and (fences[-1] > heads[-1] or len(fences) % 2):
-        return {"rules_error": "a ``` or ~~~ line follows the last ## Rules line, or an odd count of them precedes it"}
     rows, none = [], False
     for line in filter(None, lines[heads[-1] + 1:]):
         if line == "## Writers":

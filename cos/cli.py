@@ -503,12 +503,13 @@ HELP = (
             "ticket line, nor a decision the question marks as the chief's or the human's, asks for it) or "
             "`- R<n>: <rule> | UNASKED, deletes data` (it deletes or overwrites stored data, or lets an existing path "
             "that does run where it did not, or again, a path Deleting paths then lists), or `(none)` alone, and nothing "
-            "else (no bold, no code fence to the end), each id once and at most R9999, at most 200 rows, each rule at "
-            "most 300 characters; an `asked by` covers only the cases its line names, so split a rule that goes further "
-            "(more callers, statuses or inputs) and mark the rest UNASKED; `## Writers`, every writer (file:line) of "
-            "each stored field or state transition whose meaning changed, including jobs, crons, migrations and every "
-            "caller of a changed function, and what it now does; `## Deleting paths`, the inputs that reach each path "
-            "that deletes or overwrites data, naming each actor and status, never \"everything else\"",
+            "else (no bold), each id once and at most R9999, at most 200 rows, each rule at most 300 characters; an "
+            "`asked by` covers only the cases its line names, so split a rule that goes further (more callers, statuses "
+            "or inputs) and mark the rest UNASKED; `## Writers`, every writer (file:line) of each stored field or state "
+            "transition whose meaning changed, including jobs, crons, migrations and every caller of a changed function, "
+            "and what it now does; `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, "
+            "naming each actor and status, never \"everything else\"; and no fenced code block in the answer: no line "
+            "starts ``` or ~~~, even indented or after a list, quote or diff marker; indent code or quoted text instead",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
