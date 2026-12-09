@@ -269,8 +269,10 @@ class Report(unittest.TestCase):
         subagents = self.home / ".claude/projects/p" / UUID / "subagents"
         for folder in (subagents, subagents.parent):  # the folder itself, then the parent that holds it
             folder.chmod(0)
-            done = self.run_report()
-            folder.chmod(0o755)
+            try:
+                done = self.run_report()
+            finally:
+                folder.chmod(0o755)
             self.assertEqual(done.returncode, 1, folder)
             self.assertIn("  not in reach: alpha, bravo, charlie, delta, kilo\n", done.stdout)
             self.assertEqual(done.stderr, f"cos report: {subagents}: [Errno 13] Permission denied: '{subagents}'\n")
