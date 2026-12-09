@@ -17,7 +17,7 @@ or a run in progress there though the record there passed;
 ready once its evidence, a reviewer's answer and a passing record are there, its merge question's title plain;
 with a `brief` field: the brief check's file at its head missing, naming another head, holding a Rules line of another shape, or its worktree gone, and ready once the file reads with no problem;
 with the `check` field set too, the record's problem first;
-judged by the task fields the board listed it by, not those of the `ledger show` after it: a pass for `make test` keeps it ready though that show reads `check` as `make ci`;
+judged by the one `ledger show` after the board, its fields and history together: the lead's own waiver, which the chief clears between the two reads, stalls it, and a show whose `pr` is another PR's stalls it as `its task moved to another PR while it was read`;
 a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with no such note;
 with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
 a ready PR's `media`, the captures its task's evidence file (its `evidence` field under its worktree, else `.cos/evidence.json` there) lists at its head (all of it or 7 characters, not 6, not an older head), as resolved paths in listed order, the first clip and the first 4 stills;

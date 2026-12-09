@@ -74,15 +74,13 @@ SHA = re.compile(r"[0-9a-f]{40,64}")
 TEAMMATE = re.compile(r"[a-z0-9][a-z0-9-]*")  # a teammate's name, its log's directory under <state root>/teammates
 RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|removed")
 # The diff whose patch id names a change on the PR's base, every option pinned, so neither the lead's config nor its
-# environment changes the id: prefixes, quoting, context, algorithm, renames, submodules, binary files by blob ids.
-DIFF = ("-c", "core.quotePath=true", "-c", "core.attributesFile=/dev/null", "-c", "diff.suppressBlankEmpty=false", "-c", "diff.noprefix=false",
+# environment changes the id: prefixes, quoting, context, algorithm, renames, submodules, and text, so no attribute
+# makes a file binary.
+DIFF = ("-c", "core.quotePath=true", "-c", "diff.suppressBlankEmpty=false", "-c", "diff.noprefix=false",
         "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary", "--text",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
         "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short",
         "--no-relative")
-# The empty tree of a SHA-1 and a SHA-256 repo, by the length of its ids.
-EMPTY_TREE = {40: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-              64: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
 # git's words for a commit or repo that is not there, which leave a brief check unverified, not failed.
 ABSENT = r"not a git repository|bad revision|unknown revision|bad object|ambiguous argument|No such file"
 # A judge reads the lead's repo and writes nothing there: a partial clone's missing object fails it, never fetched.
@@ -196,8 +194,7 @@ def family(model):
 def patch_id(wt, base, x):
     """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
     wt's repo, as bytes: b"" for an empty diff or a count of merge-bases other than one; Refused when git fails."""
-    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET,
-             "GIT_ATTR_SOURCE": EMPTY_TREE[len(base)], "GIT_ATTR_NOSYSTEM": "1"}  # no tree's attributes
+    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET}
 
     def run(what, args, data=b""):
         try:

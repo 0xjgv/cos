@@ -746,6 +746,11 @@ class Evidence(Fixture, unittest.TestCase):
         with (self.teammates / "reviewer/requests.jsonl").open("a") as log:
             log.write('{"time": "t", "from": "b", "outco')
         self.assertEqual(self.passes()[2], "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111")
+        # A line cos teammate skips, the answer behind a BOM, is no answer here either.
+        self.reviewed(model="gpt-6.2-astra", head=HEAD)
+        log = self.teammates / "reviewer/requests.jsonl"
+        log.write_bytes(b"\xef\xbb\xbf" + log.read_bytes())
+        self.refuses(none("claude", "1111111"))
 
     def test_a_model_of_no_family_takes_its_harnesss(self):
         self.unwaive()
@@ -889,18 +894,35 @@ class Evidence(Fixture, unittest.TestCase):
             with self.assertRaisesRegex(verify.Refused, f"^{failed}$"):
                 verify.committed(str(self.wt), HEAD)
             self.refuses(f"cos-evidence: a: could not judge: Refused: {failed}")
+            # A Code Mode lead's brief check is never read, so git is never asked.
+            self.retask(mode="codemode")
+            self.assertEqual(self.passes()[1], "unverified: brief check: a Code Mode lead's subagent calls are not read")
             log_fails("fatal: bad revision 'x'")
             self.assertIsNone(verify.committed(str(self.wt), HEAD))
+            # A line no absent commit explains, beside one that would, is a failure.
+            log_fails("error: unable to open .git/objects/pack: Permission denied\nfatal: bad object 1234")
+            with self.assertRaisesRegex(verify.Refused, "^git log failed: fatal: bad object 1234$"):
+                verify.committed(str(self.wt), HEAD)
 
-    def test_a_reader_that_closed_stdout_fails_it_without_a_traceback(self):
-        r, w = os.pipe()
-        os.close(r)
-        try:
-            done = subprocess.run([str(VERIFY), "a"], env=self.env, cwd=self.tmp, stdout=w, stderr=subprocess.PIPE,
-                                  text=True, timeout=120)
-        finally:
-            os.close(w)
-        self.assertEqual((done.returncode, set(done.stderr.splitlines())), (1, {"[Errno 32] Broken pipe"}))
+    def test_a_reader_that_closed_stdout_or_stderr_fails_it_at_the_first_write_without_a_traceback(self):
+        def closed(*args, out=None):
+            """cos evidence args with fd out (1 or 2) a pipe whose read end is closed, the other captured."""
+            r, w = os.pipe()
+            os.close(r)
+            try:
+                return subprocess.run([str(VERIFY), *args], env=self.env, cwd=self.tmp, text=True, timeout=120,
+                                      **{"stdout": w, "stderr": subprocess.PIPE} if out == 1 else
+                                      {"stdout": subprocess.PIPE, "stderr": w})
+            finally:
+                os.close(w)
+
+        done = closed("a", out=1)
+        self.assertEqual((done.returncode, done.stderr), (1, "[Errno 32] Broken pipe\n"))
+        # The usage line, and a report of two problems, to a reader gone (cos evidence a 2>&1 | head -n 1).
+        self.evidence(sha=OTHER, criteria=self.failing())
+        for args in ((), ("a",)):
+            done = closed(*args, out=2)
+            self.assertEqual((done.returncode, done.stdout), (1, ""), args)
 
     def test_it_refuses_a_task_it_cannot_judge(self):
         # An old ledger's bare PR number names no PR: GitHub is never asked which repository's it is.
@@ -1313,10 +1335,30 @@ class PatchId(unittest.TestCase):
         self.assertTrue(self.keeps(base, self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})},
                                                      self.head, base)))
 
-    def test_the_diff_reads_attributes_from_the_base_commit_alone(self):
-        # f -diff in the lead's worktree, or in its attributes file, would diff f whole as binary and void the keep.
+    def test_a_sha_256_repo_keeps_a_far_merge(self):
+        self.repo = str(self.tmp / "repo256")
+        if subprocess.run(["git", "init", "-q", "--object-format=sha256", self.repo], env=self.env,
+                          capture_output=True).returncode:
+            self.skipTest("this git makes no SHA-256 repo")
+        self.fork = self.commit({b"f": self.text()})
+        self.head = self.commit({b"f": self.text({5: "the change\n"})}, self.fork)
         base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
-        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})}, self.head, base)
+        self.assertEqual(len(base), 64)
+        self.assertTrue(self.keeps(base, self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})},
+                                                     self.head, base)))
+
+    def test_the_diff_is_text_whatever_attributes_say(self):
+        # f -diff wherever git reads attributes would diff f whole as binary and void the keep: committed in the base,
+        # in .git/info/attributes, in the lead's worktree or in its attributes file.
+        base = self.commit({b"f": self.text({18: "main's\n"}), b".gitattributes": b"f -diff\n"}, self.fork)
+        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"}), b".gitattributes": b"f -diff\n"},
+                             self.head, base)
+        info = self.tmp / "repo/.git/info/attributes"
+        info.parent.mkdir(exist_ok=True)
+        for said in ("", "f diff\n", "f -diff\n"):
+            info.write_text(said)
+            self.assertTrue(self.keeps(base, merged), said)
+        info.unlink()
         attributes = self.tmp / "repo/.gitattributes"
         attributes.write_text("f -diff\n")
         self.assertTrue(self.keeps(base, merged))

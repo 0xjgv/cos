@@ -353,9 +353,9 @@ class Queue(unittest.TestCase):
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(rows()["cos-x:stalled:r"], stalled("verify: running; run cos verify"))
 
-    def test_a_ready_pr_is_judged_by_the_task_fields_the_board_listed_it_by(self):
-        # r verified with check make test; ledger show, read after the board, finds make ci there.
-        self.verified(self.tmp / "wt r")
+    def test_a_ready_pr_is_judged_by_the_one_ledger_show_after_the_board(self):
+        # r verified at its head with check make test and no reviewer: its review stands on a waiver alone.
+        self.verified(self.tmp / "wt r", consults=[])
         self.append(kind="set", task="r", fields={"check": "make test"})
         verify = self.tmp / "state/verify"
         verify.mkdir()
@@ -364,10 +364,21 @@ class Queue(unittest.TestCase):
                                                             "verdict": "pass", "why": []}))
         bin_ = self.tmp / "bin"
         (bin_ / "ledger").rename(bin_ / "ledger-real")
-        stub(bin_, "ledger", f'[ "$1" = show ] || exec {bin_}/ledger-real "$@"\n'
-                             f'{bin_}/ledger-real "$@" | sed "s/make test/make ci/g"')
-        ready = {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout) if i["task"] == "r"}
-        self.assertEqual(ready["cos-x:ready:r"], "merge #1 PR 1 (review APPROVED, checks SUCCESS)")
+
+        def rows(then):  # r's PR rows, its ledger show running then (sh) in place of the plain show
+            stub(bin_, "ledger", f'[ "$1 $2" = "show r" ] || exec {bin_}/ledger-real "$@"\n{then}')
+            return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
+                    if i["task"] == "r" and i["kind"] in ("ready", "stalled")}
+
+        # The lead waived its own review, and the chief clears it after the board's read: the board's waiver with the
+        # show's history would read as the chief's.
+        self.append(kind="set", task="r", actor="r", fields={"review_waived": "lead draft"})
+        self.assertEqual(list(rows(f'{bin_}/ledger-real set r review_waived= --as driver >/dev/null\n'
+                                   f'exec {bin_}/ledger-real "$@"')), ["cos-x:stalled:r"])
+        # The task moves to PR 9 after the board's read.
+        why = "its task moved to another PR while it was read"
+        self.assertEqual(rows(f'{bin_}/ledger-real "$@" | sed \'s#/pull/1"#/pull/9"#g\''),
+                         {"cos-x:stalled:r": f"not verified at 1111111: {why}: #1 PR 1 (review APPROVED, checks SUCCESS)"})
 
     def test_a_ready_pr_whose_task_has_a_brief_is_stalled_until_a_brief_check_at_its_head_lists_its_rules(self):
         def rows():

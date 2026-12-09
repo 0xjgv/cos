@@ -80,7 +80,8 @@ each consult prints, one this machine's teammate log never answered for `a` (ano
 consults of another shape refused.
 With no waiver, a head with no reviewer's answer is refused with the `none at <head7>` line, and so is one by the lead's family, an asker other than `a`, a model of no family (`auto`) or a `design-advisor`;
 an answer at another head in a worktree that is no repo is no verdict (`could not judge the answer at <at7>: git merge-base failed`);
-a `reviewer` of another family at the head passes, `independent review: reviewer th-9 (gpt-6.2-astra) at <head7>`, a torn last log line leaving it readable.
+a `reviewer` of another family at the head passes, `independent review: reviewer th-9 (gpt-6.2-astra) at <head7>`, a torn last log line leaving it readable;
+the answer behind a UTF-8 BOM, a line `cos teammate` skips too, is no answer.
 A model of no family takes its harness's (`claude:`, `codex:`, `agy:gemini` in each spelling), a `reviewer-claude` reviews a codex lead, and an `agy` harness of another model names no family.
 Only the chief's waiver with a reason stands for the review: one another actor set last, or a blank one, is refused beside the `none` line.
 The evidence file is judged whole from one read: one swapped in while GitHub is read is judged alone (`stale`).
@@ -91,8 +92,9 @@ It refuses a review of another shape, a failing criterion, a missing file, a fil
 it refuses an old bare PR number (`change: 1 is no change key`), a PR it cannot read (`change: no read of <pr>`), a task lacking `evidence` or with a `worktree` that is no string, a done or unknown task (`no open task`), and any argument list but one task (the usage line).
 An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
 A `git log` of the head that fails with `fatal: unable to read 1234: Permission denied` makes `verify.committed` raise `verify.Refused` naming that line, and `cos evidence` refuses with the one problem `could not judge: Refused: git log failed: <that line>`;
-one that fails with `fatal: bad revision 'x'` is no such commit (`None`).
-With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr only `[Errno 32] Broken pipe` lines, no traceback.
+a Code Mode lead still passes, since git is never asked;
+one that fails with `fatal: bad revision 'x'` is no such commit (`None`), and one whose `fatal: bad object 1234` follows `error: unable to open .git/objects/pack: Permission denied` raises `git log failed: fatal: bad object 1234`.
+With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr the one line `[Errno 32] Broken pipe`, no traceback; with its stderr such a pipe, its usage line and a report of two problems each exit 1 with nothing on stdout, where a traceback's exit is 120.
 `EvidenceRules`, for a task with a brief: each UNASKED rule of the brief check's file at the head must be carried in the evidence's rules by its id, never its text, and prints `rules: <n> asked, <n> unasked` and `unasked: <id> (<decision>): <rule>` as the file words it, 200 rules included;
 a rule `removed` in the evidence that the file still names is refused, `UNASKED, deletes data` is no part of a rule's text and ends a line alone;
 `(none)` holds no rule and a line's trailing blanks are dropped;
@@ -123,4 +125,5 @@ a path is its bytes, one holding a newline and one holding `\xff` keeping throug
 once the base holds the head only an answer at that head stands;
 an answer at no commit voids, and a base that is none, empty or no commit is no verdict (`verify.Refused`).
 In a blobless partial clone the diff fails as no verdict and fetches nothing, the clone's packs unchanged.
-The diff reads attributes from the base commit alone: `f -diff` in the repo's uncommitted `.gitattributes`, or in the file `core.attributesFile` names, leaves a far base merge kept.
+The diff is text whatever the attributes say: `f -diff` committed in the base, in `.git/info/attributes` (beside an empty file and `f diff` there), in the repo's uncommitted `.gitattributes`, or in the file `core.attributesFile` names, leaves a far base merge kept.
+A SHA-256 repo keeps a far base merge too (skipped where git makes none).
