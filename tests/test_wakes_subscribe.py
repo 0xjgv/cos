@@ -27,7 +27,7 @@ class SubscribeTests(Wakes, unittest.TestCase):
 
     def test_the_harness_fakes_everything_a_pass_reaches(self):
         with self.assertRaisesRegex(AssertionError, "reached the real outside"):
-            wakes.run({}, self.clock)
+            wakes.tick(self.clock)
         self.assertFalse(Path(os.environ["COS_GH_BIN"]).exists())
         self.assertEqual(prstate.states([URL.format(1)], timeout=10), {URL.format(1): None})
 

@@ -238,6 +238,17 @@ class PollerTests(Polled, unittest.TestCase):
         self.assertEqual({k: e["why"] for k, e in self.unread().items()}, {("PR", URL.format(1)): "NOT_FOUND: no PR 1"})
         self.assertNotIn("last", self.state(1))
 
+    def test_a_branch_whose_read_step_fails_moves_its_own_next_read_on(self):
+        # The step that fails costs that branch alone, and its next read waits a poll, not the next pass.
+        now = int(self.t)
+        self.fixture("branch-o-r-feat", [node(3, sha="s3")])
+        self.push(3, 1, "s3", now)
+        with mock.patch.object(prstate, "find_pr", side_effect=RuntimeError("boom")):
+            self.assertIn("cos wakes: Branch o/r feat: branch_read: RuntimeError: boom", self.tick())
+        self.assertEqual(self.branch("feat")["due"], self.t + wakes.POLL)
+        self.tick()
+        self.assertEqual(self.reads(), [["feat"]], "the branch waits its poll")
+
     def test_a_failed_read_of_a_doc_out_of_the_reads_keeps_no_unread(self):
         # The cause lives on the key's own doc, and only while it is due a read: a doc gone before its failed read is
         # applied gets no row back.

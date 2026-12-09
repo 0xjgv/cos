@@ -63,9 +63,7 @@ def machine():
 
 def supervised(key, env=os.environ):
     """Whether `cos serve` with env runs auto_restart, auto_watchdog or auto_promises, and why: COS_AUTO_<KEY> at 1 or
-    0, else machine.json's on or off, else on; with key None, always (the wakes loop has no switch)."""
-    if key is None:
-        return True, "always"
+    0, else machine.json's on or off, else on."""
     name = "COS_" + key.upper()
     if env.get(name) in ("0", "1"):
         return env[name] == "1", f"{name}={env[name]}"
@@ -74,12 +72,13 @@ def supervised(key, env=os.environ):
 
 
 def supervise(key, *args):
-    """Run a cos command each minute while `supervised(key)` says on, read at each tick, so a switch needs no restart.
-    Each tick stamps the command's name, on or off, and so does the start: the stamp says the loop runs."""
+    """Run a cos command each minute while `supervised(key)` says on, read at each tick, so a switch needs no restart;
+    with key None, always (the wakes loop has no switch). Each tick stamps the command's name, on or off, and so does
+    the start: the stamp says the loop runs."""
     stamp(args[0], SWEEP_DEADLINE_S)
     time.sleep(DOCTOR_FIRST_S)
     while True:
-        if supervised(key)[0]:
+        if key is None or supervised(key)[0]:
             cos(*args)
         stamp(args[0], SWEEP_DEADLINE_S)
         time.sleep(REVIVE_S)

@@ -36,7 +36,7 @@ whose `close` stops what is left of a lead and which imports `actions.py`,
 `cos handoff` runs `handoff.py` (which imports `effects.py`, `flag.py` for the repo's ledgers and the sender, `overlap.py` and `spec.py`, and `review_queue.py` when it rings a chief),
 `cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
 `cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `effects.py`, `prstate.py`, `review_queue.py` and `wakes.py`),
-and `wakes.py` imports `deliver.py` (the deliver a pass runs, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`; `cos teammate host` imports it to log what reaches cos-actions).
+and `wakes.py` imports `deliver.py` (the deliver a pass runs, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs `cos wakes` each minute beside `cos teammate host`, `cos doctor --alert` and its other minute loops;
 `scripts/restate_cutover.py`, which `make install` runs first, carries a machine's Restate state into its `wakes.db` once.

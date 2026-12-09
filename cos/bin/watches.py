@@ -193,9 +193,9 @@ def read_docs(rows, snaps, contacts, objects):
         if kind == "PR":
             url, snap = key, next((s for s in snaps if keys.change_key(s.get("url")) == key), None)
         else:
-            pushes = [s["push"] for s in subs if isinstance(s.get("push"), dict) and isinstance(s["push"].get("at"), int)]
+            pushes = [s["push"] for s in subs if s["push"]]
             snap = prstate.find_pr(snaps, repo, branch, max(pushes, key=lambda p: p["at"]).get("sha") if pushes else None)
-            url = f"https://github.com/{repo}/tree/{branch}"
+            url = wakes.tree(key)
         row_key = key if kind == "PR" else (keys.change_key(snap["url"]) if snap else None) or url
         if row_key not in rows and ((snap or {}).get("state") in ("CLOSED", "MERGED") or state.get("ended")):
             continue
@@ -204,12 +204,11 @@ def read_docs(rows, snaps, contacts, objects):
         row["docs"].append(dict({k: state[k] for k in ("owner", "pending", "ended", "missed") if k in state},
                                 object=kind, key=key))
         for s in subs:
-            via, subscription = s["via"], s["status"]
             mine = (state.get("sessions") or {}).get(s["conv"])
-            row["watch"].append(dict(contacts.session(s["conv"]), how=f"wakes:{via}" if via else "wakes",
-                                     subscription=subscription, conv=s["conv"], worktree=s["worktree"],
+            row["watch"].append(dict(contacts.session(s["conv"]), how=f"wakes:{s['via']}" if s["via"] else "wakes",
+                                     subscription=s["status"], conv=s["conv"], worktree=s["worktree"],
                                      owner=s["conv"] == state.get("owner"),
-                                     woken=s["conv"] in reached if kind == "PR" else subscription == "active",
+                                     woken=s["conv"] in reached if kind == "PR" else s["status"] == "active",
                                      since=s["since"], push=s["push"], offline=s["offline"],
                                      **({"owner_wake": mine.get("wake")} if mine else {})))
 

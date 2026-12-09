@@ -19,7 +19,7 @@ and on any other machine `ask` sends the question to that machine's `teammates` 
 so the teammate's access (an MCP server's credentials, say) never has to leave its machine. `cos teammate host`, run
 there by its launchd job, answers those questions one at a time. Without a `machine:` a teammate answers wherever
 it is asked, as before. The host also listens as this machine's cos-actions session, in its own thread, and logs each
-message there (cos/bin/deliver.py's serve): the human's pop-ups another machine sends here.
+message there (actions): the human's pop-ups another machine sends here.
 
 A claude teammate whose PROFILE.md names an `account:` runs on that Claude Code account of the machine it answers
 on: `default` is Claude Code's own ~/.claude, any other name the ~/.claude-<name> that holds .claude.json. Without
@@ -49,6 +49,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 from .bin import profiles, waiting
+from .bin.prstate import one_line
 from .bin.waiting import entries
 from .bin.actions import ACCOUNT, account_dir, account_names
 from .bin.identities import SESSION_ENV
@@ -1129,9 +1130,11 @@ def listen(session, handle, once=False):
 
 
 def actions(once=False):
-    sys.path.append(str(Path(__file__).resolve().parent / "bin"))
-    import deliver
-    return listen(deliver.SESSION, lambda sender, _, body: deliver.serve(sender, body), once)
+    """One stderr line for each message to this machine's cos-actions Reason session, where the human's pop-ups another
+    machine sends land (machine.notify_to): sender and body each on one line, with nothing acted on and no reply."""
+    def log(sender, _, body):
+        print(f"cos deliver: {one_line(sender)}: a notice: {one_line(body)}", file=sys.stderr, flush=True)
+    return listen("cos-actions", log, once)
 
 
 def stranger(me, sender):

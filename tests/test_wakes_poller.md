@@ -11,6 +11,7 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   and `unread` gone once a read works;
   a PR whose node reads whole but for a null rollup that GitHub's error names left unread with the error as its cause and no `last` in its doc, the other PR of the batch read, then read once the error is gone;
   a branch read in the same call as the pass's one PR, which GitHub's error names, promoted to its PR and that PR read, the unread one alone keeping `unread`;
+  a branch whose read step raises named on stderr by its own key, its next read a poll on, not the next pass;
   a failed read applied to a doc no longer due a read writing no row;
   a branch promoted to the PR at its push, the new PR on a reused branch, a merged PR at its push, a branch pruned a week after its last push, an ended PR read no more until a push or a subscribe brings it back, and a PR of another repo whose head is the branch left unpromoted.
 - `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest.

@@ -1,7 +1,7 @@
 # test_wakes_pr.py
 
 Covers `cos/bin/wakes.py`: the wake rules a PR's doc keeps in `<state root>/wakes.db` and the pass that applies reads, timers and effects.
-`tests/wake_harness.py` gives each test a scratch `COS_STATE`, a clock the test moves (`self.t`, passed to `wakes.run` as `lambda: self.t`), and `Outside`, a fake of what a pass reaches.
+`tests/wake_harness.py` gives each test a scratch `COS_STATE`, a clock the test moves (`self.t`, passed to each pass as `lambda: self.t`; `run_pass` applies the reads a test gives, as `wakes.tick` applies what it read), and `Outside`, a fake of what a pass reaches.
 `Outside` answers each deliver from the session's settings (live address, resumable, a forced result, a close result), logs each Reason send and pop-up as `send <to> <text>`, and logs each re-request's gh arguments.
 A wait is a pass at a later clock (`later`).
 

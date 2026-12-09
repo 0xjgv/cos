@@ -1005,7 +1005,7 @@ class SessionTests(Wakes, unittest.TestCase):
             a = dict(base, **late)
             with wakes.write() as tx:
                 doc = tx.get("PR", URL.format(210))
-                wakes.report(URL.format(210), doc, a["who"], a["key"], a["gen"], a["result"], False, self.t)
+                wakes.report(doc, a["who"], a["key"], a["gen"], a["result"], False, self.t)
                 tx.put("PR", URL.format(210), doc)
             self.run_pass()
         self.assertEqual((self.state(210), len(self.sends(210))), (st, 1))
@@ -1662,8 +1662,8 @@ class StoreTests(Wakes, unittest.TestCase):
     def test_a_second_pass_while_one_runs_does_nothing(self):
         self.subscribe(602, 1)
         got = []
-        self.fx.during = lambda r: got.append(wakes.run({URL.format(602): pr_facts(602, sha="bbbbbbb2")}, self.clock,
-                                                        self.fx))
+        self.fx.during = lambda r: got.append(wakes.tick(self.clock, self.fx, lambda keys: (
+            {k: pr_facts(602, sha="bbbbbbb2") for k in keys}, {})))
         self.observe(602)
         self.assertEqual(got, [False])
         self.assertEqual(len(self.sends(602)), 1)

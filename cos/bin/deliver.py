@@ -44,15 +44,11 @@ rex-agents record its ledger task names with `rex-agents resume` as the task's o
 pane (a bare shell still labelled with its worker, as Rex restores it after a reboot) closed first, unless the
 task's PR is merged or closed (failed) or cannot be read (unknown), or its worker's pane runs again (unknown);
 a session with no rex-agents record with `claude --resume` in a new tab of the Rex session cos-sessions.
-
-serve logs each message to this machine's cos-actions Reason session, where the human's pop-ups from another machine
-land (machine.notify_to), as one stderr line; it acts on none and replies to none.
 """
 import hashlib
 import json
 import os
 import shutil
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -62,11 +58,9 @@ import effects
 import identities
 import leadpane
 import machine
-import prstate
 from claim import end_mark, state_root
 from keys import change_key
 
-SESSION = "cos-actions"
 SESSIONS = "cos-sessions"
 KEEP_S = 7 * 86400
 
@@ -392,9 +386,3 @@ def keep(seen, key, reply, now):
     with os.fdopen(fd, "w") as f:
         json.dump(seen, f)
     os.replace(tmp, target)
-
-
-def serve(sender, body):
-    """One stderr line for a message to this machine's cos-actions session, where the human's pop-ups another machine
-    sends land (machine.notify_to): sender and body each on one line, with nothing acted on and no reply."""
-    print(f"cos deliver: {prstate.one_line(sender)}: a notice: {prstate.one_line(body)}", file=sys.stderr, flush=True)

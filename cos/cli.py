@@ -1379,10 +1379,6 @@ def _processes():
     return procs
 
 
-def _build(version, commit):
-    return f"{version} ({commit})" if commit else version
-
-
 def _loop_problems():
     """What this machine's wakes.db says of the loop (`cos wakes`, which `cos serve` runs each minute), as {key: text}:
     the file unread (wakes); no pass finished, its ("Loop", "pass") stamp, for 2 x COS_POLL_S while a key waits on
@@ -1464,10 +1460,6 @@ def _session_problems(procs):
                                "every WAKE over Reason, so they cannot be woken; in each session run `/mcp` and "
                                "reconnect reason-network, or restart the session; `reason-network doctor` checks "
                                "the daemon"}
-
-
-def _machine():
-    return serve_loop.machine().read() or {}
 
 
 def _notify_to():
@@ -1638,7 +1630,7 @@ def _stuck(reads, objects, now):
             continue
         url = t["fields"]["pr"]
         pushes = [p["push"]["at"] for p in wakes.subscribers(objects.get(("PR", keys.change_key(url))) or {})
-                  if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
+                  if p["push"]]
         check = _check_seconds(s["sha"])
         age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
         if age <= bound or prstate.has_lead(t) and waiting.current(waiting.live(Path(ledger).parent), ledger,
@@ -1834,7 +1826,7 @@ def _launch_lines():
         if not missing:
             out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS)}", False))
             continue
-        if missing == ["Stop"] and _machine().get("stop_gate") != "block":
+        if missing == ["Stop"] and (serve_loop.machine().read() or {}).get("stop_gate") != "block":
             out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS[:3])}; none on Stop, so the stop gate "
                         "misses sessions there", False))
             continue
@@ -2226,7 +2218,7 @@ def main(argv=None):
     if command == "watches":
         run("watches.py", rest, "cos watches")
     if command in ("version", "--version"):
-        print(_build(__version__, __commit__))
+        print(f"{__version__} ({__commit__})" if __commit__ else __version__)
         return 0
     if command in HANDLERS:
         return HANDLERS[command](rest)

@@ -1,6 +1,7 @@
 """Tests of cos/bin/wakes.py: a scratch state root per test, a clock the test sets, and Outside, a fake of what a pass
 reaches (deliver, pop-ups, re-requests, Reason sends), which logs each send as the old reason-network stub did; and
 seed, which the tests of wakes.db's readers (board, cli, directory, queue, watches) write their docs with."""
+import fcntl
 import json
 import os
 import re
@@ -158,7 +159,13 @@ class Wakes:
         self.clock = lambda: self.t
 
     def run_pass(self, reads=None):
-        self.assertTrue(wakes.run(reads or {}, self.clock, self.fx))
+        """One pass on reads ({PR change key or tree URL: facts or None}) alone, as a tick applies what it read, holding
+        <state root>/wakes.lock as a tick does."""
+        lock = wakes.db_path().with_name("wakes.lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        with open(lock, "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            wakes.apply(reads or {}, {}, self.clock, self.fx)
 
     def later(self, seconds):
         """The clock moves seconds on, and a pass fires what is due."""

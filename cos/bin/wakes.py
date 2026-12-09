@@ -54,45 +54,8 @@ def db_path():
     return Path(claim.state_root()) / "wakes.db"
 
 
-def connect(timeout):
-    path = db_path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(str(path), timeout=timeout, isolation_level=None)
-        try:
-            db.execute("PRAGMA journal_mode=WAL")
-            shape = db.execute("PRAGMA user_version").fetchone()[0]
-            if shape == 0:
-                db.executescript(SCHEMA)
-            elif shape != 1:
-                raise sqlite3.DatabaseError(f"shape {shape}, which this cos does not read")
-        except BaseException:
-            db.close()
-            raise
-        return db
-    except (OSError, sqlite3.Error) as e:
-        raise Error(f"{path}: {e}") from None
-
-
-def read(timeout=5):
-    """{(kind, key): doc} for every row, from one snapshot; none before the loop's first write, which a read never
-    makes for it, so cos board and the other readers write nothing."""
-    if not db_path().exists():
-        return {}
-    db = connect(timeout)
-    try:
-        db.execute("BEGIN")
-        rows = db.execute("SELECT kind, key, doc FROM docs").fetchall()
-        db.execute("COMMIT")
-    except sqlite3.Error as e:
-        raise Error(f"{db_path()}: {e}") from None
-    finally:
-        db.close()
-    return {(kind, key): json.loads(doc) for kind, key, doc in rows}
-
-
 class Tx:
-    """One write transaction's reads and writes of whole docs; an empty doc deletes its row."""
+    """One transaction's reads and writes of whole docs; an empty doc deletes its row."""
 
     def __init__(self, db):
         self.db = db
@@ -113,17 +76,39 @@ class Tx:
 
 
 @contextlib.contextmanager
-def write(timeout=5):
-    """A Tx inside BEGIN IMMEDIATE, committed when the block ends and rolled back when it raises."""
-    db = connect(timeout)
+def write(timeout=5, begin="BEGIN IMMEDIATE"):
+    """A Tx inside begin, committed when the block ends and rolled back when it raises, on the file made and its shape
+    checked first."""
+    path = db_path()
     try:
-        db.execute("BEGIN IMMEDIATE")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(str(path), timeout=timeout, isolation_level=None)
+    except (OSError, sqlite3.Error) as e:
+        raise Error(f"{path}: {e}") from None
+    try:
+        db.execute("PRAGMA journal_mode=WAL")
+        shape = db.execute("PRAGMA user_version").fetchone()[0]
+        if shape == 0:
+            db.executescript(SCHEMA)
+        elif shape != 1:
+            raise sqlite3.DatabaseError(f"shape {shape}, which this cos does not read")
+        db.execute(begin)
         yield Tx(db)
         db.execute("COMMIT")
     except sqlite3.Error as e:
-        raise Error(f"{db_path()}: {e}") from None
+        raise Error(f"{path}: {e}") from None
     finally:
         db.close()
+
+
+def read(timeout=5):
+    """{(kind, key): doc} for every row, from one snapshot (a deferred BEGIN, which takes no write lock); none before
+    the loop's first write, which a read never makes for it, so cos board and the other readers write nothing."""
+    if not db_path().exists():
+        return {}
+    with write(timeout, "BEGIN") as tx:
+        rows = tx.db.execute("SELECT kind, key, doc FROM docs").fetchall()
+    return {(kind, key): json.loads(doc) for kind, key, doc in rows}
 
 
 @contextlib.contextmanager
@@ -279,10 +264,8 @@ def forgive(doc, who):
     """who answered or showed up live: its next offer goes at once."""
     b = doc.get("backoff")
     if b and who in b["to"]:
-        to = {k: v for k, v in b["to"].items() if k != who}
-        if to:
-            doc["backoff"] = dict(b, to=to)
-        else:
+        del b["to"][who]
+        if not b["to"]:
             doc.pop("backoff")
 
 
@@ -291,14 +274,19 @@ def backed_off(doc, key, who, now):
     return b.get("key") == key and (b["to"].get(who) or {}).get("until", 0) > now
 
 
-def offer(url, doc, wake, now, tried=(), failover=False, first=None):
+def offer(doc, wake, now, tried=(), failover=False, first=None):
     """Offers wake to the first of walk, skipping an offline one backed off from it; an active one backed off holds it
     but in a failover, which never holds (no later read would try a delivered key). True when it offered."""
     subs = subscribers(doc)
     found = [s for s in walk(subs, doc.get("owner"), tried, first)
              if s["conv"] == first or s["status"] == "active" or not backed_off(doc, wake["key"], s["conv"], now)]
     if not found:
-        return nobody(doc, wake)
+        # No subscriber takes wake: it is missed, which pops the human up, and the PR has no owner.
+        doc.pop("owner", None)
+        doc.pop("pending", None)
+        if doc.get("missed") != wake:
+            doc["missed"], doc["wake"] = dict(wake), dict(wake)
+        return False
     if not failover and found[0]["conv"] != first and backed_off(doc, wake["key"], found[0]["conv"], now):
         doc.pop("pending", None)
         return False
@@ -306,15 +294,6 @@ def offer(url, doc, wake, now, tried=(), failover=False, first=None):
     doc["pending"] = {"key": wake["key"], "to": found[0]["conv"], "at": iso(now), "gen": new_id(), "phase": "offered",
                       "tried": list(tried), "next": footer_next(found[1:]), **({"failover": True} if failover else {})}
     return True
-
-
-def nobody(doc, wake):
-    """No subscriber takes wake: it is missed, which pops the human up, and the PR has no owner."""
-    doc.pop("owner", None)
-    doc.pop("pending", None)
-    if doc.get("missed") != wake:
-        doc["missed"], doc["wake"] = dict(wake), dict(wake)
-    return False
 
 
 def assign(doc, to, pending, now):
@@ -370,7 +349,7 @@ def needs_packet(doc, s):
         and (doc.get("wake") or {}).get("key") != s["wake_key"]
 
 
-def observe(url, doc, s, base, now):
+def observe(doc, s, base, now):
     """Stores the read s and acts on it; base is s's packet, built outside the transaction (needs_packet)."""
     if "due" in doc:
         doc["due"] = now + (HOT if hot(s, now) else POLL)
@@ -416,7 +395,7 @@ def observe(url, doc, s, base, now):
     doc.pop("pending", None)
     if settled(doc, s, now):
         wake = doc.get("wake")
-        offer(url, doc, {"key": key, "packet": wake["packet"] if wake and wake["key"] == key else base}, now,
+        offer(doc, {"key": key, "packet": wake["packet"] if wake and wake["key"] == key else base}, now,
               pending["tried"] if same else [], same and pending.get("failover", False))
 
 
@@ -438,7 +417,7 @@ def duty_session(doc):
         or next((x for x in subs if x["status"] != "declined"), None)
 
 
-def subscribed(url, doc, new, take, branch, now):
+def subscribed(doc, new, take, branch, now):
     """new joins or updates its entry (merge); its push may answer the wake it holds or, forwarded by a branch, the
     missed one it was given; a take hands it the wake. {"changed"}."""
     subs, ended, me = subscribers(doc), doc.get("ended"), new["conv"]
@@ -457,9 +436,6 @@ def subscribed(url, doc, new, take, branch, now):
     # Only the push a hook sends as it happens (a branch's forward) counts; one a promote carries may predate the wake.
     answered = pushed and branch and bool(missed) and missed["key"].split("/", 1)[0] != new["push"]["sha"] \
         and (doc.get("delivered") or {}).get(missed["key"]) == me
-    # An ended PR left the poll set: a subscribe reads it again, in case it reopened.
-    if merged is None and not owns and not acks and not missed and not ended:
-        return {"changed": False}
     if merged is not None:
         doc["subscribers"] = merged
     if answered:
@@ -475,9 +451,10 @@ def subscribed(url, doc, new, take, branch, now):
         doc.pop("pending", None)
     wake = doc.get("wake")
     if owns and pending is not None and pending["to"] != me and wake and wake["key"] == pending["key"]:
-        offered = offer(url, doc, wake, now, first=me)
+        offered = offer(doc, wake, now, first=me)
     else:
-        offered = bool(missed) and pending is None and offer(url, doc, missed, now, first=me)
+        offered = bool(missed) and pending is None and offer(doc, missed, now, first=me)
+    # An ended PR left the poll set: a subscribe reads it again, in case it reopened.
     if merged is None and not owns and not acks and not offered and not ended:
         return {"changed": False}
     doc.setdefault("due", 0)
@@ -499,7 +476,7 @@ def declined(doc, conv, now):
     return True
 
 
-def report(url, doc, who, key, gen, result, started, now):
+def report(doc, who, key, gen, result, started, now):
     """Applies who's answer to offer gen of wake key: delivered assigns it, failed marks it offline and offers the next,
     unread backs off (a failover retries at an ack delay). An answer to any other offer changes nothing."""
     pending, wake = doc.get("pending"), doc.get("wake")
@@ -509,7 +486,7 @@ def report(url, doc, who, key, gen, result, started, now):
     subs, entry = subscribers(doc), sub_of(doc, who)
     tried, failover = [*pending["tried"], who], pending.get("failover", False)
     if entry is None or entry["status"] == "declined":
-        offer(url, doc, wake, now, tried, failover)
+        offer(doc, wake, now, tried, failover)
     elif result == "delivered":
         doc["subscribers"] = mark(subs, who, status="active", offline=None)
         forgive(doc, who)
@@ -517,7 +494,7 @@ def report(url, doc, who, key, gen, result, started, now):
     elif result == "failed":
         doc["subscribers"] = offline(subs, who, "deliver failed", iso(now))
         back_off(doc, key, who, now)
-        offer(url, doc, wake, now, tried, failover)
+        offer(doc, wake, now, tried, failover)
     else:
         back_off(doc, key, who, now)
         if failover:
@@ -542,7 +519,7 @@ def end_report(doc, who, at, ok, notice, now):
     close(doc, now)
 
 
-def timeout(url, doc, now):
+def timeout(doc, now):
     """An ack timer sets its holder offline (no ack) and offers the wake on; a retry timer offers it again, target
     first."""
     pending, wake = doc["pending"], doc.get("wake")
@@ -552,10 +529,10 @@ def timeout(url, doc, now):
     if pending["phase"] == "delivered":
         doc["subscribers"] = offline(subscribers(doc), pending["to"], "no ack", iso(now))
         tried = [*tried, pending["to"]]
-    offer(url, doc, wake, now, tried, failover=True, first=pending["to"] if pending["phase"] == "retry" else None)
+    offer(doc, wake, now, tried, failover=True, first=pending["to"] if pending["phase"] == "retry" else None)
 
 
-def gone(url, doc, conv, now):
+def gone(doc, conv, now):
     """A clean SessionEnd: conv's entry goes offline, gives up the PR and hands on a wake it holds."""
     entry = sub_of(doc, conv)
     if not entry or entry["status"] == "declined":
@@ -566,7 +543,7 @@ def gone(url, doc, conv, now):
     if doc.get("owner") == conv:
         doc.pop("owner")
     if pending and pending["to"] == conv and wake and wake["key"] == pending["key"]:
-        offer(url, doc, wake, now, [*pending["tried"], conv], failover=True)
+        offer(doc, wake, now, [*pending["tried"], conv], failover=True)
 
 
 def back(url, doc, conv, at, now):
@@ -607,7 +584,7 @@ def subscribe(url, sub, take=False, now=None, branch=False):
     pr_key(url)
     new = subscriber(sub, iso(now))
     with editing("PR", url) as doc:
-        return subscribed(url, doc, new, take, branch, now)
+        return subscribed(doc, new, take, branch, now)
 
 
 def push(repo, branch, sub, now=None, timeout=5):
@@ -623,7 +600,7 @@ def push(repo, branch, sub, now=None, timeout=5):
         promoted = b.get("pr")
         if promoted:
             doc = tx.get("PR", promoted["url"])
-            got = subscribed(promoted["url"], doc, new, False, True, now)
+            got = subscribed(doc, new, False, True, now)
             tx.put("PR", promoted["url"], doc)
             forwarded = got["changed"]
             if new["push"]["at"] > promoted["at"]:
@@ -656,7 +633,7 @@ def session(conv, live, pane="", cwd="", now=None, timeout=5):
     with write(timeout) as tx:
         for url, doc in tx.all("PR").items():
             if any(s["conv"] == conv for s in subscribers(doc)):
-                text = back(url, doc, conv, {"pane": pane, "cwd": cwd}, now) if live else gone(url, doc, conv, now)
+                text = back(url, doc, conv, {"pane": pane, "cwd": cwd}, now) if live else gone(doc, conv, now)
                 printed += [(url, text)] if text else []
                 tx.put("PR", url, doc)
     return printed
@@ -747,37 +724,21 @@ def decide(url, sha, verdict, reason, fx=None, now=None):
     return {"recorded": True, "told": told}
 
 
-@contextlib.contextmanager
-def passing():
-    """Whether this process holds <state root>/wakes.lock, which one pass at a time holds."""
+def tick(clock=time.time, fx=None, github=prstate.read):
+    """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes), then
+    the ("Loop", "pass") row's at stamped, which cos doctor reads. False when another pass runs: one pass at a time
+    holds <state root>/wakes.lock."""
     root = Path(claim.state_root())
     root.mkdir(parents=True, exist_ok=True)
     with open(root / "wakes.lock", "a") as fh:
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            held = True
         except BlockingIOError:
-            held = False
-        yield held
-
-
-def tick(clock=time.time, fx=None, github=prstate.read):
-    """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes), then
-    the ("Loop", "pass") row's at stamped, which cos doctor reads. False when another pass runs."""
-    with passing() as held:
-        if held:
-            apply(*due_reads(clock(), github), clock, fx or Effects())
-            with editing("Loop", "pass") as doc:
-                doc["at"] = clock()
-        return held
-
-
-def run(reads, clock=time.time, fx=None):
-    """One pass on reads ({PR change key or tree URL: facts or None}). False when another pass runs."""
-    with passing() as held:
-        if held:
-            apply(reads, {}, clock, fx or Effects())
-        return held
+            return False
+        apply(*due_reads(clock(), github), clock, fx or Effects())
+        with editing("Loop", "pass") as doc:
+            doc["at"] = clock()
+    return True
 
 
 def tree(key):
@@ -820,9 +781,11 @@ def apply(reads, why, clock, fx):
     for key, facts in reads.items():
         if is_pr(key):
             guarded("PR", key, clock, observed, key, facts, why.get(key), clock, fx)
-    for key, facts in reads.items():
-        if not is_pr(key):
-            guarded("Branch", key, clock, branch_read, key, facts, why.get(key), clock)
+    for url, facts in reads.items():
+        m = not is_pr(url) and prstate.TREE.fullmatch(url)
+        if m:
+            key = f"{m[1]}/{m[2]}".lower() + f" {m[3]}"
+            guarded("Branch", key, clock, branch_read, key, facts, why.get(url), clock)
     for (kind, key), doc in read().items():
         if fired(kind, doc, clock()):
             guarded(kind, key, clock, fire, kind, key, clock)
@@ -858,7 +821,7 @@ def observed(key, facts, why, clock, fx):
                 doc = fresh
                 continue
             if s:
-                observe(key, fresh, s, base, now)
+                observe(fresh, s, base, now)
             elif "due" in fresh:
                 last = fresh.get("last")
                 fresh["due"] = now + (HOT if last and last.get("state") and hot(last, now) else POLL)
@@ -868,15 +831,11 @@ def observed(key, facts, why, clock, fx):
     raise RuntimeError("its doc changed under each of 3 reads")
 
 
-def branch_read(url, facts, why, clock):
-    """A read of a branch's tree URL (facts: its first open PR's head, or None) promotes the branch to the PR find_pr
-    picks at its newest push; a read that failed (why, kept as its unread) promotes nothing, so no branch moves on
-    what an earlier read left."""
-    m = prstate.TREE.fullmatch(url)
-    if not m:
-        return
-    repo = f"{m[1]}/{m[2]}".lower()
-    key, now = f"{repo} {m[3]}", clock()
+def branch_read(key, facts, why, clock):
+    """A read of the branch key ("owner/repo branch"; facts: its first open PR's head, or None) promotes the branch to
+    the PR find_pr picks at its newest push; a read that failed (why, kept as its unread) promotes nothing, so no
+    branch moves on what an earlier read left."""
+    (repo, branch), now = key.split(" ", 1), clock()
     with write() as tx:
         b = tx.get("Branch", key)
         subs = subscribers(b)
@@ -886,14 +845,14 @@ def branch_read(url, facts, why, clock):
         b["due"] = now + (HOT if now - (newest["at"] if newest else 0) < FRESH_S else POLL)
         unread(b, why, now)
         found = why is None and prstate.find_pr(
-            [d["last"] for d in tx.all("PR").values() if d.get("last")] + ([facts] if facts else []), repo, m[3],
+            [d["last"] for d in tx.all("PR").values() if d.get("last")] + ([facts] if facts else []), repo, branch,
             newest and newest["sha"])
         # A PR of another repo whose head is this branch (a fork's) is no PR of this branch.
         if found and is_pr(found.get("url")) and prstate.repo_of(found["url"]).lower() == repo:
             url = change_key(found["url"])
             doc = tx.get("PR", url)
             for s in subs:
-                subscribed(url, doc, subscriber(s, iso(now)), False, False, now)
+                subscribed(doc, subscriber(s, iso(now)), False, False, now)
                 if s["status"] == "declined":
                     declined(doc, s["conv"], now)
             doc.setdefault("due", 0)
@@ -921,7 +880,7 @@ def fire(kind, key, clock):
             if kind == "Branch" or doc.get("ended"):
                 doc.clear()
             else:
-                timeout(key, doc, now)
+                timeout(doc, now)
 
 
 def drain(clock, fx):
@@ -968,7 +927,7 @@ def offer_wake(url, doc, pending, clock, fx):
         if doc:
             if got == "delivered":
                 session_of(doc, to).update(wake={"key": key, "at": int(now)}, **({"ci": ci} if ci else {}))
-            report(url, doc, to, key, pending["gen"], got, result == "resumed", now)
+            report(doc, to, key, pending["gen"], got, result == "resumed", now)
 
 
 def tell_end(url, doc, who, at, clock, fx):

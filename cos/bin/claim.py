@@ -392,13 +392,6 @@ def where(cwd):
     return {"pane": os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(cwd)}
 
 
-def ended(conv):
-    """A clean SessionEnd: the session goes offline on each PR it is listed on in wakes.db and hands on a wake it
-    holds, which the loop's next pass offers; the file's lock is waited for within END_S of the hook's start."""
-    import wakes
-    wakes.session(conv, False, timeout=max(STARTED + END_S - time.monotonic(), 0.01))
-
-
 def antigravity(hook):
     """An Antigravity hook payload (camelCase, the conversation in conversationId) in the shape main reads.
     Its Stop fires on every loop end: one the human canceled or a hook already continued is not a stop to gate.
@@ -944,14 +937,6 @@ def answered(kind, conv, hook):
     return "\n".join(lines) or None
 
 
-def resumed(conv, cwd):
-    """A SessionStart resume: the session is active again on each PR it is listed on in wakes.db, and each wake it
-    takes there is printed."""
-    import wakes
-    for url, packet in wakes.session(conv, True, **where(cwd)):
-        print(f"cos: a WAKE for {url} came while this session was closed:\n{packet}")
-
-
 def main(kind=None):
     """kind: the harness that runs this hook, as --harness names it; a bare `cos claim-hook` (the user's own Claude
     Code settings, an agy chief from before --harness) reads it from the payload."""
@@ -1018,9 +1003,15 @@ def main(kind=None):
                 if event == "Stop":
                     stopped(conv, harness["stop"])
                 elif event == "SessionEnd":
-                    ended(conv)
+                    # A clean SessionEnd: the session goes offline on each PR it is listed on in wakes.db and hands
+                    # on a wake it holds, which the loop's next pass offers; the file's lock is waited for within
+                    # END_S of the hook's start.
+                    wakes.session(conv, False, timeout=max(STARTED + END_S - time.monotonic(), 0.01))
                 else:
-                    resumed(conv, hook.get("cwd") or os.getcwd())
+                    # A SessionStart resume: the session is active again on each PR it is listed on in wakes.db, and
+                    # each wake it takes there is printed.
+                    for url, packet in wakes.session(conv, True, **where(hook.get("cwd") or os.getcwd())):
+                        print(f"cos: a WAKE for {url} came while this session was closed:\n{packet}")
             except (wakes.Error, OSError) as e:
                 log(f"{conv} {event}: {e}")
         return

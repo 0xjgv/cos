@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 import subprocess
-import sys
 import time
 from functools import cache
 from pathlib import Path
@@ -260,8 +259,7 @@ def main(argv):
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
     resolve.cache_clear()
-    sys.path.insert(0, str(Path(__file__).resolve().parent / "bin"))
-    import wakes  # as cos/bin's tools import it, with its siblings
+    from .bin import wakes  # here, not at the top: cos/cli.py imports this module for every command
     try:
         objects = {(kind, key): dict(doc, subscribers=wakes.subscribers(doc))
                    for (kind, key), doc in wakes.read().items() if kind in ("PR", "Branch")}
