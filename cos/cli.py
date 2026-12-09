@@ -77,8 +77,8 @@ HELP = (
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
             "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, "
-            "an open task's PR the Poller has not read for two of its reads, a PR whose "
-            "flags have stood with no push past its bound; on "
+            "an open task's PR the Poller has not read for two of its reads, a PR or branch its reads have left "
+            "unread that long, a PR whose flags have stood with no push past its bound; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
             "orchestrator running another commit than this machine",
             "gh: an account whose login gh reports as anything but `success` on a host is a problem naming the host, "
@@ -93,9 +93,12 @@ HELP = (
             "each paused or backing-off invocation is a problem line with its target, attempts, last failure and the "
             "`restate inv resume` and `kill` lines: it holds its object's key, so later calls to that PR or branch "
             "wait behind it",
-            "on the orchestrator, every ledger's open tasks with a PR against their PR objects: PRs not read in full "
-            "for two of the Poller's reads (2 × COS_POLL_S) are one poller-lag problem naming the stalest and the "
-            "load on the cores (at or over them: shed load; under: look at the Poller); a PR read on time whose flags "
+            "on the orchestrator, every ledger's open tasks with a PR against their PR objects, and each Poller's "
+            "unread keys: PRs not read in full for two of the Poller's reads (2 × COS_POLL_S), and PRs and pushed "
+            "branches a Poller's reads have left unread that long, one never read included, are one poller-lag "
+            "problem naming the stalest, the newest failed read with its age and its cause (gh's or GitHub's text, "
+            "shown escaped) and the load on the cores (at or over them: shed load; under: fix what a recent failure "
+            "names, else look at the Poller); a PR read on time whose flags "
             "have stood with no push for 2 × COS_POLL_S plus the wall time of the `cos verify` run at its head is "
             "stuck, named with its lead's pane and what to do, unless its lead has waited under an hour on a `cos "
             "teammate ask`",
@@ -259,6 +262,12 @@ HELP = (
             "PR with checks running or a head committed in the last 30 minutes, or a PR holding a wake for its "
             "confirming read (PR.observe sends Poller.hurry); 20 PRs to a `gh api graphql` call, on a durable timer "
             "that a failed read never stops",
+            "a read that fails is never stored: a PR or branch GitHub's reply names in an error, or whose batch "
+            "printed no reply, is left unread for that read with what its object last read standing, and the Poller "
+            "keeps it in `unread` with since when, when and why (gh timed out, could not start, or its exit status "
+            "and the last line of its stderr; else GitHub's error) until a read leaves none; a batch that failed whole "
+            "is read again one key per call only when GitHub refused the query before running it, not for a rate "
+            "limit",
             "it sends each PR's facts to PR.observe, which derives its state from them and its last read, and moves "
             "a branch's subscribers onto the PR at their newest push, else its open PR, never an older merged one; a "
             "PR that merged or closed before a read saw it open is matched at that push when the poller already reads "
@@ -1667,10 +1676,12 @@ def _pr_problems():
                 tasks.append((ledger, t))
     try:
         objects = board.read() if tasks else {}
+        pollers = [state for (name, _), state in board.ingress.objects("Poller", keys=("keys", "unread")).items()
+                   if name == "Poller"]
     except board.ingress.Error:
         return None
     reads, now = [(ledger, t, board.last(objects, t["fields"]["pr"])) for ledger, t in tasks], time.time()
-    return {**_poller_lag(reads, now), **_stuck(reads, objects, now)}, _ci_blocked(reads)
+    return {**_poller_lag(reads, pollers, now), **_stuck(reads, objects, now)}, _ci_blocked(reads)
 
 
 def _ci_blocked(reads):
@@ -1689,29 +1700,60 @@ def _ci_blocked(reads):
         for owner, urls in sorted(owners.items())}
 
 
-def _poller_lag(reads, now):
+def _shown(text):
+    """text, which came from outside, on one line: quoted and escaped, as JSON, when it holds a character that is not
+    printable (a control or bidirectional format character)."""
+    text = str(text)
+    return text if text.isprintable() else json.dumps(text)
+
+
+def _poller_lag(reads, pollers, now):
     """The Poller behind, as one problem for the cos ledger's chief: each open task's PR read in full but not for two
-    of the Poller's reads (prstate.stale), the stalest named, and why by the load: over the cores, the machine; else
-    the Poller. A PR never read in full is not counted: no one has subscribed it yet."""
-    late = {}
+    of the Poller's reads (prstate.stale), and each PR or pushed branch a Poller holds (pollers: each one's keys and
+    unread, as stored) that its reads have left unread that long, one never read included, which no last read shows.
+    It names the stalest, quotes the newest failed read of a key a Poller holds, with its age and its cause, which
+    is outside text and so shown escaped, and says why by the load: over the cores, the machine; else the failure
+    while the Poller still reads, else the Poller. A PR no one has subscribed has no object and is not counted."""
+    late, failed, bound = {}, [], 2 * prstate.POLL_S
     for _, t, s in reads:
         at = prstate.epoch((s or {}).get("read_at") or "")
         if at is not None and prstate.stale(s, now):
-            late[keys.change_key(t["fields"]["pr"])] = at
+            late[keys.change_key(t["fields"]["pr"])] = (at, "was read {} ago")
+    for state in pollers:
+        held, unread = state.get("keys"), state.get("unread")
+        for key, e in unread.items() if isinstance(unread, dict) and isinstance(held, list) else ():
+            if key not in held or not isinstance(e, dict):
+                continue
+            since, at = prstate.epoch(e.get("since")), prstate.epoch(e.get("at"))
+            if at is not None:
+                failed.append((at, key, e.get("why")))
+            if since is not None and now - since >= bound:
+                late.setdefault(key, (since, "has gone unread for {}"))
     if not late:
         return {}
-    url, at = min(late.items(), key=lambda read: read[1])
+    url, (at, stalest) = min(late.items(), key=lambda read: read[1][0])
     load, cores = _load(), os.cpu_count() or 1
+    quote, failing = "", False
+    if failed:
+        failed_at, key, cause = max(failed, key=lambda f: f[0])
+        quote = (f"the Poller's last failed read, of {_shown(key)} {prstate.ago(now - failed_at)} ago: "
+                 f"{_shown(cause or 'no cause kept')}; ")
+        failing = now - failed_at < bound
     why = (f"the machine is overloaded (load {load} on {cores} cores): reads queue behind it; shed load (fewer "
            "leads or checks) first; reads still behind once load is under the cores are the Poller's: look for a paused "
-           "or backing-off Poller invocation (`cos doctor`)" if load >= cores else "the Poller is not reading: look for a paused or "
+           "or backing-off Poller invocation (`cos doctor`)" if load >= cores else
+           "the Poller reads and its reads fail: fix what the failure names (`gh auth status` shows a dead login, and "
+           f"a rate limit ends by itself) (load {load} on {cores} cores)" if failing else
+           "the Poller is not reading: look for a paused or "
            "backing-off Poller invocation (`cos doctor`) and fix or kill it; with none, `cos install-launchd --refresh` "
            f"restarts it (load {load} on {cores} cores)")
-    many = len(late) > 1
+    branches = sum(1 for key in late if prstate.TREE.fullmatch(key))
+    counted = ((len(late) - branches, "open PR", "s"), (branches, "pushed branch", "es"))
+    what = " and ".join(f"{n} {name}{more if n > 1 else ''}" for n, name, more in counted if n)
     return {"poller-lag": ("cos", (
-        f"the Poller is behind: {len(late)} open PR{'s' if many else ''} unread for two of its reads "
-        f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {url}, was "
-        f"read {prstate.ago(now - at)} ago; {why}"))}
+        f"the Poller is behind: {what} unread for two of its reads "
+        f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {_shown(url)}, "
+        f"{stalest.format(prstate.ago(now - at))}; {quote}{why}"))}
 
 
 def _load():

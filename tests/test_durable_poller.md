@@ -4,6 +4,13 @@ an emptied poller stopping it,
 a stale `tick` ignored and a new `add` restarting it at the next slot;
 one `PR.observe` per PR per slot carrying `prstate.github_facts`' facts, its cycle and its idempotency key;
 a GitHub outage retried, then skipped with no `observe` while the next tick still comes;
+a `gh` that exits 1 with two stderr lines leaving the Poller's `unread` holding each of its two PRs and its branch with the cause (`no PR read of 2: gh exited 1: <the last line>`),
+`since` kept from the first read that left it unread while `at` moves on,
+no call reading a later key alone,
+no `observe`,
+and `unread` gone once a read works;
+a PR whose node reads whole but for a null rollup that GitHub's error names left unread with the error as its cause and nothing stored in its `PR` object, the other PR of the batch observed, then read once the error is gone;
+an emptied Poller keeping no `unread`;
 a branch promoted to the PR at its subscriber's push, its subscribers landing on the PR in order, the Branch keeping only the PR's URL and its tree key swapped for the PR's;
 a reused branch promoted to its new PR, not the older merged one;
 a branch with no open PR promoted to the merged PR the poller reads at its push, and not to one at another sha;
