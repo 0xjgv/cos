@@ -864,8 +864,7 @@ It reads them from the ledger alone, so they print even when Restate or Rex does
 
 `cos durable serve` is the one poller: leads do not watch their PRs and the chief does not ask them for status.
 Each repo owner's `Poller` reads every PR and pushed branch a session subscribed to (`cos/bin/prstate.py`),
-one `gh api graphql` call per 20 PRs or branches of one owner (a PR whose read fails fails alone;
-a reply that does not parse or has no `data` member is retried one PR or branch per call when its batch held more than one, else leaves that one unread, while a reply whose `data` is `null` leaves all of them unread),
+one `gh api graphql` call per 20 PRs or branches of one owner,
 and sends each PR's facts (`prstate.github_facts`) to `PR.observe`,
 which derives its state from them and the PR's last read (`prstate.derive`): head,
 mergeable,
@@ -885,6 +884,19 @@ for `cos pr` (from its PR object's `last`, `no_checks` and `acks`, read by `PR.g
 `python3 cos/bin/change.py read <key> [--timeout N]` prints one state as JSON and `python3 cos/bin/change.py key <url>` a URL's key;
 when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason (`change: no read of <PR>`).
 The Poller reads every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while a PR has checks running, a fresh head or a wake to confirm.
+A read that fails is never stored as a PR's facts: the PR or branch is left unread for that read, and what its object last read stands.
+GitHub answers a query it could run in part with `data` and `errors`,
+each error's `path` starting at the alias of the PR or branch it belongs to: a field it could not read is `null` in a PR that reads whole beside it,
+where a null check rollup would read as no checks and null review threads as none.
+So every PR or branch an error names is unread, and the others of its batch are kept; an error that names none of them, or a reply with no `data` object, leaves the whole batch unread.
+A batch left unread whole is read again one PR or branch per call only when GitHub refused the query before it ran (`errors` and no `data` member) and not for a rate limit, since one PR can cause that (a number that is no `Int`);
+no JSON at all (a timeout, a `gh` that could not start, a refused connection), a REST error body (a dead login), a query that failed as it ran (`data` `null`) and a rate limit fail each of them alike, so they cost that one call.
+A read of keys that hold a PR in which a failure left every key unread is tried 3 times, so a batch of 20 that prints no JSON costs 3 `gh` calls a read, where it cost 63; a read that read any key is kept, so a branch read beside PRs GitHub cannot find is still promoted.
+Each failure keeps its cause (`gh timed out after 60 s`, `gh could not start: …`, `gh exited 1: <the last line of its stderr>`, or GitHub's error, its type then its message): the owner's `Poller` holds `unread`,
+each key its last read left unread with since when,
+when that read failed and why,
+cleared by a read that leaves none,
+and `cos doctor` quotes it (Stuck PRs and a late Poller, below).
 `cos durable serve [--port N]` registers the endpoint with the admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), retried for 60 s, else exit 1;
 `cos durable register [--port N]` only registers, `cos durable status` checks the admin API, the deployment and the objects' state, and `cos durable ui` opens the Restate UI.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
@@ -1014,7 +1026,7 @@ Other tools read it through the admin SQL API:
 | `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no actionable flag |
 | `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
 | `rerequest` | Logins to re-request now |
-| `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for |
+| `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/ci:<12 hex digits>` while a check failed (of the SHA-256 of each failed check's name and URL, so a run that fails again at one head, whose jobs have new URLs, is a new key), then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for. A state stored under a key an earlier build wrote keeps it while it stands |
 
 Anyone who can comment on the PR writes a `body`, and whoever opened it its `title`, so neither reaches a pane as written.
 A `body` (and a `reply`'s) is the first line of the comment that shows anything,
@@ -1055,7 +1067,7 @@ thread: a.py:3 alice: rename this https://github.com/o/r/pull/12#discussion_r1
 do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, then end your turn.
 ```
 
-Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
+Each wake key (`wake_key`, below) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, a check that fails again in a new run, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
@@ -1087,6 +1099,7 @@ A green read, another failing check or a new owner starts the count over; pendin
 Only the PR's owner, active on it, with the wake delivered to it, can ack.
 The ack clears the pending wake, so the ack timer fails nobody over and pops nobody up.
 The wake key stays delivered, so the same state does not wake the session again; a new state does.
+A check run again at the same head that fails again is a new state, since the key holds the failed checks' names and URLs and a job run again has a new URL: it wakes once more, and a read of the same failed run again does not.
 The ack also answers the PR comments and review bodies its wake named, at that head.
 Every state derived after it leaves them out of `pr-comments`: the `PR` object's, which `cos board`, `cos queue` and `cos doctor` read, and the fresh reads of `cos board --live` and `cos pr`, which take the object's acks.
 So a PR flagged by them alone reads ready once its other gates pass (review, checks, mergeable), `cos queue` lists it then, and `cos pr` shows `comments acked: <reason>`.
@@ -1565,9 +1578,14 @@ Known gaps: a trigger is seen up to a minute late, plus the time a pass takes, a
 `--alert` files what it finds for a chief, not for you, once per incident: `cos flag --key <key>` rings that chief, and `.doctor-alerted.json` keeps the key as it keeps a pop-up's until the problem clears.
 An admin query that fails clears nothing: Restate's admin is the problem then, and the `poller-lag`, `stuck:` and `ci-blocked:` keys stay, so an incident still open when the admin answers again is not filed again.
 An open PR read in full but not for two of the Poller's reads (2 × `COS_POLL_S`, 11 minutes) is late, as on `cos board`'s first line.
-All late PRs make one problem keyed `poller-lag`, filed for the cos ledger's chief (`cos flag cos`, the ledger named `cos` or `cos-cos`, since `cos flag` refuses a repo two ledgers share); it names how many, the stalest and its age, and the 1-minute load average against the cores.
-At or over the cores the machine is overloaded and reads queue behind it, so shed load first (fewer leads or checks); under them the Poller is not reading, so look in `cos doctor` for a paused or backing-off Poller invocation and fix or kill it, and with none run `cos install-launchd --refresh`.
-A PR never read in full is not late: no session has subscribed it yet.
+So is a PR or pushed branch a Poller holds that its reads have left unread that long (its `unread`, read in a second admin query), whether a task names it or not: one never read, which has no last read to be late by, counts from the first read that failed.
+All late PRs and branches make one problem keyed `poller-lag`, filed for the cos ledger's chief (`cos flag cos`, the ledger named `cos` or `cos-cos`, since `cos flag` refuses a repo two ledgers share);
+it names how many, the stalest and its age, the newest failed read of a key a Poller holds with its age and its cause, and the 1-minute load average against the cores.
+The cause and the key are shown escaped, quoted as JSON, when they hold a character that is not printable: the cause is `gh`'s or GitHub's text.
+At or over the cores the machine is overloaded and reads queue behind it, so shed load first (fewer leads or checks);
+under them, with a read that failed in the last two polls, the Poller reads and its reads fail, so fix what the failure names (`gh auth status` shows a dead login, and a rate limit ends by itself);
+else the Poller is not reading, so look in `cos doctor` for a paused or backing-off Poller invocation and fix or kill it, and with none run `cos install-launchd --refresh`.
+A PR no session has subscribed has no object and no Poller holds it, so it is not late.
 `PR.last` holds `flags_since`, when its head was first read with flags, kept while that head keeps flags and reset by a new head.
 A PR read open, and not late, is stuck when its flags have stood past its bound with no push since by any subscriber (`push.at`); a late read is the Poller's lag, not a stuck PR.
 The bound is two of the Poller's reads plus the wall time of the `cos verify` run at its head (its record's `wall_s`; none counts 0), since its lead may sit in a run that long.

@@ -8,8 +8,8 @@ import restate
 from ..bin import prstate
 from ..bin.ingress import subscribers
 from ..bin.keys import change_key, change_ref, is_pr
-from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe, poller, poller_add, poller_remove,
-                      subscribe, as_sub)
+from .objects import (BRANCH_KEY, branch, decline, entries_of, iso, login_of, observe, poller, poller_add,
+                      poller_remove, subscribe, as_sub)
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 from watches import find_pr
@@ -20,12 +20,24 @@ FRESH_S = 30 * 60
 RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), initial_retry_interval=timedelta(seconds=1))
 
 
+class Unread(Exception):
+    """No key of a read that holds a PR was read. Its repr is its message alone: Restate keeps a failed step's repr,
+    and tick stores it as each key's cause."""
+
+    def __repr__(self):
+        return str(self)
+
+
 def read(keys) -> dict:
-    got = prstate.states(keys)
+    """{"states": prstate.read's facts of keys, "why": its cause for each key a failure left unread}; Unread, so the
+    read is tried again, when keys hold a PR and a failure left every key unread, naming how many PRs and the cause
+    most of them share. A read that read any key is kept: a branch read beside PRs GitHub cannot find is promoted."""
+    got, why = prstate.read(keys)
     prs = [k for k in keys if is_pr(k)]
-    if prs and all(got[k] is None for k in prs):
-        raise RuntimeError(f"no PR read of {len(prs)}")
-    return got
+    if prs and all(k in why for k in keys):
+        causes = [why[k] for k in prs]
+        raise Unread(f"no PR read of {len(prs)}: {max(sorted(set(causes)), key=causes.count)}")
+    return {"states": got, "why": why}
 
 
 def hot(s, now):
@@ -58,12 +70,16 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     keys = await ctx.get("keys", type_hint=list) or []
     if not keys:
         ctx.clear("due")
+        ctx.clear("unread")
         return
     owner = ctx.key()
     try:
         got = await ctx.run_typed("read", read, RETRY, keys)
-    except restate.TerminalError:
-        got = {}
+        # shortcut: a read an earlier build journaled is its states alone, and a tick in flight across an upgrade
+        # that did not drain replays it; delete the second form once no install restarts without draining.
+        got, why = (got["states"], got["why"]) if set(got) == {"states", "why"} else (got, {})
+    except restate.TerminalError as exc:
+        got, why = {}, dict.fromkeys(keys, exc.message)
     prs = [got[k] for k in keys if is_pr(k) and got.get(k)]
     pushed = 0
     for key in keys:
@@ -88,6 +104,15 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
             ctx.object_send(promote, key=name, arg={"url": found["url"]},
                             idempotency_key=f"promote:{key}:{owner}:{slot}")
     now = await ctx.time()
+    # Each key this read left unread: since when (the first read that did, kept while every read since has), when
+    # this one failed and why. cos doctor counts one unread for two reads as late and quotes the newest cause.
+    was = await ctx.get("unread", type_hint=dict) or {}
+    unread = {k: {"since": (was.get(k) or {}).get("since") or iso(now), "at": iso(now), "why": str(why[k])[:200]}
+              for k in keys if k in why}
+    if unread:
+        ctx.set("unread", unread)
+    elif was:
+        ctx.clear("unread")
     # A branch nobody opens a PR for stays in the poller until Branch.prune: only a fresh push keeps its owner hot.
     warm = now - pushed < FRESH_S or any(got.get(k) and hot(got[k], now) for k in keys if is_pr(k))
     schedule(ctx, slot + 1, now, HOT if warm else POLL)
