@@ -650,7 +650,8 @@ def parser():
                                               "watchdog --auto rings the chief with it until one is reached"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
     add("rung", cmd_rung, "mark an open item's pending ring done, once its chief was reached (what cos tell, cos flag "
-                          "and cos watchdog --auto write); else item_closed or not_pending",
+                          "and cos watchdog --auto write, --as cos); else not_cos, item_closed, not_pending or "
+                          "unknown_item",
         A("item", type=lambda v: int(v.lstrip("#"))))
     add("fire", cmd_fire, "open a trigger's FIRED item for the driver while it is due, else refuse with not_due "
                           "(what cos promises --auto writes)",

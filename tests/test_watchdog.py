@@ -608,12 +608,6 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.tick(), "cos-x: inbox #3: rang its chief\n")
         self.assertEqual((self.tick(MIN), self.to(), self.rings()), ("", [CHIEF_AT], []))
 
-    def test_an_undelivered_answer_is_never_rung_here_whatever_its_ring(self):
-        # cos decide and cos queue deliver a decision: item to its asker; the chief is live, so a ring would reach it.
-        subprocess.run(["ledger", "ask", "-", "reply", "--as", "human", "--to", "driver", "--key", "decision:r",
-                        "--ring"], check=True, capture_output=True, env=dict(os.environ, LEDGER_DIR=str(self.dir)))
-        self.assertEqual((self.tick(), self.sent(), self.rings()), ("", [], [(3, "pending")]))
-
     def test_a_pass_over_open_items_with_no_ring_pending_makes_no_call_for_them(self):
         self.tell("DONE: x")  # rung at once
         subprocess.run(["ledger", "ask", "-", "plain", "--to", "driver"], check=True, capture_output=True,

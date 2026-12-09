@@ -17,8 +17,7 @@ orphan:<hash of the PR and wake key>, and the chief is rung until Reason deliver
 item is answered first; the task's record keeps the item rung, and goes once its task ends or leaves the ledger.
 Then each open inbox item whose ring is pending (filed with ledger ask --ring, as cos tell and cos flag file theirs,
 when no live chief took their ring) rings the ledger's chief through review_queue.ring_item, which never waits here for
-the ledger's deliver.lock, until a ring reaches it (ledger rung) or the item closes; an answer cos decide left
-undelivered (a decision: item) is never rung here.
+the ledger's deliver.lock, until a ring reaches it (ledger rung) or the item closes.
 <state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
 reads.
 """
@@ -135,10 +134,10 @@ def follow(ledger, tasks, live, recs, save, items, auto):
 
 
 def ring(ledger, items, auto):
-    """Rings the ledger's chief again with each of items, its open inbox items, whose ring is pending, but an answer
-    cos decide left undelivered (review_queue.undelivered); with auto off it says it would. A line each."""
+    """Rings the ledger's chief again with each of items, its open inbox items, whose ring is pending; with auto off it
+    says it would. A line each."""
     label = Path(ledger).name
-    for i in [i for i in items if i.get("ring") == "pending" and not review_queue.undelivered(i)]:
+    for i in [i for i in items if i.get("ring") == "pending"]:
         if not auto:
             print(f"{label}: inbox #{i['n']}: its ring is pending: would ring its chief")
             continue

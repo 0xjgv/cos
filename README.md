@@ -1404,7 +1404,6 @@ The new conversation has the terms, the shared memory folder and the ledger (`co
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.
 Each pass then rings the chief again with each inbox item whose ring is pending (The inbox), a line each; a ledger with none makes no call for it.
 It never waits for a ledger's `deliver.lock`: while another ring holds it, the item prints `its ledger's deliver.lock is held, rung again next pass`.
-An answer `cos decide` left undelivered (its `decision:` item) is never rung here.
 `cos watchdog` alone prints the subscribe or item each PR task would get, and each pending ring as `would ring its chief`; it writes and sends nothing.
 A pass that cannot read `rex-agents status --all` subscribes and files nothing: it prints `cos watchdog: rex-agents status --all failed` and exits 1.
 Each pass reads each open PR task's `PR` object through the ingress (`PR.get` on `COS_RESTATE_INGRESS`), so it runs on every machine, not only the orchestrator whose admin API binds `127.0.0.1`; a task whose read fails gets one line and the pass goes on to the next.

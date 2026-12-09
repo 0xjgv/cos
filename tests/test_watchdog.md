@@ -36,7 +36,6 @@ two `ring_item` processes on one item at once, each send taking a second, send i
 a tell whose chief's Reason `who` fails prints `Reason failed` with the retry line, a pass prints `Reason failed, rung again next pass` and sends nothing, and the pass after Reason answers rings it;
 a `ledger show` or `ledger rung` that fails prints its line with the cause (`show refused`, `rung refused`) and `rung again next pass`, and the next pass rings it again and marks it;
 an item answered between its send and its `ledger rung` (refused `item_closed`) counts as rung and is not rung again;
-an answer `cos decide` left undelivered (`ledger ask --key decision:r --ring`, from `human`) is never rung by the watchdog, though its chief is live;
 a pass over open items with no ring pending (one rung, one filed with no ring, a pending one answered) calls `ledger` only for its board and inbox reads, and Reason, `gh` and `claude` not at all;
 `cos watchdog` alone prints `cos-x: inbox #3: its ring is pending: would ring its chief` and sends nothing;
 while another open file holds cos-x's `deliver.lock`, a pass prints `its ledger's deliver.lock is held, rung again next pass`, sends nothing and ends long before the lock's 15 s release, and the next pass rings it.
