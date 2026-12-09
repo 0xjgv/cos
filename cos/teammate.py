@@ -1028,8 +1028,15 @@ def rule_rows(answer):
     """The log fields of a reviewer's answer: {"rules": rows} when its one `## Rules` section, to `## Writers` or the
     end, holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters, as [{"id",
     "rule", "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": a sentence of up to 300
-    characters on the first problem, a line in it escaped}; a code fence (a quoted sample) reads as a ``` line alone."""
-    lines = [line.rstrip(" \t\r\n\v\f") for line in re.sub(r"(?ms)^```.*?(?:^```.*?$|\Z)", "```", answer).split("\n")]
+    characters on the first problem, a line in it escaped}; a CommonMark code fence reads as its opening line alone."""
+    lines, fence = [], ""  # fence: the open fence's backticks or tildes, which a line of as many or more closes
+    for line in answer.split("\n"):
+        line = line.rstrip(" \t\r\n\v\f")
+        if not fence:
+            lines.append(line)
+            fence = (re.match(r" {0,3}(`{3,}|~{3,})", line) or ("", ""))[1]
+        elif re.fullmatch(f" {{0,3}}{fence}{fence[0]}*", line):
+            fence = ""
     if lines.count("## Rules") != 1:
         return {"rules_error": f"the answer has {'more than one' if '## Rules' in lines else 'no'} ## Rules line"}
     rows, none = [], False

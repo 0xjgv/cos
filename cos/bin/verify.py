@@ -7,10 +7,10 @@ usage: cos verify [<task>]
        cos evidence <task>
 
 The task, $LEDGER_AS by default, is read with ledger show --json (task): its check and worktree fields. It refuses a
-ledger show that fails (ledger show failed: <its message>), a done or dropped task (no open task), a request (a
-request, not a lead's task), one with no check field (nothing to verify: cos evidence stays its gate), and a dirty
-worktree (commit first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the worktree's HEAD H,
-under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
+ledger show that fails (ledger show failed: <its message>), a done or dropped task (no open task), a request (a request,
+not a lead's task), the chief's own (not a lead's task), one with no check field (nothing to verify: cos evidence stays
+its gate), and a dirty worktree (commit first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the
+worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
   - holds an exclusive flock on H.running while it runs (the file stays after): a second run at H refuses once a
     second of tries fails (a judge's shared lock lasts one read), and a marker no live run locks, as a SIGKILLed run
     leaves it, is no run;
@@ -65,6 +65,7 @@ from stat import S_ISREG
 
 import keys
 import profiles
+import prstate
 import waiting
 
 HERE = Path(__file__).resolve().parent
@@ -254,6 +255,8 @@ def verdict(t, pr):
     evidence's help names, for the task's PR, or that alone is the problem; then each check below adds its own, in the
     order cos evidence prints them."""
     tid, f = t["id"], t.get("fields") or {}
+    if not prstate.has_lead(t):
+        return ["not a lead's task"], [], None, []
     got = needs(t)
     if got is None:
         return [NEEDS], [], None, []
@@ -377,9 +380,8 @@ def verdict(t, pr):
     elif waiver:
         rules = ["unverified: rules: review waived"]
     elif independent:
-        problems.append(f"rules: ask {name} on --thread {thread} for its ## Rules section (a reply on a new thread "
-                        "needs the full review, cited in consults), in the format cos help teammate gives; its answer "
-                        f"at {at[:7]} logged none that parses: "
+        problems.append(f"rules: ask {name} --thread {thread} for ## Rules per cos help teammate (new thread: full "
+                        f"review, add to consults); its answer at {at[:7]} parsed none: "
                         f"{e.get('rules_error') or 'it was logged before cos read one'}")
     if problems:
         return [escaped(p) for p in problems], [], None, rows
@@ -420,7 +422,7 @@ def git(*args, extra=None, raw=False):
 
 
 def task(name):
-    """Open task name, no request, as ledger show --json reads it, else Refused saying why, without the name."""
+    """Open task name of a lead, no request, per ledger show --json, else Refused saying why, without the name."""
     try:
         done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, errors="replace",
                               env=env())
@@ -438,6 +440,8 @@ def task(name):
         raise Refused("no open task")
     if (t.get("fields") or {}).get("kind") == "request":
         raise Refused("a request, not a lead's task")
+    if not prstate.has_lead(t):
+        raise Refused("not a lead's task")
     return t
 
 
@@ -518,12 +522,6 @@ def merge(wt, sha, base, fork):
                tree, extra=dict(MERGER, GIT_AUTHOR_DATE=f"@{when} +0000", GIT_COMMITTER_DATE=f"@{when} +0000")), []
 
 
-def check_out(wt, tree, commit, added):
-    tree.parent.mkdir(parents=True, exist_ok=True)
-    git("-C", wt, "worktree", "add", "-q", "--detach", str(tree), commit)
-    added.append(tree)
-
-
 def execute(check, tree, log):
     """The check's exit, run in tree in its own process group, its output to log; an interrupt ends the group."""
     with open(log, "wb") as out:
@@ -579,7 +577,9 @@ def run(name):
                                       why=[f"conflicts with {default}@{base[:7]}: {', '.join(conflicts)}"],
                                       wall_s=0, load=[], log=None))
         work = root / "work" / f"{sha[:7]}-{os.getpid()}"
-        check_out(wt, work, merged, added)
+        work.parent.mkdir(parents=True, exist_ok=True)
+        git("-C", wt, "worktree", "add", "-q", "--detach", str(work), merged)
+        added.append(work)
         load = [os.getloadavg()[0]]
         start = time.monotonic()
         code = execute(check, work, log)

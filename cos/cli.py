@@ -869,7 +869,7 @@ HELP = (
             "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, on its worktree's HEAD "
             "merged onto the tip of origin's default branch, fetched as the base, checked out under "
             "<state root>/verify/work/; a merge that conflicts fails with no check run; refuses a done or dropped "
-            "task, a request, one with no check field, and a dirty worktree: commit first",
+            "task, a request or the chief's own task, one with no check field, and a dirty worktree: commit first",
             "a check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence` and "
             "`cos queue` read at the PR head (README's Local check)",
@@ -882,11 +882,11 @@ HELP = (
             "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section (the "
             "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
             "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
-            "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> on --thread <thread> "
-            "for its ## Rules section (a reply on a new thread needs the full review, cited in consults), in the format "
-            "cos help teammate gives; its answer at <sha7> logged none that parses: <why>`; with the chief's waiver "
-            "and no such rows it prints `unverified: rules: review waived`; a task with no brief prints `unverified: "
-            "rules: <task> has no brief` and does not fail; the evidence file's `rules`, if any, is not read",
+            "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> --thread <thread> for "
+            "## Rules per cos help teammate (new thread: full review, add to consults); its answer at <sha7> parsed "
+            "none: <why>`; with the chief's waiver and no such rows it prints `unverified: rules: review waived`; a "
+            "task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the evidence "
+            "file's `rules`, if any, is not read",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "
@@ -903,11 +903,13 @@ HELP = (
             "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL "
             "(README's Independent review), the latest such answer by its log time counting, printed as "
             "`independent review: <teammate> <thread> (<model>) at <sha7>`; git failing on that judgment fails as "
-            "`independent review: could not judge the answer at <sha7>: <why>`",
+            "`independent review: could not judge the answer at <sha7>: <why>`, and on a task with a brief no earlier "
+            "answer counts past one it could not judge, while on one without, an earlier answer at the head still does",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
             "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
-            "the task needs the fields pr, worktree and evidence; it reads the evidence file once, judging every "
-            "field from that read; `cos queue` stalls a ready PR on the same verdict (verify.judge)")),
+            "it refuses the chief's own task (`not a lead's task`) and a request, and needs the fields pr, worktree "
+            "and evidence; it reads the evidence file once, judging every field from that read; `cos queue` stalls a "
+            "ready PR on the same verdict (verify.judge)")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...",), (
             "reads the task's lead conversation and its subagents' "
@@ -1596,10 +1598,6 @@ def _machine():
     return serve_loop.machine().read() or {}
 
 
-def _notify_to():
-    return serve_loop.machine().notify_to()
-
-
 def _role():
     m = _machine()
     return "orchestrator" if m.get("person") and m["person"] == m.get("orchestrator") else "other"
@@ -1732,7 +1730,7 @@ def _poller_lag(reads, pollers, now):
     if not late:
         return {}
     url, (at, stalest) = min(late.items(), key=lambda read: read[1][0])
-    load, cores = _load(), os.cpu_count() or 1
+    load, cores = round(os.getloadavg()[0], 2), os.cpu_count() or 1  # the load average over the last minute
     quote, failing = "", False
     if failed:
         failed_at, key, cause = max(failed, key=lambda f: f[0])
@@ -1754,11 +1752,6 @@ def _poller_lag(reads, pollers, now):
         f"the Poller is behind: {what} unread for two of its reads "
         f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {_shown(url)}, "
         f"{stalest.format(prstate.ago(now - at))}; {quote}{why}"))}
-
-
-def _load():
-    """This machine's load average over the last minute."""
-    return round(os.getloadavg()[0], 2)
 
 
 def _check_seconds(sha):
@@ -1848,7 +1841,7 @@ def _alert(problems, routed, unread=()):
         except (OSError, ValueError, TypeError):
             alerted = set()
         try:
-            person = (_notify_to() or json.loads(_reason("who", "--json")).get("person")) \
+            person = (serve_loop.machine().notify_to() or json.loads(_reason("who", "--json")).get("person")) \
                 if set(problems) - alerted else None
         except (TypeError, ValueError, AttributeError):
             person = None

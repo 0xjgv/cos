@@ -22,6 +22,7 @@ each `asked`,
 `unasked` or `deletes data`,
 `(none)` as `[]`,
 and 200 rows of 300-character rules with four-digit ids all kept.
+A sample report before the section in a code fence as CommonMark reads one, of tildes, of backticks indented two spaces or of four backticks around a three-backtick example, is not read, and the section after it is.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong; the stderr line says the answer was logged and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
 Each refusal is tested alone: a line that is no row (another `## ` heading such as `## Unasked` or `## Rules (continued)` among them, and an id of five digits),
 one holding an escape or a lone surrogate (shown escaped),
@@ -34,7 +35,7 @@ two `## Rules` lines,
 201 rows and a code fence in the section,
 which reads as one line however many rows it holds.
 A bad line long enough to push the sentence past 300 characters is cut there.
-An answer with no `## Rules` line (none, `### Rules`, `## Rules:`, or one only in a sample report in a code fence, closed or left open) is logged the same way, with its own sentence.
+An answer with no `## Rules` line (none, `### Rules`, `## Rules:`, or one only in a sample report in a code fence, closed or left open, or in each of those three fences) is logged the same way, with its own sentence.
 The same answer from `echo`, `reviewers` or `code-reviewer`, and a reviewer's failed run or lesson, log neither key.
 An entry logged before `rules` existed reads back unchanged through `waiting.entries`, beside the new one, and `--thread` resumes its session.
 A global codex or agy teammate asked from a dir outside a git work tree gets the note after its role (codex's developer instructions, agy's agent file), the question is logged without it, and the asker gets the way-out line on stderr, compared literally;

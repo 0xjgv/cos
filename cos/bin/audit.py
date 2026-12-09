@@ -53,10 +53,9 @@ def tool_uses(files):
             if r.get("type") != "assistant" or not isinstance(m, dict) or not isinstance(m.get("content"), list):
                 continue
             for b in m["content"]:
-                if not isinstance(b, dict) or b.get("type") != "tool_use" or b.get("id") in seen:
-                    continue
-                seen.add(b.get("id"))
-                yield b, f, n
+                if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") not in seen:
+                    seen.add(b.get("id"))
+                    yield b, f, n
 
 
 def audit(path, skills):

@@ -19,9 +19,13 @@ with a `brief` field: the counted review's answer logged before cos read its `##
 or with a `rules_error`,
 each naming the one step that gets it through (ask the reviewer again on its thread),
 the step,
-the thread's whole 36-character id and what a reply on a new thread needs (the full review, cited in consults) kept in the row cut to 200 characters,
+the thread's whole 36-character id,
+where the format is (`cos help teammate`) and what a new thread needs (the full review, added to consults) kept in the row cut to 200 characters for a reviewer named in 32 characters (`reviewer-claude-opus-code-review`),
 and ready once the answer logs its rows;
 with the `check` field set too, the record's problem first;
+the chief's own task (made by the real `ledger new` with no `--lead`) with a `check` and a ready PR stalled as `not verified at <sha7>: not a lead's task`,
+which `cos evidence` and `cos verify` refuse alike (`cos verify` writing no record),
+and judged on its evidence (`no evidence file`) once `ledger set` gives it a lead;
 judged by the one `ledger show` after the board,
 its fields and history together: a show whose `pr` differs from the board's,
 or whose state is done or dropped,

@@ -92,6 +92,10 @@ RULES = [{"id": "R1", "rule": "a reviewer's rows are logged", "kind": "asked"},
          {"id": "R2", "rule": "a bad row is logged as answered", "kind": "unasked"},
          {"id": "R3", "rule": "cos close removes the worktree", "kind": "deletes data"}]
 SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
+# A sample report in a code fence as CommonMark reads one: of tildes, of backticks indented two spaces, and of four
+# backticks around a three-backtick example, which does not close it.
+FENCED = ("~~~\n## Rules\n(none)\n## Writers\n(none)\n~~~\n", "  ```\n## Rules\n(none)\n## Writers\n(none)\n  ```\n",
+          "````markdown\n```\n## Rules\n(none)\n## Writers\n(none)\n```\n````\n")
 
 
 class AnswerTest(StateTest):
@@ -2073,6 +2077,9 @@ class AskTest(RepoTest):
                   + RULES_ANSWER)
         rc, out, err, _, entry = self.review(quoted)
         self.assertEqual((rc, err, entry["rules"]), (0, "", RULES))
+        for sample in FENCED:
+            rc, out, err, _, entry = self.review(f"Finding 1 quotes a report:\n{sample}{RULES_ANSWER}")
+            self.assertEqual((rc, err, entry.get("rules")), (0, "", RULES), sample)
         # Each bound reached, not passed: 200 rows, each rule 300 characters, each id four digits.
         entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9800, 10000)))[4]
         self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]],
@@ -2114,7 +2121,8 @@ class AskTest(RepoTest):
         # A sample report a finding quotes in a code fence, closed or left open, is no section.
         for answer in ("Looks fine.\n", "Looks fine.\n### Rules\n(none)\n", "Looks fine.\n## Rules:\n(none)\n",
                        "A report reads:\n```markdown\n## Rules\n(none)\n## Writers\n(none)\n```\nLooks fine.\n",
-                       "A report reads:\n```\n## Rules\n- R1: a quoted rule | UNASKED\n"):
+                       "A report reads:\n```\n## Rules\n- R1: a quoted rule | UNASKED\n",
+                       *(f"A report reads:\n{sample}Looks fine.\n" for sample in FENCED)):
             rc, out, err, _, entry = self.review(answer)
             self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), answer)
             self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (the "

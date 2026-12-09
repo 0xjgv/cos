@@ -55,7 +55,9 @@ FAILED_SHOWS = (
     ("printf 'Traceback\\nledger: cannot read /l\\n' >&2; exit 1", "ledger show failed: ledger: cannot read /l"),
     ("printf 'not json'; exit 3", "ledger show failed: exit 3"),
 )
-# A request the chief gave a lead (ledger set <req> lead=a): its kind alone refuses it.
+# Tasks of no lead, each refused by one rule alone: the chief's own (ledger new with no --lead) by its lead, and a
+# request the chief gave a lead (ledger set <req> lead=a) by its kind.
+UNLED = {"id": "a", "state": "todo", "lead": None, "fields": {}}
 REQUEST = {"id": "a", "state": "todo", "lead": "a", "fields": {"kind": "request", "from": "human", "text": "do x"}}
 
 
@@ -103,8 +105,9 @@ class Verify(unittest.TestCase):
             (repo / name).write_text(text)
 
     def task(self, **fields):
-        (self.tmp / "task.json").write_text(json.dumps({"id": "a", "state": fields.pop("state", "active"), "fields": {
-            "check": "make test", "worktree": str(self.wt), "pr": "https://github.com/o/r/pull/1", **fields}}))
+        (self.tmp / "task.json").write_text(json.dumps({"id": "a", "state": fields.pop("state", "active"), "lead": "a",
+                                                        "fields": {"check": "make test", "worktree": str(self.wt),
+                                                                   "pr": "https://github.com/o/r/pull/1", **fields}}))
 
     def commit(self, files=None, delete=()):
         """The lead's head after a commit of files written and paths deleted."""
@@ -498,17 +501,18 @@ class Verify(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (2, "usage: cos verify [<task>]\n"))
         self.assertFalse((self.tmp / "state/verify").exists() and any((self.tmp / "state/verify").glob("*.json")))
 
-    def test_a_failed_ledger_show_names_its_cause_and_a_request_is_refused(self):
+    def test_a_failed_ledger_show_names_its_cause_and_a_task_of_no_lead_is_refused(self):
         for show, why in FAILED_SHOWS:
             (self.tmp / "show").write_text(show + "\n")
             with self.subTest(show):
                 r = self.verify("a")
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", f"cos verify: a: {why}\n"))
         (self.tmp / "show").unlink()
-        (self.tmp / "task.json").write_text(json.dumps(dict(REQUEST, fields=dict(  # with what a run needs
-            REQUEST["fields"], check="make test", worktree=str(self.wt)))))
-        r = self.verify("a")
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "cos verify: a: a request, not a lead's task\n"))
+        for t, why in ((UNLED, "not a lead's task"), (REQUEST, "a request, not a lead's task")):
+            (self.tmp / "task.json").write_text(json.dumps(dict(t, fields=dict(  # with what a run needs
+                t["fields"], check="make test", worktree=str(self.wt)))))
+            r = self.verify("a")
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", f"cos verify: a: {why}\n"), t)
         self.assertFalse((self.tmp / "state/verify").exists())
 
 
@@ -603,9 +607,8 @@ def none(family, head7):
 
 def unparsed(why):
     """cos evidence's refusal when the counted review, reviewer's on th-9 at the head, logged no rules."""
-    return ("cos-evidence: a: rules: ask reviewer on --thread th-9 for its ## Rules section (a reply on a new thread "
-            "needs the full review, cited in consults), in the format cos help teammate gives; its answer at 1111111 "
-            f"logged none that parses: {why}")
+    return ("cos-evidence: a: rules: ask reviewer --thread th-9 for ## Rules per cos help teammate (new thread: full "
+            f"review, add to consults); its answer at 1111111 parsed none: {why}")
 
 
 class Fixture:
@@ -649,7 +652,7 @@ class Fixture:
     def task(self, evidence=".cos/evidence.json", pr=PR, state="review", **fields):
         f = {"pr": pr, "worktree": str(self.wt), "model": "claude-opus-5-5", "review_waived": "doc-only",
              "evidence": evidence, **fields}
-        self.t = {"id": "a", "state": state, "fields": {k: v for k, v in f.items() if v is not DROP},
+        self.t = {"id": "a", "state": state, "lead": "a", "fields": {k: v for k, v in f.items() if v is not DROP},
                   "history": [{"actor": "driver", "kind": "set", "task": "a", "fields": {"review_waived": "doc-only"}}]}
         self.save()
 
@@ -958,19 +961,17 @@ class Evidence(Fixture, unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout, r.stderr),
                              (1, "", "cos-evidence: usage: cos evidence <task>\n"), args)
 
-    def test_a_failed_ledger_show_names_its_cause_a_request_is_refused_and_the_chiefs_own_task_judged(self):
+    def test_a_failed_ledger_show_names_its_cause_and_a_task_of_no_lead_is_refused(self):
         for show, why in FAILED_SHOWS:
             (self.tmp / "show").write_text(show + "\n")
             with self.subTest(show):
                 self.refuses(f"cos-evidence: a: {why}")
         (self.tmp / "show").unlink()
-        # The chief's own task (lead null, as ledger new with no --lead makes it) is judged, as cos queue judges it.
-        self.t["lead"] = None
-        self.save()
-        self.assertEqual(self.cos()[0], 0)
-        self.t = dict(REQUEST, fields=dict(REQUEST["fields"], **self.t["fields"]), history=self.t["history"])
-        self.save()
-        self.refuses("cos-evidence: a: a request, not a lead's task")
+        self.assertEqual(self.cos()[0], 0)  # the task as Fixture sets it passes
+        for t, why in ((UNLED, "not a lead's task"), (REQUEST, "a request, not a lead's task")):
+            self.t = dict(t, fields=dict(t["fields"], **self.t["fields"]), history=self.t["history"])
+            self.save()
+            self.refuses(f"cos-evidence: a: {why}")
 
 
 class EvidenceRules(Fixture, unittest.TestCase):

@@ -714,7 +714,10 @@ State lives in `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/teammates/<n
 `run.lock` (held while a run copies `memory/` and while it merges back),
 `profile.json` (the profile its latest ask or lesson used, read, checked and written when it starts under a flock on this folder),
 `tidy.json` (the lessons `tidy` has handled),
-`tidy.lock` (held for a whole tidy) and `requests.jsonl` (one line per question: `time`,
+`tidy.lock` (held for a whole tidy) and `requests.jsonl` (one record per question,
+each one JSON object on its own line,
+with blank lines between records and before the first,
+read through `waiting.entries`: `time`,
 `from` (the asker's `LEDGER_AS`, else its cwd),
 the first 160 characters of the `question`,
 outcome,
@@ -727,7 +730,7 @@ cost,
 `head` (the asker's HEAD, which `cos evidence` matches to a PR's head),
 and for an answer of a teammate named `reviewer` or `reviewer-<x>`,
 `rules` (the rows of its one `## Rules` section outside a code fence, each an `id`, its `rule` and its `kind`: `asked`, `unasked` or `deletes data`) or `rules_error` (what kept that section from parsing, which `ask` also prints on stderr);
-a lesson's line holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
+a lesson's record holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
 
 ## ledger
 
@@ -1578,6 +1581,7 @@ A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` m
 A record's `updated_at` is when its last report arrived; it does not track progress.
 `cos board` shows the state as `worker=<state>` and a waiting lead's prompt on its row; `cos queue` lists a lead whose pane waits on a prompt first.
 A task the chief owns itself (`ledger new` with no `--lead`) has no lead: `cos board` shows it `worker=chief`, `cos revive` skips it as `no lead: the chief owns it`, `cos watchdog` files no no-pane item for its PR, and `cos decide` tells the chief.
+`cos verify` and `cos evidence` refuse it as `not a lead's task`, so `cos queue` stalls its ready PR as `not verified at <sha7>: not a lead's task` while it has a `check` or a brief.
 `cos start` on such a task sets `lead=<lead>`, and refuses a task that names another lead.
 
 **The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver --ring`), so its parent, or a session that opens the ledger after it ends, reads it there.
@@ -1693,17 +1697,18 @@ An `asked by` quotes the brief or ticket, or a decision the question marks as th
 It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
 `cos teammate ask` parses that section once,
 where it logs the answer,
-taking a code fence (from a line that starts with three backticks to the next, or the answer's end),
+taking a code fence as CommonMark reads one (from a line of up to 3 spaces, then 3 or more backticks or tildes, to a line of up to 3 spaces and as many or more of that character alone, or to the answer's end),
 such as a sample report a finding quotes,
-for one line that is no heading and no row,
+for its opening line alone,
+which is no heading and no row,
 and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates));
 `cos evidence` and `cos queue` read those rows, never the answer.
 `cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.
 Of answers logged in one second, the later line of its log counts, then the teammate whose name sorts last, so the order of the evidence's consults never decides.
 On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, for each UNASKED rule.
-When the counted answer logged no rows (one logged before cos read the section,
-or one whose section did not parse) it fails with `rules: ask <teammate> on --thread <thread> for its ## Rules section (a reply on a new thread needs the full review, cited in consults), in the format cos help teammate gives; its answer at <sha7> logged none that parses: <why>`.
-The step, the whole thread id and what a reply on a new thread needs come first, so `cos queue`'s row, cut at 200 characters, keeps them: `ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails.
+When the counted answer logged no rows (one logged before cos read the section, or one whose section did not parse) it fails with `rules: ask <teammate> --thread <thread> for ## Rules per cos help teammate (new thread: full review, add to consults); its answer at <sha7> parsed none: <why>`.
+The step, the whole thread id, where the format is and what a new thread needs come first, so `cos queue`'s row, cut at 200 characters, keeps them for a reviewer's name of up to 32 characters.
+`ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review there and adds the new thread to the evidence's consults.
 With the chief's waiver, an answer with no rows passes as no answer does, with `unverified: rules: review waived`.
 A task with a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
 The lead's decision on each UNASKED rule goes in its PR body, which nothing checks; the `rules` list older lead terms put in the evidence file is not read.
@@ -1736,8 +1741,9 @@ and a merge of a branch the base lacks each need another.
 An empty commit, or an amend of a message alone, leaves the diff and so keeps it.
 A diff that holds a NUL keeps nothing, since `git patch-id` reads no byte past one: in a text file whose first NUL comes past byte 8000, which git diffs as text, a change to a line or its context that holds the NUL needs a review at the head.
 A base that holds the head already diffs empty against it, and an empty id keeps nothing, so only an answer at that head stands; nor does a commit with more than one merge-base with the base keep anything.
-A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>`, and no earlier answer counts past one it could not judge;
-a later answer at the head, which needs no git, still counts first.
+A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>` unless another answer counts.
+On a task with a brief, whose rules are the counted answer's, no earlier answer counts past one it could not judge; on a task with none, an earlier answer at the head still counts past it.
+Either way a later answer at the head, which needs no git, counts first.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the merge question lead the PR's title with `[review waived: <reason>]`.
 `cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
@@ -1756,7 +1762,12 @@ The lead commits, then runs `cos verify` before every push: it is the lead's own
 CI is the second net, on Linux, for every pull request (the end of this section), and replaces none of it.
 `cos verify` is the installed cos, never the lead's branch, so no commit of the lead's changes the code that records the verdict; the check itself runs the merged tree, the lead's test runner included.
 The record it writes is a file the lead's own Unix user can write too (see the open risks).
-It refuses a done or dropped task, a request (`a request, not a lead's task`), one with no `check` or `worktree` field, a worktree with no commit or with uncommitted changes (commit first), and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
+It refuses a done or dropped task,
+a request (`a request, not a lead's task`),
+the chief's own task (`not a lead's task`),
+one with no `check` or `worktree` field,
+a worktree with no commit or with uncommitted changes (commit first),
+and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
 it fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
 makes the commit that landing the head on the base's tip lands: the base's tip when it holds the head already,
 the head when the head holds the tip,

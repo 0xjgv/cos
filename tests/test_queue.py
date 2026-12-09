@@ -231,10 +231,10 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": str(ev), "model": "claude-opus-5-5"})
         return ev
 
-    def reviewed(self, **fields):
-        """The teammate log holds reviewer's one answer to r on th-r, by gpt-6.2-astra at r's PR head, with fields
+    def reviewed(self, name="reviewer", **fields):
+        """The teammate log holds name's one answer to r on th-r, by gpt-6.2-astra at r's PR head, with fields
         (rules, the rows of its ## Rules section, say)."""
-        log = self.tmp / "state/teammates/reviewer/requests.jsonl"
+        log = self.tmp / f"state/teammates/{name}/requests.jsonl"
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text(json.dumps({"from": "r", "outcome": "answered", "session": THREAD, "model": "gpt-6.2-astra",
                                    "head": "1" * 40, **fields}) + "\n")
@@ -413,9 +413,8 @@ class Queue(unittest.TestCase):
             return prstate.one_line(f"not verified at 1111111: {why}: {line}")
 
         def unparsed(why):
-            return (f"rules: ask reviewer on --thread {THREAD} for its ## Rules section (a reply on a new thread needs "
-                    "the full review, cited in consults), in the format cos help teammate gives; its answer at 1111111 "
-                    f"logged none that parses: {why}")
+            return (f"rules: ask reviewer --thread {THREAD} for ## Rules per cos help teammate (new thread: full review, "
+                    f"add to consults); its answer at 1111111 parsed none: {why}")
 
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
         self.verified(wt)
@@ -423,10 +422,16 @@ class Queue(unittest.TestCase):
         # g has no brief: ready as before. r has one, and its review logged no rules.
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled(unparsed("it was logged before cos read one")),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
-        # The row, cut to 200 characters, keeps the step that gets it through, the thread's whole id and what a reply
-        # on a new thread needs.
-        self.assertIn(f"rules: ask reviewer on --thread {THREAD} for its ## Rules section (a reply on a new thread "
-                      "needs the full review, cited in consults)", rows()["cos-x:stalled:r"])
+        # The row, cut to 200 characters, keeps the step that gets it through, the thread's whole id, where the format
+        # is and what a reply on a new thread needs, for a reviewer named in 32 characters too (a claude one, the lead
+        # a gpt one).
+        long = "reviewer-claude-opus-code-review"
+        self.verified(wt, consults=[{"teammate": long, "thread": THREAD, "question": "q", "outcome": "o"}])
+        self.append(kind="set", task="r", fields={"model": "gpt-6.2-astra"})
+        self.reviewed(long, model="claude-opus-5-5")
+        self.assertIn(f"rules: ask {long} --thread {THREAD} for ## Rules per cos help teammate (new thread: full review, "
+                      "add to consults)", rows()["cos-x:stalled:r"])
+        self.verified(wt)
         self.reviewed(rules=[])
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
         self.reviewed(rules_error="the answer has no ## Rules line")
@@ -435,6 +440,30 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", fields={"check": "make test"})
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled("verify: no record; run cos verify"),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
+
+    def test_a_ready_pr_of_a_task_with_no_lead_is_stalled_as_cos_evidence_and_cos_verify_refuse_the_task(self):
+        # The chief's own task, made as the chief makes one (ledger new with no --lead), with a check and a ready PR.
+        env = dict(self.env, LEDGER_DIR=str(self.ledger))
+        for args in (("new", "c", "Task c"), ("set", "c", "pr=https://github.com/o/r/pull/6", "check=make test",
+                                              f"worktree={self.tmp / 'wt c'}", "evidence=.cos/evidence.json")):
+            subprocess.run(["ledger", *args], env=env, check=True, capture_output=True)
+        self.prs["c"] = pr(6, True, 3600, 3600)
+        self.sync()
+
+        def row():
+            return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout) if i["task"] == "c"}
+
+        line = "#6 PR 6 (review APPROVED, checks SUCCESS)"
+        self.assertEqual(row(), {"cos-x:stalled:c": f"not verified at 6666666: not a lead's task: {line}"})
+        r = self.cos("evidence", "c", env=env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", "cos-evidence: c: not a lead's task\n"))
+        r = self.cos("verify", "c", env=env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "cos verify: c: not a lead's task\n"))
+        self.assertFalse((self.tmp / "state/verify").exists())
+        # Given a lead, the same task is judged on its evidence.
+        subprocess.run(["ledger", "set", "c", "lead=c"], env=env, check=True, capture_output=True)
+        self.assertEqual(row(), {"cos-x:stalled:c": f"not verified at 6666666: no evidence file "
+                                                    f"{self.tmp / 'wt c/.cos/evidence.json'}: {line}"})
 
     def test_a_ready_prs_row_names_the_base_it_was_verified_on_and_how_far_its_origin_moved_since(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))

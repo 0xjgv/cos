@@ -70,8 +70,13 @@ else on stdout,
 else its stderr's last line,
 else its exit,
 the stubs printing an unknown task's error on stderr as the ledger does;
-a request the chief gave a lead (`fields.kind` `request`) is refused as `a request, not a lead's task`, with the check, worktree and PR fields that would let it run, and `cos verify` writes no record;
-`cos evidence` judges the chief's own task (`lead` null, as `ledger new` with no `--lead` makes it), as `cos queue` does.
+a task of no lead is refused,
+each by one rule alone: the chief's own (`lead` null, as `ledger new` with no `--lead` makes it) as `not a lead's task`,
+and a request the chief gave a lead (`fields.kind` `request`) as `a request, not a lead's task`,
+with the check,
+worktree and PR fields that would let it run (the chief's own task, run, would record a pass),
+and `cos verify` writes no record;
+`cos evidence` refuses each in the same words, while the task with its lead passes.
 A head main already holds runs on main's tip: main takes the head, then adds a failing unit, and the record names the tip as `merged` and fails on that unit.
 `Marker`, `verify.checked` and `verify.claim` in this process: the first `checked` at a SHA with no marker reads `no record`, with no record handed back, and never reads the record, though a run makes the marker and publishes a pass as it would read;
 while `checked` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `checked` reads the failure;
@@ -119,7 +124,7 @@ the earlier answer at the head counts past a later one the PR's missing base com
 as before cos read rules,
 while the same answers on a task with a brief fail `could not judge the answer at 2222222: the PR names no base commit`.
 A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
-`rules: ask reviewer on --thread th-9 for its ## Rules section (a reply on a new thread needs the full review, cited in consults), in the format cos help teammate gives; its answer at <head7> logged none that parses: <why>`,
+`rules: ask reviewer --thread th-9 for ## Rules per cos help teammate (new thread: full review, add to consults); its answer at <head7> parsed none: <why>`,
 its error escaped;
 with no answer at all, the `none` line alone.
 With the chief's waiver and no answer it prints `unverified: rules: review waived`, and so it does for an answer that logged no rules, while one that logged rules prints them.
