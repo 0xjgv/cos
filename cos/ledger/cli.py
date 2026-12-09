@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 import sys
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
@@ -108,24 +107,16 @@ def compared(field, value):
     return (keys.change_key(value) or value) if field == "pr" else value
 
 
-def checked_when(store, s, text):
-    """text's terms written as the ledger keeps them, once each parses, each local task term (one naming store's own
-    directory too) names a task here and each <ledger>/<task> term a task in a ledger beside store's (a sibling
-    directory holding events.jsonl, as cos promises reads it)."""
+def checked_when(s, text):
+    """text's terms written as the ledger keeps them, once each parses and each task term names a task here."""
     try:
         terms = when.parse(text)
     except ValueError as exc:
         raise Refuse("bad_when", str(exc)) from None
     for t in terms:
-        ledger, tid = t.value if t.kind == "task" else (None, None)
-        if ledger and not when.own(store.root, ledger):
-            other = Path(when.beside(store.root, ledger))
-            need((other / "events.jsonl").is_file(), "bad_when",
-                 f"Unknown ledger: {ledger}. A <ledger>/<task> term names a ledger beside this one.")
-            need(tid in load(Store(other))[0].tasks, "bad_when", f"Unknown task: {tid} in {ledger}.")
-        elif tid:
-            need(tid in s.tasks and not model.is_request(s.tasks[tid]), "bad_when",
-                 f"Unknown task: {tid}. A term names a task here, or <ledger>/<task> for another ledger's.")
+        if t.kind == "task":
+            need(t.value in s.tasks and not model.is_request(s.tasks[t.value]), "bad_when",
+                 f"Unknown task: {t.value}. A term names a task here.")
     return " ".join(t.text for t in terms)
 
 
@@ -165,7 +156,7 @@ def cmd_request(store, a):
         return {"kind": "new", "task": tid, "title": title, "lead": None,
                 "fields": {"kind": "request", "from": "chief" if a.promise else "human", "text": a.text,
                            **({"key": a.key} if a.key else {}),
-                           **({"when": checked_when(store, s, a.when)} if a.when is not None else {})}}
+                           **({"when": checked_when(s, a.when)} if a.when is not None else {})}}
     e = write(store, a.actor, build)
     if found:
         e = {**found[0], "existing": True}
@@ -195,7 +186,7 @@ def cmd_set(store, a):
         if "when" in fields:
             need(model.is_request(t), "bad_when", "when is a request's field; a task waits with wait_for.")
         if fields.get("when"):
-            fields["when"] = checked_when(store, s, fields["when"])
+            fields["when"] = checked_when(s, fields["when"])
         req = fields.get("request")
         if req:
             need(req in s.tasks, "bad_request", f"Unknown request: {req}.")
@@ -226,10 +217,10 @@ def cmd_say(store, a):
 
 
 def unsafe(c):
-    """A character that may not reach a terminal or a session's context raw: a control, line or paragraph
-    separator, bidirectional format character, or lone surrogate (bytes argv held that were not UTF-8)."""
-    return (unicodedata.category(c) in ("Cc", "Cs") or c in "\u2028\u2029\u200e\u200f"
-            or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069")
+    """A character that may not reach a terminal or a session's context raw: one that does not print (str.isprintable),
+    so a control, a format character (a bidirectional mark, a zero-width space or joiner), a separator but the space,
+    a lone surrogate (bytes argv held that were not UTF-8) or a code point this Python's Unicode tables do not name."""
+    return not c.isprintable()
 
 
 def escaped(text):
@@ -242,8 +233,8 @@ def cmd_post(store, a):
     except UnicodeEncodeError:
         raise Refuse("bad_post", "A post must be valid UTF-8.") from None
     bad = next((c for c in a.text if unsafe(c)), None)
-    need(bad is None, "bad_post", f"A post must be one line without control or bidirectional format characters; "
-                                  f"it holds U+{ord(bad or ' '):04X}.")
+    need(bad is None, "bad_post", f"A post must be one line of characters that print, with no control, format or "
+                                  f"separator character but the space; it holds U+{ord(bad or ' '):04X}.")
     need(bool(a.text.strip()) and len(a.text) <= 300, "bad_post",
          "A post must be one nonempty line of at most 300 characters.")
     e = write(store, a.actor, lambda s: {"kind": "post", "text": a.text})
@@ -304,13 +295,17 @@ def cmd_ask(store, a):
     return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
 
 
-def unmet(store, s, field, value):
-    """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s, store's; None when each
-    the ledger judges holds: a task here ended (<task>, or <ledger>/<task> naming store's own directory), leads<N. cos
-    promises judges the rest (a PR, a time, the queue, the load, another ledger's task) before it runs ledger fire."""
-    for t in when.parse(value) if field == "when" else [when.Term("task", value, (None, value))]:
-        if t.kind == "task" and (t.value[0] is None or when.own(store.root, t.value[0])):
-            state = s.tasks.get(t.value[1], {}).get("state")
+def unmet(s, field, value):
+    """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s; None when each
+    the ledger judges holds: a task here ended, leads<N. cos promises judges the rest (a time, the queue, the load)
+    before it runs ledger fire."""
+    try:
+        terms = when.parse(value) if field == "when" else [when.Term("task", value, value)]
+    except ValueError as exc:  # a when an older cos stored with a term this one refuses
+        return str(exc)
+    for t in terms:
+        if t.kind == "task":
+            state = s.tasks.get(t.value, {}).get("state")
             if state not in model.ENDED:
                 return f"{t.text} is {state}"
         elif t.kind == "leads" and (n := model.leads(s)) >= t.value:
@@ -344,7 +339,7 @@ def cmd_fire(store, a):
              f"{a.task}: #{a.armed} arms its {a.field} no more: set again, cleared or fired since.")
         waits = model.request_views(s)[a.task]["status"] == "held" if a.field == "when" else t["state"] == "blocked"
         need(waits, "not_due", f"{a.task} waits on its {a.field} no more.")
-        why = unmet(store, s, a.field, t["fields"][a.field])
+        why = unmet(s, a.field, t["fields"][a.field])
         need(not why, "not_due", f"{a.task}: {why}.")
         if i := keyed(s, f"fired:{a.task}", a.task, "driver"):  # another's ask: an open FIRED item disarms
             raise Refuse("key_conflict", f"Key fired:{a.task} is on open item #{i['n']} from {i['from'] or '-'}.")
@@ -631,7 +626,7 @@ def parser():
         A("text", help="its text, after --; - reads it from stdin"),
         A("--promise", action="store_true", help="a promise the chief made"),
         A("--when", metavar="TERMS", help="held until every term holds, then fired to the chief once (cos promises): "
-                                          "<task>, <ledger>/<task>, <PR url>, <UTC time>, queue<N, leads<N, load<N; "
+                                          "<task> (for a PR, its task), <UTC time>, queue<N, leads<N, load<N; "
                                           "ledger set <req> when= arms it again"),
         A("--key", help="idempotency key: if a request has it, return that request instead of a new one"))
     add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),

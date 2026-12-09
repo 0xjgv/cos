@@ -120,6 +120,20 @@ while a read 5 minutes ago and a PR never read are none,
 and a machine an old `machine.json` calls another than the orchestrator reads its own wakes.db alike;
 with no cos ledger yet, `--alert` prints the lag, writes one stderr line naming the flag's failure and no record, so the run after the cos ledger appears files the item once, with no pop-up;
 in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the loop is not reading them;
+from the PR and Branch rows' `unread` in wakes.db,
+each counted while its doc is due a read (a branch's while a session pushed it),
+a PR no read has stored,
+unread for 10 minutes,
+is no lag,
+and for 12 minutes is one `poller-lag` problem naming it as gone unread for 12m and quoting the newest failed read with its key,
+age and cause,
+filed once and printed by plain `cos doctor`,
+while an unread PR the loop reads no more,
+an unread branch no session pushed,
+an entry with no dates and one that is no object count for nothing;
+a pushed branch unread for 30 minutes is counted beside two PRs (`2 open PRs and 1 pushed branch`) and named the stalest by its tree URL, its cause, `x`, a newline, `ESC[2J` and U+061C, shown quoted and escaped on the one line as `"x\n\u001b[2J\u061c"`;
+a PR read 22 minutes ago whose reads fail is late once, by its last read, and a failed read 14 minutes old leaves the advice at the loop not reading them, or at the load when it is over the cores;
+a key holding a bidirectional format character is shown escaped too;
 A #212-like PR flagged `conflict` for 33 minutes with no push since and a `cos verify` record of 1587 s at its head is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the loop's lag;
 past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;
 once the task's lead is cleared (the chief's own), it names no pane and tells the chief what to do on the PR, not to revive a lead;

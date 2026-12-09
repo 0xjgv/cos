@@ -206,3 +206,4 @@ End to end, a fake session whose command line carries `cos check` and a fake `co
 A Claude Code chief's `PreCompact` (`COS_ROLE=chief`, `LEDGER_DIR` set) prints the compaction instructions, under 10,000 characters, ending with plain `cos board` and `ledger inbox`, and leaves its `<LEDGER_DIR>/board-cursor/<hash>.json` in place;
 a lead's (`COS_ROLE` unset or `lead`), a plain session's and a Codex or agy chief's print nothing;
 none changes `wakes.db`, and no hook in the file runs `reason-network`.
+A chief an older cos launched still passes `UserPromptSubmit`: under `COS_ROLE=chief` with `LEDGER_DIR` set and a stub `ledger` on PATH, the hook runs no `ledger`, prints nothing, leaves `wakes.db` as it was, runs no `reason-network` and exits 0.

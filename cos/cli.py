@@ -72,7 +72,8 @@ HELP = (
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine, no "
             "`reason-network listen --as cos-actions` here, a wakes.db that does not read, a wakes loop that finished "
             "no pass for 2 × COS_POLL_S or a PR stuck in it, an open task's PR the loop has not read for two of its "
-            "reads, a PR whose flags have stood with no push past its bound",
+            "reads, a PR or branch its reads have left unread that long, a PR whose flags have stood with no push "
+            "past its bound",
             "gh: an account whose login gh reports as anything but `success` on a host is a problem naming the host, "
             "`gh auth status` and `gh auth login`",
             "jobs: com.0xjgv.cos and com.0xjgv.cos-doctor, loaded as LaunchAgents or LaunchDaemons; a retired job "
@@ -83,9 +84,12 @@ HELP = (
             "PR or branch waits on a read is one (loop-lag); while the loop passes, each PR or branch whose next "
             "read, or a PR whose ack or retry timer, is that far past due is one (loop-stuck:<hash of its kind and "
             "key>): a step of it fails each pass, and `cos wakes` prints it",
-            "every ledger's open tasks with a PR against their rows in wakes.db: PRs not read in full for two reads "
-            "(2 × COS_POLL_S) are one poller-lag problem naming the stalest and the load on the cores (at or over "
-            "them: shed load; under: look at the loop); a PR read on time whose flags "
+            "every ledger's open tasks with a PR against their rows in wakes.db, and each PR or pushed branch the "
+            "loop reads whose doc keeps an `unread`: PRs not read in full for two reads (2 × COS_POLL_S), and PRs "
+            "and pushed branches the loop's reads have left unread that long, one never read included, are one "
+            "poller-lag problem naming the stalest, the newest failed read with its age and its cause (gh's or "
+            "GitHub's text, shown escaped) and the load on the cores (at or over them: shed load; under: fix what "
+            "a recent failure names, else look at the loop); a PR read on time whose flags "
             "have stood with no push for 2 × COS_POLL_S plus the wall time of the `cos verify` run at its head is "
             "stuck, named with its lead's pane and what to do, unless its lead has waited under an hour on a `cos "
             "teammate ask`",
@@ -200,6 +204,13 @@ HELP = (
             "call: every COS_POLL_S seconds (330), or COS_POLL_HOT_S (60) while a PR has checks running, a head "
             "committed in the last 30 minutes or a wake waiting for its confirming read, or while a branch was "
             "pushed in the last 30 minutes with no PR yet; a failed read moves that key's next read on",
+            "a read that fails is never stored: a PR or branch GitHub's reply names in an error, or whose batch "
+            "printed no reply, is left unread for that read with what its doc last read standing, and its doc keeps "
+            "`unread` with since when, when and why (gh timed out, could not start, or its exit status and the last "
+            "line of its stderr; else GitHub's error) until a read of it works; a branch left unread moves to no PR "
+            "that pass; a batch that failed whole is read again one key per call only when GitHub refused the query "
+            "before running it, not for a rate limit; a pass that reads no key of a read holding a PR says so on "
+            "stderr",
             "a read holds a new wake key until a later read finds it again with no checks pending, so one burst "
             "split across two reads sends one WAKE naming all of it and a failed check waits for the checks still "
             "running; a conflict alone goes at once, and a held wake goes COS_SETTLE_MAX_MIN minutes (10) after the "
@@ -467,6 +478,9 @@ HELP = (
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
             "time, as each teammate whose PROFILE.md names this machine, and replies to each sender; `cos serve` "
             "runs it, and com.0xjgv.cos keeps that running with PATH and REX_SERVER",
+            "`host` asks a teammate only for a sender whose Reason person is on this machine's team "
+            "(`reason-network team`, read at each question); any other, and anyone while the team cannot be read, "
+            "gets the reason as the reply's error and nothing runs",
             "`host` also listens as cos-actions in its own thread, where the human's pop-ups from a machine whose "
             "machine.json's notify names this machine's person land, and logs each message, acting on none",
             "deliver, which the wakes loop (`cos help wakes`) runs here for each wake, end notice and close, finds "
@@ -755,8 +769,6 @@ HELP = (
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on this machine refuses that stop once ("
             "README's Stop gate)",
-            "as a chief's UserPromptSubmit hook (agy's PreInvocation, invocation 0) it files the human's prompt as a "
-            "ledger request (README's Requests)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
             "a cos question it denies in a session started as the asker (COS_ROLE=asker) that it cannot confirm is "
@@ -791,12 +803,13 @@ HELP = (
         ("check", "[<task>]", "run a lead's check at its worktree's HEAD and log it", "wL", ("check [<task>]",), (
             "runs the task's `check` field (`cos start --check`) from its worktree root as "
             "`bash -o pipefail -c \"<check>\"`, by default $LEDGER_AS's; "
-            "refuses a done or dropped task, and a dirty worktree: commit first",
+            "refuses a done or dropped task, a dirty worktree (commit first) and one `git status` cannot read",
             "writes .cos/check/<sha>.log: sha, tree, command, host, start time, the output, then the exit and wall "
             "seconds; for development: `cos evidence` reads `cos verify`'s record instead",
             "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
             "and leaves an earlier log at the SHA as it was",
-            "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
+            "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty or so that "
+            "`git status` cannot read it")),
         ("verify", "[<task>]", "run a lead's check on its HEAD merged onto the default branch and record the verdict",
          "wL",
          ("verify [<task>]",), (
@@ -956,8 +969,9 @@ HELP = (
             "a task whose PR's doc in this machine's wakes.db does not list its lead (an unseen push) subscribes its "
             "lead; a wakes.db that cannot be read prints `<ledger>: PR checks failed: <cause>` and checks none of "
             "that ledger's PRs this pass; "
-            "a PR read open whose wake no live session takes (missed, or a flagged or ready head with its lead's "
-            "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
+            "a PR read open whose flagged wake no live session takes (missed, or a flagged head with its lead's "
+            "pane gone and no other active owner; not while the PR reads ready to merge with no flags, which cos "
+            "queue holds) files one orphan:<hash> item per wake key for the chief and rings "
             "it until Reason delivers it or finds no live chief (README's PR tasks)",
             "an open inbox item whose ring is pending (`ledger ask --ring`, as `cos tell` and `cos flag` file theirs, "
             "and no live chief reached since) rings the ledger's chief again with its text until one is reached "
@@ -971,9 +985,8 @@ HELP = (
             "`cos promises` prints each held promise (a request filed with `ledger request --when`, or given one with "
             "`ledger set <req> when=`) and each task's wait_for, in every ledger here, with each term and whether it "
             "holds now; it writes and sends nothing (README's Promise triggers)",
-            "terms, all of which must hold: <task> or <ledger>/<task> done or dropped, a PR URL its PR object reads "
-            "merged or closed (PR.get on the ingress), a UTC time passed, queue<N (cos queue's ready and stalled "
-            "items), leads<N (open tasks with a lead in the ledger), load<N (this machine's 1-minute load average); "
+            "terms, all of which must hold: <task> done or dropped (for a PR, its task), a UTC time passed, "
+            "queue<N (cos queue's ready and stalled items), leads<N (open tasks with a lead in the ledger), load<N (this machine's 1-minute load average); "
             "one it cannot read does not hold this pass",
             "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>), with `ledger "
             "fire`, which writes it only while the trigger is still due and unfired since it was set, then rings the "
@@ -1503,11 +1516,11 @@ def _sweep_problems():
 
 def _pr_problems():
     """What wakes.db (each PR's last read and its subscribers) says about the open tasks' PRs in every ledger here, as
-    (problems for a chief, problems for the human): {key: (flag target, text)} for the loop behind on them (poller-lag,
-    for the cos ledger's chief) and each PR whose flags stand with no push past its bound, its lead not waiting on a
-    teammate's answer (stuck:<hash of the PR and head>, for its task's chief), and {key: text} for GitHub Actions
-    starting no job on an owner's PRs (ci-blocked:<owner>). None when wakes.db does not read, which _loop_problems
-    names: this run read no PR."""
+    (problems for a chief, problems for the human): {key: (flag target, text)} for the loop behind on them or on a key
+    its reads leave unread (poller-lag, for the cos ledger's chief) and each PR whose flags stand with no push past its
+    bound, its lead not waiting on a teammate's answer (stuck:<hash of the PR and head>, for its task's chief), and
+    {key: text} for GitHub Actions starting no job on an owner's PRs (ci-blocked:<owner>). None when wakes.db does not
+    read, which _loop_problems names: this run read no PR."""
     wakes = _wakes()
     import board
     import effects
@@ -1518,11 +1531,11 @@ def _pr_problems():
             if keys.change_key((t.get("fields") or {}).get("pr")):
                 tasks.append((ledger, t))
     try:
-        objects = wakes.read() if tasks else {}
+        objects = wakes.read()
     except wakes.Error:
         return None
     reads, now = [(ledger, t, board.last(objects, t["fields"]["pr"])) for ledger, t in tasks], time.time()
-    return {**_poller_lag(reads, now), **_stuck(reads, objects, now)}, _ci_blocked(reads)
+    return {**_poller_lag(reads, objects, now), **_stuck(reads, objects, now)}, _ci_blocked(reads)
 
 
 def _ci_blocked(reads):
@@ -1541,29 +1554,62 @@ def _ci_blocked(reads):
         for owner, urls in sorted(owners.items())}
 
 
-def _poller_lag(reads, now):
-    """The loop behind on the open tasks' PRs, as one problem for the cos ledger's chief: each open task's PR read in
-    full but not for two COS_POLL_S (prstate.stale), the stalest named, and why by the load: over the cores, the
-    machine; else the loop. A PR never read in full is not counted: no one has subscribed it yet."""
-    late = {}
+def _shown(text):
+    """text, which came from outside, on one line: quoted and escaped, as JSON, when it holds a character that is not
+    printable (a control or bidirectional format character)."""
+    text = str(text)
+    return text if text.isprintable() else json.dumps(text)
+
+
+def _poller_lag(reads, docs, now):
+    """The loop behind, as one problem for the cos ledger's chief: each open task's PR read in full but not for two
+    COS_POLL_S (prstate.stale), and each PR or pushed branch the loop reads (docs: wakes.read()) whose doc's unread
+    says its reads have left it unread that long, one never read included, which no last read shows. It names the
+    stalest, quotes the newest failed read of a key the loop reads, with its age and its cause, which is outside text
+    and so shown escaped, and says why by the load: over the cores, the machine; else the failure while the loop still
+    reads, else the loop. A PR no one has subscribed has no doc and is not counted."""
+    late, failed, bound = {}, [], 2 * prstate.POLL_S
     for _, t, s in reads:
         at = prstate.epoch((s or {}).get("read_at") or "")
         if at is not None and prstate.stale(s, now):
-            late[keys.change_key(t["fields"]["pr"])] = at
+            late[keys.change_key(t["fields"]["pr"])] = (at, "was read {} ago")
+    tree = _wakes().tree
+    for (kind, key), doc in docs.items():
+        e = doc.get("unread")
+        if kind not in ("PR", "Branch") or "due" not in doc or kind == "Branch" and not doc.get("subscribers") \
+                or not isinstance(e, dict):
+            continue
+        key = key if kind == "PR" else tree(key)
+        since, at = prstate.epoch(e.get("since")), prstate.epoch(e.get("at"))
+        if at is not None:
+            failed.append((at, key, e.get("why")))
+        if since is not None and now - since >= bound:
+            late.setdefault(key, (since, "has gone unread for {}"))
     if not late:
         return {}
-    url, at = min(late.items(), key=lambda read: read[1])
+    url, (at, stalest) = min(late.items(), key=lambda read: read[1][0])
     load, cores = _load(), os.cpu_count() or 1
+    quote, failing = "", False
+    if failed:
+        failed_at, key, cause = max(failed, key=lambda f: f[0])
+        quote = (f"the loop's last failed read, of {_shown(key)} {prstate.ago(now - failed_at)} ago: "
+                 f"{_shown(cause or 'no cause kept')}; ")
+        failing = now - failed_at < bound
     why = (f"the machine is overloaded (load {load} on {cores} cores): reads queue behind it; shed load (fewer "
            "leads or checks) first; reads still behind once load is under the cores are the loop's: look for its "
-           "lag or a stuck PR (`cos doctor`)" if load >= cores else "the loop is not reading them: look for its lag "
+           "lag or a stuck PR (`cos doctor`)" if load >= cores else
+           "the loop reads and its reads fail: fix what the failure names (`gh auth status` shows a dead login, and "
+           f"a rate limit ends by itself) (load {load} on {cores} cores)" if failing else
+           "the loop is not reading them: look for its lag "
            "or a stuck PR (`cos doctor`); with neither, `cos wakes` runs one pass and prints each read or step that "
            f"fails (load {load} on {cores} cores)")
-    many = len(late) > 1
+    branches = sum(1 for key in late if prstate.TREE.fullmatch(key))
+    counted = ((len(late) - branches, "open PR", "s"), (branches, "pushed branch", "es"))
+    what = " and ".join(f"{n} {name}{more if n > 1 else ''}" for n, name, more in counted if n)
     return {"poller-lag": ("cos", (
-        f"the wakes loop is behind: {len(late)} open PR{'s' if many else ''} unread for two of its reads "
-        f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {url}, was "
-        f"read {prstate.ago(now - at)} ago; {why}"))}
+        f"the wakes loop is behind: {what} unread for two of its reads "
+        f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {_shown(url)}, "
+        f"{stalest.format(prstate.ago(now - at))}; {quote}{why}"))}
 
 
 def _load():

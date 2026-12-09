@@ -21,8 +21,8 @@ class SubscribeTests(Wakes, unittest.TestCase):
     def asked(self):
         """The keys one tick asks GitHub for (each read back with no flags)."""
         asked = []
-        self.assertTrue(wakes.tick(self.clock, self.fx, lambda keys: asked.append(sorted(keys)) or {
-            k: pr_facts(int(k.rsplit("/", 1)[1]), url=k, flags=()) if "/pull/" in k else None for k in keys}))
+        self.assertTrue(wakes.tick(self.clock, self.fx, lambda keys: asked.append(sorted(keys)) or ({
+            k: pr_facts(int(k.rsplit("/", 1)[1]), url=k, flags=()) if "/pull/" in k else None for k in keys}, {})))
         return asked
 
     def test_the_harness_fakes_everything_a_pass_reaches(self):
@@ -121,8 +121,8 @@ class SubscribeTests(Wakes, unittest.TestCase):
             wakes.subscribe(a, sub(1, 2), now=self.t)
         self.assertEqual(self.asked(), [[a, tree]])
         self.t += wakes.POLL
-        self.assertTrue(wakes.tick(self.clock, self.fx, lambda keys: {
-            k: pr_facts(1, url=a, state="MERGED", flags=()) if k == a else None for k in keys}))
+        self.assertTrue(wakes.tick(self.clock, self.fx, lambda keys: ({
+            k: pr_facts(1, url=a, state="MERGED", flags=()) if k == a else None for k in keys}, {})))
         self.t += wakes.POLL
         self.assertEqual(self.asked(), [[tree]], "an ended PR leaves the reads")
         before = wakes.read()

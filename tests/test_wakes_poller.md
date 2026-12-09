@@ -1,16 +1,19 @@
 # test_wakes_poller.py
 
-Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as `cos serve`'s loop reads it, through `prstate.states`, `cos-gh` and a stub `gh` that answers its batched GraphQL from fixtures, and the pass killed mid-wake.
+Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as `cos serve`'s loop reads it, through `prstate.read`, `cos-gh` and a stub `gh` that answers its batched GraphQL from fixtures (and GitHub's errors beside a reply, or gh's stderr), and the pass killed mid-wake.
 Each class keeps the class and method names of the `tests/test_durable_poller.py` case it ports, so one rule reads the same in both files.
 
 - `PollerTests`: each due PR read once a pass and stored as `prstate.derive` makes it from `github_facts` with the viewer,
-  a pass whose every read fails (it changes no doc but each PR's next read, promotes no branch, runs no duty of a read, and says so on stderr),
-  a branch promoted to the PR at its push,
-  the new PR on a reused branch,
-  a merged PR at its push,
-  a branch pruned a week after its last push,
-  an ended PR read no more until a push or a subscribe brings it back,
-  and a PR of another repo whose head is the branch left unpromoted.
+  a pass whose every read fails (it changes no doc but each key's next read and the cause it keeps, promotes no branch, runs no duty of a read, and says so on stderr with the cause),
+  a `gh` that exits 1 with two stderr lines leaving each of two PRs and a pushed branch with `unread` holding the last line as its cause (`gh exited 1: <the last line>`),
+  `since` kept from the first read that left it unread while `at` moves on,
+  no call reading a later key alone,
+  nothing stored,
+  and `unread` gone once a read works;
+  a PR whose node reads whole but for a null rollup that GitHub's error names left unread with the error as its cause and no `last` in its doc, the other PR of the batch read, then read once the error is gone;
+  a branch read in the same call as the pass's one PR, which GitHub's error names, promoted to its PR and that PR read, the unread one alone keeping `unread`;
+  a failed read applied to a doc no longer due a read writing no row;
+  a branch promoted to the PR at its push, the new PR on a reused branch, a merged PR at its push, a branch pruned a week after its last push, an ended PR read no more until a push or a subscribe brings it back, and a PR of another repo whose head is the branch left unpromoted.
 - `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest.
 - `BaseTests`: a conflict wakes once per base head, a base that moves under a failed check wakes nobody, and a check GitHub never started wakes nobody while a real failure beside it does.
 - `CrashTests`: a pass killed by a `BaseException`,

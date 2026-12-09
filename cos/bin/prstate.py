@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -64,14 +65,31 @@ OSC = r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)"
 TREE = re.compile(r"https://github\.com/([^/]+)/([^/]+)/tree/(.+)")
 
 
-# partial keeps the stdout of a failed call: a GraphQL error on one alias fails gh.
-def gh(url, *args, timeout=60, partial=False):
+class Failed(Exception):
+    """A cos-gh call that failed. str() says why: it timed out, it could not start, or its exit status with the last
+    line of its stderr, cut to 200 characters. out is what it printed to stdout, "" for none: gh prints a GraphQL
+    reply that holds errors whole, then exits 1. Both are outside text."""
+
+    def __init__(self, why, out=""):
+        super().__init__(why)
+        self.out = out
+
+
+def gh(url, *args, timeout=60, check=False):
+    """cos-gh's stdout for url's owner and args; for a call that fails None, or, with check, Failed, which says why
+    and keeps the stdout."""
     try:
         done = subprocess.run([str(HERE / "cos-gh"), url, *args], capture_output=True, text=True,
                               timeout=timeout, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return done.stdout if done.returncode == 0 or partial else None
+        last = (done.stderr.strip().splitlines() or ["no output"])[-1][:200]
+        failed = Failed(f"gh exited {done.returncode}: {last}", done.stdout) if done.returncode else None
+    except subprocess.TimeoutExpired:
+        failed = Failed(f"gh timed out after {timeout} s")
+    except OSError as exc:
+        failed = Failed(f"gh could not start: {exc}")
+    if failed and check:
+        raise failed
+    return None if failed else done.stdout
 
 
 def head(pr):
@@ -221,7 +239,7 @@ def derive(facts, prior, now):
             settle(s, True)
     if s["flags"]:
         s["flags_since"] = (last.get("sha") == s["sha"] and last.get("flags") and last.get("flags_since")) or at
-    s["wake_key"] = wake_key(s)
+    s["wake_key"] = wake_key(s, last)
     return s
 
 
@@ -281,7 +299,10 @@ def blocked(s):
 
 
 def first_line(text):
-    return (text or "").strip().split("\n")[0][:200]
+    """The first line of text, a comment's body, that shows something, as one_line shows it: "" when none does. A line
+    ends wherever str.splitlines ends one, so a body's \r, U+2028 or form feed starts no line of its own where the
+    body is printed (cos pr, the WAKE packet)."""
+    return next(filter(None, map(one_line, str(text or "").splitlines())), "")
 
 
 def own(nodes, repo):
@@ -309,12 +330,35 @@ def branch_prs(repo, branch, timeout=60):
 
 
 def states(urls, timeout=60):
-    """{url: facts or None}: the FACTS (github_facts) of a url keys.change_ref reads whole as a PR's, the head (head) of
-    the first of its branch's PRs that reads open at a head for a url TREE matches whole, from one GraphQL read per
-    CHUNK URLs of an owner whose partial reply keeps each PR that parsed; None for one unread, one that is neither (a
-    compare key: nothing reads one yet), or one that does not parse or check_facts refuses (a head with no lifecycle,
-    say), which stderr names."""
-    found = dict.fromkeys(urls)
+    """read's {url: facts or None}, for a caller that takes an unread url as None whatever failed."""
+    return read(urls, timeout)[0]
+
+
+def said(error):
+    """A GraphQL error as one line of at most 200 characters, its type then its message; outside text."""
+    text = ": ".join(str(error[k]) for k in ("type", "message") if error.get(k)) or "an error with no message"
+    return (text.strip().splitlines() or [text])[0][:200]
+
+
+def read(urls, timeout=60):
+    """({url: facts or None}, {url: why its read failed}). The facts are the FACTS (github_facts) of a url
+    keys.change_ref reads whole as a PR's, the head (head) of the first of its branch's PRs that reads open at a head
+    for a url TREE matches whole, from one GraphQL read per CHUNK URLs of an owner; None for a branch with no such PR,
+    for a url that is neither (a compare key: nothing reads one yet), and for each url a failure left unread, which the
+    second names with its cause.
+    A failure is never read as facts. GitHub answers a query it could run in part with data and errors, each error's
+    path starting at the alias it belongs to: a repository it cannot find is a null alias, a PR it cannot find a null
+    pullRequest, and a field it cannot read is null alone in a PR node that reads whole beside it, where a null rollup
+    reads as no checks. So every url an error's path names is unread, the rest of the batch kept; so is one whose node
+    is missing, has no head, does not parse or check_facts refuses (a head with no lifecycle, say), which stderr names
+    too. An error with no path, or a path to no url's alias, leaves the whole batch unread, as a reply with no data
+    object does. A batch unread as a whole is read again one url at a time only when GitHub refused the query before
+    it ran any of it (errors and no data key) and not for a rate limit, since one url can make it do so (a number that
+    is no Int, a node limit); every other one fails each url alike, so it costs that one call: no JSON at all (a
+    timeout, a gh that could not start, a refused connection), a REST error body (a dead login, a secondary rate
+    limit), a query that failed as it ran (data null) and a rate limit (an error of type RATE_LIMITED, or whose
+    message names a rate limit)."""
+    found, why = dict.fromkeys(urls), {}
     owners = {}
     for url in found:
         ref, m = keys.change_ref(url), isinstance(url, str) and TREE.fullmatch(url)
@@ -341,16 +385,44 @@ def states(urls, timeout=60):
             if any(kind == "pr" for _, kind, _ in batch):
                 query += f"\n{FRAGMENT}"
             # cos-gh picks the owner's account from the URL it is given, so a PR's goes as its key, in lowercase.
-            out = gh(keys.change_key(batch[0][0]) or batch[0][0], "api", "graphql", *args, "-f", f"query={query}",
-                     timeout=timeout, partial=True)
             try:
-                data = json.loads(out)["data"]
-            except (TypeError, ValueError, KeyError):
-                if len(batch) > 1:
-                    found.update((url, state(url, timeout)) for url, _, _ in batch)
+                out, failure = gh(keys.change_key(batch[0][0]) or batch[0][0], "api", "graphql", *args, "-f",
+                                  f"query={query}", timeout=timeout, check=True), None
+            except Failed as exc:  # gh exits 1 on a reply that holds errors, and prints it whole
+                out, failure = exc.out, str(exc)
+            try:
+                reply = json.loads(out)
+            except (TypeError, ValueError):
+                reply = None
+            data, errors = (reply.get("data"), reply.get("errors")) if isinstance(reply, dict) else (None, None)
+            errors = [e for e in errors if isinstance(e, dict)] if isinstance(errors, list) else []
+            asked = {f"p{i}" for i in range(len(batch))}
+            named, whole = {}, None
+            for e in errors:
+                path = e.get("path")
+                alias = path[0] if isinstance(path, list) and path and isinstance(path[0], str) else None
+                if alias in asked:
+                    named.setdefault(alias, said(e))
+                else:
+                    whole = whole or said(e)
+            if whole or not isinstance(data, dict):
+                limited = any(e.get("type") == "RATE_LIMITED" or "rate limit" in str(e.get("message")).lower()
+                              for e in errors)
+                if len(batch) > 1 and errors and "data" not in reply and not limited:
+                    for url, _, _ in batch:
+                        one, one_why = read([url], timeout)
+                        found[url] = one[url]
+                        why.update(one_why)
+                else:
+                    cause = whole or failure or "gh printed no GraphQL reply"
+                    why.update((url, cause) for url, _, _ in batch)
                 continue
-            viewer = ((data or {}).get("v") or {}).get("login") or ""
+            v = data.get("v")
+            viewer = (v.get("login") or "") if isinstance(v, dict) else ""
             for i, (url, kind, (owner, repo, _)) in enumerate(batch):
+                if f"p{i}" in named:
+                    why[url] = named[f"p{i}"]
+                    continue
                 try:
                     got = data[f"p{i}"]
                     if kind == "tree":
@@ -361,21 +433,24 @@ def states(urls, timeout=60):
                     else:
                         pr = got["pullRequest"]
                 except (TypeError, KeyError):
+                    why[url] = "GitHub's reply holds no node for it"
                     continue
                 if kind == "pr":
                     if not isinstance(pr, dict) or not pr.get("headRefOid"):
+                        why[url] = "GitHub's reply holds no PR with a head for it"
                         continue
                     try:
                         s = github_facts(pr)
                     except Exception as exc:
                         print(f"prstate: {url}: {exc!r}", file=sys.stderr)
+                        why[url] = f"its PR node does not read as a change's facts: {exc!r}"[:200]
                         continue
                 if s is None:
                     continue
                 s["url"] = s["url"] or url
                 s["viewer"] = viewer
                 found[url] = s
-    return found
+    return found, why
 
 
 def state(url, timeout=60):
@@ -491,25 +566,49 @@ def wake_due(s, seen, now):
     """Whether s's wake_key is due at now (epoch seconds), and the settle record {"key", "first_seen"} to keep for
     the next read; seen is the record the last read kept while holding a wake, cleared once one goes out. One burst
     of activity can span two reads, so a key is due once a later read finds it again with no checks pending, or
-    SETTLE_MAX_S after the hold began, however often the key changed since; a conflict alone is due at once."""
+    SETTLE_MAX_S after the hold began, however often the key changed since; a conflict alone is due at once. Which
+    checks failed does not count here (CI_PART): one that fails as the others finish belongs to the burst, so the
+    wake that follows names every failure."""
     key = s["wake_key"]
-    again = bool(seen) and seen["key"] == key
+    again = bool(seen) and CI_PART.sub("", seen["key"]) == CI_PART.sub("", key)
     record = {"key": key, "first_seen": seen["first_seen"] if seen else now}
     due = s["flags"] == ["conflict"] or again and not pending(s) or now - record["first_seen"] >= SETTLE_MAX_S
     return due, record
 
 
-def wake_key(s):
+CI_PART = re.compile(r"/ci:[0-9a-f]{12}(?=/|$)")  # a wake key's failed checks, as wake_key writes them
+
+
+def wake_key(s, last=None):
+    """State s's wake key, which names what a wake is about, so the state a wake went out for gets no second one: its
+    head, its flags, its open threads with each one's last reviewer reply, a conflict's base, the checks that failed
+    (ci:, then 12 hex digits of the SHA-256 of each one's name and URL) and each comment no ack answered. A run that
+    fails again at one head is a new key, since GitHub's rollup holds each check's latest run alone and a job run again
+    has a URL of its own; a read of the same failed run again is the same key.
+    With last, the state stored before s (a PR object's last), s keeps the key last was stored with when today's key of
+    last is s's: a key an earlier build wrote in another form stands for as long as its state does, so the stored keys
+    it is compared with (delivered, pending, missed) still match and an upgrade wakes nobody again."""
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
     key += f"/{s['base_sha']}" if "conflict" in s["flags"] else ""
-    return key + "".join(f"/{token(c)}" for c in unacked(s))
+    if "ci-failed" in s["flags"]:
+        runs = sorted(f"{c.get('name')} {c.get('url')}" for c in s["checks"]["failed"])
+        key += "/ci:" + hashlib.sha256("\n".join(runs).encode()).hexdigest()[:12]
+    key += "".join(f"/{token(c)}" for c in unacked(s))
+    stored = last.get("wake_key") if isinstance(last, dict) else None
+    if not isinstance(stored, str) or not stored or stored == key:
+        return key
+    try:
+        return stored if wake_key(last) == key else key
+    except (KeyError, TypeError, AttributeError):  # a lifecycle-only read, or one an earlier build stored another way
+        return key
 
 
 # A wake key of a pr-comments state, as wake_key writes it: its head, its flags in FLAGS order, its threads' ids (none
-# without review-threads; a thread GitHub gave no id adds none), a conflict's base, then one token per comment. A key any other way answers nothing.
-ACKED = re.compile(r"(?P<sha>[^/]+)/(?:(?P<conflict>conflict\+)?(?:ci-failed\+)?(?:changes-requested\+)?"
+# without review-threads; a thread GitHub gave no id adds none), a conflict's base, the failed checks' digest (none
+# in a key an earlier build wrote), then one token per comment. A key any other way answers nothing.
+ACKED = re.compile(r"(?P<sha>[^/]+)/(?:(?P<conflict>conflict\+)?(?P<ci>ci-failed\+)?(?:changes-requested\+)?"
                    r"(?P<threads>review-threads\+)?pr-comments)/(?(threads)[^/]*|)(?(conflict)/[0-9A-Fa-f]*)"
-                   r"(?P<tokens>(?:/[cr]:[^/]+)+)")
+                   r"(?(ci)(?:/ci:[0-9a-f]{12})?)(?P<tokens>(?:/[cr]:[^/]+)+)")
 
 
 def token(c):
@@ -539,7 +638,8 @@ def unacked(s):
 
 
 def pr_link(s):
-    return f"[#{s['number']} {s['title']}]({s['url']})"
+    """s's PR as a Markdown link, its title, which anyone who opens the PR writes, as one_line shows it."""
+    return f"[#{s['number']} {one_line(s['title'])}]({s['url']})"
 
 
 def inbox_line(inbox):
@@ -548,6 +648,9 @@ def inbox_line(inbox):
 
 
 def one_line(text):
+    """text on one line, for a terminal or a session's context: its escape sequences and every character that does not
+    print (str.isprintable) dropped, each run of whitespace one space, cut to 200 characters. It drops and never
+    escapes, so text an earlier one_line made gains nothing from a second."""
     text = re.sub(f"{CSI}|{OSC}", "", str(text or ""))
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 

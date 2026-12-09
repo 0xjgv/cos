@@ -773,4 +773,13 @@ done
 [[ -e $cursor ]] || fail "PreCompact dropped the chief's board cursor"
 unchanged "PreCompact"
 [[ ! -e $tmp/reason.log ]] || fail "a hook ran reason-network: $(cat "$tmp/reason.log")"
+# A chief an older cos launched still passes UserPromptSubmit: the hook runs no ledger and prints nothing.
+mkdir -p "$tmp/ledger-bin"
+printf '#!/bin/sh\necho "$*" >>"%s/ledger.calls"\ncat >/dev/null\necho '"'"'{"task": "req-1"}'"'"'\n' "$tmp" >"$tmp/ledger-bin/ledger"
+chmod +x "$tmp/ledger-bin/ledger"
+PATH=$tmp/ledger-bin:$PATH LEDGER_DIR=$tmp/prompt-ledger COS_ROLE=chief session "a chief's UserPromptSubmit" \
+  '{"hook_event_name": "UserPromptSubmit", "session_id": "up-1", "cwd": "/w", "prompt": "Ship the login fix", "prompt_id": "p-1"}' ""
+[[ ! -e $tmp/ledger.calls ]] || fail "a chief's UserPromptSubmit ran ledger $(cat "$tmp/ledger.calls")"
+unchanged "a chief's UserPromptSubmit"
+[[ ! -e $tmp/reason.log ]] || fail "a chief's UserPromptSubmit ran reason-network: $(cat "$tmp/reason.log")"
 echo "cos-claim: ok"

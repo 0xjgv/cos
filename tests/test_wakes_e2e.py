@@ -246,7 +246,7 @@ class CutoverTests(unittest.TestCase):
         st = self.doc("PR", key)
         self.assertEqual(self.entries("PR", key), [entry])
         self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"]), (me, me, "delivered"))
-        self.assertEqual(st["sessions"][me]["wake"]["key"], f"{sha}/ci-failed/")
+        self.assertRegex(st["sessions"][me]["wake"]["key"], rf"^{sha}/ci-failed//ci:[0-9a-f]{{12}}$")
         self.assertIn("session inspect block:s-1 --json", (self.stubs / "rex.log").read_text().splitlines(),
                       "deliver looked for the session in the pane its hook recorded")
         shutil.rmtree(self.state / ".sessions" / "pushes")

@@ -6,16 +6,16 @@
                         auto_promises is off; it prints each fire, and each term it could not read
 
 A held promise is a request whose when (when.py) has not fired since it was set: `cos board` reads it held, owned by
-cos. Its terms read the ledger's board (a task, a task in another ledger here, leads<N), the PR's object through the
-ingress (PR.get on COS_RESTATE_INGRESS, as cos watchdog reads it), cos queue (its ready and stalled items, as cos start
-counts them against COS_QUEUE_MAX), the clock and this machine's load average, each at most once per ledger a pass to
+cos. Its terms read the ledger's board (a task, leads<N), cos queue (its ready and stalled items, as cos start counts
+them against COS_QUEUE_MAX), the clock and this machine's load average, each at most once per ledger a pass to
 find what is due, then afresh for each due one just before it fires. A term that cannot be read does not hold this
-pass, and its line says why; one ledger's failure never stops the others.
+pass, and its line says why; one ledger's failure never stops the others. A stored when holding a term when.py no
+longer takes (a PR URL, <ledger>/<task>) stays held, and its line names the term to set instead.
 
 Firing runs `ledger fire` on the set the pass judged (the board's armed: the seq of the event that set the when),
 which files one inbox item on the request for the driver, from cos and keyed fired:<req>, in one ledger write and
 only while that set still arms the when, the request is still held, and each term the ledger judges itself (a task
-here, by any name that finds this ledger's directory, and leads<N) still holds, so it fires once each time its when is
+here and leads<N) still holds, so it fires once each time its when is
 set, whatever runs. The ledger composes the item's
 text from what it holds as it writes; this rings the ledger's live chief with it at its address now, once. With no
 live chief the item waits in the inbox, which the chief reads at its next start. A blocked
@@ -31,13 +31,10 @@ import time
 from pathlib import Path
 
 import effects
-import ingress
-import keys
 import prstate
 import review_queue
 import wakes
 import when
-from claim import state_root
 
 USAGE = "usage: cos promises [--auto]"
 ENDED = ("done", "dropped")
@@ -55,29 +52,6 @@ class Stuck(Exception):
 
 def now():
     return time.time()
-
-
-def other_board(name):
-    ledger = Path(state_root()) / name
-    if not (ledger / "events.jsonl").is_file():
-        raise Unread(f"no ledger {name} here")
-    found = effects.read_board(dict(os.environ, LEDGER_DIR=str(ledger)))
-    if found is None:
-        raise Unread(f"{name}: ledger read failed")
-    return found
-
-
-def pr_state(url):
-    """The PR's state as its PR object last read it. The poller reads only a PR some session subscribed to, and its
-    object is pruned days after the PR ends, so with no read state the term is unread until someone runs cos watch."""
-    try:
-        state = ingress.call("PR", keys.change_key(url), "get", timeout=5)
-    except ingress.Error as exc:
-        raise Unread(f"restate: {exc}") from None
-    last = state.get("last") if isinstance(state, dict) else None
-    if not (isinstance(last, dict) and last.get("state")):
-        raise Unread(f"no PR object: run cos watch {url} so cos reads it")
-    return last["state"]
 
 
 def queue_size(_):
@@ -106,10 +80,8 @@ def reader():
     return read
 
 
-def judge(term, ledger, here, read):
-    """(whether term holds now, what was read); (None, why) when it cannot be read. here is the board of ledger, its
-    directory, so <ledger>/<task> naming that directory (by its name, or another a case-insensitive volume finds it by)
-    is a task here."""
+def judge(term, here, read):
+    """(whether term holds now, what was read); (None, why) when it cannot be read. here is the ledger's board."""
     kind, value = term.kind, term.value
     if kind == "time":
         left = value - now()
@@ -122,16 +94,9 @@ def judge(term, ledger, here, read):
     if kind == "queue":
         n, why = read(queue_size, None)
         return (None, why) if why else (n < value, f"{n} wait on the human")
-    if kind == "pr":
-        state, why = read(pr_state, value)
-        return (None, why) if why else (state in ("MERGED", "CLOSED"), state.lower())
-    name, tid = value
-    found, why = (here, None) if name is None or when.own(ledger, name) else read(other_board, name)
-    if why:
-        return None, why
-    t = next((t for t in found["tasks"] if t.get("id") == tid), None)
+    t = next((t for t in here["tasks"] if t.get("id") == value), None)
     if t is None:
-        return None, f"no task {tid}" + (f" in {name}" if name else "")
+        return None, f"no task {value}"
     return t.get("state") in ENDED, t.get("state")
 
 
@@ -180,12 +145,12 @@ def sweep(ledger, auto):
         if armed is None and auto:
             continue
         try:
-            terms = when.parse(value) if field == "when" else [when.Term("task", f"wait_for={value}", (None, value))]
-            checks = [(t, *judge(t, ledger, here, read)) for t in terms]
+            terms = when.parse(value) if field == "when" else [when.Term("task", f"wait_for={value}", value)]
+            checks = [(t, *judge(t, here, read)) for t in terms]
             if auto and armed is not None and all(holds for _, holds, _ in checks):
                 # Due on the pass's reads, which an earlier fire's wait may have aged: judge it on fresh ones.
                 fresh = reader()
-                checks = [(t, *judge(t, ledger, here, fresh)) for t in terms]
+                checks = [(t, *judge(t, here, fresh)) for t in terms]
             head = f"{label}/{tid}: " + ", ".join(
                 f"{t.text} {'unread' if holds is None else 'holds' if holds else 'waits'} ({what})"
                 for t, holds, what in checks)

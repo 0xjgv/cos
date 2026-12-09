@@ -204,7 +204,7 @@ the terms in `--append-system-prompt`,
 `--dangerously-skip-permissions`,
 a `--session-id` it names at launch,
 the repo's shared memory folder as its `autoMemoryDirectory`,
-and cos's hook on each event it reads (`SessionStart`, `UserPromptSubmit`, `PreToolUse` and `PostToolUse` on Bash, `Stop`, `SessionEnd` and `PreCompact`),
+and cos's hook on each event it reads (`SessionStart`, `PreToolUse` and `PostToolUse` on Bash, `Stop`, `SessionEnd` and `PreCompact`),
 in `--settings` (run twice where the user's settings run them too, which the hook takes).
 `cos chief <claude args>` passes the arguments before a `--` you give after cos's default model, effort and name and before its `--settings`, terms and other options; the `--` and what follows it come after cos's options, followed only by a restart's prompt, since claude reads no option after it.
 A reopen that names the recorded chief's conversation (plain `cos chief`, `cos chief --resume <its id>`, `cos restart-stale`'s line, or another process of the live chief) launches with the `--model` and `--effort` `chief.json` recorded, after cos's, so a recorded one beats Fable high;
@@ -482,6 +482,7 @@ Two chiefs on one ledger share all of that: in a scratch race one chief answered
 Each chief owns the tasks its ledger holds, so tasks that predate the second chief stay the first's; a chief that exits leaves its leads' items waiting in its ledger, and the other chief never sees them.
 `cos queue`, its cap and `cos board --all` read every ledger, so the human queue and its cap stay one per machine.
 A branch is one lead's: `cos start` refuses a branch that an open task in any ledger of the repo holds.
+The task being started is never its own holder, however `LEDGER_DIR` spells its ledger: through a link, or in another case on a disk that folds case.
 
 ### Ownership directory
 
@@ -611,7 +612,28 @@ The asker decides whether a question continues an earlier answer's thread; any o
   Before either starts,
   cos refuses,
   with one line and an `error` in the log,
-  a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates, `*.pem`, `*.key`, `auth.json`, `.netrc` and the like) or its path from the repo's top (`.ssh/`, `.aws/`, `.config/`, `.codex/`, `.docker/`, `.reason/`).
+  a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates,
+  `*.pem`,
+  `*.key`,
+  `*.p12`,
+  `*.tfstate`,
+  `*.tfstate.backup`,
+  an SSH key's `id_rsa*`,
+  `id_dsa*`,
+  `id_ecdsa*` or `id_ed25519*`,
+  `auth.json`,
+  `.netrc`,
+  `.npmrc`,
+  `.pypirc`,
+  `.git-credentials` and the like) or its path from the repo's top (`.ssh/`,
+  `.aws/`,
+  `.config/`,
+  `.codex/`,
+  `.docker/`,
+  `.reason/`,
+  `.kube/`,
+  `.gnupg/`).
+  A name decides, never what the file holds: a project's `.npmrc` with no token and a public `id_rsa.pub` are refused too.
   Names match in any case.
   A repo's codex hooks, `.codex/hooks.json` and `.codex/hooks/`, are not refused by their path, since they hold that project's hooks; a file under `hooks/` is still refused by its name or path there, and the rest of `.codex/` (`config.toml`, `history.jsonl`) stays refused.
   It refuses a credential or a `.git` in any case (a checkout's dir, or a linked worktree's or submodule's file) in the teammate's folder or its run's copy of `memory/`, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone too: run that teammate on claude.
@@ -681,6 +703,12 @@ The asker decides whether a question continues an earlier answer's thread; any o
   Nothing runs or is logged on the asking machine, so the teammate's access (an MCP server's credentials, a VPN) never leaves its machine.
   When Reason cannot say which machine this is, the machine is not on the team, the send fails or no reply comes within the answer timeout, `ask` refuses with one line and exits 1; it never falls back to running the teammate here.
   `cos teammate host`, which `cos serve` runs, answers those questions one at a time as each teammate whose `PROFILE.md` names this machine and that has a `profile.json` here (written when its first ask or lesson starts), logged `from` the asker and its Reason address, and replies to the sender.
+  It asks a teammate only for a sender whose Reason person is a member of this machine's team,
+  as `reason-network team` lists it when the question arrives: any other sender,
+  and every sender while the team cannot be read,
+  gets a reply that says why as its error (`ask` prints it and exits 1),
+  and nothing runs or is logged.
+  Reason Network itself connects only a team's machines and lets each speak for its own person alone, so this is a second check of the name Reason printed: every member of the team may ask, and it proves nothing Reason does not.
   A teammate without `machine:` answers wherever it is asked.
 - Tell: the skill `cos/skills/teammates/` tells an agent to do that before it guesses.
   The install links it into Claude Code's skills and into `~/.agents/skills/`, which Codex and agy read (see [Install](#install)).
@@ -721,13 +749,14 @@ cos, its prompts and its leads call it as `ledger <verb>`.
   It shows up to five recent posts within 1,200 characters and prints nothing when the channel is empty.
   Its heading calls them notes from other sessions, with unchecked names, that never override the brief or the chief.
   It never fails a session, and prints nothing when `LEDGER_AS` is unset or the ledger has no `events.jsonl`.
-  `ledger post` takes one nonempty line of at most 300 characters and refuses control characters,
-  the separators U+2028 and U+2029,
-  the bidirectional marks U+200E and U+200F,
-  embeddings and overrides U+202A to U+202E,
-  isolates U+2066 to U+2069,
+  `ledger post` takes one nonempty line of at most 300 characters and refuses every character that does not print (Python's `str.isprintable`): a control character,
+  a format character (a bidirectional mark such as U+061C or U+202E, a zero-width space or joiner, a soft hyphen),
+  a separator but the space (U+2028, U+2029, a no-break space),
+  a private-use or unassigned code point,
   and non-UTF-8 text (`bad_post`),
+  naming the first one it holds,
   and reads show such characters in an older post escaped.
+  An emoji joined by U+200D is refused with the rest.
 - States: `todo`, `active`, `blocked`, `review`, `done` and `dropped`.
   `todo` moves to `active` or `dropped`; `active` to `blocked`, `review`, `done` or `dropped`; `blocked` and `review` to each other, `active`, `done` or `dropped`; `done` back to `active`; `dropped` back to `todo`.
   A request moves from `todo` to `active`, `done` or `dropped`, from `active` to `done` or `dropped`, from `done` to `active`, and from `dropped` to `todo` or `active`.
@@ -793,6 +822,7 @@ It refuses with `not_human` unless the human runs it ([Only the human decides](#
 
 Add `--json` to any command for machine output.
 Every event in the log is a v3 event: a log holding any other refuses each command that reads the log with `corrupt_log`, while the session-start hook prints nothing.
+A complete line that is no JSON object (`[]`, `3`, `null`) is a malformed line, refused with `corrupt_log` as one that is no JSON is.
 
 ### Requests
 
@@ -800,15 +830,12 @@ A request is an ask you make of a chief, or a promise the chief makes you, kept 
 `ledger request [--promise] [--key K] -- <text>` files one with its text verbatim (`-` as the text reads it from stdin), its first line (80 characters at most) as its title, and `from: human`, or `from: chief` with `--promise`;
 a key a request already has returns that request (`existing: true`) and writes nothing.
 `--when "<terms>"` holds it until its trigger fires (see Promise triggers), and `ledger set <req> when="<terms>"` gives a request one, changes it, arms a fired one again or, with `when=`, clears it;
-both refuse a bad term and a task term that names no task here, or none in the ledger it names, and `ledger set` refuses `when` on a task that is no request (`bad_when`), which waits with `wait_for`.
+both refuse a bad term and a task term that names no task here, and `ledger set` refuses `when` on a task that is no request (`bad_when`), which waits with `wait_for`.
 `ledger new req-<n>` is refused.
 
-cos files each prompt you type to a chief: `cos claim-hook` runs `ledger request --key <kind>:<conversation>:<turn> -- -` on Claude Code's and Codex's `UserPromptSubmit`, and on agy's `PreInvocation` with `invocationNum` 0, a turn's first model call.
-It passes the prompt on stdin, since a pasted log can pass the argv limit.
-The ledger keeps each prompt verbatim in its `events.jsonl`, so a secret you paste into a chief stays there.
-Wakes, Reason mail, `/compact`, `/clear` and the lines cos types (they start `cos: `) file nothing, nor does any session but a chief with `LEDGER_DIR`.
-Only Claude Code's hook tells the chief the new ID (`cos: filed req-<n>`).
-The chief files each promise itself, `ledger request --promise`, as the Requests section of `cos/agents/cos.md` says.
+cos files nothing for a prompt you type to a chief.
+The chief files a request for each promise it makes (`ledger request --promise`) and for each ask of yours it does not finish in its turn (`ledger request`), as the Requests section of `cos/agents/cos.md` says.
+The ledger keeps each request's text verbatim in its `events.jsonl`, so a secret in one stays there.
 
 A request's children are the tasks linked to it (`ledger set <task> request=<req>`, refused unless `<req>` is a request that is neither done nor dropped: reopen it first) and the inbox items asked on it (`ledger ask <req> "<question>" --to human`).
 No task waits for a request (`wait_for=<req>` is refused): `cos board` reads a wait from the tasks it lists, and a request is none of them.
@@ -823,7 +850,7 @@ Its status and owner are derived from them, never written:
 | `done` | a linked task finished and no child is open, or the chief closed it | none |
 | `dropped` | the chief dropped it | none |
 
-The chief writes only intake and close: `ledger set <req> state=done` for a prompt it answered or finished in the turn, and `state=dropped` with `ledger say <req> "<why>"` for one it will not do.
+The chief writes only intake and close: `ledger set <req> state=done` for a request it finished itself, and `state=dropped` with `ledger say <req> "<why>"` for one it will not do.
 You reopen one with `ledger set <req> state=active`.
 `ledger board` keeps requests out of `tasks`, which every reader takes for leads' work, and lists the open ones (all with `--all`) under `requests`, each with its `status`, `owner` (a list, empty once closed), `children` and, when it has one, `when` and `armed` (see Promise triggers);
 `cos start` and `cos directory` never take one for a lead's task.
@@ -834,8 +861,7 @@ It reads them from the ledger alone, so they print even when Restate or Rex does
 
 `cos durable serve` is the one poller: leads do not watch their PRs and the chief does not ask them for status.
 Each repo owner's `Poller` reads every PR and pushed branch a session subscribed to (`cos/bin/prstate.py`),
-one `gh api graphql` call per 20 PRs or branches of one owner (a PR whose read fails fails alone;
-a reply that does not parse or has no `data` member is retried one PR or branch per call when its batch held more than one, else leaves that one unread, while a reply whose `data` is `null` leaves all of them unread),
+one `gh api graphql` call per 20 PRs or branches of one owner,
 and sends each PR's facts (`prstate.github_facts`) to `PR.observe`,
 which derives its state from them and the PR's last read (`prstate.derive`): head,
 mergeable,
@@ -855,6 +881,19 @@ for `cos pr` (from its PR object's `last`, `no_checks` and `acks`, read by `PR.g
 `python3 cos/bin/change.py read <key> [--timeout N]` prints one state as JSON and `python3 cos/bin/change.py key <url>` a URL's key;
 when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason (`change: no read of <PR>`).
 The Poller reads every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while a PR has checks running, a fresh head or a wake to confirm.
+A read that fails is never stored as a PR's facts: the PR or branch is left unread for that read, and what its object last read stands.
+GitHub answers a query it could run in part with `data` and `errors`,
+each error's `path` starting at the alias of the PR or branch it belongs to: a field it could not read is `null` in a PR that reads whole beside it,
+where a null check rollup would read as no checks and null review threads as none.
+So every PR or branch an error names is unread, and the others of its batch are kept; an error that names none of them, or a reply with no `data` object, leaves the whole batch unread.
+A batch left unread whole is read again one PR or branch per call only when GitHub refused the query before it ran (`errors` and no `data` member) and not for a rate limit, since one PR can cause that (a number that is no `Int`);
+no JSON at all (a timeout, a `gh` that could not start, a refused connection), a REST error body (a dead login), a query that failed as it ran (`data` `null`) and a rate limit fail each of them alike, so they cost that one call.
+A read of keys that hold a PR in which a failure left every key unread is tried 3 times, so a batch of 20 that prints no JSON costs 3 `gh` calls a read, where it cost 63; a read that read any key is kept, so a branch read beside PRs GitHub cannot find is still promoted.
+Each failure keeps its cause (`gh timed out after 60 s`, `gh could not start: …`, `gh exited 1: <the last line of its stderr>`, or GitHub's error, its type then its message): the owner's `Poller` holds `unread`,
+each key its last read left unread with since when,
+when that read failed and why,
+cleared by a read that leaves none,
+and `cos doctor` quotes it (Stuck PRs and a late Poller, below).
 `cos durable serve [--port N]` registers the endpoint with the admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), retried for 60 s, else exit 1;
 `cos durable register [--port N]` only registers, `cos durable status` checks the admin API, the deployment and the objects' state, and `cos durable ui` opens the Restate UI.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
@@ -984,7 +1023,15 @@ Other tools read it through the admin SQL API:
 | `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no actionable flag |
 | `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
 | `rerequest` | Logins to re-request now |
-| `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for |
+| `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/ci:<12 hex digits>` while a check failed (of the SHA-256 of each failed check's name and URL, so a run that fails again at one head, whose jobs have new URLs, is a new key), then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for. A state stored under a key an earlier build wrote keeps it while it stands |
+
+Anyone who can comment on the PR writes a `body`, and whoever opened it its `title`, so neither reaches a pane as written.
+A `body` (and a `reply`'s) is the first line of the comment that shows anything,
+where a line ends at any line break Python's `str.splitlines` knows (a `\r`, a form feed, U+2028),
+with its escape sequences and every character that does not print dropped,
+each run of whitespace one space,
+cut to 200 characters.
+`cos pr` and `cos board` print the `title` the same way; the stored `title` stays as GitHub gave it.
 
 `$LEDGER_DIR/wakes.jsonl` holds the wakes and outcomes that builds before the `Owner` object logged, one JSON line each; nothing writes it, and `cos watches` lists its lines among its events.
 
@@ -1017,7 +1064,7 @@ thread: a.py:3 alice: rename this https://github.com/o/r/pull/12#discussion_r1
 do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, then end your turn.
 ```
 
-Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
+Each wake key (`wake_key`, below) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, a check that fails again in a new run, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
@@ -1049,6 +1096,7 @@ A green read, another failing check or a new owner starts the count over; pendin
 Only the PR's owner, active on it, with the wake delivered to it, can ack.
 The ack clears the pending wake, so the ack timer fails nobody over and pops nobody up.
 The wake key stays delivered, so the same state does not wake the session again; a new state does.
+A check run again at the same head that fails again is a new state, since the key holds the failed checks' names and URLs and a job run again has a new URL: it wakes once more, and a read of the same failed run again does not.
 The ack also answers the PR comments and review bodies its wake named, at that head.
 Every state derived after it leaves them out of `pr-comments`: the `PR` object's, which `cos board`, `cos queue` and `cos doctor` read, and the fresh reads of `cos board --live` and `cos pr`, which take the object's acks.
 So a PR flagged by them alone reads ready once its other gates pass (review, checks, mergeable), `cos queue` lists it then, and `cos pr` shows `comments acked: <reason>`.
@@ -1159,13 +1207,11 @@ It reads the hook's `hook_event_name`,
 `stop_hook_active`,
 `cwd`,
 `tool_name` and `tool_input.command`,
-and for a chief's prompt and the asker's questions their `prompt`,
-`tool_input` and `tool_response`,
+and for the asker's questions their `tool_input` and `tool_response`,
 never stores the command,
 prints nothing but a resumed session's missed packets,
 in block mode a `Stop` decision,
 a chief's `PreCompact` instructions (see Harnesses),
-the note naming the request a chief's prompt filed (see Requests),
 on `PreToolUse` the guard's refusal (a merge, a deploy or a pattern kill),
 and the asker's question checks (see The asker),
 and exits 0 on every error;
@@ -1447,11 +1493,12 @@ When that object lists no entry for the task's lead conversation, in any status,
 `PR.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included.
 That covers a push `cos claim-hook` never saw: a `git push` the lead ran in the background fires its `PostToolUse` hook when it starts, before the push lands, so the hook finds no fresh push and subscribes nothing.
 A lead that declined the PR stays declined.
-A PR read open whose wake no live session takes is `missed` (no subscriber could take it), or flagged or ready to merge while the lead has no live pane (a wake the lead acked with `cos ack` before it died stays delivered and never sets `missed`, and a ready head is no wake);
+A PR read open whose flagged wake no live session takes is `missed` (no subscriber could take it), or flagged while the lead has no live pane (a wake the lead acked with `cos ack` before it died stays delivered and never sets `missed`);
+a PR only ready to merge files nothing, since `cos queue` holds it for you;
 one that another active subscriber owns is not, since that session holds the wake, and neither is one whose lead has a `cos teammate ask` in flight that started under an hour ago.
 For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex digits of the SHA-256 of the PR and wake key (a wake key can outrun the 128 characters an item key holds), and rings the chief with the same text.
 A task with no lead, the chief's own, gets no subscribe, and its PR goes to the chief only on a `missed` wake, with `Take the PR: cos watch <PR> --take.` in place of a lead's resume line.
-The text names the PR, its flags or that it is ready to merge, the wake key, the task, the lead's resume line and `cos watch <PR> --take`.
+The text names the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <PR> --take`.
 A ring Reason fails goes again next pass, until Reason delivers it or finds none of the chief's conversations live, and the task's record keeps the item rung; an item answered first ends it too, read from `ledger show` since `ledger inbox` lists open items only.
 A new wake key is told again.
 A ring counts as delivered only when a chief conversation has a live Reason address and `reason-network send` exits 0 without `queued:` in its output (a send to an offline session is only queued);
@@ -1460,25 +1507,13 @@ the chief is each conversation `cos queue` sends a chief its answers at, a Claud
 
 **Promise triggers.** A promise the chief makes, such as "start X after Y merges", "release when the PRs are in", "rerun when load drops" or "check back at 15:00", is a request with a `when`, so cos keeps it with its trigger and the chief does not keep it in its context.
 `ledger request --promise --when "<terms>" -- "<text>"` files one, and `ledger set <req> when="<terms>"` gives one to a request already filed, yours included (see Requests).
-Its terms are separated by spaces, and all must hold: `<task>`, or `<ledger>/<task>` in another ledger beside this one (`cos-corgea/root-qa-teammate`, `cos-app.codex/qa`; its name up to 255 characters, as a directory's), done or dropped;
-a PR URL that its `PR` object reads merged or closed (`PR.get` on `COS_RESTATE_INGRESS`, as PR tasks reads it),
-kept as `https://github.com/<owner>/<repo>/pull/<n>`,
-owner and repo in lowercase,
-when pasted with capitals,
-a trailing `/`,
-a sub-path (`/files`),
-a query or a `#fragment`,
-and refused as PR 0,
-with a backslash,
-which a browser reads as a `/`,
-or with a `.` or `..` segment anywhere in its path (`/pull/12/../13`, `/o/../pull/12`),
-which a browser would read as another PR or none;
+Its terms are separated by spaces, and all must hold: `<task>`, a task in this ledger, done or dropped (for a PR, its task);
 a UTC time passed (`2026-12-03T15:00Z`, seconds optional);
 `queue<N`, fewer than N PRs waiting on you (`cos queue`'s ready and stalled items, as `cos start` counts them against `COS_QUEUE_MAX`);
 `leads<N`, fewer than N open tasks with a lead in the ledger, requests left out, as `ledger board --json` counts them in `leads` (and `cos start` counts them against `COS_LEADS_MAX`);
 and `load<N`, this machine's 1-minute load average below N (as `cos start` holds a lead against `COS_LOAD_MAX`).
-`cos/bin/when.py` holds the grammar, and `ledger` loads it by its path; it refuses a term on a task not in the ledger, on a ledger not beside it (beside its path as given, not where a symlink leads, where `cos promises` reads it), or on a task not in that ledger.
-A PR term reads the PR's object, which exists only once a session subscribed to the PR and is pruned days after the PR ends, so a PR no lead pushed needs `cos watch <url>`: until then the term is unread, and the pass says so.
+`cos/bin/when.py` holds the grammar, and `ledger` loads it by its path; it refuses a term on a task not in the ledger, and any term holding a `/` (a PR URL, or `<ledger>/<task>`) with a line that names the term to use: the PR's task, or a promise filed in the other ledger.
+A held request whose stored `when` holds such a term, filed by an older cos, stays held, and `cos promises` prints `check failed:` with that line for it each pass, until the chief sets its `when` again.
 A request whose `when` has not fired since it was set reads `held`, owned by `cos`, on `cos board`, with `when <terms>` after its title, where it would read `pending` for the chief; an open ask or a live child task still comes first, and a done child still closes it.
 `cos promises --auto` reads each held promise in every ledger here.
 Once every term holds, it runs `ledger fire`, which files one item on the request for the driver, from `cos` and keyed `fired:<req>`: `FIRED req-<n>: <text> (when <terms>)`, the text cut at 2000 characters, which the ledger composes from the request as it writes.
@@ -1489,20 +1524,16 @@ under the ledger's own lock: it files the item only while the set the pass judge
 with no set of its `when` and no FIRED item since (the one `ledger fire` files, keyed `fired:<req>` from `cos` to the driver;
 `ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for`, `null` once it fired, and the pass passes it as `--armed`),
 the request still reads `held`,
-and each term the ledger judges itself (a task here, by its name or as `<this ledger>/<task>` by any name that finds its directory, `cos-app/build` for `cos-App` on a case-insensitive volume, and `leads<N`) still holds;
+and each term the ledger judges itself (a task here and `leads<N`) still holds;
 else it refuses with `not_due`, and the pass files and rings nothing.
-The pass judges the other terms (a PR, a time, `queue<N`, `load<N`, another ledger's task),
-reading each PR,
-the queue and each other ledger at most once per ledger to find what is due,
-then reads them again for each due one just before its `ledger fire`,
-so a read an earlier fire waited past never fires a later one.
+The pass judges the other terms (a time, `queue<N`, `load<N`), reading the queue at most once per ledger to find what is due, then reads them again for each due one just before its `ledger fire`, so a read an earlier fire waited past never fires a later one.
 So a promise fires once each time its `when` is set, to the same terms too, however many passes run, and `ledger set <req> when="<terms>"` on a fired request arms it again.
 Each `ledger` command the pass runs gives up after 20 seconds (the `ledger inbox` reads `queue<N` makes through `cos queue` have no such limit),
 and a ledger whose `ledger fire` fails fires nothing more that pass,
 so a ledger whose lock another process holds costs the pass one wait,
 fires at a later pass,
 and the other ledgers fire now.
-A term that cannot be read (Restate down, `cos queue` unread, another ledger missing) does not hold that pass, and the pass prints why; one ledger's failure never stops the others.
+A term that cannot be read (`cos queue` unread) does not hold that pass, and the pass prints why; one ledger's failure never stops the others.
 `queue<N` reads Restate's admin API, which answers on the orchestrator alone, so on any other machine it never holds.
 Nothing of a promise lives outside its ledger, so a chief restart loses none, and the ring goes to the chief's conversation as it is when the promise fires.
 A blocked task's `wait_for` fires the same way,
@@ -1527,9 +1558,14 @@ Known gaps: a trigger is seen up to a minute late, plus the time a pass takes, a
 `--alert` files what it finds for a chief, not for you, once per incident: `cos flag --key <key>` rings that chief, and `.doctor-alerted.json` keeps the key as it keeps a pop-up's until the problem clears.
 An admin query that fails clears nothing: Restate's admin is the problem then, and the `poller-lag`, `stuck:` and `ci-blocked:` keys stay, so an incident still open when the admin answers again is not filed again.
 An open PR read in full but not for two of the Poller's reads (2 × `COS_POLL_S`, 11 minutes) is late, as on `cos board`'s first line.
-All late PRs make one problem keyed `poller-lag`, filed for the cos ledger's chief (`cos flag cos`, the ledger named `cos` or `cos-cos`, since `cos flag` refuses a repo two ledgers share); it names how many, the stalest and its age, and the 1-minute load average against the cores.
-At or over the cores the machine is overloaded and reads queue behind it, so shed load first (fewer leads or checks); under them the Poller is not reading, so look in `cos doctor` for a paused or backing-off Poller invocation and fix or kill it, and with none run `cos install-launchd --refresh`.
-A PR never read in full is not late: no session has subscribed it yet.
+So is a PR or pushed branch a Poller holds that its reads have left unread that long (its `unread`, read in a second admin query), whether a task names it or not: one never read, which has no last read to be late by, counts from the first read that failed.
+All late PRs and branches make one problem keyed `poller-lag`, filed for the cos ledger's chief (`cos flag cos`, the ledger named `cos` or `cos-cos`, since `cos flag` refuses a repo two ledgers share);
+it names how many, the stalest and its age, the newest failed read of a key a Poller holds with its age and its cause, and the 1-minute load average against the cores.
+The cause and the key are shown escaped, quoted as JSON, when they hold a character that is not printable: the cause is `gh`'s or GitHub's text.
+At or over the cores the machine is overloaded and reads queue behind it, so shed load first (fewer leads or checks);
+under them, with a read that failed in the last two polls, the Poller reads and its reads fail, so fix what the failure names (`gh auth status` shows a dead login, and a rate limit ends by itself);
+else the Poller is not reading, so look in `cos doctor` for a paused or backing-off Poller invocation and fix or kill it, and with none run `cos install-launchd --refresh`.
+A PR no session has subscribed has no object and no Poller holds it, so it is not late.
 `PR.last` holds `flags_since`, when its head was first read with flags, kept while that head keeps flags and reset by a new head.
 A PR read open, and not late, is stuck when its flags have stood past its bound with no push since by any subscriber (`push.at`); a late read is the Poller's lag, not a stuck PR.
 The bound is two of the Poller's reads plus the wall time of the `cos verify` run at its head (its record's `wall_s`; none counts 0), since its lead may sit in a run that long.
@@ -1815,6 +1851,7 @@ and no unit not run or dropped.
 the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
 Keyed by the SHA alone, a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`), and `cos queue` lists a ready PR at such a head as stalled, `not verified at <sha7>: <why>`, so it never reaches the merge question.
 `cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development; nothing reads that log as evidence.
+It refuses a worktree `git status` cannot read as it refuses a dirty one, after git's own last line, and a check that leaves the worktree so keeps its log, footed `# failed:` with that line, and exits 1.
 A passing record proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 Open risks: a head whose runner prints a fake `ok` line passes (the diff shows it);
 the record is a file the lead's own Unix user can write, so a lead that forges one on purpose passes;

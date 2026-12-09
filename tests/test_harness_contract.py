@@ -11,7 +11,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -28,11 +27,7 @@ IDENTITY = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAV
             "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
 ROLE = ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE")
 # The events whose hooks cos itself passes to the chief: all it reads, PreCompact too.
-CHIEF_EVENTS = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "PreCompact"}
-# The event each harness sends per human prompt, and its turn key there (tests/fixtures/hooks/<kind>/<event>.json).
-PROMPT_EVENT = {"claude-code": ("UserPromptSubmit", "7af6f4bb-d933-4fbe-9518-e9396271c6cf"),
-                "codex": ("UserPromptSubmit", "01a23266-3f88-7a61-bf45-3a1f19fe4782"),
-                "antigravity": ("PreInvocation", "1")}
+CHIEF_EVENTS = {"SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "PreCompact"}
 # Words that name one harness's tool, path or variable: cos.md and lead.md leave them to the per-harness preface.
 HARNESS_WORDS = re.compile(r"\bClaude\b|\bCodex\b|\bAntigravity\b|\bagy\b|~/\.(?:claude|codex|gemini)\b"
                            r"|CLAUDE_CODE_SESSION_ID|CODEX_THREAD_ID|ANTIGRAVITY_CONVERSATION_ID"
@@ -139,11 +134,10 @@ class Contract(unittest.TestCase):
 
     # Hooks
 
-    def payload(self, kind, event, conv, cwd, command="", prompt=""):
+    def payload(self, kind, event, conv, cwd, command=""):
         text = (FIXTURES / kind / f"{event}.json").read_text()
-        p = json.loads(text.replace('"CONV"', json.dumps(conv)).replace('"CWD"', json.dumps(str(cwd)))
-                       .replace('"COMMAND"', json.dumps(command)).replace('"PROMPT"', json.dumps(prompt)))
-        return p
+        return json.loads(text.replace('"CONV"', json.dumps(conv)).replace('"CWD"', json.dumps(str(cwd)))
+                          .replace('"COMMAND"', json.dumps(command)))
 
     def hook(self, kind, payload, env=None):
         done = subprocess.run([*CLI, "claim-hook", "--harness", kind], input=json.dumps(payload), cwd=self.root,
@@ -275,112 +269,6 @@ class Contract(unittest.TestCase):
         hangup = dict(self.payload("claude-code", "SessionEnd", "e-2", self.root), reason="other")
         self.hook("claude-code", hangup)
         self.assertFalse((ended / "claude-code:e-2").exists(), "a closed Claude Code pane ends with reason other")
-
-    # Requests
-
-    def prompt(self, kind, conv, text):
-        return self.payload(kind, PROMPT_EVENT[kind][0], conv, self.root, prompt=text)
-
-    def chief_env(self, kind):
-        ledger = self.root / f"requests-{kind}"
-        return ledger, {"LEDGER_DIR": str(ledger), "LEDGER_AS": "driver", "COS_ROLE": "chief"}
-
-    def filed(self, ledger):
-        """Each request in the ledger, with its fields: [] when none was filed or the ledger was never written."""
-        def ledger_json(*argv):
-            return json.loads(subprocess.run(["ledger", *argv, "--json"], env=dict(self.env, LEDGER_DIR=str(ledger)),
-                                             capture_output=True, text=True, check=True).stdout)
-        if not (ledger / "events.jsonl").exists():
-            return []
-        return [dict(r, fields=ledger_json("show", r["id"])["fields"]) for r in ledger_json("board", "--all")["requests"]]
-
-    def test_a_chief_files_each_human_prompt_once_as_a_request(self):
-        text = "Ship the login fix\nand tell me when it merges."
-        for kind in self.kinds():
-            with self.subTest(kind):
-                ledger, env = self.chief_env(kind)
-                first = self.hook(kind, self.prompt(kind, "c-1", text), env)
-                # Run again for the same turn, as a second hook config would: the key files it once.
-                again = self.hook(kind, self.prompt(kind, "c-1", text), env)
-                key = f"{kind}:c-1:{PROMPT_EVENT[kind][1]}"
-                self.assertEqual([(r["id"], r["title"], r["from"], r["status"], r["fields"]) for r in self.filed(ledger)],
-                                 [("req-1", "Ship the login fix", "human", "pending",
-                                   {"kind": "request", "from": "human", "text": text, "key": key})])
-                # Only Claude Code is known to read a prompt hook's output: the chief learns the id there.
-                told = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
-                                               "cos: filed req-1; ledger set <task> request=req-1 links the work it "
-                                               "starts."}}
-                self.assertEqual((first, again), (told if kind == "claude-code" else None, None))
-
-    def test_a_pasted_log_past_the_argv_limit_is_filed_whole(self):
-        # Linux caps one argument at 128 KiB, macOS all of them at 1 MiB: a prompt past both.
-        text = "Why does this fail?\n" + "x" * (2 * 1024 * 1024)
-        for kind in self.kinds():
-            with self.subTest(kind=kind):
-                ledger, env = self.chief_env(kind)
-                self.hook(kind, self.prompt(kind, "c-1", text), env)
-                texts = [r["fields"]["text"] for r in self.filed(ledger)]
-                self.assertTrue(texts[-1:] == [text], f"filed {[len(t) for t in texts]} chars, sent {len(text)}")
-
-    def test_a_prompt_with_no_turn_key_is_filed_without_one(self):
-        for kind in self.kinds():
-            with self.subTest(kind):
-                ledger, env = self.chief_env(kind)
-                payload = self.prompt(kind, "c-1", "Check the deploy")
-                for name in ("prompt_id", "turn_id", "initialNumSteps"):
-                    payload.pop(name, None)
-                self.hook(kind, payload, env)
-                self.assertEqual([(r["title"], "key" in r["fields"]) for r in self.filed(ledger)],
-                                 [("Check the deploy", False)])
-
-    def test_a_prompt_no_human_typed_files_nothing(self):
-        injected = (
-            # Claude Code: a background task's completion and Reason mail, each sent as a prompt (captured).
-            "<task-notification>\n<task-id>bytury47h</task-id>\n<status>completed</status>\n</task-notification>",
-            '<reason-message from="p/cos-request-tracking" agent="claude-code" id="01M8S6FS">\nPROBE: reply ACK.\n'
-            "</reason-message>\nFrom p's agent.",
-            # Codex exec and agy's TUI send /compact as the prompt (captured); /clear and a command tag likewise.
-            "/compact", "/compact keep the queue", "/clear", "<command-name>/compact</command-name>",
-            # A line cos types into a chief: a reopen's first prompt.
-            "cos: restarted onto 2.1.400.", "  \n ")
-        for kind in self.kinds():
-            with self.subTest(kind):
-                ledger, env = self.chief_env(kind)
-                for text in injected:
-                    self.assertIsNone(self.hook(kind, self.prompt(kind, "c-1", text), env), text)
-                if kind == "antigravity":
-                    # A later model call of the same turn, after a tool call or a refused stop.
-                    self.hook(kind, dict(self.prompt(kind, "c-1", "Ship it"), invocationNum=1), env)
-                self.assertEqual(self.filed(ledger), [])
-
-    def test_only_a_chief_files_requests(self):
-        subprocess.run(["git", "init", "-q", str(self.root)], check=True, env=self.env)
-        for kind in self.kinds():
-            with self.subTest(kind):
-                ledger = self.root / f"lead-{kind}"
-                for env in ({"LEDGER_DIR": str(ledger), "LEDGER_AS": "ana"}, {"COS_ROLE": "chief"}):
-                    self.assertIsNone(self.hook(kind, self.prompt(kind, "c-1", "Ship it"), env))
-                self.assertEqual((self.filed(ledger), (self.root / ".git" / "ledger").exists()), ([], False))
-
-    def test_a_ledger_reply_the_hook_cannot_read_is_logged(self):
-        ledger, env = self.chief_env("claude-code")
-        hook_log = self.root / ".sessions" / "hook.log"
-        for n, reply in enumerate(("not json", "[]", "{}", "null"), 1):
-            with self.subTest(reply):
-                self.script("ledger", f"#!/bin/sh\ncat >/dev/null\necho '{reply}'\n")
-                self.assertIsNone(self.hook("claude-code", self.prompt("claude-code", "c-1", "Ship it"), env))
-                lines = hook_log.read_text().splitlines() if hook_log.exists() else []
-                self.assertEqual([line.split(" ", 1)[1].startswith("claude-code:c-1 UserPromptSubmit: ledger request: "
-                                                                   "bad reply: ") for line in lines], [True] * n)
-
-    def test_a_hanging_ledger_costs_the_prompt_at_most_its_timeout(self):
-        self.script("ledger", "#!/bin/sh\nsleep 30\n")
-        ledger, env = self.chief_env("claude-code")
-        started = time.monotonic()
-        self.assertIsNone(self.hook("claude-code", self.prompt("claude-code", "c-1", "Ship it"), env))
-        self.assertLess(time.monotonic() - started, 4.5)
-        # The hook's log sits beside the ledger, as cos's state root does.
-        self.assertIn("timed out", (self.root / ".sessions" / "hook.log").read_text())
 
     # Prompts
 

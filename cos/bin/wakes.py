@@ -761,12 +761,12 @@ def passing():
         yield held
 
 
-def tick(clock=time.time, fx=None, states=prstate.states):
-    """One pass of cos serve's loop on every due key, read with one states call, then the ("Loop", "pass") row's at
-    stamped, which cos doctor reads. False when another pass runs."""
+def tick(clock=time.time, fx=None, github=prstate.read):
+    """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes), then
+    the ("Loop", "pass") row's at stamped, which cos doctor reads. False when another pass runs."""
     with passing() as held:
         if held:
-            apply(due_reads(clock(), states), clock, fx or Effects())
+            apply(*due_reads(clock(), github), clock, fx or Effects())
             with editing("Loop", "pass") as doc:
                 doc["at"] = clock()
         return held
@@ -776,23 +776,28 @@ def run(reads, clock=time.time, fx=None):
     """One pass on reads ({PR change key or tree URL: facts or None}). False when another pass runs."""
     with passing() as held:
         if held:
-            apply(reads, clock, fx or Effects())
+            apply(reads, {}, clock, fx or Effects())
         return held
 
 
-def due_reads(now, states):
-    """{key: facts or None} for each PR and pushed branch due a read; when every PR read failed, each PR's None alone
-    (no branch is promoted on what an earlier read left) and a line on stderr."""
-    keys = [key if kind == "PR" else "https://github.com/{}/tree/{}".format(*key.split(" ", 1))
-            for (kind, key), doc in read().items()
+def tree(key):
+    """A Branch doc's key (owner/repo branch) as the tree URL its read asks GitHub for."""
+    return "https://github.com/{}/tree/{}".format(*key.split(" ", 1))
+
+
+def due_reads(now, github):
+    """({key: facts or None}, {key: why its read failed}) for each PR and pushed branch due a read, from github; when
+    no key of a read that holds a PR was read, a line on stderr naming the cause most of its PRs share."""
+    keys = [key if kind == "PR" else tree(key) for (kind, key), doc in read().items()
             if doc.get("due", now + 1) <= now and (kind == "PR" or doc.get("subscribers"))]
-    got = states(keys) if keys else {}
+    got, why = github(keys) if keys else ({}, {})
     prs = [k for k in keys if is_pr(k)]
-    if prs and not any(got.get(k) for k in prs):
-        print(f"cos wakes: GitHub answered none of {len(prs)} PR reads; nothing observed, each is read again at its "
-              "delay", file=sys.stderr, flush=True)
-        return dict.fromkeys(prs)
-    return got
+    if prs and all(k in why for k in keys):
+        causes = [why[k] for k in prs]
+        print(f"cos wakes: GitHub answered none of {len(causes)} PR reads "
+              f"({prstate.one_line(max(sorted(set(causes)), key=causes.count))}); nothing observed, each is read again "
+              "at its delay", file=sys.stderr, flush=True)
+    return got, why
 
 
 def guarded(kind, key, clock, step, *args):
@@ -809,14 +814,15 @@ def guarded(kind, key, clock, step, *args):
             print(f"cos wakes: {kind} {key}: its next read did not move on: {e}", file=sys.stderr, flush=True)
 
 
-def apply(reads, clock, fx):
-    """reads applied, PRs then branches, then the timers due, the effects asked for and the duties."""
+def apply(reads, why, clock, fx):
+    """reads applied, PRs then branches, each with the cause of its failed read in why, then the timers due, the
+    effects asked for and the duties."""
     for key, facts in reads.items():
         if is_pr(key):
-            guarded("PR", key, clock, observed, key, facts, clock, fx)
+            guarded("PR", key, clock, observed, key, facts, why.get(key), clock, fx)
     for key, facts in reads.items():
         if not is_pr(key):
-            guarded("Branch", key, clock, branch_read, key, facts, clock)
+            guarded("Branch", key, clock, branch_read, key, facts, why.get(key), clock)
     for (kind, key), doc in read().items():
         if fired(kind, doc, clock()):
             guarded(kind, key, clock, fire, kind, key, clock)
@@ -826,9 +832,19 @@ def apply(reads, clock, fx):
             guarded("PR", url, clock, duties, url, doc, bool(reads.get(url)), clock, fx)
 
 
-def observed(key, facts, clock, fx):
+def unread(doc, why, now):
+    """doc's unread, while it is due a read: since when (the first of the failed reads since one that worked), when its
+    last read failed and why, cut to 200 characters (outside text, stored as given); none once a read works."""
+    if why is None or "due" not in doc:
+        doc.pop("unread", None)
+    else:
+        doc["unread"] = {"since": (doc.get("unread") or {}).get("since") or iso(now), "at": iso(now),
+                         "why": str(why)[:200]}
+
+
+def observed(key, facts, why, clock, fx):
     """Applies a read of PR key (observe), its packet built first from the doc as read and used while that doc's
-    prior holds; facts None move its next read on."""
+    prior holds; facts None move its next read on, and why, the cause of a failed read, is kept (unread)."""
     doc = read().get(("PR", key)) or {}
     for _ in range(3):
         now = clock()
@@ -846,14 +862,16 @@ def observed(key, facts, clock, fx):
             elif "due" in fresh:
                 last = fresh.get("last")
                 fresh["due"] = now + (HOT if last and last.get("state") and hot(last, now) else POLL)
+            unread(fresh, why, now)
             tx.put("PR", key, fresh)
             return
     raise RuntimeError("its doc changed under each of 3 reads")
 
 
-def branch_read(url, facts, clock):
+def branch_read(url, facts, why, clock):
     """A read of a branch's tree URL (facts: its first open PR's head, or None) promotes the branch to the PR find_pr
-    picks at its newest push."""
+    picks at its newest push; a read that failed (why, kept as its unread) promotes nothing, so no branch moves on
+    what an earlier read left."""
     m = prstate.TREE.fullmatch(url)
     if not m:
         return
@@ -866,8 +884,10 @@ def branch_read(url, facts, clock):
             return
         newest = max((s["push"] for s in subs if s["push"]), key=lambda p: p["at"], default=None)
         b["due"] = now + (HOT if now - (newest["at"] if newest else 0) < FRESH_S else POLL)
-        found = prstate.find_pr([d["last"] for d in tx.all("PR").values() if d.get("last")] + ([facts] if facts else []),
-                                repo, m[3], newest and newest["sha"])
+        unread(b, why, now)
+        found = why is None and prstate.find_pr(
+            [d["last"] for d in tx.all("PR").values() if d.get("last")] + ([facts] if facts else []), repo, m[3],
+            newest and newest["sha"])
         # A PR of another repo whose head is this branch (a fork's) is no PR of this branch.
         if found and is_pr(found.get("url")) and prstate.repo_of(found["url"]).lower() == repo:
             url = change_key(found["url"])

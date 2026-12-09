@@ -15,7 +15,7 @@ import keys
 import leadpane
 import prstate
 from claim import end_mark, github_repo, state_root
-from identities import OWNER, as_conversation, owner_hash, worker_conversation
+from identities import OWNER, as_conversation, owner_hash, same, worker_conversation
 
 REASON = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
 
@@ -373,18 +373,19 @@ def git_common(path):
 
 def branch_holder(repo, branch, ledger, task):
     """(ledger, task id) of an open task, in any ledger (another chief's included), that holds branch of repo, other
-    than task in ledger; None when none does; READ_FAILED, with the ledger, when a ledger's board cannot be read."""
+    than task in ledger, however ledger is spelled (a link to it, another case on a disk that folds case); None when
+    none does; READ_FAILED, with the ledger, when a ledger's board cannot be read."""
     unread, mine = None, git_common(repo)
     for other in ledgers()[1]:
         board = read_board(dict(os.environ, LEDGER_DIR=other))
         if board is None:
             unread = unread or other
             continue
+        own = same(other, ledger)
         for t in board["tasks"]:
             f = t.get("fields") or {}
             if t.get("state") not in ("done", "dropped") and f.get("branch") == branch and f.get("repo") \
-                    and (os.path.realpath(other), t.get("id")) != (os.path.realpath(ledger), task) \
-                    and git_common(f["repo"]) == mine:
+                    and not (own and t.get("id") == task) and git_common(f["repo"]) == mine:
                 return other, t["id"]
     return (READ_FAILED, unread) if unread else None
 

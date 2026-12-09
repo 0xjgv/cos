@@ -701,17 +701,72 @@ class DoctorTests(unittest.TestCase):
             got = cos(["ledger", *args], env=env)
             self.assertEqual(got.returncode, 0, got.stderr)
 
-    def prs(self, docs):
-        """wakes.db's PR rows, in place of any before: each PR's doc, by its URL."""
+    def prs(self, docs, branches=None):
+        """wakes.db's PR and Branch rows, in place of any before: each PR's doc, by its URL, and each branch's, by its
+        key (owner/repo branch)."""
         with state_root(self.state), wakes.write() as tx:
-            for url in tx.all("PR"):
-                tx.put("PR", url, {})
-            for url, doc in docs.items():
-                tx.put("PR", url, doc)
+            for kind, found in (("PR", docs), ("Branch", branches or {})):
+                for key in tx.all(kind):
+                    tx.put(kind, key, {})
+                for key, doc in found.items():
+                    tx.put(kind, key, doc)
 
     def passed(self, ago_s):
         """The wakes loop's last pass, its ("Loop", "pass") row, ago_s seconds ago; None: no pass yet."""
         seed(self.state, {("Loop", "pass"): {} if ago_s is None else {"at": time.time() - ago_s}})
+
+    def lag(self, load=3.0):
+        """cli._pr_problems()'s poller-lag text on a 12-core machine under load, else None."""
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(cli.os, "cpu_count", return_value=12), \
+                mock.patch.object(cli.os, "getloadavg", return_value=(load, 90.0, 100.0)):
+            routed = cli._pr_problems()[0]
+        self.assertLessEqual(set(routed), {"poller-lag"})
+        return routed["poller-lag"][1] if routed else None
+
+    def test_a_key_the_loop_left_unread_for_two_polls_is_late_never_read_or_not_and_its_failure_is_quoted(self):
+        """A PR subscribed 12 minutes ago whose every read failed: its doc holds no last read."""
+        self.cos_chief()
+        self.passed(0)
+        never, gone = "https://github.com/o/r/pull/9", "https://github.com/o/r/pull/8"
+        tree, due = "https://github.com/o/r/tree/feat", time.time() + 60
+        unread = lambda since_s, at_s, why: {"due": due, "unread": {"since": iso(since_s), "at": iso(at_s), "why": why}}
+        pushed = lambda since_s, at_s, why: dict(unread(since_s, at_s, why), subscribers=[{"conv": "claude-code:b"}])
+        dead = "gh exited 1: gh: Bad credentials (HTTP 401)"
+        head = "the wakes loop is behind: {} unread for two of its reads (11m: 2 × COS_POLL_S 330 s) or more; the stalest, "
+        fix = ("; the loop reads and its reads fail: fix what the failure names (`gh auth status` shows a dead login, "
+               "and a rate limit ends by itself) (load 3.0 on 12 cores)")
+        self.task("cos-a", "t9", pr=never)
+        self.prs({never: unread(10 * 60, 60, dead)}, {"o/r feat": pushed(5 * 60, 30, "x")})
+        self.assertIsNone(self.lag(), "unread for 10 minutes: within two polls")
+        # A doc out of the reads (a PR read no more, a branch no session pushed) and one with no dates count for nothing.
+        self.prs({never: unread(12 * 60, 60, dead), gone: {"unread": unread(40 * 60, 5, "gone")["unread"]},
+                  "https://github.com/o/r/pull/7": {"due": due, "unread": {"why": "undated"}},
+                  "https://github.com/o/r/pull/6": {"due": due, "unread": "no entry"}},
+                 {"o/r feat": pushed(5 * 60, 90, "x"), "o/r old": unread(40 * 60, 5, "no session")})
+        self.assertEqual(self.lag(), head.format("1 open PR") + f"{never}, has gone unread for 12m; the loop's last "
+                         f"failed read, of {never} 1m ago: {dead}" + fix)
+        got = self.doctor("--alert")
+        self.assertEqual((got.returncode, got.stderr, [i["key"] for i in self.inbox()]), (1, "", ["poller-lag"]))
+        self.assertTrue(got.stdout.startswith("PROBLEM " + head.format("1 open PR")), got.stdout)
+        self.assertEqual(len(self.problems(self.doctor())), 1, "plain cos doctor prints it too")
+        # A branch counts as a PR does, and the cause, which is outside text, is shown escaped on the one line.
+        self.task("cos-b", "t212", pr=PR212)
+        self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}, never: unread(12 * 60, 5 * 60, dead)},
+                 {"o/r feat": pushed(30 * 60, 2 * 60, "x\n\x1b[2J\u061c")})
+        self.assertEqual(self.lag(), head.format("2 open PRs and 1 pushed branch") + f"{tree}, has gone unread for 30m; "
+                         f"the loop's last failed read, of {tree} 2m ago: " + r'"x\n\u001b[2J\u061c"' + fix)
+        # A PR read 22 minutes ago whose reads fail is late once, by its last read.
+        self.prs({PR212: dict(unread(15 * 60, 14 * 60, "gh timed out after 60 s"), last=pr_read(PR212, 22 * 60))})
+        self.assertEqual(self.lag(), head.format("1 open PR") + f"{PR212}, was read 22m ago; the loop's last failed "
+                         f"read, of {PR212} 14m ago: gh timed out after 60 s; the loop is not reading them: look for its "
+                         "lag or a stuck PR (`cos doctor`); with neither, `cos wakes` runs one pass and prints each read "
+                         "or step that fails (load 3.0 on 12 cores)", "its last failed read is old too")
+        self.assertIn("gh timed out after 60 s; the machine is overloaded (load 84.0 on 12 cores): ", self.lag(84.0))
+        # A key whose name holds a format character is shown escaped too.
+        odd = json.dumps(tree + "\u202e")
+        self.prs({}, {"o/r feat\u202e": pushed(12 * 60, 60, "x")})
+        self.assertIn(f"the stalest, {odd}, has gone unread for 12m; the loop's last failed read, of {odd} 1m ago: x; ",
+                      self.lag())
 
     def test_an_open_tasks_pr_unread_for_two_polls_is_one_problem_filed_once_for_the_cos_chief(self):
         """A replay: each PR's last read 22 and 12 minutes ago, the loop's reads 330 s apart (COS_POLL_S's default)."""

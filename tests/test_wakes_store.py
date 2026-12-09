@@ -19,7 +19,8 @@ TICK = """import sys, wakes
 class Outside:
     def __getattr__(self, name):
         raise AssertionError(f"the pass reached {name}")
-sys.exit(0 if wakes.tick(states=lambda keys: {}, fx=Outside()) else 3)
+sys.exit(0 if wakes.tick(github=lambda keys: (dict.fromkeys(keys), dict.fromkeys(keys, "gh timed out")),
+                         fx=Outside()) else 3)
 """
 
 

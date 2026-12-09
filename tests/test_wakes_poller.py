@@ -13,9 +13,11 @@ from wake_harness import URL, Wakes, conv, pr_facts, sub  # noqa: E402
 import prstate  # noqa: E402
 import wakes  # noqa: E402
 
-# gh as prstate.states calls it through cos-gh: each `api graphql` call's variables go to gh.log, and its batched reply
+# gh as prstate.read calls it through cos-gh: each `api graphql` call's variables go to gh.log, and its batched reply
 # comes from the fixtures in $STUB, pr-<owner>-<repo>-<n>.json a PR's node and branch-<owner>-<repo>-<branch>.json the
-# open PR nodes of a branch; gh-down-<owner> fails every call that reads that owner; any other call fails.
+# open PR nodes of a branch; gh-down-<owner> fails every call that reads that owner, its text, if any, gh's stderr;
+# gh-errors-<owner>.json holds GitHub's errors for that owner's batch, an error's path starting #<n> for PR n's alias,
+# printed with the reply before gh exits 1, as gh does; any other call fails.
 GH = r'''
 import json, os, sys
 stub, args = os.environ["STUB"], sys.argv[1:]
@@ -25,7 +27,8 @@ vals = dict(a.split("=", 1) for a in args[2:] if "=" in a and not a.startswith("
 with open(f"{stub}/gh.log", "a") as f:
     f.write(" ".join(f"{k}={v}" for k, v in sorted(vals.items())) + "\n")
 if os.path.exists(f"{stub}/gh-down-{vals['o0']}"):
-    sys.exit(1)
+    with open(f"{stub}/gh-down-{vals['o0']}") as f:
+        sys.exit(f.read() or 1)
 
 def load(name):
     try:
@@ -40,7 +43,12 @@ while f"o{i}" in vals:
     data[f"p{i}"] = ({"pullRequest": load(f"pr-{repo}-{vals[f'n{i}']}")} if f"n{i}" in vals else
                      {"pullRequests": {"nodes": load(f"branch-{repo}-{vals[f'h{i}']}") or []}})
     i += 1
-print(json.dumps({"data": data}))
+errors = load(f"gh-errors-{vals['o0']}") or []
+aliases = {f"#{vals[f'n{j}']}": f"p{j}" for j in range(i) if f"n{j}" in vals}
+for e in errors:
+    e["path"] = [aliases.get(e["path"][0], e["path"][0]), *e["path"][1:]] if e.get("path") else e.get("path")
+print(json.dumps({"data": data, **({"errors": errors} if errors else {})}))
+sys.exit("gh: " + errors[0]["message"] if errors else 0)
 '''
 BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
            "increased. Please check the 'Billing & plans' section in your settings")
@@ -63,7 +71,7 @@ def checks(*nodes, committed="2026-01-01T00:00:00Z"):
 
 
 class Polled(Wakes):
-    """A Wakes mixin whose passes read GitHub as cos serve's do, through prstate.states, cos-gh and the gh above."""
+    """A Wakes mixin whose passes read GitHub as cos serve's do, through prstate.read, cos-gh and the gh above."""
 
     def setUp(self):
         super().setUp()
@@ -105,6 +113,10 @@ class Polled(Wakes):
         """Every PR and branch doc."""
         return {k: v for k, v in wakes.read().items() if k[0] in ("PR", "Branch")}
 
+    def unread(self):
+        """{(kind, key): its doc's unread} for each PR and branch doc that keeps one."""
+        return {k: v["unread"] for k, v in self.docs().items() if "unread" in v}
+
 
 class PollerTests(Polled, unittest.TestCase):
     def test_a_tick_observes_each_pr_once_per_slot_with_its_state(self):
@@ -129,7 +141,7 @@ class PollerTests(Polled, unittest.TestCase):
     def test_a_failed_read_skips_the_tick_and_keeps_the_loop(self):
         # PR 1's wake is held (its ack timer not due), PR 2 is ready and watched but its pop-up failed, and a push on
         # PR 1's branch at its head waits for the read that promotes it: a pass whose every read fails changes none of
-        # them but each PR's next read, and says so.
+        # them but each key's next read and the cause it keeps, and says so.
         self.fixture("pr-o-r-1", node(1, mergeable="CONFLICTING"))
         self.fixture("pr-o-r-2", node(2, branch="other", reviewDecision="APPROVED", **checks(
             {"name": "unit", "conclusion": "SUCCESS"})))
@@ -146,12 +158,15 @@ class PollerTests(Polled, unittest.TestCase):
         self.t += wakes.POLL
         before = self.docs()
         err = self.tick()
-        self.assertEqual(err, "cos wakes: GitHub answered none of 2 PR reads; nothing observed, each is read again "
-                              "at its delay\n")
+        cause = "gh exited 1: no output"
+        self.assertEqual(err, f"cos wakes: GitHub answered none of 2 PR reads ({cause}); nothing observed, each is read "
+                              "again at its delay\n")
         self.assertGreater(len(self.reads()), 1, "the pass asked")
         after = self.docs()
-        for key in (("PR", URL.format(1)), ("PR", URL.format(2))):
-            self.assertEqual(after[key].pop("due"), self.t + wakes.POLL, key)
+        unread = {"since": wakes.iso(self.t), "at": wakes.iso(self.t), "why": cause}
+        for key, delay in ((("PR", URL.format(1)), wakes.POLL), (("PR", URL.format(2)), wakes.POLL),
+                           (("Branch", "o/r feat"), wakes.HOT)):
+            self.assertEqual((after[key].pop("due"), after[key].pop("unread")), (self.t + delay, unread), key)
             before[key].pop("due")
         self.assertEqual(after, before)
         self.assertEqual((len(self.popups(2)), len(self.sends(1))), (1, 1))
@@ -161,6 +176,73 @@ class PollerTests(Polled, unittest.TestCase):
         self.assertEqual(self.state(1)["last"]["read_at"], wakes.iso(self.t))
         self.assertEqual([s["conv"] for s in self.state(1)["subscribers"]], [conv(1, 1), conv(1, 2)])
         self.assertEqual(len(self.popups(2)), 2, "the ready pop-up is tried again at the next read")
+        self.assertEqual(self.unread(), {})
+
+    def test_a_failed_read_keeps_its_cause_and_since_when_until_a_read_leaves_nothing_unread(self):
+        down = self.stubs / "gh-down-o"
+        down.write_text("warning: slow\ngh: Bad credentials (HTTP 401)\n")
+        for n in (1, 2):
+            self.fixture(f"pr-o-r-{n}", node(n, branch="other"))
+            self.subscribe(n, 1)
+        self.push(3, 1, "s3", int(self.t), branch="lone")
+        cause = "gh exited 1: gh: Bad credentials (HTTP 401)"
+        keys = [("PR", URL.format(1)), ("PR", URL.format(2)), ("Branch", "o/r lone")]
+        self.assertEqual(self.tick(), f"cos wakes: GitHub answered none of 2 PR reads ({cause}); nothing observed, each "
+                                      "is read again at its delay\n")
+        first = self.unread()
+        self.assertEqual(first, dict.fromkeys(keys, {"since": wakes.iso(self.t), "at": wakes.iso(self.t), "why": cause}))
+        self.t += wakes.POLL
+        self.tick()
+        self.assertEqual(self.unread(), dict.fromkeys(keys, {"since": wakes.iso(self.t - wakes.POLL),
+                                                             "at": wakes.iso(self.t), "why": cause}),
+                         "since its first unread read")
+        self.assertEqual(self.reads(), [["1", "2", "lone"]] * 2,
+                         "a batch that printed no JSON is never read again one key at a time")
+        self.assertEqual(["last" in self.state(n) for n in (1, 2)], [False, False])
+        down.unlink()
+        self.t += wakes.POLL
+        self.assertEqual(self.tick(), "")
+        self.assertEqual((self.unread(), self.state(2)["last"]["sha"]), ({}, "a1"))
+
+    def test_a_pr_an_error_names_is_unread_with_its_cause_and_the_rest_of_the_batch_observed(self):
+        # PR 2's node reads whole but for the field GitHub would not read, which its error names.
+        self.fixture("pr-o-r-1", node(1, sha="s1"))
+        self.fixture("pr-o-r-2", node(2, sha="s2", commits={"nodes": [{"commit": {"statusCheckRollup": None}}]}))
+        self.fixture("gh-errors-o", [{"type": "FORBIDDEN", "message": "Resource not accessible",
+                                      "path": ["#2", "pullRequest", "commits", "nodes", 0, "commit", "statusCheckRollup"]}])
+        self.subscribe(1, 1)
+        self.subscribe(2, 1)
+        self.assertEqual(self.tick(), "")
+        self.assertEqual({k: e["why"] for k, e in self.unread().items()},
+                         {("PR", URL.format(2)): "FORBIDDEN: Resource not accessible"})
+        self.assertEqual(("last" in self.state(2), self.sends(2)), (False, []), "nothing of the PR the error names is stored")
+        self.assertEqual(self.state(1)["last"]["sha"], "s1")
+        (self.stubs / "gh-errors-o.json").unlink()
+        self.t += wakes.POLL
+        self.tick()
+        self.assertEqual((self.state(2)["last"]["sha"], self.unread()), ("s2", {}))
+
+    def test_a_branch_read_beside_the_one_pr_github_cannot_read_is_still_promoted(self):
+        # The read's only PR is unread, and the read is kept: a pass that set it all aside would promote nothing.
+        now = int(self.t)
+        self.fixture("gh-errors-o", [{"type": "NOT_FOUND", "path": ["#1", "pullRequest"], "message": "no PR 1"}])
+        self.fixture("branch-o-r-feat", [node(3, sha="s3")])
+        self.fixture("pr-o-r-3", node(3, sha="s3"))
+        self.subscribe(1, 1)
+        self.push(3, 1, "s3", now)
+        self.assertEqual(self.tick(), "")
+        self.assertEqual(self.branch("feat"), {"pr": {"url": URL.format(3), "at": now}})
+        self.t += wakes.POLL
+        self.tick()
+        self.assertEqual(self.state(3)["last"]["sha"], "s3")
+        self.assertEqual({k: e["why"] for k, e in self.unread().items()}, {("PR", URL.format(1)): "NOT_FOUND: no PR 1"})
+        self.assertNotIn("last", self.state(1))
+
+    def test_a_failed_read_of_a_doc_out_of_the_reads_keeps_no_unread(self):
+        # The cause lives on the key's own doc, and only while it is due a read: a doc gone before its failed read is
+        # applied gets no row back.
+        wakes.observed(URL.format(9), None, "gh timed out after 60 s", self.clock, self.fx)
+        self.assertEqual(self.docs(), {})
 
     def test_a_branch_promotes_to_the_pr_at_its_push(self):
         now = int(self.t)
@@ -417,7 +499,7 @@ class CrashTests(Wakes, unittest.TestCase):
     def test_a_pass_killed_while_a_reads_packet_is_built_sends_it_at_the_next_read(self):
         # Before the read is written: its doc is still due, so the next tick reads it again and wakes for it.
         self.subscribe(903, 1)
-        read = lambda keys: {k: pr_facts(903) for k in keys}
+        read = lambda keys: ({k: pr_facts(903) for k in keys}, {})
         self.fx.building = kill
         with self.assertRaises(Killed):
             wakes.tick(self.clock, self.fx, read)
