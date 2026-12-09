@@ -313,13 +313,19 @@ class ChiefRuleTests(Fixture):
         self.text = terms.chief("claude-code")
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):
-        self.assertIn(" I merge, on GitHub or by approving it in `cos queue`.", self.text)
-        self.assertIn(" You never merge and never ask me to.", self.text)
+        line = next((x for x in self.text.splitlines() if "I merge, on GitHub" in x), "")
+        self.assertTrue(line[line.find("I merge, on GitHub"):].startswith(  # whatever the bullet's label
+            "I merge, on GitHub or by approving it in `cos queue`. You never merge and never ask me to."), line)
 
     def test_what_needs_the_human_and_everything_else_is_the_chiefs(self):
         section = self.text.partition("\n## What needs me\n\n")[2].split("\n\n")[:2]
         self.assertEqual(len(section), 2, "a What needs me section with its list and the line after it")
-        bullets = [line for line in section[0].splitlines() if line.startswith("- ")]
+        bullets = []  # each list item whole, its continuation lines included
+        for line in section[0].splitlines():
+            if line.startswith("- ") or not bullets:
+                bullets.append(line)
+            else:
+                bullets[-1] += "\n" + line
         self.assertEqual([bullets[0].split(" ")[:3], *bullets[1:]],
                          [["-", "A", "merge."], "- Anything destructive or irreversible, and anything that leaves our "
                           "systems: customer messages, prod changes, tickets assigned to other people.",
@@ -364,7 +370,7 @@ class ChiefRuleTests(Fixture):
     def test_status_is_the_board_lines_each_pr_a_markdown_link(self):
         self.assertIn("When I ask for status, give me the `cos board` lines: one per lead, every PR a Markdown link "
                       "with its number and title.", self.text)
-        self.assertIn("Build any list of PRs waiting on me from an unfiltered `cos board`'s \"needs the human\" group; "
+        self.assertIn("Before listing PRs waiting on me, run an unfiltered `cos board` and use its \"needs the human\" group; "
                       "a row there with `worker=waiting_input` is a prompt for me to answer in that lead's pane, not a "
                       "PR.", self.text)
         self.assertIn("Never grep or `head` board output for status.", self.text)
