@@ -63,6 +63,7 @@ from stat import S_ISREG
 import briefcheck
 import keys
 import profiles
+import waiting
 
 HERE = Path(__file__).resolve().parent
 USAGE = "usage: cos verify [<task>]"
@@ -75,10 +76,13 @@ RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|re
 # The diff whose patch id names a change on the PR's base, every option pinned, so neither the lead's config nor its
 # environment changes the id: prefixes, quoting, context, algorithm, renames, submodules, binary files by blob ids.
 DIFF = ("-c", "core.quotePath=true", "-c", "core.attributesFile=/dev/null", "-c", "diff.suppressBlankEmpty=false", "-c", "diff.noprefix=false",
-        "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
+        "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary", "--text",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
         "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short",
         "--no-relative")
+# The empty tree of a SHA-1 and a SHA-256 repo, by the length of its ids.
+EMPTY_TREE = {40: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+              64: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
 # git's words for a commit or repo that is not there, which leave a brief check unverified, not failed.
 ABSENT = r"not a git repository|bad revision|unknown revision|bad object|ambiguous argument|No such file"
 # A judge reads the lead's repo and writes nothing there: a partial clone's missing object fails it, never fetched.
@@ -189,25 +193,11 @@ def family(model):
     return first if first in ("claude", "gpt", "gemini") else ""
 
 
-def answers(log):
-    """The records of teammate log log, each line that holds a JSON object: a line cut short by a killed ask, or any
-    other, is skipped, as cos/teammate.py's entries skips it."""
-    found = []
-    for raw in log.read_bytes().split(b"\n"):
-        try:
-            e = json.loads(raw)
-        except (ValueError, RecursionError):
-            continue
-        if isinstance(e, dict):
-            found.append(e)
-    return found
-
-
 def patch_id(wt, base, x):
     """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
     wt's repo, as bytes: b"" for an empty diff or a count of merge-bases other than one; Refused when git fails."""
     plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET,
-             "GIT_ATTR_SOURCE": base, "GIT_ATTR_NOSYSTEM": "1"}  # attributes of the base commit alone
+             "GIT_ATTR_SOURCE": EMPTY_TREE[len(base)], "GIT_ATTR_NOSYSTEM": "1"}  # no tree's attributes
 
     def run(what, args, data=b""):
         try:
@@ -246,7 +236,7 @@ def committed(wt, sha):
                            "--date=format-local:%Y-%m-%dT%H:%M:%SZ", sha, "--"], capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, env={**env(), **QUIET, "TZ": "UTC"}, timeout=60)
     m = re.fullmatch(r"([0-9]+) ([^ \n]+)", done.stdout.rstrip("\n")) if done.returncode == 0 else None
-    if done.returncode and not re.search(ABSENT, done.stderr):
+    if done.returncode and not all(re.search(ABSENT, x) for x in done.stderr.splitlines() or ['']):
         raise Refused(f"git log failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
     return m.groups() if m else None
 
@@ -332,10 +322,10 @@ def verdict(t, pr):
 
     check = None
     if not stale:
-        check, when = f"unverified: brief check: {sha} is not a commit in {wt}", committed(wt, sha)
-        if f.get("mode") == "codemode":
-            check = "unverified: brief check: a Code Mode lead's subagent calls are not read"
-        elif when:
+        check, when = "unverified: brief check: a Code Mode lead's subagent calls are not read", None
+        if f.get("mode") != "codemode":
+            check, when = f"unverified: brief check: {sha} is not a commit in {wt}", committed(wt, sha)
+        if when:
             import actions  # here, not at load: cos verify's own run needs none of them
             import audit
             import effects
@@ -405,7 +395,7 @@ def verdict(t, pr):
     for c in consults:
         name, thread, outcome = line(c["teammate"]), line(c["thread"]), line(c["outcome"])
         log = teammates / name / "requests.jsonl"
-        found = [e for e in answers(log) if e.get("session") == thread and e.get("outcome") == "answered"
+        found = [e for e in waiting.entries(log)[0] if e.get("session") == thread and e.get("outcome") == "answered"
                  and (e.get("from") == tid or str(e.get("from")).startswith(tid + " via "))] \
             if TEAMMATE.fullmatch(name) and log.is_file() else []
         if not found:
@@ -688,15 +678,14 @@ def main(argv):
 
 def evidence(argv):
     """cos evidence <task>: judge's verdict on the open task's PR head, as the module docstring says."""
-    for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(errors="backslashreplace")
+    import shell
     if len(argv) != 1 or argv[0].startswith("-"):
-        print("cos-evidence: usage: cos evidence <task>", file=sys.stderr)
+        shell.write(2, "cos-evidence: usage: cos evidence <task>\n")
         return 1
     tid = escaped(argv[0])
 
     def refused(why):
-        print(f"cos-evidence: {tid}: {why}", file=sys.stderr)
+        shell.write(2, f"cos-evidence: {tid}: {why}\n")
         return 1
 
     try:
@@ -707,14 +696,14 @@ def evidence(argv):
     if got is None:
         return refused(NEEDS)
     import change  # here, not at load: only cos evidence reads GitHub
-    import shell
     s, why = change.live(got[0])
     if why:
         return refused(escaped(why))
     problems, lines, _, _ = judge(t, s)
-    for problem in problems:
-        refused(problem)
-    return 1 if problems or not all([shell.write(1, f"{x}\n") for x in lines]) else 0
+    if problems:
+        all(shell.write(2, f"cos-evidence: {tid}: {p}\n") for p in problems)
+        return 1
+    return 0 if all(shell.write(1, f"{x}\n") for x in lines) else 1
 
 
 if __name__ == "__main__":

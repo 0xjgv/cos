@@ -1671,8 +1671,7 @@ the asker's worktree `HEAD` that `cos teammate ask` logs,
 is the PR head or an earlier commit whose change on the PR's base commit (`baseRefOid`) has the head's patch id.
 A family is `claude`, `gpt` or `gemini`, a model ID's first `-` segment; a task whose `model` names none, as an alias such as `opus` does, takes its `harness`'s (`claude`, `codex` as `gpt`, and `agy` as `gemini` when it runs a gemini model); an unknown family on either side never counts.
 An earlier commit H counts when `git patch-id --verbatim` gives one id, not empty, to two diffs: H's, from the one merge-base of the base commit and H, and the head's, from the one merge-base of the base commit and the head.
-Each diff pins every option that shapes it (prefixes, quoting, 3 lines of context, no inter-hunk context, the myers algorithm, no renames) and runs with no external diff or textconv, with attributes from the base commit alone, so neither the lead's config nor its environment changes the id;
-a lead's own `info/attributes` can still void a review, never keep one.
+Each diff pins every option that shapes it (prefixes, quoting, 3 lines of context, no inter-hunk context, the myers algorithm, no renames) and runs as text, with no external diff or textconv and no tree's or global attributes file, so neither the lead's config nor its environment changes the id.
 A path is its bytes, so one that holds a newline or a byte that is not UTF-8 keeps like any other.
 So a merge of the base whose changes all lie more than 3 lines from the PR's hunks keeps the review,
 while a commit of the lead's own that changes the PR's diff,

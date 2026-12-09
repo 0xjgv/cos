@@ -389,8 +389,11 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             # A ready PR of a task with a check or a brief reaches the human only once its head is verified, as cos
             # evidence judges it.
             ready = s.get("ready")
-            gated = ready and (f.get("check") or f.get("brief"))
-            problems, _, r, brief_check = verify.judge(dict(shown, fields=f), s) if gated else ([], [], None, [])
+            g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
+            gated = ready and (g.get("check") or g.get("brief"))
+            problems, _, r, brief_check = (verify.judge(shown, s) if g.get("pr") == f.get("pr") else
+                                           (["its task moved to another PR while it was read"], [], None, [])) \
+                if gated else ([], [], None, [])
             if ready and not problems:
                 # The base it was verified on ends its ask alone, not its title, which the merge question shows: how
                 # far behind it is changes as the base moves, and a question that changes is asked again.

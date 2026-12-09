@@ -8,6 +8,9 @@ ask ends or dies, SIGKILL included, so a file whose lock no one holds is a dead 
 next ask on that teammate from that ledger removes it. cos watchdog, cos doctor and cos board read the live ones of
 every ledger beside theirs.
 
+entries is the one reader of a teammate's log, <state root>/teammates/<name>/requests.jsonl, for cos teammate and
+cos evidence.
+
 Runs under the system python3 (3.9); stdlib only, and imports no sibling, since cos/teammate.py imports it too.
 """
 import contextlib
@@ -112,3 +115,22 @@ def current(found, ledger, lead, now):
 
 def line(w):
     return f"waiting on {w['teammate']} since {time.strftime('%H:%M', time.gmtime(w['since']))}Z (queue {w['queue']})"
+
+
+def entries(log):
+    """The log's records, each line that holds a JSON object in UTF-8, and how many other non-blank lines it skipped: a
+    line cut short by a killed ask, or any other. One lost record never hides the rest from a thread,
+    tidy, the report or cos evidence."""
+    found, skipped = [], 0
+    for line in log.read_bytes().split(b"\n") if log.exists() else []:
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line.decode())
+        except (ValueError, RecursionError):
+            e = None
+        if isinstance(e, dict):
+            found.append(e)
+        else:
+            skipped += 1
+    return found, skipped
