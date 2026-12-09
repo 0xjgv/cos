@@ -258,6 +258,22 @@ class Report(unittest.TestCase):
                       done.stdout)
         self.assertEqual(done.stderr, f"cos report: {log}: [Errno 13] Permission denied: '{log}'\n")
 
+    def test_a_state_root_with_no_reviewer_log_is_named_escaped(self):
+        state = self.tmp / "s\nx\x1b[2J"
+        done = self.run_report(COS_STATE=str(state))
+        self.assertIn(f"reviewer asks per merged task: no reviewer log under {json.dumps(str(state / 'teammates'))}\n",
+                      done.stdout)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_an_unlistable_subagents_folder_is_named_and_its_tokens_left_out(self):
+        subagents = self.home / ".claude/projects/p" / UUID / "subagents"
+        subagents.chmod(0)
+        self.addCleanup(subagents.chmod, 0o755)
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("  not in reach: alpha, bravo, charlie, delta, kilo\n", done.stdout)
+        self.assertEqual(done.stderr, f"cos report: {subagents}: [Errno 13] Permission denied: '{subagents}'\n")
+
     @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
     def test_no_readable_reviewer_log_prints_no_counts(self):
         for name in ("reviewer", "reviewer-g"):

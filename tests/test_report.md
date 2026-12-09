@@ -24,11 +24,11 @@ Tokens from a lead transcript and its subagent's, with each message id counted o
 Lessons recorded in the window (not one recorded before it),
 the ones with no class counted (a bracket inside a lesson, or a Markdown link at its start, makes no class, while a class alone, at the end of its lesson, is one),
 a class on two tasks printed with its lessons,
-and a class on one task,
-twice,
-left out,
+and a class on one task left out even when that task records it twice,
 as is a `decision:` note.
-A task whose `repairs` names, in another case, the PR another task built, one set before the window whose repaired PR no task on the ledger built, and one whose `repairs` is a compare key another task's `pr` holds, which is no PR URL.
+A task whose `repairs` names, in another case, the PR another task built prints `built by` that task;
+one set before the window whose repaired PR no task on the ledger built prints `built by no task on this ledger`;
+and one whose `repairs` is a compare key another task's `pr` holds prints `no PR URL`.
 Two runs on the same inputs print the same output.
 A run,
 launched as `python3 cos/bin/report.py` with no `-B`,
@@ -52,4 +52,5 @@ after a done before the window,
 while one whose done and PR both came before the window is left out quietly,
 though a note and a repeated `state=done` and `pr=` today keep it updated.
 A merge dates by the move into done made while the current PR was set, a `pr=` that cleared it counted.
+An unlistable `subagents/` folder is named with its cause, exit 1, and its task's tokens are left out as not in reach; a state root holding a newline and an escape sequence, with no reviewer log, prints escaped.
 Usage errors (`--since 0`, `--since x`, `--since` alone, an extra argument after `--since 7`, a bare argument) exit 2 with the usage line and print nothing on stdout.

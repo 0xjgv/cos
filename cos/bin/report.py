@@ -120,7 +120,7 @@ def asks(tasks, errors):
             if asker in found and e.get("outcome") != "lesson":
                 found[asker] += 1
     if not read:
-        return None, f": not counted, {unread} logs unread" if unread else f": no reviewer log under {root}"
+        return None, f": not counted, {unread} logs unread" if unread else f": no reviewer log under {shown(root)}"
     return found, (f" ({unread} logs unread)" if unread else "")
 
 
@@ -131,7 +131,12 @@ def tokens(fields, errors):
                               *([account] if account != "default" and os.path.isdir(account) else []))
     if not path:
         return None
-    calls = {}
+    calls, subagents = {}, os.path.join(os.path.splitext(path)[0], "subagents")
+    try:
+        os.path.isdir(subagents) and os.listdir(subagents)  # session_files' glob reads an unlistable one as empty
+    except OSError as e:
+        errors.append(f"{subagents}: {e}")
+        return None
     for f in actions.session_files(path):
         try:
             records = actions.numbered(f)
