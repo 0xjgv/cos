@@ -295,12 +295,6 @@ def main(argv):
         return 2
     live, every = "--live" in argv, "--all" in argv
     conv = identities.current() if "--delta" in argv else None
-    # Two harnesses' ids (a session that inherited another's) name no one conversation: it could read another's cursor.
-    ids = [k for k in identities.ID_ENV if os.environ.get(k)]
-    if conv is not None and (len(ids) != 1 or not identities.conversation(conv)):
-        print(f"cos board: --delta: no single conversation id in this shell ({', '.join(identities.ID_ENV)}): the "
-              "full board, and no cursor written", file=sys.stderr)
-        conv = None
     mine = os.environ.get("LEDGER_DIR")
     root, dirs = effects.ledgers() if every or not mine else (None, [])
     found = dirs if every else [mine] if mine else [] if "--delta" in argv else flag.repo_ledgers(os.getcwd()) or []
@@ -309,6 +303,12 @@ def main(argv):
         print(f"cos board: LEDGER_DIR is not set and {why}; set it to one in {root} "
               f"({', '.join(Path(d).name for d in dirs) or 'none'}), or pass --all", file=sys.stderr)
         return 2
+    # Two harnesses' ids (a session that inherited another's) name no one conversation: it could read another's cursor.
+    ids = [k for k in identities.ID_ENV if os.environ.get(k)]
+    if conv is not None and (len(ids) != 1 or not identities.conversation(conv)):
+        print(f"cos board: --delta: no single conversation id in this shell ({', '.join(identities.ID_ENV)}): the "
+              "full board, and no cursor written", file=sys.stderr)
+        conv = None
     try:
         objects = read() if found else {}
         problem = None
