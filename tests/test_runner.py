@@ -156,13 +156,12 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(runner.wait(30), 0)
         self.assertTrue((root / "ran.txt").exists())
 
-    def test_sh_files_and_durable_classes_start_first_then_classes_by_their_test_count(self):
-        root = self.tree({"z.sh": "true\n", "test_durable_x.py": module("DurableTests", 1),
-                          "test_few.py": module("FewTests", 1), "test_many.py": module("ManyTests", 3)})
+    def test_sh_files_start_first_then_classes_by_their_test_count(self):
+        root = self.tree({"z.sh": "true\n", "test_few.py": module("FewTests", 1), "test_many.py": module("ManyTests", 3)})
         run = subprocess.run([sys.executable, "scripts/test.py", "-j", "1"], cwd=root, capture_output=True,
                              text=True, timeout=60)
         self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", run.stdout, re.M),
-                         ["test_durable_x.DurableTests", "z.sh", "test_many.ManyTests", "test_few.FewTests"])
+                         ["z.sh", "test_many.ManyTests", "test_few.FewTests"])
 
     def test_a_filter_naming_a_unit_runs_that_unit_alone_and_another_runs_each_unit_holding_it(self):
         root = self.tree({"claim.sh": "true\n", "xclaim.sh": "true\n"})

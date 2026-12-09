@@ -4,7 +4,7 @@ Every test of the passing class runs once, the run exits 1, and the output of ea
 `--list` prints those four names, sorted, one a line, runs nothing and writes no bytecode into either tree; with a filter, the units it keeps; with `--root <dir>`, the units of that tree's `tests/`; `--root` without `--list` is refused (exit 2).
 A filter that names a unit runs that unit alone (`claim.sh`, not `xclaim.sh`), and any other runs each unit whose name holds it; `make test UNITS="<unit>..."` passes each to the runner.
 A filter that keeps no unit is refused (exit 2, `no unit matches <filter>`, naming each such filter and no other), alone, beside filters that keep units, and with `--list`, and nothing runs or is listed.
-With one unit at a time, the `.sh` files and `test_durable*` classes start first, by name, then the other classes by their test count, most first.
+With one unit at a time, the `.sh` files start first, by name, then the other classes by their test count, most first.
 Each unit runs in a process group of its own.
 The hanging unit here prints a line, then waits on two children, one that SIGTERM ends and one that ignores it, as that one's own child does; its EXIT trap kills neither.
 On SIGTERM, with a SIGHUP, a SIGINT and a second SIGTERM right after it, which change nothing, the runner sends each running unit's group SIGTERM, so a `.sh` unit's EXIT trap runs, then SIGKILL, so none of the unit's children is left.

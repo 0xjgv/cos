@@ -72,8 +72,7 @@ def units(env, root=ROOT):
         else:
             found += [(n, [*discover, "-k", n + "."]) for n in names]
     tests = {n: count for names in classes.values() for n, count in names.items()}
-    first = lambda name: name.endswith(".sh") or name.startswith("test_durable")
-    return sorted(found, key=lambda u: (not first(u[0]), -tests.get(u[0], 0), u[0]))
+    return sorted(found, key=lambda u: (not u[0].endswith(".sh"), -tests.get(u[0], 0), u[0]))
 
 
 def slot():
