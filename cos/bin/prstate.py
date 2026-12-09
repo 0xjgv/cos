@@ -282,7 +282,10 @@ def blocked(s):
 
 
 def first_line(text):
-    return (text or "").strip().split("\n")[0][:200]
+    """The first line of text, a comment's body, that shows something, as one_line shows it: "" when none does. A line
+    ends wherever str.splitlines ends one, so a body's \r, U+2028 or form feed starts no line of its own where the
+    body is printed (cos pr, the WAKE packet)."""
+    return next(filter(None, map(one_line, str(text or "").splitlines())), "")
 
 
 def own(nodes, repo):
@@ -532,7 +535,8 @@ def unacked(s):
 
 
 def pr_link(s):
-    return f"[#{s['number']} {s['title']}]({s['url']})"
+    """s's PR as a Markdown link, its title, which anyone who opens the PR writes, as one_line shows it."""
+    return f"[#{s['number']} {one_line(s['title'])}]({s['url']})"
 
 
 def inbox_line(inbox):
@@ -541,6 +545,9 @@ def inbox_line(inbox):
 
 
 def one_line(text):
+    """text on one line, for a terminal or a session's context: its escape sequences and every character that does not
+    print (str.isprintable) dropped, each run of whitespace one space, cut to 200 characters. It drops and never
+    escapes, so text an earlier one_line made gains nothing from a second."""
     text = re.sub(f"{CSI}|{OSC}", "", str(text or ""))
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 

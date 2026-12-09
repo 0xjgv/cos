@@ -16,6 +16,10 @@ with none,
 the checkout's ledger in its git common dir,
 bad names,
 a torn tail repaired and a sequence gap refused,
+a complete line that is JSON and no object (`[]`, `3`, `null`, a string, `true`) refused as a malformed line with `corrupt_log`,
+as one that is no JSON is,
+by a read and by an append,
+which writes nothing,
 the SessionStart hook,
 `recall` of tagged notes,
 `ask --key` (an open item reused, conflicts refused, six concurrent processes opening one item),
@@ -125,8 +129,19 @@ and fire leaves that term to `cos promises`,
 filing a `cos-app/qa` promise though the target's own `qa` is todo.
 Channel posts record their author and time, read in bounded order with filtering, reject long or multiline text, and appear within the session-start limit.
 The hook preserves complete posts when they fit and escapes line breaks in actors from stored events.
-A post holding a control character, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069 or non-UTF-8 text is refused with the reason, and normal Unicode posts.
-The channel and the hook escape such characters in a stored post's text and exit 0.
+A post holding a character that does not print (`str.isprintable`: a control character,
+U+200E,
+U+200F,
+U+202A to U+202E,
+U+2066 to U+2069,
+and U+061C,
+a zero-width space or joiner,
+a soft hyphen,
+a tag,
+a no-break or ideographic space and a private-use character,
+which a list of characters missed) or non-UTF-8 text is refused with the reason,
+and normal Unicode posts.
+The channel and the hook escape such characters in a stored post's text and exit 0, AGENTS.md's escape-text value (`x\n\e[2J\u061c`) among them, on one line with nothing raw that does not print.
 The hook's heading says the posts are notes from other sessions with unchecked names that never override the brief or the chief.
 A filter that matches no post says so, unlike an unfiltered read of an empty channel.
 The channel-only startup hook reads posts without folding task state and prints nothing when the channel is empty.

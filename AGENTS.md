@@ -292,7 +292,9 @@ class Store:
             try:
                 event = json.loads(line)
             except ValueError:
-                raise Corrupt(f"malformed line {n}") from None
+                event = None
+            if not isinstance(event, dict):  # JSON that is no object (3, [], null) is no event either
+                raise Corrupt(f"malformed line {n}")
             if event.get("seq") != len(events) + 1:
                 raise Corrupt(f"sequence gap at line {n}")
             if event.get("v") != 3:
@@ -322,7 +324,8 @@ def write(store, actor, build):
         return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
 ```
 
-Check: end a scratch ledger with half a JSON object and no newline, then read, append and read again, and see every complete record and the new one come back; then put a nonblank line that is not JSON before the last record and see the reader raise `Corrupt`.
+Check: end a scratch ledger with half a JSON object and no newline, then read, append and read again, and see every complete record and the new one come back;
+then put a nonblank line that is not JSON before the last record, then one that is JSON and no object (`[]`), and see the reader raise `Corrupt` for each.
 
 ### check-under-lock: a check and the write it guards run under one lock
 
@@ -455,7 +458,13 @@ Good:
                              (".\u017fsh/config", True), (".env.d/setting", True),
                              (".codex/hooks/x/.codex/hooks/y/run.py", True),
                              (".env.EXAMPLE", True), (".codex/HOOKS.JSON", True), (".codex/HOOKS/x.sh", True),
-                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True)):  # \u017f, long s, casefolds to s
+                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True),  # \u017f, long s, casefolds to s
+                             # Each of these by one rule alone: a key by its name outside .ssh/, a token file by its
+                             # name, a key store and a state file by their suffix, a folder by its path from the top.
+                             ("id_rsa", True), ("deploy/id_ed25519", True), ("keys/ID_ECDSA_SK", False),
+                             ("old/id_dsa.bak", True), (".npmrc", True), ("ci/.pypirc", False),
+                             (".git-credentials", True), ("keys/release.p12", True), ("infra/prod.tfstate", True),
+                             (".kube/config", True), (".gnupg/secring.gpg", False)):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)

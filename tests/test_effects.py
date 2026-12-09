@@ -571,6 +571,81 @@ class Guards(unittest.TestCase):
                          done.stderr)
 
 
+class Holder(unittest.TestCase):
+    """branch_holder(), which cos start asks whether another open task holds its branch, on a real repo and two temp
+    ledgers whose boards a stub read_board answers."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.repo = self.tmp / "repo"
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        self.state = self.tmp / "state"
+        for name in ("Proj", "sibling"):
+            (self.state / name).mkdir(parents=True)
+            (self.state / name / "events.jsonl").touch()
+        self.boards = {"Proj": [], "sibling": []}
+        patch = mock.patch.object(effects, "read_board",
+                                  lambda env, **_: {"tasks": self.boards[Path(env["LEDGER_DIR"]).name]})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def holds(self, tid, branch="feat", state="active"):
+        return {"id": tid, "state": state, "fields": {"repo": str(self.repo), "branch": branch}}
+
+    def asked(self, ledger, task, branch="feat"):
+        """branch_holder as `effects.py holder` asks it for cos start: the ledger is LEDGER_DIR, as typed, and the
+        ledgers are the folders beside it."""
+        with mock.patch.dict(os.environ, {"LEDGER_DIR": str(ledger)}):
+            return effects.branch_holder(str(self.repo), branch, str(ledger), task)
+
+    def own_ledger(self, spellings):
+        """Each spelling of Proj, with the name its folder has beside it, is t1's own ledger and no other's."""
+        proj = self.state / "Proj"
+        self.boards["Proj"] = self.boards["link"] = [self.holds("t1")]
+        for ledger, on_disk in spellings:
+            with self.subTest(ledger=ledger):
+                self.assertTrue(effects.same(ledger, proj))
+                self.assertIsNone(self.asked(ledger, "t1"))
+                self.assertEqual(self.asked(ledger, "t2"), (f"{os.path.dirname(os.path.abspath(ledger))}/{on_disk}", "t1"),
+                                 "another task of its ledger holds it")
+        # Another ledger's task of the same name is another task: the folder decides, never the name.
+        self.boards = {"Proj": [], "link": [], "sibling": [self.holds("t1")]}
+        for ledger, _ in spellings:
+            if (ledger.parent / "sibling").is_dir():
+                with self.subTest(other=ledger):
+                    self.assertFalse(effects.same(ledger, self.state / "sibling"))
+                    self.assertEqual(self.asked(ledger, "t1"),
+                                     (f"{os.path.dirname(os.path.abspath(ledger))}/sibling", "t1"))
+
+    def test_a_task_is_not_its_own_holder_when_its_ledger_is_named_through_a_link(self):
+        # AGENTS.md's path-identity Check: a link and its target are one folder, and two folders are two.
+        proj = self.state / "Proj"
+        (self.tmp / "link").symlink_to(proj)
+        (self.tmp / "states").symlink_to(self.state)
+        self.own_ledger([(proj, "Proj"), (self.tmp / "link", "link"), (self.tmp / "states" / "Proj", "Proj"),
+                         (Path(os.path.relpath(proj)), "Proj")])
+        self.assertFalse(effects.same(self.state / "gone", self.state / "gone"), "a folder that is gone is no folder")
+
+    def test_a_task_is_not_its_own_holder_when_its_ledger_is_typed_in_another_case(self):
+        # The rest of that Check: on a disk that folds case, one folder in two cases is one.
+        if not (self.state / "PROJ").exists():
+            self.skipTest("this disk keeps case apart")
+        self.own_ledger([(self.state / "proj", "Proj"), (self.state / "PROJ", "Proj"),
+                         (Path(str(self.tmp).upper()) / "state" / "pROJ", "Proj")])
+
+    def test_an_ended_task_another_branch_and_another_repo_hold_nothing_and_an_unread_board_is_no_answer(self):
+        proj, other = self.state / "Proj", self.tmp / "other"
+        subprocess.run(["git", "init", "-q", str(other)], check=True)
+        self.boards["sibling"] = [self.holds("a", state="done"), self.holds("b", state="dropped"),
+                                  self.holds("c", branch="fix"), dict(self.holds("d"), fields={
+                                      "repo": str(other), "branch": "feat"})]
+        self.assertIsNone(self.asked(proj, "t1"))
+        self.assertEqual(self.asked(proj, "t1", "fix"), (str(self.state / "sibling"), "c"))
+        with mock.patch.object(effects, "read_board", lambda env, **_: None):
+            self.assertEqual(self.asked(proj, "t1"), (effects.READ_FAILED, str(proj)))
+
+
 class RexStatusWait(unittest.TestCase):
     """How long each reader waits for rex-agents status --all, against a stub that answers in 2 s, with a reader's
     limit (REX_STATUS_S) at 1 s and the per-minute supervisors' (SUPERVISOR_S) at 15 s."""

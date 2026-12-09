@@ -14,6 +14,13 @@ or that is `HEAD` (`feat/HEAD` and `HEADx` kept).
 They refuse, strict or not, a URL holding a backslash, which a browser reads as `/` (`/pull/12\..\13`), in its path, query or a compare key's ref.
 With `strict`, `change_ref` takes a PR URL exactly as GitHub writes one and a compare key, and refuses every other spelling a reader takes (capitals in its scheme and host, a trailing `/`, a query, a fragment, a sub-path, a leading zero, an owner with an underscore or a dot).
 `prstate.github_facts`, the GitHub source of a change's facts, returns exactly `FACTS` (the test PR 2's land source reuses) for an open, a merged and a bare open node, `number` None for one with none;
+its thread,
+reply and comment bodies are each the comment's first line that shows anything (`first_line`: a line ends at `\r`, a form feed or U+2028 as at `\n`),
+with escape sequences and characters that do not print dropped,
+whitespace runs one space,
+cut to 200 characters,
+AGENTS.md's escape-text value among the cases;
+so `cos pr` (`show`), the WAKE packet and `cos board` (`board_rows`, the recent rows too) print a PR whose title, thread, reply and comment hold ESC, a bell, bidirectional marks, U+2028 and a `\r\n` exactly as they print its plain twin, whose lines the test spells out;
 `prstate.check_facts`,
 the one check of facts,
 returns them as `FACTS` alone,

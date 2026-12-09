@@ -482,6 +482,7 @@ Two chiefs on one ledger share all of that: in a scratch race one chief answered
 Each chief owns the tasks its ledger holds, so tasks that predate the second chief stay the first's; a chief that exits leaves its leads' items waiting in its ledger, and the other chief never sees them.
 `cos queue`, its cap and `cos board --all` read every ledger, so the human queue and its cap stay one per machine.
 A branch is one lead's: `cos start` refuses a branch that an open task in any ledger of the repo holds.
+The task being started is never its own holder, however `LEDGER_DIR` spells its ledger: through a link, or in another case on a disk that folds case.
 
 ### Ownership directory
 
@@ -611,7 +612,27 @@ The asker decides whether a question continues an earlier answer's thread; any o
   Before either starts,
   cos refuses,
   with one line and an `error` in the log,
-  a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates, `*.pem`, `*.key`, `auth.json`, `.netrc` and the like) or its path from the repo's top (`.ssh/`, `.aws/`, `.config/`, `.codex/`, `.docker/`, `.reason/`).
+  a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates,
+  `*.pem`,
+  `*.key`,
+  `*.p12`,
+  `*.tfstate`,
+  an SSH key's `id_rsa*`,
+  `id_dsa*`,
+  `id_ecdsa*` or `id_ed25519*`,
+  `auth.json`,
+  `.netrc`,
+  `.npmrc`,
+  `.pypirc`,
+  `.git-credentials` and the like) or its path from the repo's top (`.ssh/`,
+  `.aws/`,
+  `.config/`,
+  `.codex/`,
+  `.docker/`,
+  `.reason/`,
+  `.kube/`,
+  `.gnupg/`).
+  A name decides, never what the file holds: a project's `.npmrc` with no token and a public `id_rsa.pub` are refused too.
   Names match in any case.
   A repo's codex hooks, `.codex/hooks.json` and `.codex/hooks/`, are not refused by their path, since they hold that project's hooks; a file under `hooks/` is still refused by its name or path there, and the rest of `.codex/` (`config.toml`, `history.jsonl`) stays refused.
   It refuses a credential or a `.git` in any case (a checkout's dir, or a linked worktree's or submodule's file) in the teammate's folder or its run's copy of `memory/`, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone too: run that teammate on claude.
@@ -681,6 +702,12 @@ The asker decides whether a question continues an earlier answer's thread; any o
   Nothing runs or is logged on the asking machine, so the teammate's access (an MCP server's credentials, a VPN) never leaves its machine.
   When Reason cannot say which machine this is, the machine is not on the team, the send fails or no reply comes within the answer timeout, `ask` refuses with one line and exits 1; it never falls back to running the teammate here.
   `cos teammate host`, which `cos serve` runs, answers those questions one at a time as each teammate whose `PROFILE.md` names this machine and that has a `profile.json` here (written when its first ask or lesson starts), logged `from` the asker and its Reason address, and replies to the sender.
+  It asks a teammate only for a sender whose Reason person is a member of this machine's team,
+  as `reason-network team` lists it when the question arrives: any other sender,
+  and every sender while the team cannot be read,
+  gets a reply that says why as its error (`ask` prints it and exits 1),
+  and nothing runs or is logged.
+  Reason Network itself connects only a team's machines and lets each speak for its own person alone, so this is a second check of the name Reason printed: every member of the team may ask, and it proves nothing Reason does not.
   A teammate without `machine:` answers wherever it is asked.
 - Tell: the skill `cos/skills/teammates/` tells an agent to do that before it guesses.
   The install links it into Claude Code's skills and into `~/.agents/skills/`, which Codex and agy read (see [Install](#install)).
@@ -721,13 +748,14 @@ cos, its prompts and its leads call it as `ledger <verb>`.
   It shows up to five recent posts within 1,200 characters and prints nothing when the channel is empty.
   Its heading calls them notes from other sessions, with unchecked names, that never override the brief or the chief.
   It never fails a session, and prints nothing when `LEDGER_AS` is unset or the ledger has no `events.jsonl`.
-  `ledger post` takes one nonempty line of at most 300 characters and refuses control characters,
-  the separators U+2028 and U+2029,
-  the bidirectional marks U+200E and U+200F,
-  embeddings and overrides U+202A to U+202E,
-  isolates U+2066 to U+2069,
+  `ledger post` takes one nonempty line of at most 300 characters and refuses every character that does not print (Python's `str.isprintable`): a control character,
+  a format character (a bidirectional mark such as U+061C or U+202E, a zero-width space or joiner, a soft hyphen),
+  a separator but the space (U+2028, U+2029, a no-break space),
+  a private-use or unassigned code point,
   and non-UTF-8 text (`bad_post`),
+  naming the first one it holds,
   and reads show such characters in an older post escaped.
+  An emoji joined by U+200D is refused with the rest.
 - States: `todo`, `active`, `blocked`, `review`, `done` and `dropped`.
   `todo` moves to `active` or `dropped`; `active` to `blocked`, `review`, `done` or `dropped`; `blocked` and `review` to each other, `active`, `done` or `dropped`; `done` back to `active`; `dropped` back to `todo`.
   A request moves from `todo` to `active`, `done` or `dropped`, from `active` to `done` or `dropped`, from `done` to `active`, and from `dropped` to `todo` or `active`.
@@ -793,6 +821,7 @@ It refuses with `not_human` unless the human runs it ([Only the human decides](#
 
 Add `--json` to any command for machine output.
 Every event in the log is a v3 event: a log holding any other refuses each command that reads the log with `corrupt_log`, while the session-start hook prints nothing.
+A complete line that is no JSON object (`[]`, `3`, `null`) is a malformed line, refused with `corrupt_log` as one that is no JSON is.
 
 ### Requests
 
@@ -985,6 +1014,14 @@ Other tools read it through the admin SQL API:
 | `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
 | `rerequest` | Logins to re-request now |
 | `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for |
+
+Anyone who can comment on the PR writes a `body`, and whoever opened it its `title`, so neither reaches a pane as written.
+A `body` (and a `reply`'s) is the first line of the comment that shows anything,
+where a line ends at any line break Python's `str.splitlines` knows (a `\r`, a form feed, U+2028),
+with its escape sequences and every character that does not print dropped,
+each run of whitespace one space,
+cut to 200 characters.
+`cos pr` and `cos board` print the `title` the same way; the stored `title` stays as GitHub gave it.
 
 `$LEDGER_DIR/wakes.jsonl` holds the wakes and outcomes that builds before the `Owner` object logged, one JSON line each; nothing writes it, and `cos watches` lists its lines among its events.
 
@@ -1815,6 +1852,7 @@ and no unit not run or dropped.
 the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
 Keyed by the SHA alone, a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`), and `cos queue` lists a ready PR at such a head as stalled, `not verified at <sha7>: <why>`, so it never reaches the merge question.
 `cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development; nothing reads that log as evidence.
+It refuses a worktree `git status` cannot read as it refuses a dirty one, after git's own last line, and a check that leaves the worktree so keeps its log, footed `# failed:` with that line, and exits 1.
 A passing record proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 Open risks: a head whose runner prints a fake `ok` line passes (the diff shows it);
 the record is a file the lead's own Unix user can write, so a lead that forges one on purpose passes;

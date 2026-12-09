@@ -62,8 +62,10 @@ ANSWER_TIMEOUT_S = 1800  # a max-effort review of a branch runs past 15 minutes
 RUNS = 4  # runs of one teammate at once on this machine (a codex run: ~250 MB, under 0.2 core); more wait
 TOOLS = "Read,Grep,Glob,Edit,Write,Bash,Agent,Skill"
 SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.reason/**)", "Read(~/.codex/**)",
-           "Read(~/.docker/**)", "Read(~/.claude.json)", "Read(~/.netrc)", "Read(**/.credentials.json)",
-           "Read(**/auth.json)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)"]
+           "Read(~/.docker/**)", "Read(~/.kube/**)", "Read(~/.gnupg/**)", "Read(~/.claude.json)", "Read(~/.netrc)",
+           "Read(~/.npmrc)", "Read(~/.pypirc)", "Read(~/.git-credentials)", "Read(**/.credentials.json)",
+           "Read(**/auth.json)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)", "Read(**/*.p12)",
+           "Read(**/*.tfstate)", "Read(**/id_rsa*)", "Read(**/id_dsa*)", "Read(**/id_ecdsa*)", "Read(**/id_ed25519*)"]
 # Each SECRETS rule as a pattern on a file's name or its path in a repo, which a snapshot of the repo must not hold:
 # `.netrc` for Read(~/.netrc), `.ssh/**` for Read(~/.ssh/**), `*.pem` for Read(**/*.pem). A dotfiles repo holds them.
 SECRET_PATTERNS = [re.sub(r"^Read\((?:~|\*\*)/(.*)\)$", r"\1", rule) for rule in SECRETS]
@@ -1154,8 +1156,27 @@ def actions(once=False):
     return listen(deliver.SESSION, handle, once)
 
 
+def stranger(me, sender):
+    """Why sender, the Reason address `<person>/<session>` a question came from, is asked nothing here, else None: its
+    person is not among the members of this machine's team as `reason-network team` lists them now (so one removed
+    since the host started is refused), or the team cannot be read, when no one is answered. Reason Network connects
+    only its team's machines and lets each speak for its own person alone, so this is cos's own check of the name
+    Reason printed, behind Reason's: it narrows nothing within the team, and proves nothing Reason does not."""
+    person = sender.split("/", 1)[0]
+    try:
+        _, machines = team()
+    except (profiles.Error, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
+        return (f"the host on {me} cannot read its Reason Network team, so it answers no one "
+                f"({' '.join(str(e).split())[:200]}); ask again once `reason-network team` works there")
+    if person in machines.values():
+        return None
+    return (f"{shown(person)} is not on the Reason Network team of {me}, whose teammates answer its members alone; "
+            f"ask from a machine on that team, or join it with a link from `reason-network link` there")
+
+
 def serve(me, sender, message_id, body):
-    """Answer one request from sender as its teammate on this machine, and send the reply back."""
+    """Answer one request from sender as its teammate on this machine, and send the reply back; a sender who is no
+    member of this machine's team (stranger) gets its refusal as the reply's error, and no teammate runs."""
     try:
         try:
             request = json.loads(body)
@@ -1174,15 +1195,22 @@ def serve(me, sender, message_id, body):
     thread_id = request.get("thread") if isinstance(request.get("thread"), str) else None
     asker = f"{request['asker']} via {sender}" if isinstance(request.get("asker"), str) else sender
     out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            path = profile_of(name)
-            if home_machine(path) != me:
-                raise profiles.Error(f"{name} does not live on {me}")
-            rc = answer_here(name, path, question, thread_id, asker)
-        except (profiles.Error, OSError, ValueError, KeyError, TypeError) as e:
-            print(f"cos teammate: {name} is not hosted on {me}: {' '.join(str(e).split())[:200]}", file=sys.stderr)
-            rc = 1
+    refused = stranger(me, sender)
+    if refused:
+        print(f"cos teammate host: refused a question for {name} from {shown(sender)}: {refused}", file=sys.stderr,
+              flush=True)
+        err.write(f"cos teammate: {name} was not asked: {refused}\n")
+        rc = 1
+    else:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                path = profile_of(name)
+                if home_machine(path) != me:
+                    raise profiles.Error(f"{name} does not live on {me}")
+                rc = answer_here(name, path, question, thread_id, asker)
+            except (profiles.Error, OSError, ValueError, KeyError, TypeError) as e:
+                print(f"cos teammate: {name} is not hosted on {me}: {' '.join(str(e).split())[:200]}", file=sys.stderr)
+                rc = 1
     reply = json.dumps({"wire": WIRE, "rc": rc, "out": out.getvalue(), "err": err.getvalue()})
     sent = reason("send", sender, "--from", HOST_SESSION, "--reply-to", message_id, reply)
     if sent.returncode:

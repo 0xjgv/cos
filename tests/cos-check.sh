@@ -118,6 +118,16 @@ run a
 [[ $err == "cos-check: a: the check moved HEAD from ${sha:0:7} to $(g rev-parse --short=7 HEAD)" ]] || fail "moves HEAD: stderr '$err'"
 footer 1 || fail "moves HEAD: footer $(cat "$log")"
 g reset -q --hard "$sha"
+# A check that leaves the index unreadable: git status cannot say the tree is clean, so the log is marked failed too.
+task 'echo ran; printf garbage >.git/index'
+run a
+[[ $status -eq 1 ]] || fail "breaks the index: exited $status"
+[[ $err == "cos-check: a: git status failed in $wt after the check (fatal: "*"), so ${sha:0:7} may not be what it checked" ]] ||
+  fail "breaks the index: stderr '$err'"
+grep -qx "# failed: git status failed in $wt after the check (fatal: .*), so ${sha:0:7} may not be what it checked" "$log" ||
+  fail "breaks the index: log $(cat "$log")"
+footer 1 || fail "breaks the index: footer $(cat "$log")"
+rm "$wt/.git/index" && g reset -q --hard "$sha"
 
 # The check reads no input: cos check gives it /dev/null as stdin.
 task 'if read -r line; then echo "read $line"; exit 5; fi'
@@ -135,6 +145,17 @@ g config status.showUntrackedFiles no
 refuses "untracked file, status.showUntrackedFiles=no" "cos-check: a: $wt has uncommitted changes: commit first" a
 g config --unset status.showUntrackedFiles
 rm "$wt/new"
+# A worktree git status cannot read is not a clean one: its cause, then the refusal, and the check never runs.
+task 'echo ran >"$STUB/ran"'
+printf garbage >"$wt/.git/index"
+rm -rf "$wt/.cos"
+run a
+[[ $status -eq 1 && -z $out ]] || fail "status unreadable: exited $status, stdout '$out'"
+[[ $(sed -n 1p <<<"$err") == "fatal: "* && $(sed -n 2p <<<"$err") == "cos-check: a: git status failed in $wt, so the check did not run" &&
+   $(wc -l <<<"$err") -eq 2 ]] || fail "status unreadable: stderr '$err'"
+[[ ! -e $logs && ! -e $tmp/ran ]] || fail "status unreadable: the check ran or left a log: $(ls -A "$wt/.cos" "$tmp")"
+rm "$wt/.git/index" && g reset -q --hard "$sha"
+task 'echo ran'
 task ''
 refuses "no check field" "cos-check: a: no check field: cos start --check \"<cmd>\", or ledger set a check=<cmd>" a
 jq -n '{id: "a", state: "active", fields: {check: "echo ran"}}' >"$tmp/task.json"

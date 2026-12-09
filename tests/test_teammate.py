@@ -226,7 +226,8 @@ AGY_DENIED = ('i: no output produced \u2014 a tool required the "read_file" perm
               'read_file(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve.')
 OUTSIDE = ("cos teammate: echo gets no copy of your directory, since you asked from outside a git work tree; to show "
            "it files, commit them in a git repo and ask from there, or put their text in the question\n")
-SECRET_FILES = (".credentials.json", "auth.json", ".env*", "*.pem", "*.key")
+SECRET_FILES = (".credentials.json", "auth.json", ".env*", "*.pem", "*.key", "*.p12", "*.tfstate", "id_rsa*", "id_dsa*",
+                "id_ecdsa*", "id_ed25519*")
 
 
 def harnesses(runs, result=None, during=lambda command: None):
@@ -355,8 +356,9 @@ class OtherHarnessTest(RepoTest):
                          {str(run_dir / "tmp"): "write", str(run_dir / "memory"): "write"})
         self.assertEqual(access(fs, str(self.home / "memory/x.md")), "deny")  # its run's copy alone
         (snapshot, _), = copies(args).items()
-        secrets = [*(str(Path.home() / p) for p in (".config", ".ssh", ".aws", ".reason", ".codex", ".docker",
-                                                    ".claude.json", ".netrc")),
+        secrets = [*(str(Path.home() / p) for p in (".config", ".ssh", ".aws", ".reason", ".codex", ".docker", ".kube",
+                                                    ".gnupg", ".claude.json", ".netrc", ".npmrc", ".pypirc",
+                                                    ".git-credentials")),
                    *(f"{d}/**/{glob}" for d in (snapshot, self.repo, self.home) for glob in SECRET_FILES)]
         self.assertEqual({p: fs.get(p) for p in secrets}, dict.fromkeys(secrets, "deny"))
         # --ignore-rules: a ~/.codex/rules allow (git commit, curl) would run its command outside the sandbox.
@@ -631,7 +633,13 @@ class OtherHarnessTest(RepoTest):
                              (".\u017fsh/config", True), (".env.d/setting", True),
                              (".codex/hooks/x/.codex/hooks/y/run.py", True),
                              (".env.EXAMPLE", True), (".codex/HOOKS.JSON", True), (".codex/HOOKS/x.sh", True),
-                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True)):  # \u017f, long s, casefolds to s
+                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True),  # \u017f, long s, casefolds to s
+                             # Each of these by one rule alone: a key by its name outside .ssh/, a token file by its
+                             # name, a key store and a state file by their suffix, a folder by its path from the top.
+                             ("id_rsa", True), ("deploy/id_ed25519", True), ("keys/ID_ECDSA_SK", False),
+                             ("old/id_dsa.bak", True), (".npmrc", True), ("ci/.pypirc", False),
+                             (".git-credentials", True), ("keys/release.p12", True), ("infra/prod.tfstate", True),
+                             (".kube/config", True), (".gnupg/secring.gpg", False)):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)
@@ -2396,11 +2404,11 @@ class OverReasonTest(RepoTest):
         self.assertEqual(self.run_quietly(lambda: teammate.ask("echo", "q?"))[0], 0)
         self.assertFalse((self.box / "calls.jsonl").exists())
 
-    def request(self, **fields):
+    def request(self, sender="mp/lead-y", **fields):
         body = json.dumps({"wire": teammate.WIRE, "teammate": "ds", "question": "how many?", "thread": None,
                            "asker": "lead-y", **fields})
         self.box.joinpath("inbox-teammates").write_text(
-            f'<reason-message from="mp/lead-y" agent="claude-code" repo="r" id="Q1">\n{body}\n</reason-message>\n')
+            f'<reason-message from="{sender}" agent="claude-code" repo="r" id="Q1">\n{body}\n</reason-message>\n')
 
     def replies(self):
         return [c for c in self.calls() if c[0] == "send"]
@@ -2419,6 +2427,53 @@ class OverReasonTest(RepoTest):
                                                  "out": "ANSWER: 7\n\nthread: s-1\n", "err": ""})
         entry = teammate.entries(self.tmp / "state/teammates/ds/requests.jsonl")[0][-1]
         self.assertEqual((entry["from"], entry["model"], entry["head"]), ("lead-y via mp/lead-y", "claude-opus-5-5", None))
+
+    def test_host_asks_a_teammate_for_a_member_of_its_team_alone_and_tells_any_other_sender_why(self):
+        self.machine("laptop")
+        (self.tmp / "state/teammates/ds").mkdir(parents=True)
+        (self.tmp / "state/teammates/ds/profile.json").write_text(json.dumps({"profile": str(self.profile)}))
+        log = self.tmp / "state/teammates/ds/requests.jsonl"
+        # The team is lp on laptop and mp on mini: either person asks, from any session, this machine's own included.
+        for n, sender in enumerate(("mp/teammate-reply-0123456789ab", "lp/lead-z", "lp/terminal"), 1):
+            self.request(sender)
+            rc, _, err, claude = self.run_quietly(lambda: teammate.host(once=True))
+            reply = self.replies()[-1]
+            self.assertEqual((rc, len(claude), err, reply[1], json.loads(reply[-1])["rc"]), (0, 1, "", sender, 0), sender)
+            self.assertEqual(len(teammate.entries(log)[0]), n)
+        # No member: a person the team does not list, a member's name as a session, a machine's name, a member's name
+        # in another case or with more after it, and one that would not print.
+        for sender, shown in (("eve/lead-y", "eve"), ("eve/mp", "eve"), ("laptop/lead-y", "laptop"), ("MP/lead-y", "MP"),
+                              ("mp2/lead-y", "mp2"), ("mallory", "mallory"), ("m\u202ep/lead-y", '"m\\u202ep"')):
+            self.request(sender)
+            rc, _, err, claude = self.run_quietly(lambda: teammate.host(once=True))
+            reply = self.replies()[-1]
+            why = (f"{shown} is not on the Reason Network team of laptop, whose teammates answer its members alone; "
+                   f"ask from a machine on that team, or join it with a link from `reason-network link` there")
+            self.assertEqual((rc, claude, reply[:6]), (0, [], ["send", sender, "--from", "teammates", "--reply-to", "Q1"]))
+            self.assertEqual(json.loads(reply[-1]),
+                             {"wire": teammate.WIRE, "rc": 1, "out": "", "err": f"cos teammate: ds was not asked: {why}\n"})
+            logged = sender if sender.isprintable() else json.dumps(sender)
+            self.assertEqual(err, f"cos teammate host: refused a question for ds from {logged}: {why}\n")
+        self.assertEqual(len(teammate.entries(log)[0]), 3, "a refused question is neither run nor logged")
+        # A member removed since the host started is refused at its next question, and while the team cannot be read
+        # no one is asked.
+        self.box.joinpath("team.json").write_text(json.dumps({"machine": "laptop", "members": [
+            {"person": "lp", "machine": "laptop"}]}))
+        self.request("mp/lead-y")
+        rc, _, err, claude = self.run_quietly(lambda: teammate.serve("laptop", *teammate.received(
+            self.box.joinpath("inbox-teammates").read_text())))
+        self.assertEqual(claude, [])
+        self.assertIn("mp is not on the Reason Network team of laptop", json.loads(self.replies()[-1][-1])["err"])
+        self.box.joinpath("team.json").unlink()
+        for sender in ("lp/lead-z", "eve/lead-y"):
+            rc, _, err, claude = self.run_quietly(lambda: teammate.serve("laptop", sender, "Q1", teammate.received(
+                self.box.joinpath("inbox-teammates").read_text())[2]))
+            reply = json.loads(self.replies()[-1][-1])
+            self.assertEqual((claude, reply["rc"], reply["out"], self.replies()[-1][1]), ([], 1, "", sender))
+            self.assertEqual(reply["err"], "cos teammate: ds was not asked: the host on laptop cannot read its Reason "
+                             "Network team, so it answers no one (reason-network team failed:); ask again once "
+                             "`reason-network team` works there\n")
+        self.assertEqual(len(teammate.entries(log)[0]), 3)
 
     def test_host_runs_a_global_teammate_with_no_repo_added(self):
         self.machine("laptop")

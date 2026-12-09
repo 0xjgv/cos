@@ -116,6 +116,19 @@ class MigrateTests(unittest.TestCase):
         self.assertEqual(self.read(self.folder), {"MEMORY.md": "- [A](a.md) — a\n", "a.md": "A\n"})
         self.assertEqual(os.readlink(self.old(".claude-work")), str(self.folder))
 
+    def test_a_link_to_the_folder_spelled_in_another_case_is_no_link_elsewhere(self):
+        # COS_STATE typed in another case than when the link was made names the same folder.
+        self.assertEqual(self.migrate("--config", str(self.home / ".claude")).returncode, 0)
+        if not (self.state.parent / self.state.name.upper()).exists():
+            self.skipTest("this disk keeps case apart")
+        self.old(".claude").parent.mkdir(parents=True)
+        self.old(".claude").symlink_to(self.folder)
+        done = subprocess.run([*CLI, "memory", "migrate", "--config", str(self.home / ".claude")], cwd=self.repo,
+                              env=dict(self.env, COS_STATE=str(self.state.parent / self.state.name.upper())),
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertNotIn("skipped", done.stdout)
+
     def test_anything_but_migrate_with_config_dirs_prints_the_usage(self):
         for args in ([], ["bogus"], ["migrate", "--config"], ["migrate", "x"]):
             done = subprocess.run([*CLI, "memory", *args], cwd=self.repo, env=self.env, capture_output=True,
