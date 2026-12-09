@@ -18,7 +18,8 @@ vals = dict(a.split("=", 1) for a in args[2:] if "=" in a and not a.startswith("
 with open(f"{stub}/gh.log", "a") as f:
     f.write(" ".join(f"{k}={v}" for k, v in sorted(vals.items())) + "\n")
 if os.path.exists(f"{stub}/gh-down-{vals['o0']}"):
-    sys.exit(1)
+    with open(f"{stub}/gh-down-{vals['o0']}") as f:
+        sys.exit(f.read() or 1)  # its text, if any, is gh's stderr
 
 def load(name):
     try:
@@ -33,7 +34,9 @@ while f"o{i}" in vals:
     data[f"p{i}"] = ({"pullRequest": load(f"pr-{repo}-{vals[f'n{i}']}")} if f"n{i}" in vals else
                      {"pullRequests": {"nodes": load(f"branch-{repo}-{vals[f'h{i}']}") or []}})
     i += 1
-print(json.dumps({"data": data}))
+errors = load(f"gh-errors-{vals['o0']}")  # GitHub's errors for this owner's batch: gh prints the reply, then exits 1
+print(json.dumps({"data": data, **({"errors": errors} if errors else {})}))
+sys.exit("gh: " + errors[0]["message"] if errors else 0)
 '''
 
 
@@ -141,6 +144,73 @@ class PollerTests(unittest.TestCase):
         self.assertGreaterEqual(self.h.log("stub/gh").count("o0=down"), 3)
         down.unlink()
         wait_until(lambda: self.rows(f"PR/{url('down', 1)}/observe"), timeout=30)
+
+    def test_a_failed_read_keeps_its_cause_and_since_when_until_a_read_leaves_nothing_unread(self):
+        down, tree = self.h.stubs / "gh-down-why", "https://github.com/why/r/tree/feat"
+        down.write_text("warning: slow\ngh: Bad credentials (HTTP 401)\n")
+        for n in (1, 2):
+            self.fixture(f"pr-why-r-{n}", node("why", n))
+        self.watch("why", url("why", 1), url("why", 2), tree)
+        cause = "no PR read of 2: gh exited 1: gh: Bad credentials (HTTP 401)"  # once a tick holds all three keys
+        first = wait_until(lambda: (got := self.h.state("Poller", "why").get("unread")) and got.get(tree, {}).get("why") == cause
+                           and got, timeout=30)
+        self.assertEqual({k: e["why"] for k, e in first.items()}, dict.fromkeys([url("why", 1), url("why", 2), tree], cause))
+        later = wait_until(lambda: (got := self.h.state("Poller", "why").get("unread"))
+                           and got[tree]["at"] > first[tree]["at"] and got, timeout=30)
+        for key, e in later.items():
+            self.assertEqual((e["since"], e["why"]), (first[key]["since"], cause), "since its first unread read")
+            self.assertLessEqual(e["since"], first[key]["at"])
+        calls = [line for line in self.h.log("stub/gh").splitlines() if "o0=why" in line]
+        self.assertTrue(any("n1=2" in c and "h2=feat" in c for c in calls) and all("n0=1" in c for c in calls),
+                        "a batch that printed no JSON is never read again one key at a time: no call starts at PR 2")
+        self.assertEqual(self.rows(f"PR/{url('why', 1)}/observe"), [])
+        down.unlink()
+        wait_until(lambda: "unread" not in self.h.state("Poller", "why") and self.rows(f"PR/{url('why', 2)}/observe"),
+                   timeout=30)
+
+    def test_a_pr_an_error_names_is_unread_with_its_cause_and_the_rest_of_the_batch_observed(self):
+        # PR 2's node reads whole but for the field GitHub would not read, which its error names.
+        self.fixture("pr-err-r-1", node("err", 1, sha="s1"))
+        self.fixture("pr-err-r-2", node("err", 2, sha="s2", commits={"nodes": [{"commit": {"statusCheckRollup": None}}]}))
+        self.fixture("gh-errors-err", [{"type": "FORBIDDEN", "message": "Resource not accessible",
+                                        "path": ["p1", "pullRequest", "commits", "nodes", 0, "commit", "statusCheckRollup"]}])
+        self.watch("err", url("err", 1), url("err", 2))
+        wait_until(lambda: len(self.inputs(f"PR/{url('err', 1)}/observe")) >= 2, timeout=30)
+        unread = self.h.state("Poller", "err")["unread"]
+        self.assertEqual({k: e["why"] for k, e in unread.items()}, {url("err", 2): "FORBIDDEN: Resource not accessible"})
+        self.assertEqual((self.rows(f"PR/{url('err', 2)}/observe"), self.h.state("PR", url("err", 2))), ([], {}),
+                         "nothing of the PR the error names is stored")
+        self.assertEqual(self.h.state("PR", url("err", 1))["last"]["sha"], "s1")
+        (self.h.stubs / "gh-errors-err.json").unlink()
+        wait_until(lambda: self.h.state("PR", url("err", 2)).get("last", {}).get("sha") == "s2"
+                   and "unread" not in self.h.state("Poller", "err"), timeout=30)
+
+    def test_a_branch_read_beside_the_one_pr_github_cannot_read_is_still_promoted(self):
+        # The read's only PR is unread, and the read is kept: tried again and given up, it would promote nothing.
+        now = int(time.time())
+        self.fixture("gh-errors-solo", [{"type": "NOT_FOUND", "path": ["p0", "pullRequest"], "message": "no PR 1"}])
+        self.fixture("branch-solo-r-feat", [node("solo", 3, sha="s3")])
+        self.fixture("pr-solo-r-3", node("solo", 3, sha="s3"))
+        self.watch("solo", url("solo", 1))
+        self.addCleanup(self.send, "Poller", "solo", "remove", {"key": url("solo", 3)})
+        self.send("Branch", "solo/r feat", "subscribe", {"sub": sub(1, "s3", now)})
+        wait_until(lambda: self.h.state("Poller", "solo").get("keys") == [url("solo", 1), url("solo", 3)]
+                   and self.h.state("PR", url("solo", 3)).get("last", {}).get("sha") == "s3", timeout=30)
+        unread = self.h.state("Poller", "solo")["unread"]
+        self.assertEqual({k: e["why"] for k, e in unread.items()}, {url("solo", 1): "NOT_FOUND: no PR 1"})
+        self.assertEqual(self.rows(f"PR/{url('solo', 1)}/observe"), [])
+
+    def test_an_emptied_poller_keeps_no_unread(self):
+        down = self.h.stubs / "gh-down-gone"
+        down.touch()
+        self.addCleanup(down.unlink)
+        self.send("Poller", "gone", "add", {"key": url("gone", 1)})
+        wait_until(lambda: self.h.state("Poller", "gone").get("unread"), timeout=30)
+        self.assertEqual(self.h.state("Poller", "gone")["unread"][url("gone", 1)]["why"],
+                         "no PR read of 1: gh exited 1: no output")
+        self.send("Poller", "gone", "remove", {"key": url("gone", 1)})
+        wait_until(lambda: "due" not in self.h.state("Poller", "gone"), timeout=30)
+        self.assertEqual(self.h.state("Poller", "gone"), {"keys": [], "slot": self.h.state("Poller", "gone")["slot"]})
 
     def test_a_branch_promotes_to_the_pr_at_its_push(self):
         now = int(time.time())
