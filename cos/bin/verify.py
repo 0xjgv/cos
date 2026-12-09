@@ -80,6 +80,8 @@ DIFF = ("-c", "core.quotePath=true", "-c", "diff.suppressBlankEmpty=false", "-c"
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
         "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short",
         "--no-relative")
+# A judge reads the lead's repo and writes nothing there: a partial clone's missing object fails it, never fetched.
+QUIET = {"GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
 # No hook of the lead's repo runs in a checkout or fetch of cos verify's, and a checkout holds the whole commit,
 # whatever sparse checkout the lead's repo sets.
 GIT = ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=false")
@@ -203,7 +205,7 @@ def answers(log):
 def patch_id(wt, base, x):
     """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
     wt's repo, as bytes: b"" for an empty diff or a count of merge-bases other than one; Refused when git fails."""
-    plain = {k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}
+    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET}
 
     def run(what, args, data=b""):
         try:
@@ -240,7 +242,7 @@ def committed(wt, sha):
     try:
         done = subprocess.run([*GIT, "-C", wt, "-c", "log.showSignature=false", "log", "-1", "--format=%ct %cd",
                                "--date=format-local:%Y-%m-%dT%H:%M:%SZ", sha, "--"], capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, env={**env(), "TZ": "UTC"}, timeout=60)
+                              stdin=subprocess.DEVNULL, env={**env(), **QUIET, "TZ": "UTC"}, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
     m = re.fullmatch(r"([0-9]+) ([^ \n]+)", done.stdout.rstrip("\n")) if done.returncode == 0 else None

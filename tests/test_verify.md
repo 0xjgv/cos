@@ -118,3 +118,4 @@ the lead's edit voids, and so does a re-indent of the change's line (`git patch-
 a path is its bytes, one holding a newline and one holding `\xff` keeping through a base merge, and the same edit to a path one byte off voiding;
 once the base holds the head only an answer at that head stands;
 an answer at no commit voids, and a base that is none, empty or no commit is no verdict (`verify.Refused`).
+In a blobless partial clone the diff fails as no verdict and fetches nothing, the clone's packs unchanged.

@@ -1258,6 +1258,20 @@ class PatchId(unittest.TestCase):
     def keeps(self, base, head, at=None):
         return verify.keeps(self.repo, base, at or self.head, head)
 
+    def test_a_partial_clone_fetches_no_object_to_judge_and_cannot_say(self):
+        # The lead's repo holds no blob of these commits: a judge that fetched them would write to it from cos queue.
+        base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
+        later = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})}, self.head, base)
+        self.git("update-ref", "refs/heads/main", later)
+        self.git("config", "uploadpack.allowFilter", "true")
+        clone = self.tmp / "clone"
+        subprocess.run(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", f"file://{self.repo}", str(clone)],
+                       check=True, env=self.env, capture_output=True)
+        packs = sorted((clone / ".git/objects/pack").iterdir())
+        with self.assertRaisesRegex(verify.Refused, "^git diff failed: "):
+            verify.keeps(str(clone), base, self.head, later)
+        self.assertEqual(sorted((clone / ".git/objects/pack").iterdir()), packs)
+
     def test_a_merge_of_a_base_change_far_from_the_change_keeps(self):
         base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
         self.assertTrue(self.keeps(base, self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})},

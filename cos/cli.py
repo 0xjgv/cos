@@ -857,7 +857,7 @@ HELP = (
             "(any subagent_type but fork) after the second the evidence SHA was committed: the brief check",
             "it prints `unverified: brief check: <why>` and does not fail when the transcript is not on this machine "
             "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
-            "or `cos audit` fails",
+            "or its transcript cannot be read",
             "on a task with a brief, it fails unless the brief check's file at the PR head "
             "(.cos/brief-check/<head>.md: a `# sha: <head>` "
             "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "

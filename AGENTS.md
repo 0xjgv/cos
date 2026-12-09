@@ -513,7 +513,7 @@ Good:
 def patch_id(wt, base, x):
     """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
     wt's repo, as bytes: b"" for an empty diff or a count of merge-bases other than one; Refused when git fails."""
-    plain = {k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}
+    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET}
 
     def run(what, args, data=b""):
         try:
