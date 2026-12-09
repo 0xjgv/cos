@@ -313,19 +313,19 @@ class ChiefRuleTests(Fixture):
         self.text = terms.chief("claude-code")
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):
-        self.assertIn("- A merge. I merge, on GitHub or by approving it in `cos queue`. You never merge and never ask "
-                      "me to.", self.text)
+        self.assertIn(" I merge, on GitHub or by approving it in `cos queue`.", self.text)
+        self.assertIn(" You never merge and never ask me to.", self.text)
 
     def test_what_needs_the_human_and_everything_else_is_the_chiefs(self):
         section = self.text.partition("\n## What needs me\n\n")[2].split("\n\n")[:2]
         self.assertEqual(len(section), 2, "a What needs me section with its list and the line after it")
         bullets = [line for line in section[0].splitlines() if line.startswith("- ")]
-        self.assertEqual([b.split(".")[0] for b in bullets],
-                         ["- A merge", "- Anything destructive or irreversible, and anything that leaves our systems: "
-                          "customer messages, prod changes, tickets assigned to other people",
-                          "- Visual or UX approval, user-facing copy, and product or preference calls",
+        self.assertEqual([bullets[0].split(" ")[:3], *bullets[1:]],
+                         [["-", "A", "merge."], "- Anything destructive or irreversible, and anything that leaves our "
+                          "systems: customer messages, prod changes, tickets assigned to other people.",
+                          "- Visual or UX approval, user-facing copy, and product or preference calls.",
                           "- A block you cannot clear: access you lack, or a review still missing after you requested "
-                          "reviewers"])
+                          "reviewers."])
         self.assertEqual(section[1], "Everything else is yours. Never end a turn with \"Should I…?\" about it.")
 
     def test_a_decision_of_the_humans_goes_through_ledger_ask_one_per_item_never_only_in_chat(self):
@@ -336,8 +336,12 @@ class ChiefRuleTests(Fixture):
                       self.text)
 
     def test_a_leads_permission_prompt_is_judged_by_the_command_itself(self):
-        for phrase in ("Allow reads, tests, and commands confined to the lead's worktree or a scratchpad.",
-                       "Deny anything that deletes or overwrites outside those, and any command you cannot parse,",
+        for phrase in ("A lead's permission prompts reach you over Reason; answer each with `rex-agents answer "
+                       "<worker> <request-id> allow|deny [--reason TEXT]`.",
+                       "Allow reads, tests, and commands confined to the lead's worktree or a scratchpad.",
+                       "Deny anything that deletes or overwrites outside those, and any command you cannot parse, with "
+                       "a reason the lead can act on (for one you cannot parse: write it to a script file and run "
+                       "that).",
                        "Never answer a prompt for a merge, a deploy, a prod change, or anything that leaves our "
                        "systems: it falls back to me.",
                        "Judge the command itself, never the lead's reason for it."):
@@ -351,6 +355,7 @@ class ChiefRuleTests(Fixture):
     def test_every_promise_and_unfinished_ask_is_a_ledger_request(self):
         self.assertIn("Every promise of yours and every ask of mine you do not finish in your turn is a ledger request, "
                       "so none lives only in your context.", self.text)
+        self.assertIn("File each such ask, `ledger request -- \"<my ask>\"`,", self.text)
 
     def test_the_chief_never_polls_or_messages_a_lead_for_status(self):
         self.assertIn("Never message a lead for status:", self.text)
@@ -359,6 +364,9 @@ class ChiefRuleTests(Fixture):
     def test_status_is_the_board_lines_each_pr_a_markdown_link(self):
         self.assertIn("When I ask for status, give me the `cos board` lines: one per lead, every PR a Markdown link "
                       "with its number and title.", self.text)
+        self.assertIn("Build any list of PRs waiting on me from an unfiltered `cos board`'s \"needs the human\" group; "
+                      "a row there with `worker=waiting_input` is a prompt for me to answer in that lead's pane, not a "
+                      "PR.", self.text)
         self.assertIn("Never grep or `head` board output for status.", self.text)
 
 
