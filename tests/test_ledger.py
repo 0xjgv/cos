@@ -1,6 +1,7 @@
 import json
 import io
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1142,7 +1143,8 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.fire("123", "wait_for", armed), "not_due")
         self.run_l("set", "dep", "state=done")
         self.assertEqual(self.fire("123", "wait_for", armed)["text"],
-                         "FIRED 123: dep is done; set 123 active, clear wait_for and tell its lead.")
+                         "FIRED 123: dep is done; clear the wait, then tell its lead: "
+                         "ledger set 123 --if wait_for=dep --if state=blocked state=active wait_for=")
         # A wait_for on a task that is not blocked never fires.
         self.run_l("new", "next", "Next", "--lead", "cy")
         self.run_l("set", "next", "state=active", "wait_for=dep")
@@ -1161,7 +1163,7 @@ class Ledger(unittest.TestCase):
         self.run_l("set", "next", "state=blocked", "wait_for=build")
         first = self.fire("next", "wait_for", self.armed("next"))
         other = self.json("ask", "next", "Which build?", "--to", "human")
-        # Waiting on qa now, the build item unanswered: its "clear wait_for" would erase the qa wait, so the set closes
+        # Waiting on qa now, the build item unanswered: its command names the build wait, so the set closes
         # it, and only it.
         self.run_l("set", "next", "wait_for=qa", who="bo")
 
@@ -1171,9 +1173,12 @@ class Ledger(unittest.TestCase):
                          (("closed", "superseded: wait_for set again", "bo"), ("open", None, None)))
         self.run_l("set", "qa", "state=done")
         second = self.fire("next", "wait_for", self.armed("next"))
-        self.assertEqual(second["text"], "FIRED next: qa is done; set next active, clear wait_for and tell its lead.")
-        # Clearing it, as the item asks, leaves the item to its answer.
-        self.run_l("set", "next", "state=active", "wait_for=")
+        self.assertEqual(second["text"], "FIRED next: qa is done; clear the wait, then tell its lead: "
+                                         "ledger set next --if wait_for=qa --if state=blocked state=active wait_for=")
+        # Clearing it with the command the item prints, as printed, leaves the item to its answer.
+        self.run_l(*shlex.split(second["text"].rpartition(": ")[2])[1:])
+        shown = self.json("show", "next")
+        self.assertEqual((shown["state"], shown["fields"].get("wait_for")), ("active", None))
         self.assertEqual(item(second["seq"]), ("open", None, None))
         # A request's when the same way.
         rid = self.request("Write the docs", "--promise", "--when", "build")["task"]

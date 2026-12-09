@@ -340,7 +340,7 @@ HELP = (
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
             "[--code-mode] [--after <task>] [--beside <task>]... [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
-            "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do",
+            "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do; a start ends with the `ledger set <lead> request=<req>` that links it to its request",
             "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
             "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
             "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
@@ -935,7 +935,7 @@ HELP = (
             "`cos board` reads it, does not read working; for a working, hung or unreadable pane the machine "
             "answers busy and is asked again every 60 s until COS_ACK_MIN minutes (15) after the notice, when it runs whatever the pane "
             "reads (README's Auto-close)",
-            "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree, and when "
+            "sets the task done for a merge, dropped for a close; refuses an open PR, or a dirty worktree with the `ledger ask` that hands it to the human, and when "
             "the owner has more than one live worker named for the lead",
             "stops what is left of the lead, TERM then KILL, never its own caller: its Claude Code process (the "
             "registry entry, <config>/sessions/<pid>.json, that names the task's lead_conversation or a cwd in its "

@@ -145,7 +145,7 @@ def main(argv):
         if not ok:
             die(f"{tid}: git status failed in {wt}")
         if dirty:
-            die(f"{tid}: worktree {wt} has uncommitted changes")
+            die(f"{tid}: worktree {wt} has uncommitted changes, the human's to keep or drop: ledger ask {tid} \"<question>\" --to human")
         ok, repo = git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
         if not ok:
             die(f"{tid}: no repo for {wt}")
