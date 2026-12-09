@@ -51,9 +51,25 @@ a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where
 with a reason that starts "the human merges: cos queue" and names the inert commands a command that only names a merge may run,
 a `gh api` PUT (`-X PUT`, `-XPUT` or `--method=put`) to `pulls/<n>/merge`,
 `mergePullRequest` and the deploy scripts,
-and `{"decision": "allow"}` for anything else,
-a payload with no tool call included,
-sending nothing;
+each of them with quoting in its own words too (`gh pr 'merge'`, `"merge"`, `mer''ge`, `mer\ge`, `'pr'`, `g""h`, `$'gh' pr $'merge'`, after a quoted flag value, inside `bash -c "..."` and in a heredoc a shell reads;
+`-X 'PUT'`, to `merge-async` too, and a quoted method beside a quoted endpoint;
+`merge""PullRequest`;
+`'scripts/deploy_web'.py`, `deploy_"web".py`, `'python3'`, `bas'h'` and `all_wave_'deployments'.sh`),
+an `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation,
+a `gh api` call of `repos/<owner>/<repo>/merges` (with `{owner}/{repo}` and `--method POST` too),
+a PUT to `pulls/$n/merge` or `pulls/${n}/merge`,
+and a deploy script after variable assignments (`AWS_PROFILE=prod python3 ...`, `A=1 B=2 ./all_wave_deployments.sh`),
+while their neighbours run: `gh issue create --title 'the pr' --body 'merge it'` (a quoted text of several words is one argument),
+a GET of `pulls/<n>/merge`,
+a PUT to `pulls/<n>/update-branch`,
+`repos/o/r/contents/docs/merges.md`,
+a `disablePullRequestAutoMerge` or `dequeuePullRequest` mutation,
+a `grep`,
+a commit message and an `echo` that only name the new forms,
+`rg 'A=1' deploy_web.py`,
+`make A=1 deploy_web.py` and `ruff check 'scripts/deploy_web'.py`;
+a 100 KB `echo` that names nothing (of `'/'`, of blank lines, of 6,250 deploy script names out of run position) is allowed within 5 s, spawn to exit, where the first two took minutes while the deploy rule searched from each command start;
+and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues, the human canceled, or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) sends nothing;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
 A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and sends nothing;

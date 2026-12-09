@@ -546,6 +546,52 @@ EOF"; do
 done
 session "agy guard: gh pr merge 7 before a comment of 1000 nested \$(" \
   "$(agy PreToolUse g-1 /w run_command "gh pr merge 7  # $(printf '$(%.0s' {1..1000})")" "$deny"
+# Quoting in a merge's or a deploy's own words names it all the same: the guard reads the text again without the
+# quoting of each one-piece word.
+for cmd in "gh pr 'merge' 7" 'gh pr "merge" 7' "gh pr mer''ge 7" 'gh pr mer\ge 7' "gh 'pr' merge 7" 'g""h pr merge 7' \
+           "\$'gh' pr \$'merge' 7" "gh pr -R 'o/r' \"merge\" 7" "bash -c \"gh pr 'merge' 7\"" "bash <<'EOF'
+gh pr mer\"\"ge 7
+EOF" \
+           "gh api -X 'PUT' repos/o/r/pulls/7/merge" "gh api --method \"PUT\" 'repos/o/r/pulls/7/merge'" \
+           "gh api -X 'PUT' repos/o/r/pulls/7/merge-async" \
+           'gh api graphql -f query="mutation { merge""PullRequest(input: {}) { clientMutationId } }"' \
+           "python3 'scripts/deploy_web'.py" 'python3 scripts/deploy_"web".py' "'python3' deploy_web.py" \
+           "bas'h' all_wave_deployments.sh" "./all_wave_'deployments'.sh"; do
+  session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
+done
+# A merge by another route: auto-merge and the merge queue (GraphQL), the merges endpoint (REST) and a pull number
+# that is a variable; and a deploy after its variable assignments.
+for cmd in "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'" \
+           "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'" \
+           "gh api repos/o/r/merges -f base=main -f head=feat" \
+           "gh api --method POST /repos/{owner}/{repo}/merges -f base=main -f head=feat" \
+           'gh api -X PUT repos/o/r/pulls/$n/merge' 'gh api -X PUT "repos/o/r/pulls/${n}/merge"' \
+           "AWS_PROFILE=prod python3 scripts/deploy_web.py" "cd r && A=1 B=2 ./all_wave_deployments.sh"; do
+  session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
+done
+# Their neighbours run: a quoted text of several words is one argument, a GET of pulls/<n>/merge asks whether it
+# merged, a PUT elsewhere merges nothing, merges.md is a file, the two mutations that undo, a command that only names
+# one, and an assignment that starts no command.
+for cmd in "gh issue create --title 'the pr' --body 'merge it'" "gh api repos/o/r/pulls/7/merge" \
+           "gh api -X PUT repos/o/r/pulls/7/update-branch" "gh api repos/o/r/contents/docs/merges.md" \
+           "gh api graphql -f query='mutation { disablePullRequestAutoMerge(input: {}) { clientMutationId } }'" \
+           "gh api graphql -f query='mutation { dequeuePullRequest(input: {}) { clientMutationId } }'" \
+           "grep -rn enablePullRequestAutoMerge cos" "git commit -m \"refuse gh pr 'merge' and enqueuePullRequest\"" \
+           "echo \"gh api -X 'PUT' repos/o/r/pulls/7/merge and repos/o/r/merges\"" "rg 'A=1' deploy_web.py" \
+           "make A=1 deploy_web.py" "ruff check 'scripts/deploy_web'.py"; do
+  session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
+done
+# The guard's cost is linear in a command's length: 100 KB that names nothing runs within 5 s, spawn to exit. The
+# deploy rule once searched from each command start, which cost quadratic time in a long word (each quote starts one)
+# and in a run of blank lines (each line starts one): minutes for the first two. The third holds 6,250 script names,
+# each of which the rule now searches from.
+for shape in "'/'" '
+' " x deploy_web.py"; do
+  cmd="echo $(python3 -c 'import sys; print(sys.argv[1] * (100_000 // len(sys.argv[1])), end="")' "$shape")"
+  session "agy guard: 100 KB of $(printf '%q' "$shape")" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
+  [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
+    fail "agy guard: 100 KB of $(printf '%q' "$shape") took $(cat "$tmp/took") s, over 5 s"
+done
 for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
            "echo all_wave_deployments.sh" "grep -n mergePullRequest x.py" "cos queue --next" \
            "cos decide 3 approve" "bash tests/claim.sh && gh pr checks 7" "git commit -m 'never gh pr merge'" \

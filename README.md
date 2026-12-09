@@ -242,13 +242,29 @@ and a Codex lead every hook through `rex-agents launch --config` (rex-agents#13)
 its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
 `cos start` refuses a Codex lead when `rex-agents launch --help` lists no `--config`.
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
-The guard refuses a command whose text names `gh pr merge` (`gh`'s or `pr`'s flags before `merge` too), a `gh api` merge (a PUT to `pulls/<n>/merge`, a `mergePullRequest` mutation) or a deploy script in run position, unless each command it runs is inert.
+The guard refuses a command whose text names a merge or a deploy script in run position, unless each command it runs is inert.
+A merge is `gh pr merge` (`gh`'s or `pr`'s flags before `merge` too, and with `--auto`),
+a `gh api` PUT to `pulls/<n>/merge` or `merge-async` (`<n>` a number or a variable),
+a `gh api` call of `repos/<owner>/<repo>/merges` (it merges one branch into another),
+or a `mergePullRequest`,
+`enablePullRequestAutoMerge` or `enqueuePullRequest` mutation.
+A deploy script is in run position at a command's start, after its variable assignments (`AWS_PROFILE=prod python3 deploy_web.py`), run by itself or by `python` or `uv run`.
+The guard reads the text as written and again without the quoting of each word of one piece,
+so `gh pr 'merge'`,
+`gh pr mer\ge` and `gh api -X "PUT"` are refused as the plain commands are,
+while a quoted text of several words stays one argument (`gh issue create --title 'the pr' --body 'merge it'` runs).
+Its cost is linear in the command's length: it looks for `pr` within 300 characters of `gh`, and for a deploy command's start in the 300 characters before the script's name.
 The inert commands are `grep`, `egrep`, `fgrep`, `rg` (without `--pre` or `--hostname-bin`), `ledger`, `cat`, `echo`, `head`, `tail`, `wc`, `date`, `true`, `:`, `cd`, `ls` and `git commit`, `log`, `show`, `diff`, `status`, `add` and `blame`.
 A `git` one may follow `--no-pager` or `-P`, and `git commit` and `git add` count only without `--edit`, `--patch` or `--interactive`, which open an editor or a prompt.
 Each counts only with no variable assignment or wrapper (`env`, `sudo`, `xargs`) before it, though a shell keyword (`if`, `then`, `do`) may come first and a lone `fi`, `done`, `esac` or `}` counts as inert, and a command substitution's commands count too.
 So a `git commit -m`, a `grep`, a `ledger say` or a quoted heredoc written by `cat` that only names a merge runs, while `gh pr comment --body '...'` that names one is refused, as is `bash test.sh && git commit -m '...'`: run the two apart.
 It refuses a command that names a merge and that it cannot read, one nested too deep say.
-It does not follow a file such a command writes (a script, a git hook or config), which a later command that names nothing can run, and it reads quoting as Python's `shlex` does, so bash's `$'...'` can hide a command from it.
+The guard is a filter over one Bash command's text that stops a mistake, not a boundary: an agent's `gh` and `git` carry your own token, and nothing on GitHub stops a session that sets out to merge.
+It does not follow a file such a command writes (a script, a git hook or config), which a later command that names nothing can run.
+It does not read a tool that is not the shell: an MCP server's merge tool, or a Code Mode `REPL`.
+It does not see a name the text does not hold: a variable (`m=merge; gh pr $m`), a `gh` alias, an escape in bash's `$'...'` (`$'\x6derge'`), or words `xargs` puts together.
+It reads quoting as Python's `shlex` does, so bash's `$'...'` can also hide a command from it (`$'\''` closes no quote there).
+It names no merge in `curl` to the API, a push or a ref update to the default branch, or a workflow run, and no deploy after a wrapper other than `env`, `exec`, `time`, `sudo` or `eval` (`nohup`, `timeout 60`) or after a `python` flag that takes a value (`-X dev`).
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,
