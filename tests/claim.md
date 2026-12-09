@@ -68,7 +68,7 @@ a `grep`,
 a commit message and an `echo` that only name the new forms,
 `rg 'A=1' deploy_web.py`,
 `make A=1 deploy_web.py` and `ruff check 'scripts/deploy_web'.py`;
-a 100 KB `echo` that names nothing (of `'/'`, of blank lines, of 6,250 deploy script names out of run position) is allowed within 5 s, spawn to exit, where the first two took minutes while the deploy rule searched from each command start;
+a 100 KB `echo` that names nothing (of `'/'`, of blank lines, of 6,250 deploy script names out of run position) is allowed within 5 s, spawn to exit, the hook killed at 5 s otherwise, where the first two took minutes while the deploy rule searched from each command start;
 and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues, the human canceled, or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) sends nothing;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.

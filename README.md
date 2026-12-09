@@ -264,7 +264,7 @@ It does not follow a file such a command writes (a script, a git hook or config)
 It does not read a tool that is not the shell: an MCP server's merge tool, or a Code Mode `REPL`.
 It does not see a name the text does not hold: a variable (`m=merge; gh pr $m`), a `gh` alias, an escape in bash's `$'...'` (`$'\x6derge'`), or words `xargs` puts together.
 It reads quoting as Python's `shlex` does, so bash's `$'...'` can also hide a command from it (`$'\''` closes no quote there).
-It names no merge in `curl` to the API, a push or a ref update to the default branch, or a workflow run, and no deploy after a wrapper other than `env`, `exec`, `time`, `sudo` or `eval` (`nohup`, `timeout 60`) or after a `python` flag that takes a value (`-X dev`).
+It names no merge in `curl` to the API, a push or a ref update to the default branch, or a workflow run, and no deploy after a wrapper it does not know (`nohup`, `timeout 60`) or after a `python` flag that takes a value (`-X dev`).
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,

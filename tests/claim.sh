@@ -239,11 +239,16 @@ jq -n --arg u https://github.com/o/r/pull/ '
    (call("8")): {changed: true, packet: null}}' >"$log.replies"
 serve "$log"
 # session: runs the hook and writes its run time, spawn to exit, to $tmp/took; no python3 start of this script is in it.
+# With HOOK_S exported, a hook still running after that many seconds is killed and exits 124.
 session() {
   local label=$1 payload=$2 want=$3 out; shift 3
   rm -f "$tmp/took"
-  out=$(printf '%s' "$payload" | python3 -c 'import subprocess, sys, time
-t = time.monotonic(); rc = subprocess.run(sys.argv[2:]).returncode
+  out=$(printf '%s' "$payload" | python3 -c 'import os, subprocess, sys, time
+t = time.monotonic()
+try:
+    rc = subprocess.run(sys.argv[2:], timeout=float(os.environ["HOOK_S"]) if "HOOK_S" in os.environ else None).returncode
+except subprocess.TimeoutExpired:
+    rc = 124
 open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp/took" python3 "$root/bin/claim.py" "$@" 2>&1) ||
     fail "$label: hook exited $?"
   [[ $out == "$want" ]] || fail "$label: hook printed '$out', want '$want'"
@@ -581,19 +586,19 @@ for cmd in "gh issue create --title 'the pr' --body 'merge it'" "gh api repos/o/
            "make A=1 deploy_web.py" "ruff check 'scripts/deploy_web'.py"; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
-# The guard's cost is linear in a command's length: 100 KB that names nothing runs within 5 s, spawn to exit. The
-# deploy rule once searched from each command start, which cost quadratic time in a long word (each quote starts one)
-# and in a run of blank lines (each line starts one): minutes for the first two. The third holds 6,250 script names,
-# each of which the rule now searches from.
+# The guard's cost is linear in a command's length: 100 KB that names nothing runs within 5 s, spawn to exit, else the
+# hook is killed and the row fails with "hook exited 124". The deploy rule once searched from each command start,
+# which cost quadratic time in a long word (each quote starts one) and in a run of blank lines (each line starts one):
+# minutes for the first two. The third holds 6,250 script names, each of which the rule now searches from.
+export HOOK_S=5
 for shape in "'/'" '
 ' " x deploy_web.py"; do
   # The x keeps the blank lines: a command substitution drops the newlines its output ends with.
   cmd="echo $(python3 -c 'import sys; print(sys.argv[1] * (100_000 // len(sys.argv[1])), end="x")' "$shape")"
   [[ ${#cmd} -ge 100000 ]] || fail "agy guard: the 100 KB of $(printf '%q' "$shape") is ${#cmd} characters"
   session "agy guard: 100 KB of $(printf '%q' "$shape")" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
-  [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
-    fail "agy guard: 100 KB of $(printf '%q' "$shape") took $(cat "$tmp/took") s, over 5 s"
 done
+unset HOOK_S
 for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
            "echo all_wave_deployments.sh" "grep -n mergePullRequest x.py" "cos queue --next" \
            "cos decide 3 approve" "bash tests/claim.sh && gh pr checks 7" "git commit -m 'never gh pr merge'" \
