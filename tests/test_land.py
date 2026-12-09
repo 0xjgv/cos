@@ -649,7 +649,7 @@ class Refusals(Land):
         self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
         self.passed()
         self.assertEqual(self.fields("feat")[f"land_{q}"], f"superseded {head} #0")
-        self.assertIn("its branch moved past it", self.sent()[0])
+        self.assertIn("its branch moved off it", self.sent()[0])
         self.git(self.work, "push", "-q", "-f", "origin", f"{head}:refs/heads/feat")
         self.passed()
         self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"], len(self.sent())),

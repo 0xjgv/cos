@@ -442,7 +442,7 @@ def describe(e, c, value):
     conflict = f"git cannot merge it onto {e['default']}: {unquote(detail[len('git:'):])}" \
         if detail.startswith("git:") else f"it conflicts with {e['default']} on {detail}"
     what = {"landed": f"landed on {e['default']}" + (f" as {words[3][:7]}" if len(words) > 3 else ""),
-            "superseded": "not landed: its branch moved past it, so its new head needs your approval",
+            "superseded": "not landed: its branch moved off it, so its new head needs your approval",
             "refused:pr": "not landed: a pull request has its branch, so it goes by the pull request",
             "failed:conflict": f"not landed: {conflict}",
             "failed:check": f"not landed: the check failed at {words[3][:7] if len(words) > 3 else '?'} "
