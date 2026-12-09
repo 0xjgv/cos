@@ -1517,13 +1517,13 @@ Each approval q gets its outcome in the task's `land_<q>`, written before you ar
 An approval of a done or dropped task, or of one whose `pr` names another change now, is only ever recorded `landed`, once its head is in `main` with no outcome yet (a pass killed after its push, say); nothing is built, checked or pushed for it.
 That record and every pop-up bind to the key, task and head the ledger recorded with your decision, so only building, checking and pushing need the task's `pr` to be that key still.
 An outcome is `landed`,
-`superseded` (its branch moved past H, so its new head needs your approval; the pass reads the branches only after your decisions, so a tip read before your decision never spends it),
+`superseded` (its branch moved off H, so its new head needs your approval; the pass reads the branches only after your decisions, so a tip read before your decision never spends it),
 `refused:pr` (a pull request has its branch),
 `failed:conflict:<paths>`,
 `failed:conflict:git:<git's message>` (a conflict git's merge names no path for, such as a directory rename split, or H has no history in common with `main`;
 the pass goes on to the next approval, while any other failure of git's merge stops the pass with no outcome) or `failed:check:<exit-N|timeout|altered>` (`altered`: it exited 0 but moved HEAD from L or changed a tracked file).
 Its value is the outcome, H, then B and L where they apply, and ends in `#<n>`, the retry it answers (`#0` before any).
-A head held at H, an unmet `after=`, a task not in review, a missing branch, a failed fetch or `gh` read and a check that cannot start (a leader whose start `ps` cannot read is never released) only wait.
+A head held at H, an unmet `after=`, a task not in review, a missing branch, one behind H (its tip one of H's ancestors, or H not fetched), a failed fetch or `gh` read and a check that cannot start (a leader whose start `ps` cannot read is never released) only wait.
 So does a `gh pr list` that cannot say whether the branch has a pull request: a row with no boolean `isCrossRepository`, or 1000 rows, its limit, which may not be all, with no row showing a pull request of the repo itself, which refuses the change whatever the other rows hold;
 the pass asks GitHub again at the final read, so a pull request opened during the check refuses the change too.
 `cos land` prints each approval's state and wakes the loop; it builds, checks, pushes and writes nothing.

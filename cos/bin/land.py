@@ -37,7 +37,8 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
   5. for each candidate whose land_<q> is unset or `retry <n> <H>`:
      - H in the default branch is `landed <H>`, a candidate that is not live too; nothing else is ever done for one
        that is not live;
-     - no branch waits; a tip not H is `superseded <H>`;
+     - no branch waits, as does a tip behind H (one of its ancestors, or any tip while the clone lacks H); any
+       other tip not H is `superseded <H>`;
      - held at H, an after= task not done, dropped or landed, or a task not in review waits;
      - a row of gh pr list --head <branch> --limit PR_LIMIT (through cos-gh) that shows a PR of the repo itself is
        `refused:pr <H>`, whatever the other rows hold; else a failed read, or one that cannot say (a row with no
@@ -58,8 +59,8 @@ that key. Candidates go in q's order. A pass, under an exclusive flock on
      - the final gate reads the network first and local last: one advertisement of the remote, where a default branch
        no longer at B stops the pass, GitHub's PRs of the branch, the task's board row and what its after= waits on,
        then machine.json and the url rewrites; a changed entry or orchestrator, a rewrite or another remote HEAD stops
-       the pass, a wait, a row changed since the pass read it or a missing branch waits, and only then is a moved tip
-       superseded and a PR refuses;
+       the pass, a wait, a row changed since the pass read it, a missing branch or a tip behind H waits, and only
+       then is a tip moved off H superseded and a PR refuses;
      - then git push --no-follow-tags --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>,
        a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
        refused push, a default branch no longer at B among its causes, ends the pass.
@@ -368,9 +369,17 @@ def waits(t, c, after):
     return None
 
 
+def behind(clone, c, tip):
+    """Why candidate c waits while its branch's tip, not its head H, has not reached H: the tip is in H, or the clone
+    lacks H and cannot tell; None for a tip that moved off H, which supersedes c. Stop when git cannot say."""
+    if not has(clone, c["head"]):
+        return f"{c['head'][:7]} is not fetched"
+    return f"its branch is at {tip[:7]}, behind {c['head'][:7]}" if in_main(clone, tip, c["head"]) else None
+
+
 def assess(clone, c, t, tips, main, after):
     """(what candidate c is now, detail): ("done", land_<q>) for a value that is no retry; ("landed", None) once its
-    head is in main; ("wait", why); ("superseded", None); ("ready", None) to build."""
+    head is in main; ("wait", why), behind()'s too; ("superseded", None); ("ready", None) to build."""
     value = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
     if value and not RETRY.fullmatch(value):
         return "done", value
@@ -380,7 +389,7 @@ def assess(clone, c, t, tips, main, after):
     if tip is None:
         return "wait", f"no branch {c['branch']} on the remote"
     if tip != c["head"]:
-        return "superseded", None
+        return ("wait", waiting) if (waiting := behind(clone, c, tip)) else ("superseded", None)
     waiting = waits(t, c, after)
     return ("wait", waiting) if waiting else ("ready", None)
 
@@ -619,8 +628,8 @@ def final(e, c, clone, base, seen):
     and local last: one advertisement of the remote (remote()), which stops the pass at once when the default branch
     is no longer at base, GitHub's PRs of the branch, c's task in one board read and what its after= waits on
     (after_of), then machine.json (still()) and the url rewrites (pinned()), each of which may Stop the pass. (None,
-    why it waits) for a wait (waits()) or a row not seen, then for a missing branch; ("superseded", None) for a moved
-    tip, ("refused:pr", None) for a PR of the branch; (None, None) to push."""
+    why it waits) for a wait (waits()) or a row not seen, then for a missing branch or a tip behind the head (behind());
+    ("superseded", None) for a tip moved off it, ("refused:pr", None) for a PR of the branch; (None, None) to push."""
     tips = remote(clone, e)
     if tips.get(e["default"]) != base:
         raise Stop(f"{e['default']} moved from {base[:7]} during the pass")
@@ -636,7 +645,7 @@ def final(e, c, clone, base, seen):
     if waiting or tip is None:
         return None, waiting or f"no branch {c['branch']} on the remote"
     if tip != c["head"]:
-        return "superseded", None
+        return (None, waiting) if (waiting := behind(clone, c, tip)) else ("superseded", None)
     if found is None:
         return None, "gh cannot say whether a pull request has its branch"
     return ("refused:pr" if found else None), None

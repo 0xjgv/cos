@@ -82,7 +82,8 @@ The guarantee table:
   the check not run again);
   the task's row is read after GitHub's answer, so a hold set while the gate waits on `gh` stops the push: `test_the_final_read_of_the_task_comes_after_githubs_so_a_hold_set_meanwhile_stops_the_push`;
   a pass at L in `cos verify`'s store, as a `cos verify` run at L leaves it, is never taken: `test_a_pass_in_cos_verifys_store_at_l_is_never_taken_and_l_is_checked_itself` (the check runs again at L before the push).
-- head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;
+- head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H),
+  `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read` and `test_a_branch_force_pushed_to_an_unrelated_commit_during_the_check_supersedes_at_the_final_read`;
   a push completing between the final read and the push is the table's one weaker case and has no test;
   an outcome the pass observes (`landed` by ancestry, `superseded`, `refused:pr`) is written on the row the pass read,
   so a task dropped meanwhile gets none: `test_a_task_dropped_during_the_first_github_read_gets_no_outcome` (`land_<q> not written`, the ledger's `condition_failed`, and no outcome at the next pass either);
@@ -152,3 +153,8 @@ Round 5's blockers (`.cos/evidence/reviewer-r5-e9562d34.md`):
    then `landed H #0`).
 2. Declined: another process publishing the exact L before the push, so `git push` reports `= [up to date]` and the lander records its own `landed H B L`.
    L exists only in the lander's own clone, built under its lock, so in a normal run no other process holds it.
+3. An approval spent before its branch first reaches H: `test_an_approved_head_its_branch_has_not_reached_waits_with_no_outcome_and_lands_once_pushed` (`ledger decide --sha H` with the remote's branch at H^ waits with `H is not fetched`;
+   a check that puts the branch back at H^ once the clone holds H waits at the final read and at the next pass with `its branch is at <H^>, behind <H>`;
+   no outcome or pop-up, then H pushed lands).
+   A tip moved off H still supersedes: the head-pushed-after-approval cases above, the branch moved past H or force-pushed to an unrelated commit.
+   Limit, with no test: a branch force-pushed off H to a commit that does not hold it, before the clone ever fetched H, waits with `H is not fetched`, since the clone cannot tell which way it moved.

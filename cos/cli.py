@@ -948,15 +948,15 @@ HELP = (
             "since the pass read it waits, and a default branch moved after that read refuses the push and ends the "
             "pass; an outcome a pass observes (landed by ancestry, superseded, refused:pr) is written from its own "
             "read, so a head landed on main after it may be recorded superseded or refused:pr",
-            "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
+            "outcomes: landed, superseded (its branch moved off H), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:conflict:git:<git's message> (a conflict git names no path for, such as "
             "a directory rename split, or no history in common with B; it goes on to the next, where any other merge "
-            "failure stops the pass), failed:check:<exit-N|timeout|altered>, each "
-            "value ending in #<n>, the retry it answers (#0 before any); held at H, after= not met, a task not in "
-            "review, a missing branch, a failed fetch or gh read (or one that cannot say: a row with no boolean "
-            "isCrossRepository, or 1000 rows, its limit, and no row of a PR of the repo itself, which refuses "
-            "whatever the other rows hold) and a check that cannot start only wait; GitHub is asked again right "
-            "before the push",
+            "failure stops the pass), failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it "
+            "answers (#0 before any); held at H, after= not met, a task not in review, a missing branch or one behind "
+            "H (its tip an ancestor of H, or H not fetched), a failed fetch or gh read (or one that cannot say: a row "
+            "with no boolean isCrossRepository, or 1000 rows, its limit, and no row of a PR of the repo itself, which "
+            "refuses whatever the other rows hold) and a check that cannot start only wait; GitHub is asked again "
+            "right before the push",
             "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, git's config defines a "
             "remote named by its url, or the remote's HEAD is not the entry's default branch, each read at its start "
             "and again right before its push; plain `cos land` and a compare key's read then show no state",

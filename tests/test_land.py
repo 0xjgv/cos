@@ -657,6 +657,32 @@ class Refusals(Land):
         self.assertNotEqual(newer, head)
         self.assertFalse((self.tmp / "checked").exists(), "a superseded head is never checked")
 
+    def test_an_approved_head_its_branch_has_not_reached_waits_with_no_outcome_and_lands_once_pushed(self):
+        # The human approves H, committed here, while the remote's branch is still at H^; later a check puts it back.
+        base = self.main()
+        parent = self.branch("feat", {"f.txt": "f\n"})
+        self.task("feat")
+        head = self.commit({"g.txt": "g\n"})
+        q = self.approve("feat", head)
+        self.assertIn(f"feat #{q}: waits: {head[:7]} is not fetched\n", self.passed())
+        self.enroll(check=f'git -C "{self.work}" push -q -f origin {parent}:refs/heads/feat')
+        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
+        self.assertIn(f"feat: not pushed: its branch is at {parent[:7]}, behind {head[:7]}\n", self.passed())
+        self.assertIn(f"feat #{q}: waits: its branch is at {parent[:7]}, behind {head[:7]}\n", self.passed())
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
+        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
+        self.passed()
+        self.assertEqual(self.parents(self.main()), [base, head])
+
+    def test_a_branch_force_pushed_to_an_unrelated_commit_during_the_check_supersedes_at_the_final_read(self):
+        base = self.main()
+        self.git(self.work, "checkout", "-q", "-B", "u", base)
+        unrelated = self.commit({"u.txt": "u\n"}, "U")
+        self.enroll(check=f'git -C "{self.work}" push -q -f origin {unrelated}:refs/heads/feat')
+        head, q = self.change("feat")
+        self.passed()
+        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (base, f"superseded {head} #0"))
+
     def test_a_head_pushed_and_approved_after_the_pass_read_the_ledger_waits_for_the_next_pass(self):
         base = self.main()
         self.branch("feat", {"f.txt": "f\n"})
