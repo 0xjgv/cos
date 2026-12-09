@@ -1920,14 +1920,14 @@ class AskTest(RepoTest):
         self.assertEqual((self.entries()[-1]["outcome"], self.entries()[-1]["session"]), ("error", None))
 
     def test_a_claude_teammate_from_no_git_repo_and_a_codex_one_from_a_repo_get_no_note(self):
-        home = self.outside("claude:opus:high")
+        self.outside("claude:opus:high")
         rc, out, err, runs = self.ask("q?")
         self.assertEqual((rc, err), (0, ""))
         self.assertNotIn("no git repo", runs[0][runs[0].index("-p") + 1])
-        (home / "PROFILE.md").unlink()  # the teammate moved into the repo
         os.chdir(self.repo)
         self.git("commit", "-q", "--allow-empty", "-m", "one", cwd=self.repo)
-        write_profile(self.profile, "description: d\nharness: codex:gpt-6.2-astra:high\n")
+        self.outside("codex:gpt-6.2-astra:high")
+        os.chdir(self.repo)
         rc, out, err, runs = self.ask("q?", result=None)
         self.assertEqual((rc, err), (0, ""))
         self.assertNotIn("no git repo", runs[0][-1])

@@ -990,7 +990,7 @@ def ask(name, question, thread_id=None):
             print(f"cos teammate: {' '.join(str(e).split())[:300]}", file=sys.stderr)
             return 1
         return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree(),
-                           local=True)
+                           True)
 
 
 def ask_remote(name, machine, machines, question, thread_id):
@@ -1073,7 +1073,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     try:
         _, terms, harness = role(path)
         model, body = harness["model"], question
-        if local and not asker_dir and not scope(path) and harness["kind"] != "claude":
+        if local and not asker_dir and harness["kind"] != "claude":
             print(f"cos teammate: {name} cannot read your files, since you asked from a directory in no git repo; to "
                   f"show it some, {WAY_OUT}", file=sys.stderr)
             body += (f"\n\nThe asker's directory is in no git repo, so no copy of it reaches you and a read there "
