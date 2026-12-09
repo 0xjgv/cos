@@ -1,5 +1,6 @@
-`tests/test_deliver.py`: `cos teammate host`'s deliver action (`cos/bin/deliver.py`) through `teammate.actions`,
-its `cos-actions` listener,
+`tests/test_deliver.py`: `cos/bin/deliver.py`'s `act`,
+called with the requests the wakes pass sends,
+and the `cos-actions` listener of `cos teammate host`,
 against stub `rex`,
 `rex-agents`,
 `ledger`,
@@ -7,7 +8,7 @@ against stub `rex`,
 found through `session inspect` and read scoped to its session,
 with a live Reason session `delivered` with one send to its address looked up as its own conversation,
 that send `--fyi` (`sent to <address> as an FYI`) when the request's `fyi` names a PR on which the session leads an open task,
-and plain with no `fyi` (an earlier orchestrator's request),
+and plain with no `fyi` (a WAKE),
 for a watcher,
 the lead of a done task or of another PR,
 or a ledger that cannot be read,
@@ -16,7 +17,7 @@ and a close request after the FYI running `cos close`,
 and failed with no Reason session or a failed send;
 the pane's session off Reason sent nothing,
 its packet one `ledger ask <task> ... --to <lead> --key wake:<conv>:<id>` on the open task it leads (`LEDGER_DIR` its ledger, no `LEDGER_AS`),
-a new item for each request,
+the same key for the next offer of that WAKE,
 and one `reason-network send --notify` pop-up to this machine's person naming the conversation,
 its ledger and task,
 the pane and `/mcp`,
@@ -33,7 +34,8 @@ never one without it nor a copy such as `~/.claude-work.bak`,
 `~` or `.2026-12-02`,
 on the account holding its newest copy when more than one account holds one (and on the default with none when that copy is the newest),
 and none for one under `~/.claude` while `CLAUDE_CONFIG_DIR` is `~/.claude/`,
-failed with no transcript or `resume: false`;
+failed with no transcript,
+or with `resume: false` replying `("failed", <why>, {"gone": True})`;
 a live Reason session with no pane here `failed` (elsewhere);
 Rex or Reason unread `unknown`, nothing done);
 a lead with a rex-agents record resumed with `rex-agents resume --name <lead> --task <packet>` as its open ledger task's owner, a record no open task names failed and an unreadable board `unknown`, neither resumed plain;
@@ -44,18 +46,11 @@ a session that exited cleanly (its `.sessions/ended` record) is never resumed, a
 an unreadable ledger does not hide an open lead found in another;
 a wake for one conversation never resumes another that the lead's name now maps to;
 a lead known only by its task's `lead_conversation` (no rex-agents record) is never resumed plain: failed for a merged PR, a done task or an open one, which names `cos start --recover`;
-each reply resolving the request's awakeable at a stub ingress and none sent over Reason;
-a repeated id acting once and resolving the repeat's awakeable with its stored reply, an id cut short replying `unknown`;
-a request with no awakeable `failed` with nothing done;
-a crash while acting `unknown` at once;
-a failed resolve one stderr line, the host going on;
-a sender other than `machine.json`'s orchestrator person, or none named, refused with one stderr line and no reply;
-a bad request `failed` with nothing done;
 a close request (`close: <PR>`) running `cos close <task>` with `LEDGER_DIR` set to the ledger of the open task whose `pr` is that PR and whose lead is the request's conversation (by `lead_conversation` or its rex-agents record), and no `LEDGER_AS`;
 a close that ran filing one `ledger ask - ... --to driver --as heartbeat --json --key auto-close:<task>:<end>` in that ledger naming the PR,
 the lead,
 the task and `cos close`'s line,
-none again for the same request by its id or a new one for that end,
+none again for that end,
 `unknown` when that item cannot be written and its retry writing only the item,
 and a refusal filing only its own item on the task;
 an open task on the board that `cos close` then reports already ended (`<task> is already done; ...`) `delivered` with no item;
@@ -71,9 +66,8 @@ or a live one whose record cannot be read,
 or a lead that missed its end notice (`notice` missed or absent, or gone and live again in Reason, its Rex pane or its worker's current pane),
 not closed and one item to the driver,
 a still-gone one closed and an unreadable Reason `unknown`;
-a gone session not resumed replying `gone: true`;
 a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>:<end>`, `unknown` when that item cannot be written, and its retry, the worktree clean by then, writing only the item;
-an unreadable board with no task found `unknown`, and a close that is null or no PR URL (an issue URL, a change's compare key) `failed`, nothing run;
+an unreadable board with no task found `unknown`, nothing run;
 a close_idle request (`close_idle: <PR>`) `busy` (`<lead>'s pane reads <state>, so cos close waits for its turn to end`) with nothing run and no item while its lead's one worker pane,
 as `cos board` reads it,
 reads working,
@@ -86,15 +80,21 @@ or for a lead told gone Rex and Reason,
 cannot be read (a close request's `unknown`);
 for that same end, closed as a close request is once the pane reads idle, `blocked` (waiting on a prompt) or error, the request naming no pane or the worker's, or once the lead was told gone and still is, its worker pane unread;
 a plain close request running `cos close` on a pane that reads working;
-and a close_idle that is no PR URL (an issue URL, a change's compare key) `failed`;
+a message to `cos-actions` (a pop-up's text, a deliver request from an older cos, or a sender and text holding control and format characters) logged as one stderr line `cos deliver: <sender>: a notice: <text>`,
+sender and text each on one line with those characters dropped,
+with nothing run and nothing replied;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
-and `cos machine --write --orchestrator <person>`,
-`--notify <person>`,
+and `cos machine --write --notify <person>`,
 `--stop-gate block|off`,
 `--auto-restart on|off`,
 `--auto-watchdog on|off` and `--auto-promises on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
-bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-restart` with no value, `block`, `1`, `OFF`, `--auto_restart`; `--auto-watchdog` with no value or `0`; `--auto-promises` with no value or `1`) refused with nothing changed;
+bad usage (`--orchestrator <person>`, which `cos machine` no longer takes;
+`--notify` with no value, `-x`, `a/b` or twice;
+`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
+`--auto-restart` with no value, `block`, `1`, `OFF`, `--auto_restart`;
+`--auto-watchdog` with no value or `0`;
+`--auto-promises` with no value or `1`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity;
 a `machine.json` that still holds the retired `auto_canary`,
 `auto_failover`,
@@ -103,7 +103,7 @@ a `machine.json` that still holds the retired `auto_canary`,
 `--auto-failover off`,
 `--auto-revive off` and `--auto-chief-revive off` refused (exit 2) with the file unchanged,
 and the next write dropping only those keys;
-a `machine.json` that also holds keys `cos machine` does not know (`auto_merge`, `merge_repos`) reads without them, and the next write drops them.
+a `machine.json` that also holds keys `cos machine` does not know (`auto_merge`, `merge_repos` and `orchestrator`) reads without them, and the next write drops them.
 A write holds the flock on `machine.lock` beside `machine.json` from its read to its replace, after its probe: one started while the test holds that lock waits past its probe, then lands once the lock is released.
 With `LEDGER_DIR` a ledger linked into the state root from elsewhere, `cos machine` and `cos machine --write` read and write the state root's `machine.json`, never the one beside the link's target.
 `effects.ledgers()` then finds that state root and the link in it.

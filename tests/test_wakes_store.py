@@ -1,0 +1,109 @@
+"""wakes.db as the hooks, the CLI and cos serve's loop share it, each in a process of its own: writers at once lose no
+row, and `cos wakes` on a file it cannot use exits 1 naming the file and the cause."""
+import contextlib
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = ROOT / "cos" / "bin"
+URL = "https://github.com/o/r/pull/1"
+# One pass whose every GitHub read fails, with an outside no step may reach.
+TICK = """import sys, wakes
+class Outside:
+    def __getattr__(self, name):
+        raise AssertionError(f"the pass reached {name}")
+sys.exit(0 if wakes.tick(states=lambda keys: {}, fx=Outside()) else 3)
+"""
+
+
+class Store(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="cos wakes store ")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.state, self.db = self.root / "state", self.root / "state" / "wakes.db"
+        reason = self.root / "reason-network"
+        reason.write_text("#!/bin/sh\necho '{\"sessions\": [{\"is_me\": true, \"address\": \"me/s1\"}]}'\n")
+        reason.chmod(0o755)
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "REX_BLOCK", "CLAUDECODE",
+                                 "CLAUDE_CODE_SESSION_ID", "COS_RESTATE_INGRESS", "COS_RESTATE_ADMIN")}
+        self.env.update(COS_STATE=str(self.state), PYTHONPATH=f"{BIN}{os.pathsep}{ROOT}", REASON_NETWORK=str(reason),
+                        HOME=str(self.root))
+
+    def seed(self, *rows):
+        """rows (kind, key, doc) written to wakes.db as wakes.py writes them."""
+        code = ("import json, sys, wakes\nwith wakes.write() as tx:\n"
+                "    for row in json.loads(sys.argv[1]):\n        tx.put(*row)")
+        subprocess.run([sys.executable, "-c", code, json.dumps(rows)], env=self.env, check=True)
+
+    def docs(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as db:
+            return {(kind, key): json.loads(doc) for kind, key, doc in db.execute("SELECT kind, key, doc FROM docs")}
+
+    @contextlib.contextmanager
+    def locked(self):
+        """wakes.db's write lock, held by another process's transaction as a writer holds it."""
+        with contextlib.closing(sqlite3.connect(self.db, isolation_level=None)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            yield
+            db.execute("COMMIT")
+
+    def spawn(self, argv, stdin="", **env):
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             env=dict(self.env, **env), cwd=self.root)
+        p.stdin.write(stdin)
+        p.stdin.close()
+        self.addCleanup(lambda: p.poll() is None and (p.kill(), p.communicate()))
+        return p
+
+    def test_hooks_the_cli_and_a_pass_writing_at_once_lose_no_row(self):
+        convs = [f"claude-code:s-{i}" for i in range(6)]
+        self.seed(["PR", URL, {"subscribers": [{"conv": c, "status": "offline", "via": "push"} for c in convs],
+                               "due": 0}])
+        watched = {f"https://github.com/o/r/pull/{n}": f"claude-code:w-{n}" for n in range(2, 6)}
+        # Every writer queues on this lock, then all race for the file the moment it goes.
+        with self.locked():
+            procs = [self.spawn([sys.executable, "-m", "cos.cli", "claim-hook"], json.dumps(
+                {"hook_event_name": "SessionStart", "source": "resume", "session_id": f"s-{i}",
+                 "cwd": str(self.root / f"w{i}")})) for i in range(len(convs))]
+            procs += [self.spawn([sys.executable, "-m", "cos.cli", "watch", url], CLAUDE_CODE_SESSION_ID=conv[12:])
+                      for url, conv in watched.items()]
+            procs.append(self.spawn([sys.executable, "-c", TICK]))
+            time.sleep(1)
+        got = [(p.returncode, err) for p in procs for _, err in [p.communicate(timeout=60)]]
+        self.assertTrue(all(code == 0 for code, _ in got), got)
+        self.assertFalse((self.state / ".sessions/hook.log").exists(), "a hook logged a failed write")
+        self.assertTrue(all(line.startswith("cos wakes: GitHub answered none of ") for line in got[-1][1].splitlines()),
+                        got[-1][1])
+        docs = self.docs()
+        self.assertEqual({s["conv"]: (s["status"], s["cwd"]) for s in docs[("PR", URL)]["subscribers"]},
+                         {c: ("active", str(self.root / f"w{i}")) for i, c in enumerate(convs)}, "each resume")
+        self.assertGreater(docs[("PR", URL)]["due"], 0, "the pass's failed read moved the PR's next read on")
+        self.assertIn("at", docs[("Loop", "pass")], "the pass's stamp")
+        for url, conv in watched.items():
+            self.assertEqual([s["conv"] for s in docs[("PR", url)]["subscribers"]], [conv], url)
+
+    def test_cos_wakes_on_a_file_it_cannot_use_exits_1_naming_the_file_and_the_cause(self):
+        self.seed(["Loop", "pass", {"at": 0}])  # nothing due a read: the pass writes its stamp alone
+        with self.locked():
+            done = subprocess.run([sys.executable, "-m", "cos.cli", "wakes"], env=self.env, capture_output=True,
+                                  text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (1, f"cos wakes: {self.db}: database is locked\n"))
+        for name in ("wakes.db", "wakes.db-wal", "wakes.db-shm"):
+            (self.state / name).unlink(missing_ok=True)
+        self.db.mkdir()
+        done = subprocess.run([sys.executable, "-m", "cos.cli", "wakes"], env=self.env, capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (1, f"cos wakes: {self.db}: unable to open database file\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

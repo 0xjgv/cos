@@ -30,12 +30,12 @@ import sys
 import time
 from pathlib import Path
 
-import board
 import effects
 import ingress
 import keys
 import prstate
 import review_queue
+import wakes
 import when
 from claim import state_root
 
@@ -82,9 +82,9 @@ def pr_state(url):
 
 def queue_size(_):
     try:
-        objects = board.read()
-    except ingress.Error as exc:
-        raise Unread(f"restate: {exc}") from None
+        objects = wakes.read()
+    except wakes.Error as exc:
+        raise Unread(str(exc)) from None
     items, problems, _, _ = review_queue.queue(read=([], objects))
     if problems:
         raise Unread("; ".join(problems))

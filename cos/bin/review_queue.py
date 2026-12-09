@@ -9,9 +9,9 @@ recorded as a ledger event.
 
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
 ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board and inbox, and the leads' panes
-from Rex; and, in one admin SQL query to Restate (COS_RESTATE_ADMIN), each task's PR as its PR object
-last read it (PR.last), and the cos watch PRs' PR objects. When
-Restate does not answer, the ready, stalled and cos watch items are left out, and the exit is 1.
+from Rex; and, from this machine's wakes.db (wakes.read), each task's PR as cos serve's loop last read it (its PR
+doc's last), and the cos watch PRs' docs. When
+wakes.db cannot be read, the ready, stalled and cos watch items are left out, and the exit is 1.
 No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, oldest first
@@ -26,7 +26,7 @@ No gh call and no write. Ranked:
               by its after field (an open task whose PR has not merged, or a name no task has) names it
               as after and takes no approve until that PR merges; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
-              watch PR is listed while its PR object reads it ready and a cos watch subscriber has
+              watch PR is listed while its PR doc reads it ready and a cos watch subscriber has
               not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first; and at once a ready PR whose
@@ -56,11 +56,11 @@ verdict, reason, the PR head sha, time), then acts:
   ready            approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
                    and records nothing when the merge fails or GitHub, read right before it, has
-                   another base or head than the item, or Restate read no base for it; a page
+                   another base or head than the item, or the loop read no base for it; a page
                    decision whose head moved since the page showed it records nothing
   stalled          approve prints the PR to merge on GitHub and tells the task's lead
-  watch:ready      approve merges as above; every verdict goes to the PR object's decide handler
-                   (PR.decide, once per head: approve or reject, and each distinct note), which sends a
+  watch:ready      approve merges as above; every verdict is recorded in the PR's doc
+                   (wakes.decide, once per head: approve or reject, and each distinct note), which sends a
                    reject's reason to its owner, else the next active subscriber (none reached: exit 1)
   ready            approve tells the task's lead it merged
   ready, stalled   reject sends the reason to the task's lead. One approve or reject per item and
@@ -109,7 +109,6 @@ Runs under the system python3 (3.9); stdlib only.
 """
 
 import argparse
-import hashlib
 import hmac
 import json
 import os
@@ -127,11 +126,11 @@ import board
 import briefcheck
 import effects
 import human
-import ingress
 import keys
 import prstate
 import restart
 import verify
+import wakes
 from effects import read_json, run
 from identities import HARNESSES, owner_hash
 
@@ -430,7 +429,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
 
 
 def watch_items(objects, claimed=()):
-    """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head, with the base its
+    """A ready item per cos watch PR whose PR doc reads it ready, not yet decided at its head, with the base its
     last read shows when that read is at the ready head, else none (merge refuses it); a PR an open task of any ledger
     holds (claimed, which queue fills from every ledger) is left to its ledger item."""
     items = []
@@ -440,7 +439,7 @@ def watch_items(objects, claimed=()):
         try:
             r, m = st.get("ready"), keys.change_ref(url)
             if not m or m[0] != "pr" or not isinstance(r, dict) or not r.get("sha") \
-                    or not ingress.watched(ingress.subscribers(st)) \
+                    or not wakes.watched(wakes.subscribers(st)) \
                     or any(d.get("sha") == r["sha"] and d.get("verdict") in ("approve", "reject")
                            for d in st.get("decisions") or []):
                 continue
@@ -642,11 +641,11 @@ def after_hint(item):
 
 
 def queue(only=None, reads=None, read=None):
-    """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None). only, a ledger's
+    """(the ranked items, the problems met reading them, the Rex workers, the wakes docs or None). only, a ledger's
     name or WATCH, keeps the items of that ledger or the cos watch items; None keeps all. While cos watch items are
     listed, every ledger is read, so a PR an open task of any ledger holds is left to its ledger item, and each one
     that cannot be read is a problem. read, the (workers, objects) an earlier call returned, is used
-    instead of reading Rex and Restate again (cos promises, with the objects it read)."""
+    instead of reading Rex and wakes.db again (cos promises, with the docs it read)."""
     every = effects.ledgers()[1]
     found = [d for d in every if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
@@ -654,11 +653,11 @@ def queue(only=None, reads=None, read=None):
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     try:
-        objects, why = (read[1], "at the last read") if read else (board.read(), "")
-    except ingress.Error as exc:
+        objects, why = (read[1], "at the last read") if read else (wakes.read(), "")
+    except wakes.Error as exc:
         objects, why = None, exc
     if objects is None:
-        problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {why}")
+        problems.append(f"wakes.db not read: ready, stalled and cos watch PRs are not listed: {why}")
     watching = only in (None, WATCH) and objects is not None
     claimed = set()
     for ledger in every if watching else found:
@@ -755,10 +754,10 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None, saw=None):
 
 
 def restate():
-    """The Restate objects (board.read), or None while Restate is down."""
+    """The wakes docs (wakes.read), or None when wakes.db cannot be read."""
     try:
-        return board.read()
-    except ingress.Error:
+        return wakes.read()
+    except wakes.Error:
         return None
 
 
@@ -770,9 +769,9 @@ def askable(i):
 
 def waiting(ledger, objects):
     """The decisions ledger holds for the human that the asker asks (askable), as cos queue ranks them, read without
-    Rex and by objects, the Restate objects restate() returned; with Restate down (None), its asks alone; None when
+    Rex and by objects, the wakes docs restate() returned; with wakes.db unread (None), its asks alone; None when
     the ledger could not be read. Another ledger that could not be read does not count, though a ledger named watch
-    reads them all while Restate is up."""
+    reads them all while wakes.db reads."""
     items, problems, _, _ = queue(only=Path(ledger).name, read=(None, objects))
     unread = {Path(p[:-len(UNREAD) - 2]).name for p in problems if p.endswith(f": {UNREAD}")}
     return None if Path(ledger).name in unread else [i for i in items if askable(i)]
@@ -902,7 +901,7 @@ def in_ledger(ledger):
 
 def merge(item):
     """Merge a ready PR at the head the human saw, by the repo's default merge method, read here with the PR's base and
-    head on GitHub: refused unless each is the item's, an item with no base included, since Restate's read may predate
+    head on GitHub: refused unless each is the item's, an item with no base included, since the loop's read may predate
     a retarget or a push. Returns (merged, method or why not); a merge marks the item merged (its method)."""
     ref, gh = keys.change_ref(item["pr"], strict=True), str(prstate.HERE / "cos-gh")
     if not ref or ref[0] != "pr" or not item["sha"]:
@@ -933,17 +932,14 @@ def merge(item):
 
 
 def read_now(item):
-    """PR.observe, as the poller sends it, with a read of item's PR, merged at its head, made now, so its end notice
-    need not wait for the next poll. as_human sends it once act or act_watch returns or raises, on every exit after a merge:
-    after the decision's record and any delivery of its reason were tried, since that notice may close the lead. With
-    no read, one that does not parse, or no Restate, the poller reads it as before."""
-    key, sha = keys.change_key(item["pr"]), item["sha"]
+    """Marks item's PR, merged at its head, due a read (wakes.hurry), so cos serve's loop reads it within a minute and
+    sends its end notice, not at its next poll. as_human calls it once act or act_watch returns or raises, on every exit
+    after a merge: after the decision's record and any delivery of its reason were tried, since that notice may close the
+    lead. A PR wakes.db does not hold, or a wakes.db that cannot be written, waits for the loop's next poll."""
     try:
-        facts = prstate.state(key)
-        if facts:
-            ingress.send("PR", key, "observe", {"facts": facts, "cycle": f"queue:{sha}"},
-                         idem=f"observe:{key}:queue:{sha}")
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, ingress.Error):
+        with wakes.editing("PR", keys.change_key(item["pr"])) as doc:
+            wakes.hurry(doc, time.time())
+    except wakes.Error:
         pass
 
 
@@ -1035,17 +1031,14 @@ def act_watch(item, qid, verdict, reason):
         ok, merged = merge(item)
         if not ok:
             return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
-    idem = f"decide:{item['pr']}:{item['sha']}:{verdict}"
-    idem += f":{hashlib.sha256(reason.encode()).hexdigest()[:16]}" if verdict == "note" else ""
     done = f"merged {item['pr']}, but " if merged else ""
     try:
-        got = ingress.call("PR", item["pr"], "decide", {"sha": item["sha"], "verdict": verdict, "reason": reason},
-                           idem=idem, timeout=300)
-    except ingress.Error as exc:
-        return 1, f"cos decide: {done}PR.decide failed, nothing recorded: {exc}"
+        got = wakes.decide(item["pr"], item["sha"], verdict, reason)
+    except wakes.Error as exc:
+        return 1, f"cos decide: {done}nothing recorded: {exc}"
     if not isinstance(got, dict) or not got.get("recorded"):
         return 1, f"cos decide: {done}{qid} was decided at {item['sha'][:7]} already; nothing recorded"
-    lines = [f"recorded in {item['pr']}'s PR object: {verdict} {qid}"]
+    lines = [f"recorded in {item['pr']}'s PR doc: {verdict} {qid}"]
     if merged:
         lines.append(f"merged {item['pr']} at {item['sha'][:7]} ({merged})")
     elif verdict == "reject" and not got.get("told"):

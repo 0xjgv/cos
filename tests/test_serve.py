@@ -1,7 +1,7 @@
-"""Covers `cos serve` (cos/serve.py): --host-only running the host's two Reason listeners and, after its first wait,
-`cos doctor --alert`, none while the parts start, the process ending with exit 1 when a part stops, a second one
-refused while one runs, the orchestrator also running the endpoint on port 19080
-and restart-stale, the watchdog and promises each minute unless machine.json or the env switches one off."""
+"""Covers `cos serve` (cos/serve.py): the host's two Reason listeners and, after its first wait, `cos doctor --alert`,
+none while the parts start, the process ending with exit 1 when a part stops, a second one refused while one runs,
+`cos wakes` each minute, and restart-stale, the watchdog and promises each minute unless machine.json or the env
+switches one off; --host-only changes nothing."""
 
 import contextlib
 import io
@@ -168,14 +168,16 @@ class ServeTests(unittest.TestCase):
         self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.communicate()))
         return proc
 
-    def test_host_only_runs_the_host_and_the_doctor_and_keeps_running(self):
+    def test_serve_runs_the_host_and_the_doctor_and_keeps_running(self):
         # Stamps no loop here renews, from loops older cos serves ran.
         (self.dir / "state/.sweeps").mkdir(parents=True)
         for name in ("canary", "merge-verified", "failover", "revive"):
             (self.dir / "state/.sweeps" / name).write_text("5400 0\n")
+        # A wakes.db that does not open: a problem the doctor pops up on any machine.
+        (self.dir / "state/wakes.db").mkdir()
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
-                               "sys.exit(serve.main(['--host-only']))")
-        wait_for(lambda: any(c.startswith("send --notify the-human cos doctor: machine.json names no orchestrator")
+                               "sys.exit(serve.main([]))")
+        wait_for(lambda: any(c.startswith("send --notify the-human cos doctor: wakes.db does not read")
                              for c in self.calls()))
         wait_for(lambda: {"listen --as teammates", "listen --as cos-actions"}
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
@@ -184,7 +186,7 @@ class ServeTests(unittest.TestCase):
             self.assertFalse((self.dir / "state/.sweeps" / name).exists(), f"{name}'s old stamp goes")
 
     def test_a_restart_runs_no_doctor_while_the_parts_start(self):
-        proc = self.spawn("--host-only")
+        proc = self.spawn()
         wait_for(lambda: {"listen --as teammates", "listen --as cos-actions"}
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         time.sleep(2)
@@ -193,82 +195,65 @@ class ServeTests(unittest.TestCase):
 
     def test_a_part_that_stops_ends_the_process_with_exit_1(self):
         (self.dir / "team-fails").touch()
-        proc = self.spawn("--host-only")
+        proc = self.spawn()
         _, err = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 1)
         self.assertIn("cos serve: host stopped (exit 1)\n", err)
 
-    def test_the_orchestrator_also_runs_the_endpoint(self):
-        log = self.dir / "ran.log"
-        want = ["doctor --alert", "endpoint 19080", "promises --auto", "watchdog --auto"]
-        code = f"""import sys, threading, time, types
+    def test_each_minute_loop_runs_its_command_with_or_without_host_only(self):
+        want = ["doctor --alert", "promises --auto", "wakes", "watchdog --auto"]
+        self.env["COS_AUTO_RESTART"] = "0"
+        for args in ([], ["--host-only"]):
+            with self.subTest(args=args):
+                log = self.dir / f"ran{len(args)}.log"
+                proc = self.spawn(code=f"""import sys, threading
 from pathlib import Path
 from cos import serve, teammate
-log = Path({str(log)!r})
 def run(*args):
-    with log.open("a") as f:
+    with Path({str(log)!r}).open("a") as f:
         f.write(" ".join(args) + "\\n")
     return 0
-def endpoint(port):
-    run("endpoint", str(port))
-    while log.read_text().count("\\n") < {len(want)}:
-        time.sleep(0.1)
-    return 0
-app = types.ModuleType("cos.durable.app")
-app.serve = endpoint
-sys.modules["cos.durable.app"] = app
 serve.cos, serve.DOCTOR_FIRST_S = run, 0
 teammate.host = lambda: threading.Event().wait()
-sys.exit(serve.main([]))
-"""
-        self.env["COS_AUTO_RESTART"] = "0"
-        # Stamps no loop here renews, from loops older cos serves ran.
-        (self.dir / "state/.sweeps").mkdir(parents=True)
-        for name in ("canary", "merge-verified", "failover", "revive"):
-            (self.dir / "state/.sweeps" / name).write_text("5400 0\n")
-        proc = self.spawn(code=code)
-        _, err = proc.communicate(timeout=60)
-        self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
-        self.assertEqual(sorted(log.read_text().splitlines()), want)
-        for name in ("canary", "merge-verified", "failover", "revive"):
-            self.assertFalse((self.dir / "state/.sweeps" / name).exists(), f"{name}'s old stamp goes")
+sys.exit(serve.main({args!r}))
+""")
+                wait_for(lambda: log.exists() and set(want) <= set(log.read_text().splitlines()))
+                self.assertIsNone(proc.poll(), "no part ends")
+                self.assertEqual(sorted(set(log.read_text().splitlines())), want)
+                proc.kill()
+                proc.communicate()
 
-    def test_the_orchestrator_starts_its_endpoint_when_its_stamps_cannot_be_removed(self):
+    def test_serve_starts_its_loops_when_its_stamps_cannot_be_removed(self):
         (self.dir / "state").mkdir()
         (self.dir / "state/.sweeps").write_text("not a directory")
-        # The endpoint returns once each of the 4 loops has made its first stamp and printed its failure, so no
-        # daemon thread holds stderr while the process exits, which aborts CPython.
-        code = """import sys, threading, types
+        # The process ends once each of the 5 loops has made its first stamp and printed its failure, with os._exit, so
+        # no daemon thread holds stderr while the interpreter shuts down, which aborts CPython.
+        code = """import os, sys, threading
 from cos import serve, teammate
 stamped, stamp = threading.Semaphore(0), serve.stamp
 def counted(name, deadline):
     stamp(name, deadline)
     stamped.release()
-def endpoint(port):
-    for _ in range(4):
-        stamped.acquire()
-    return 0
-app = types.ModuleType("cos.durable.app")
-app.serve = endpoint
-sys.modules["cos.durable.app"] = app
 serve.cos, serve.stamp = (lambda *args: 0), counted
 teammate.host = lambda: threading.Event().wait()
-sys.exit(serve.main([]))
+threading.Thread(target=serve.main, args=([],), daemon=True).start()
+for _ in range(5):
+    stamped.acquire()
+os._exit(0)
 """
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
-        self.assertEqual(proc.returncode, 1, err)
-        self.assertIn("cos serve: endpoint stopped (exit 0)\n", err)
-        self.assertEqual(err.count("cos serve: no stamp for "), 4, err)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertEqual(err.count("cos serve: no stamp for "), 5, err)
         self.assertIn(f"cos serve: no stamp removed for canary: [Errno 20] Not a directory: "
                       f"'{self.dir / 'state/.sweeps/canary'}'\n", err)
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
         listening = lambda: {"listen --as teammates", "listen --as cos-actions"} <= {" ".join(c.split()[:3])
                                                                                      for c in self.calls()}
-        first = self.spawn("--host-only")
+        first = self.spawn()
         wait_for(listening)
-        second = self.spawn("--host-only")
+        second = self.spawn()
         _, err = second.communicate(timeout=30)
         self.assertEqual((second.returncode, err),
                          (1, f"cos serve: another cos serve holds {self.dir / 'state/serve.lock'}\n"))
@@ -276,12 +261,12 @@ sys.exit(serve.main([]))
         first.kill()
         first.communicate()
         (self.dir / "reason.log").unlink()
-        third = self.spawn("--host-only")
+        third = self.spawn()
         wait_for(listening)
         self.assertIsNone(third.poll())
 
     def ticks(self):
-        """A --host-only serve whose cos commands log to ran.log, ticking each 0.2 s; its log's lines so far."""
+        """A serve whose cos commands log to ran.log, ticking each 0.2 s; its log's lines so far."""
         log = self.dir / "ran.log"
         self.spawn(code=f"""import sys, threading
 from pathlib import Path
@@ -292,7 +277,7 @@ def run(*args):
     return 0
 serve.cos, serve.DOCTOR_FIRST_S, serve.REVIVE_S = run, 0, 0.2
 teammate.host = lambda: threading.Event().wait()
-sys.exit(serve.main(["--host-only"]))
+sys.exit(serve.main([]))
 """)
         return lambda part: log.read_text().count(part + " --auto\n") if log.exists() else 0
 

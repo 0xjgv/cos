@@ -5,15 +5,17 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import reaper
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "cos/bin"))
+import wakes  # noqa: E402
+
 ME = "claude-code:me"
 URL = "https://github.com/o/r/pull/{}"
 
@@ -37,26 +39,18 @@ def snap(n, branch, state="OPEN", flags=()):
             "checked_at": iso(60)}
 
 
-class Admin(BaseHTTPRequestHandler):
-    def do_POST(self):
-        self.server.seen.append((self.path, json.loads(self.rfile.read(int(self.headers["content-length"])))))
-        data = json.dumps({"rows": self.server.lasts + self.server.rows}).encode()
-        self.send_response(200)
-        self.send_header("content-length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, *args):
-        pass
+def seed(root, docs):
+    """docs ({(kind, key): doc}) written to root's wakes.db as the loop writes them; an empty doc deletes its row."""
+    with mock.patch.dict(os.environ, {"COS_STATE": str(root)}):
+        os.environ.pop("LEDGER_DIR", None)  # wakes resolves the state root from LEDGER_DIR first; the runner sets it to junk
+        with wakes.write() as tx:
+            for (kind, key), doc in docs.items():
+                tx.put(kind, key, doc)
 
 
-def state_rows(kind, key, **values):
-    return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)} for k, v in values.items()]
-
-
-def last_rows(*snaps):
-    """Each PR's last read in its PR object, as the poller keeps it."""
-    return [r for s in snaps for r in state_rows("PR", s["url"], last=dict(s, read_at=s["checked_at"]))]
+def lasts(*snaps):
+    """Each PR's last read in its PR doc, as the loop keeps it."""
+    return {("PR", s["url"]): {"last": dict(s, read_at=s["checked_at"])} for s in snaps}
 
 
 def subscriber(conv, status="active", via="push", **extra):
@@ -67,12 +61,7 @@ def subscriber(conv, status="active", via="push", **extra):
 class Watches(unittest.TestCase):
     def setUp(self):
         t = self.tmp = Path(tempfile.mkdtemp())
-        self.admin = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
-        self.admin.rows, self.admin.seen, self.admin.lasts = [], [], []
-        threading.Thread(target=self.admin.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-        self.addCleanup(self.admin.server_close)
-        self.addCleanup(self.admin.shutdown)
-        self.admin_url = f"http://127.0.0.1:{self.admin.server_port}"
+        self.lasts, self.docs, self.unreadable = {}, {}, False
         bin_ = t / "bin"
         bin_.mkdir()
         stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
@@ -87,7 +76,7 @@ class Watches(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
-                        REASON_NETWORK=str(bin_ / "reason-network"), COS_RESTATE_ADMIN=self.admin_url)
+                        REASON_NETWORK=str(bin_ / "reason-network"))
         h = hashlib.sha256(ME.encode()).hexdigest()[:16]
         (t / "workers.json").write_text(json.dumps({"workers": [{"name": "a", "owner": h, "session": "s", "block": "b"}]}))
         (t / "xdg/rex-agents/workers" / h).mkdir(parents=True)
@@ -112,7 +101,7 @@ class Watches(unittest.TestCase):
             for a in asks:
                 ev("ask", actor="heartbeat", task=None, to="driver", options=[], **a)
             (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
-            self.admin.lasts += last_rows(*(prs or {}).values())
+            self.lasts.update(lasts(*(prs or {}).values()))
             (d / "wakes.jsonl").write_text("".join(json.dumps(w) + "\n" for w in wakes) + '{"torn": ')
 
         ledger("cos-x", [("a", {"owner": ME, "pr": URL.format(1), "worktree": "/w/a"}),
@@ -128,16 +117,25 @@ class Watches(unittest.TestCase):
         (state / ".sessions").mkdir()
         (state / ".sessions/pr-state.json").write_text(json.dumps({"schema": 1, "checked_at": "2026-11-25T10:00:00Z", "prs": {
             URL.format(n): snap(n, b) for n, b in ((4, "c4"), (5, "c5"), (6, "c6"))}}))
-        self.admin.rows = (state_rows("PR", URL.format(4), owner="claude-code:live",
-                                      subscribers=[subscriber("claude-code:live")])
-                           + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone", "declined")])
-                           + state_rows("Branch", "o/r c6", subscribers=[subscriber("claude-code:flaky")]))
+        self.docs = {("PR", URL.format(4)): {"owner": "claude-code:live", "subscribers": [subscriber("claude-code:live")]},
+                     ("PR", URL.format(5)): {"subscribers": [subscriber("claude-code:gone", "declined")]},
+                     ("Branch", "o/r c6"): {"subscribers": [subscriber("claude-code:flaky")]}}
         (state / ".sessions/wakes.jsonl").write_text(json.dumps(
             {"v": 1, "kind": "wake", "id": "w4", "at": "2026-11-25T12:00:00Z", "task": "o/r#4", "lead": "-",
              "via": "claim", "to": "me/live@m", "pr": URL.format(4), "number": 4, "sha": "4" * 40,
              "flags": ["pr-comments"]}) + "\n")
 
+    def seed(self):
+        """A fresh wakes.db: the PR reads and the docs, one doc per key; bytes that are not SQLite while unreadable."""
+        db = self.state / "wakes.db"
+        db.unlink(missing_ok=True)
+        if self.unreadable:
+            db.write_text("not a database\n" * 100)
+        else:
+            seed(self.state, {k: {**self.lasts.get(k, {}), **self.docs.get(k, {})} for k in {**self.lasts, **self.docs}})
+
     def cos(self, *args):
+        self.seed()
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
         return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.env)
 
@@ -206,10 +204,10 @@ class Watches(unittest.TestCase):
         self.assertEqual((d["events"][-1]["pr"], d["events"][-1]["alert"]), (URL.format(2), "no-worker:b"))
 
     def test_a_pr_read_two_polls_ago_or_never_is_flagged_and_a_branch_row_never_is(self):
-        self.admin.lasts = last_rows(dict(snap(1, "a"), checked_at=iso(3 * 330)), dict(snap(2, "b"), checked_at=iso(600)))
-        self.admin.rows = (state_rows("PR", URL.format(11), subscribers=[subscriber("claude-code:live", via="watch")])
-                           + state_rows("PR", URL.format(5), subscribers=[subscriber("claude-code:gone", "declined")])
-                           + state_rows("Branch", "o/r old", subscribers=[subscriber("claude-code:gone")]))
+        self.lasts = lasts(dict(snap(1, "a"), checked_at=iso(3 * 330)), dict(snap(2, "b"), checked_at=iso(600)))
+        self.docs = {("PR", URL.format(11)): {"subscribers": [subscriber("claude-code:live", via="watch")]},
+                     ("PR", URL.format(5)): {"subscribers": [subscriber("claude-code:gone", "declined")]},
+                     ("Branch", "o/r old"): {"subscribers": [subscriber("claude-code:gone")]}}
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(rows["o/r#1"]["flags"], ["not read 16m"], "3 polls (COS_POLL_S, 330 s) since its last read")
@@ -222,10 +220,10 @@ class Watches(unittest.TestCase):
 
     def test_an_open_pr_any_subscriber_follows_is_held_to_two_polls_and_a_merged_read_never_is(self):
         # Task b's PR as an earlier build kept it merged: a lifecycle-only read, with no sha.
-        self.admin.rows = (state_rows("PR", URL.format(2), last={"url": URL.format(2), "state": "MERGED",
-                                                                 "read_at": iso(60), "full": False})
-                           + state_rows("PR", URL.format(12), last=dict(snap(12, "feat"), read_at=iso(3 * 330)))
-                           + state_rows("Branch", "o/r feat", subscribers=[subscriber("claude-code:gone", "offline")]))
+        self.docs = {("PR", URL.format(2)): {"last": {"url": URL.format(2), "state": "MERGED", "read_at": iso(60),
+                                                      "full": False}},
+                     ("PR", URL.format(12)): {"last": dict(snap(12, "feat"), read_at=iso(3 * 330))},
+                     ("Branch", "o/r feat"): {"subscribers": [subscriber("claude-code:gone", "offline")]}}
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(rows["o/r#2"]["flags"], [], "read merged: not unread, and no session to follow it")
@@ -241,39 +239,37 @@ class Watches(unittest.TestCase):
 
     def test_restate_subscribers_are_rows(self):
         live, other, gone = "claude-code:live", "claude-code:other", "claude-code:gone"
-        self.admin.rows = (
-            state_rows("PR", URL.format(4), owner=live, subscribers=[subscriber(live), subscriber(other, "declined")],
-                       pending={"key": "k1", "to": "me/live@m"})
-            + state_rows("PR", URL.format(11), subscribers=[subscriber(other, via="watch")])
-            + state_rows("PR", URL.format(5), subscribers=[subscriber(gone)])
-            + state_rows("PR", URL.format(8), subscribers=[subscriber(live)], ended={"at": 1795600000})
-            + state_rows("PR", URL.format(14), subscribers=5)
-            + state_rows("Branch", "o/r b", subscribers=[subscriber("claude-code:flaky")])
-            + state_rows("Branch", "o/r new-branch", subscribers=[subscriber(other)])
-            + state_rows("PR", URL.format(12), owner="claude-code:live")
-            + state_rows("Owner", live, prs={URL.format(4): {"wake": {"key": "k1", "at": 5}}})
-            + [{"service_name": "PR", "service_key": URL.format(13), "key": "subscribers", "value_utf8": "not json"}])
+        self.docs = {
+            ("PR", URL.format(4)): {"owner": live, "subscribers": [subscriber(live), subscriber(other, "declined")],
+                                    "pending": {"key": "k1", "to": live},
+                                    "sessions": {live: {"wake": {"key": "k1", "at": 5}}}},
+            ("PR", URL.format(11)): {"subscribers": [subscriber(other, via="watch")]},
+            ("PR", URL.format(5)): {"subscribers": [subscriber(gone)]},
+            ("PR", URL.format(8)): {"subscribers": [subscriber(live)], "ended": {"at": "2026-11-25T12:00:00Z"}},
+            ("Branch", "o/r b"): {"subscribers": [subscriber("claude-code:flaky")]},
+            ("Branch", "o/r new-branch"): {"subscribers": [subscriber(other)]},
+            ("PR", URL.format(12)): {"owner": "claude-code:live"},
+            ("Loop", "pass"): {"at": "2026-11-25T12:00:00Z"}}
         r, d = self.data()
         self.assertEqual(d["restate"], "ok")
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual(sorted(rows), sorted([f"o/r#{n}" for n in (1, 2, 5, 4, 11)] + ["o/r:new-branch"]),
-                         "an ended PR, a PR with no subscribers and a bad value are no row")
+                         "an ended PR, a PR with no subscribers and the loop's own row are no row")
         four = rows["o/r#4"]
         self.assertEqual(four["how"], "restate:push")
         self.assertEqual([(w["conv"], w["status"], w["subscription"], w["owner"], w["woken"], w["address"])
                           for w in four["watch"]],
                          [(live, "live", "active", True, True, "me/live@m"), (other, "gone", "declined", False, False, None)])
-        self.assertEqual((four["watch"][0]["timeline"], four["watch"][0]["owner_wake"]),
-                         (f"{self.admin_url}/ui/virtual-objects/Owner/claude-code%3Alive", {"key": "k1", "at": 5}),
-                         "a session's own Owner object: its timeline and its last wake on this PR")
-        self.assertNotIn("timeline", four["watch"][1], "a session with no Owner object has no link")
+        self.assertEqual(four["watch"][0]["owner_wake"], {"key": "k1", "at": 5},
+                         "the last wake the PR doc keeps for that session")
+        self.assertNotIn("owner_wake", four["watch"][1], "a session the PR doc keeps nothing for")
         self.assertEqual(rows["o/r#5"]["watch"][0].get("owner_wake"), None)
-        timeline = f"{self.admin_url}/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F4"
-        self.assertEqual(four["durable"], [{"owner": live, "pending": {"key": "k1", "to": "me/live@m"}, "object": "PR",
-                                            "key": URL.format(4), "timeline": timeline}])
+        self.assertEqual(four["durable"], [{"owner": live, "pending": {"key": "k1", "to": live}, "object": "PR",
+                                            "key": URL.format(4)}])
         text = self.cos("watches").stdout
         self.assertIn(f"restate:push (owner) active live {live} me/live@m", text)
-        self.assertIn(f"PR timeline {timeline} pending k1 to me/live@m", text)
+        self.assertIn(f"PR pending k1 to {live}", text)
+        self.assertNotIn("timeline", text)
         self.assertEqual(rows["o/r#11"]["how"], "restate:watch")
         self.assertEqual(rows["o/r#11"]["flags"], ["restate:watch owner gone", "never read"],
                          "an active subscriber that is gone")
@@ -281,64 +277,46 @@ class Watches(unittest.TestCase):
         two = rows["o/r#2"]
         self.assertEqual((two["how"], two["flags"][-1]), ("ledger task + restate:push", "restate:push owner unknown"),
                          "a lead's pushed Branch lands on its task's PR row")
-        self.assertEqual(two["durable"][0]["timeline"], f"{self.admin_url}/ui/virtual-objects/Branch/o%2Fr%20b")
+        self.assertEqual((two["durable"][0]["object"], two["durable"][0]["key"]), ("Branch", "o/r b"))
         self.assertEqual(rows["o/r:new-branch"]["key"], "https://github.com/o/r/tree/new-branch")
         self.assertEqual(rows["o/r:new-branch"]["watch"][0]["conv"], other)
-        self.assertEqual({path for path, _ in self.admin.seen}, {"/query"})
-        self.assertTrue(all(q["query"].startswith("SELECT ") for _, q in self.admin.seen))
-
-    def test_an_old_lead_entry_is_read_as_its_conversation_and_one_with_none_is_dropped(self):
-        bound = dict(subscriber("claude-code:x"), owner="cos-x/a", conv=None, via="ledger", address="")
-        pushed = dict(subscriber("claude-code:live"), owner="cos-x/a")
-        self.admin.rows = (
-            state_rows("PR", URL.format(4), owner="cos-x/a", subscribers=[bound, subscriber("claude-code:gone")])
-            + state_rows("PR", URL.format(9), owner="cos-x/a", subscribers=[pushed, subscriber("claude-code:gone")]))
-        _, d = self.data()
-        rows = {x["label"]: x for x in d["rows"]}
-        self.assertEqual([(w["conv"], w["status"], w["woken"]) for w in rows["o/r#4"]["watch"]],
-                         [("claude-code:gone", "gone", True)], "a ledger's binding with no conversation is dropped")
-        self.assertEqual([(w["conv"], w["status"], w["woken"]) for w in rows["o/r#9"]["watch"]],
-                         [("claude-code:live", "live", True), ("claude-code:gone", "gone", False)])
-        self.assertEqual((rows["o/r#4"]["flags"], rows["o/r#9"]["flags"]),
-                         (["restate:push owner gone", "never read"], ["never read"]))
 
     def test_each_pr_state_is_its_pr_objects_last_read(self):
-        self.admin.lasts = last_rows(dict(snap(1, "a", flags=["ci-failed"]), checked_at="2026-11-25T10:30:00Z"))
+        self.lasts = lasts(dict(snap(1, "a", flags=["ci-failed"]), checked_at="2026-11-25T10:30:00Z"))
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
         self.assertEqual((rows["o/r#1"]["flags_pr"], rows["o/r#1"]["checked_at"]), (["ci-failed"], "2026-11-25T10:30:00Z"))
-        self.assertEqual(rows["o/r#2"]["state"], "", "a PR Restate has not read has no state")
-        self.assertEqual(len(self.admin.seen), 1, "one admin query")
+        self.assertEqual(rows["o/r#2"]["state"], "", "a PR the loop has not read has no state")
 
     def test_a_branch_reused_after_a_merge_keeps_the_newest_push(self):
-        base = list(self.admin.lasts)
+        base = dict(self.lasts)
         seven = snap(7, "c6", state="MERGED")
-        self.admin.lasts = base + last_rows(snap(6, "c6"), seven)
+        self.lasts = {**base, **lasts(snap(6, "c6"), seven)}
         old, new = {"sha": "7" * 40, "at": 1795000000}, {"sha": "6" * 40, "at": 1795600000}
-        self.admin.rows = state_rows("Branch", "o/r c6", subscribers=[
-            subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)])
+        self.docs = {("Branch", "o/r c6"): {"subscribers": [
+            subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)]}}
         _, d = self.data()
         rows = {x["label"]: x for x in d["rows"]}
         self.assertNotIn("o/r#7", rows)
         self.assertEqual([(w["how"], w["conv"]) for w in rows["o/r#6"]["watch"]],
                          [("restate:push", "claude-code:other"), ("restate:push", "claude-code:live")])
         self.assertEqual(rows["o/r#6"]["state"], "OPEN")
-        self.admin.rows = state_rows("Branch", "o/r c9", subscribers=[
-            subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)])
-        self.admin.lasts = base + last_rows(snap(6, "c6"), dict(seven, branch="c9"), dict(snap(8, "c9"), sha="6" * 40))
+        self.docs = {("Branch", "o/r c9"): {"subscribers": [
+            subscriber("claude-code:other", push=old), subscriber("claude-code:live", push=new)]}}
+        self.lasts = {**base, **lasts(snap(6, "c6"), dict(seven, branch="c9"), dict(snap(8, "c9"), sha="6" * 40))}
         _, d = self.data()
         self.assertIn("o/r#8", {x["label"]: x for x in d["rows"]}, "the newest push picks the open PR, not the merged one")
 
-    def test_an_unreachable_restate_leaves_its_rows_out_and_says_why(self):
-        self.admin.rows = state_rows("PR", URL.format(11), subscribers=[subscriber("claude-code:other")])
-        self.admin.shutdown()
-        self.admin.server_close()
+    def test_an_unreadable_wakes_db_leaves_its_rows_out_and_says_why(self):
+        self.docs = {("PR", URL.format(11)): {"subscribers": [subscriber("claude-code:other")]}}
+        self.unreadable = True
         r, d = self.data()
         self.assertEqual(r.returncode, 1)
-        self.assertTrue(d["restate"].startswith("unreachable: POST "), d["restate"])
-        self.assertIn(f"restate {d['restate']}: its subscribers and PR states are not shown", d["problems"])
+        cause = f"{self.state / 'wakes.db'}: file is not a database"
+        self.assertEqual(d["restate"], f"unread: {cause}")
+        self.assertIn(f"{cause}: its subscribers and PR states are not shown", d["problems"])
         self.assertEqual([(x["label"], x["state"]) for x in d["rows"]], [("o/r#2", ""), ("o/r#1", "")])
-        self.assertIn("cos watches: restate unreachable", r.stderr)
+        self.assertIn(f"cos watches: {cause}: its subscribers and PR states are not shown", r.stderr)
 
     def test_a_failed_inbox_read_keeps_the_rows(self):
         stub(self.tmp / "bin", "ledger", f'case $1 in inbox) exit 1 ;; esac; exec {sys.executable} -c "import sys; '
@@ -361,6 +339,7 @@ class Watches(unittest.TestCase):
         self.assertEqual(rows["o/r#4"]["watch"][0]["status"], "live", "a subscriber's session is read from Reason")
 
     def test_serve_refuses_without_token_or_local_host_and_writes_nothing(self):
+        self.seed()
         group = reaper.start()
         self.addCleanup(reaper.stop, group)
         server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "

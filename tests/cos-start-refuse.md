@@ -58,7 +58,7 @@ with one path twice,
 one that exists nowhere and a route named in brackets (`app/[id]/page.tsx`),
 after a fenced block whose `files:` line is no list.
 `COS_QUEUE_MAX` PRs waiting on the human in `cos queue`,
-read from a stub admin `/query`,
+read from the state root's `wakes.db`,
 refuse the start,
 under `--dry-run` too,
 ending with the promise to file,

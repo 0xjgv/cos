@@ -21,8 +21,7 @@ which finds none of that group still running.
 `--help` names the default, 900, and `--timeout 0`, `-1` and `nan` are refused (exit 2) before any unit runs.
 A passing unit that leaves a child running passes, and the next unit finds the child gone.
 A SIGKILL of the runner's process group, as `cos verify` sends an interrupted check that outlives its SIGTERM, reaches no unit's group, and ends each all the same, the two children too.
-Test discovery's import of a module and the unit's both see only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, `COS_REQUIRE_DURABLE` (the runner's `PASSED`), the junk values, the runner's `PYTHONUSERBASE` and `uv cache dir`, and a `HOME` of their own that is removed when the process ends.
+Test discovery's import of a module and the unit's both see only `PATH`, `LANG`, `LC_ALL` and `TMPDIR` (the runner's `PASSED`), the junk values, the runner's `PYTHONUSERBASE` and `uv cache dir`, and a `HOME` of their own that is removed when the process ends.
 A real-looking `LEDGER_AS`, `LEDGER_DIR`, `REASON_NETWORK`, `COS_INVOKED_AS` or new variable in the runner's environment never reaches them.
-Each workflow line that runs `make test` starts with `COS_REQUIRE_DURABLE=1`, so CI fails rather than skips the durable tests.
 While other holders lock every slot in `~/.cache/cos-test-slots`, one per core, no unit starts; once one is free, the unit runs.
 Each run here points `HOME` at its own temp dir, so it never takes the machine's slots.

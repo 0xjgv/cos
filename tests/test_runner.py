@@ -121,7 +121,7 @@ class RunnerTests(unittest.TestCase):
         uv = shutil.which("uv")
         for seen in imports:
             self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
-                             sorted(["BUMP", "COS_REQUIRE_DURABLE", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS",
+                             sorted(["BUMP", "COS_RESTATE_ADMIN",
                                      "COS_ROLE", "HOME",
                                      "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK",
                                      *(["UV_CACHE_DIR"] if uv else [])]))
@@ -130,21 +130,13 @@ class RunnerTests(unittest.TestCase):
                               "/nonexistent/leaked-reason-network"))
             self.assertNotIn(str(Path.home()), seen["HOME"])
             self.assertFalse(Path(seen["HOME"]).exists(), "a temp HOME outlived its process")
-            # The packages and cache the runner's HOME holds stay in reach, so no unit downloads restate-sdk again.
+            # The packages and cache the runner's HOME holds stay in reach, so no unit downloads a package again.
             self.assertEqual(seen["PYTHONUSERBASE"], subprocess.run(
                 [sys.executable, "-c", "import site; print(site.getuserbase())"], env=env, text=True,
                 capture_output=True).stdout.strip())
             if uv:
                 self.assertEqual(seen["UV_CACHE_DIR"], subprocess.run([uv, "cache", "dir"], env=env, text=True,
                                                                       capture_output=True).stdout.strip())
-
-    def test_each_workflow_line_running_make_test_requires_the_durable_tests(self):
-        workflows = sorted((RUNNER.parents[1] / ".github" / "workflows").glob("*.yml"))
-        lines = [(wf.name, line.strip()) for wf in workflows for line in wf.read_text().splitlines()
-                 if re.search(r"\bmake test\b", line) and not line.lstrip().startswith("#")]
-        self.assertTrue(lines, "no workflow runs make test")
-        for name, line in lines:
-            self.assertTrue(line.startswith("COS_REQUIRE_DURABLE=1 make test"), f"{name}: {line}")
 
     def test_a_unit_starts_only_once_a_slot_of_the_machine_s_budget_is_free(self):
         # As another runner whose units hold every slot, one per core.

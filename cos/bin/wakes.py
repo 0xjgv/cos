@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """The wakes of the PRs and branches this machine's sessions watch, kept in <state root>/wakes.db, and the pass cos
 serve runs each minute (tick).
 
@@ -15,10 +16,15 @@ import sys
 import time
 from pathlib import Path
 
-import claim
-import prstate
-from identities import conversation
-from keys import change_key, change_ref, is_pr
+try:
+    from . import claim, prstate  # as cos.bin.wakes: its siblings, never a top-level keys module loaded earlier
+    from .identities import conversation
+    from .keys import change_key, change_ref, is_pr
+except ImportError:
+    import claim
+    import prstate
+    from identities import conversation
+    from keys import change_key, change_ref, is_pr
 
 PRUNE_S = 7 * 86400
 BACKOFF_MAX_S = 3600
@@ -69,7 +75,10 @@ def connect(timeout):
 
 
 def read(timeout=5):
-    """{(kind, key): doc} for every row, from one snapshot."""
+    """{(kind, key): doc} for every row, from one snapshot; none before the loop's first write, which a read never
+    makes for it, so cos board and the other readers write nothing."""
+    if not db_path().exists():
+        return {}
     db = connect(timeout)
     try:
         db.execute("BEGIN")
@@ -155,6 +164,11 @@ def ack_delay():
 def subscribers(doc):
     """doc's entries, one per conversation, each with every field."""
     return [dict(DEFAULTS, **s) for s in doc.get("subscribers") or []]
+
+
+def watched(subs):
+    """Whether a cos watch entry of subs has not declined: a ready PR then pops the human up and cos queue lists it."""
+    return any(s["via"] == "watch" and s["status"] != "declined" for s in subs)
 
 
 def subscriber(sub, since):
@@ -596,15 +610,15 @@ def subscribe(url, sub, take=False, now=None, branch=False):
         return subscribed(url, doc, new, take, branch, now)
 
 
-def push(repo, branch, sub, now=None):
+def push(repo, branch, sub, now=None, timeout=5):
     """sub's push of branch in repo, kept on the branch (newest per conversation) for the read that finds its PR, and
-    forwarded to that PR once found until it ends. {"changed"}."""
+    forwarded to that PR once found until it ends, waiting at most timeout seconds for the file's lock. {"changed"}."""
     now = time.time() if now is None else now
     key = f"{repo} {branch}"
     need(BRANCH_KEY.fullmatch(key) and repo == repo.lower(), f"{key!r} is not 'owner/repo branch' in lowercase")
     new = subscriber(sub, iso(now))
     need(new["push"], f"{sub!r} has no push")
-    with write() as tx:
+    with write(timeout) as tx:
         b, forwarded = tx.get("Branch", key), False
         promoted = b.get("pr")
         if promoted:
@@ -633,13 +647,13 @@ def decline(url, conv, now=None):
         return {"changed": declined(doc, conv, now)}
 
 
-def session(conv, live, pane="", cwd="", now=None):
-    """A session's SessionEnd (live False, gone) or SessionStart resume (back) on each PR it is listed on; [(url,
-    packet)] for its hook to print."""
+def session(conv, live, pane="", cwd="", now=None, timeout=5):
+    """A session's SessionEnd (live False, gone) or SessionStart resume (back) on each PR it is listed on, waiting at
+    most timeout seconds for the file's lock; [(url, packet)] for its hook to print."""
     now = time.time() if now is None else now
     need(conversation(conv) and isinstance(live, bool), f"{conv!r} is no conversation or {live!r} no bool")
     printed = []
-    with write() as tx:
+    with write(timeout) as tx:
         for url, doc in tx.all("PR").items():
             if any(s["conv"] == conv for s in subscribers(doc)):
                 text = back(url, doc, conv, {"pane": pane, "cwd": cwd}, now) if live else gone(url, doc, conv, now)
@@ -748,10 +762,13 @@ def passing():
 
 
 def tick(clock=time.time, fx=None, states=prstate.states):
-    """One pass of cos serve's loop on every due key, read with one states call. False when another pass runs."""
+    """One pass of cos serve's loop on every due key, read with one states call, then the ("Loop", "pass") row's at
+    stamped, which cos doctor reads. False when another pass runs."""
     with passing() as held:
         if held:
             apply(due_reads(clock(), states), clock, fx or Effects())
+            with editing("Loop", "pass") as doc:
+                doc["at"] = clock()
         return held
 
 
@@ -764,13 +781,17 @@ def run(reads, clock=time.time, fx=None):
 
 
 def due_reads(now, states):
-    """{key: facts or None} for each PR and pushed branch due a read; all None when every PR read failed."""
+    """{key: facts or None} for each PR and pushed branch due a read; when every PR read failed, each PR's None alone
+    (no branch is promoted on what an earlier read left) and a line on stderr."""
     keys = [key if kind == "PR" else "https://github.com/{}/tree/{}".format(*key.split(" ", 1))
             for (kind, key), doc in read().items()
             if doc.get("due", now + 1) <= now and (kind == "PR" or doc.get("subscribers"))]
     got = states(keys) if keys else {}
-    if any(is_pr(k) for k in keys) and not any(got.get(k) for k in keys if is_pr(k)):
-        return dict.fromkeys(keys)
+    prs = [k for k in keys if is_pr(k)]
+    if prs and not any(got.get(k) for k in prs):
+        print(f"cos wakes: GitHub answered none of {len(prs)} PR reads; nothing observed, each is read again at its "
+              "delay", file=sys.stderr, flush=True)
+        return dict.fromkeys(prs)
     return got
 
 
@@ -802,7 +823,7 @@ def apply(reads, clock, fx):
     drain(clock, fx)
     for (kind, url), doc in read().items():
         if kind == "PR":
-            guarded("PR", url, clock, duties, url, doc, url in reads, clock, fx)
+            guarded("PR", url, clock, duties, url, doc, bool(reads.get(url)), clock, fx)
 
 
 def observed(key, facts, clock, fx):
@@ -833,7 +854,6 @@ def observed(key, facts, clock, fx):
 def branch_read(url, facts, clock):
     """A read of a branch's tree URL (facts: its first open PR's head, or None) promotes the branch to the PR find_pr
     picks at its newest push."""
-    from watches import find_pr  # shortcut: watches.py holds it until prstate.py does
     m = prstate.TREE.fullmatch(url)
     if not m:
         return
@@ -846,9 +866,10 @@ def branch_read(url, facts, clock):
             return
         newest = max((s["push"] for s in subs if s["push"]), key=lambda p: p["at"], default=None)
         b["due"] = now + (HOT if now - (newest["at"] if newest else 0) < FRESH_S else POLL)
-        found = find_pr([d["last"] for d in tx.all("PR").values() if d.get("last")] + ([facts] if facts else []),
-                        repo, m[3], newest and newest["sha"])
-        if found and is_pr(found.get("url")):
+        found = prstate.find_pr([d["last"] for d in tx.all("PR").values() if d.get("last")] + ([facts] if facts else []),
+                                repo, m[3], newest and newest["sha"])
+        # A PR of another repo whose head is this branch (a fork's) is no PR of this branch.
+        if found and is_pr(found.get("url")) and prstate.repo_of(found["url"]).lower() == repo:
             url = change_key(found["url"])
             doc = tx.get("PR", url)
             for s in subs:
@@ -977,8 +998,7 @@ def duties(url, doc, read, clock, fx):
             if not fx.rerequest(url, last["number"], who):
                 fx.popup(f"cos {label}: re-requesting review from {', '.join(who)} on {url} failed; request it yourself")
             marked(url, lambda d: d.update(rerequested=keep(d.get("rerequested"), last["sha"], *who)))
-        watched = any(s["via"] == "watch" and s["status"] != "declined" for s in subs)
-        if last.get("ready") is True and watched and last["sha"] not in (doc.get("popped") or {}):
+        if last.get("ready") is True and watched(subs) and last["sha"] not in (doc.get("popped") or {}):
             checks = (last.get("checks") or {}).get("rollup") or ""
             if fx.popup(f"cos {label}: {last.get('title') or ''} {url} is ready to merge (review "
                         f"{last.get('review') or ''}, {'no checks' if checks == 'NONE' else prstate.blocked(last) or 'checks green'}"

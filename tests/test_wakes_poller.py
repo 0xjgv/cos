@@ -1,0 +1,431 @@
+import contextlib
+import io
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wake_harness import URL, Wakes, conv, pr_facts, sub  # noqa: E402
+
+import prstate  # noqa: E402
+import wakes  # noqa: E402
+
+# gh as prstate.states calls it through cos-gh: each `api graphql` call's variables go to gh.log, and its batched reply
+# comes from the fixtures in $STUB, pr-<owner>-<repo>-<n>.json a PR's node and branch-<owner>-<repo>-<branch>.json the
+# open PR nodes of a branch; gh-down-<owner> fails every call that reads that owner; any other call fails.
+GH = r'''
+import json, os, sys
+stub, args = os.environ["STUB"], sys.argv[1:]
+if args[:2] != ["api", "graphql"]:
+    sys.exit(1)
+vals = dict(a.split("=", 1) for a in args[2:] if "=" in a and not a.startswith("query="))
+with open(f"{stub}/gh.log", "a") as f:
+    f.write(" ".join(f"{k}={v}" for k, v in sorted(vals.items())) + "\n")
+if os.path.exists(f"{stub}/gh-down-{vals['o0']}"):
+    sys.exit(1)
+
+def load(name):
+    try:
+        with open(f"{stub}/{name}.json") as f:
+            return json.load(f)
+    except OSError:
+        return None
+
+data, i = {"v": {"login": "me"}}, 0
+while f"o{i}" in vals:
+    repo = f"{vals[f'o{i}']}-{vals[f'r{i}']}"
+    data[f"p{i}"] = ({"pullRequest": load(f"pr-{repo}-{vals[f'n{i}']}")} if f"n{i}" in vals else
+                     {"pullRequests": {"nodes": load(f"branch-{repo}-{vals[f'h{i}']}") or []}})
+    i += 1
+print(json.dumps({"data": data}))
+'''
+BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
+           "increased. Please check the 'Billing & plans' section in your settings")
+TREE = "https://github.com/o/r/tree/{}"
+
+
+def node(n, state="OPEN", sha="a1", branch="feat", **more):
+    """PR n of o/r as GitHub's GraphQL gives it: no checks, mergeable, no review."""
+    return {"state": state, "number": n, "title": f"PR {n}", "url": URL.format(n), "headRefName": branch,
+            "headRefOid": sha, "baseRefName": "main", "baseRefOid": "b0", "headRepository": {"nameWithOwner": "o/r"},
+            "author": {"login": "me"}, "mergeable": "MERGEABLE", "reviewDecision": None, **more}
+
+
+def checks(*nodes, committed="2026-01-01T00:00:00Z"):
+    """A node's commits field: one commit at committed whose rollup holds nodes."""
+    state = "FAILURE" if any(n.get("conclusion") == "FAILURE" for n in nodes) else \
+        "PENDING" if any(n.get("status") == "IN_PROGRESS" for n in nodes) else "SUCCESS"
+    return {"commits": {"nodes": [{"commit": {"committedDate": committed, "statusCheckRollup": {
+        "state": state, "contexts": {"nodes": list(nodes)}}}}]}}
+
+
+class Polled(Wakes):
+    """A Wakes mixin whose passes read GitHub as cos serve's do, through prstate.states, cos-gh and the gh above."""
+
+    def setUp(self):
+        super().setUp()
+        self.stubs, bin_dir = self.dir / "stub", self.dir / "bin"
+        for d in (self.stubs, bin_dir):
+            d.mkdir()
+        (self.dir / "gh.py").write_text(GH)
+        gh = bin_dir / "gh"
+        gh.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.dir / "gh.py"}" "$@"\n')
+        gh.chmod(0o755)
+        env = mock.patch.dict(os.environ, {"COS_GH_BIN": str(gh), "STUB": str(self.stubs)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def fixture(self, name, data):
+        (self.stubs / f"{name}.json").write_text(json.dumps(data))
+
+    def tick(self):
+        """One pass at the test's clock, its reads from the gh above; what it printed on stderr."""
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertTrue(wakes.tick(self.clock, self.fx))
+        return err.getvalue()
+
+    def reads(self):
+        """The PR numbers and branches of each gh call, in order."""
+        try:
+            lines = (self.stubs / "gh.log").read_text().splitlines()
+        except OSError:
+            return []
+        return [sorted(v for k, v in (kv.split("=", 1) for kv in line.split()) if k[0] in "nh") for line in lines]
+
+    def push(self, n, k, sha, at, branch="feat"):
+        wakes.push("o/r", branch, sub(n, k, via="push", push={"sha": sha, "at": at}), now=self.t)
+
+    def branch(self, name):
+        return wakes.read().get(("Branch", f"o/r {name}"), {})
+
+    def docs(self):
+        """Every PR and branch doc."""
+        return {k: v for k, v in wakes.read().items() if k[0] in ("PR", "Branch")}
+
+
+class PollerTests(Polled, unittest.TestCase):
+    def test_a_tick_observes_each_pr_once_per_slot_with_its_state(self):
+        prs = {1: node(1, sha="s1", mergeable="CONFLICTING"), 2: node(2, state="MERGED")}
+        for n, pr in prs.items():
+            self.fixture(f"pr-o-r-{n}", pr)
+            self.subscribe(n, 1)
+        self.tick()
+        self.assertEqual(self.reads(), [["1", "2"]], "both PRs in one call")
+        for n, pr in prs.items():
+            want = dict(prstate.derive(prstate.github_facts(pr), prstate.prior(), self.t), viewer="me",
+                        read_at=wakes.iso(self.t))
+            self.assertEqual(self.state(n)["last"], json.loads(json.dumps(want)))
+        self.assertEqual(self.state(1)["last"]["mergeable"], "CONFLICTING")
+        self.assertEqual(self.state(2)["last"]["state"], "MERGED")
+        self.tick()
+        self.assertEqual(self.reads(), [["1", "2"]], "nothing is due again at the same time")
+        self.t += wakes.POLL
+        self.tick()
+        self.assertEqual(self.reads(), [["1", "2"], ["1"]], "the merged PR ended, so it is read no more")
+
+    def test_a_failed_read_skips_the_tick_and_keeps_the_loop(self):
+        # PR 1's wake is held (its ack timer not due), PR 2 is ready and watched but its pop-up failed, and a push on
+        # PR 1's branch at its head waits for the read that promotes it: a pass whose every read fails changes none of
+        # them but each PR's next read, and says so.
+        self.fixture("pr-o-r-1", node(1, mergeable="CONFLICTING"))
+        self.fixture("pr-o-r-2", node(2, branch="other", reviewDecision="APPROVED", **checks(
+            {"name": "unit", "conclusion": "SUCCESS"})))
+        self.fixture("branch-o-r-feat", [node(1)])
+        self.subscribe(1, 1)
+        self.subscribe(2, 1)
+        self.fx.failing.add("--notify")
+        self.assertEqual(self.tick(), "")
+        self.assertEqual((self.state(1)["pending"]["phase"], self.state(2)["last"]["ready"]), ("delivered", True))
+        self.assertEqual(len(self.popups(2)), 1)
+        self.fx.failing.clear()
+        self.push(1, 2, "a1", int(self.t))
+        (self.stubs / "gh-down-o").touch()
+        self.t += wakes.POLL
+        before = self.docs()
+        err = self.tick()
+        self.assertEqual(err, "cos wakes: GitHub answered none of 2 PR reads; nothing observed, each is read again "
+                              "at its delay\n")
+        self.assertGreater(len(self.reads()), 1, "the pass asked")
+        after = self.docs()
+        for key in (("PR", URL.format(1)), ("PR", URL.format(2))):
+            self.assertEqual(after[key].pop("due"), self.t + wakes.POLL, key)
+            before[key].pop("due")
+        self.assertEqual(after, before)
+        self.assertEqual((len(self.popups(2)), len(self.sends(1))), (1, 1))
+        (self.stubs / "gh-down-o").unlink()
+        self.t += wakes.POLL
+        self.assertEqual(self.tick(), "")
+        self.assertEqual(self.state(1)["last"]["read_at"], wakes.iso(self.t))
+        self.assertEqual([s["conv"] for s in self.state(1)["subscribers"]], [conv(1, 1), conv(1, 2)])
+        self.assertEqual(len(self.popups(2)), 2, "the ready pop-up is tried again at the next read")
+
+    def test_a_branch_promotes_to_the_pr_at_its_push(self):
+        now = int(self.t)
+        self.fixture("branch-o-r-feat", [node(3, sha="s2")])
+        self.fixture("pr-o-r-3", node(3, sha="s2"))
+        self.push(3, 1, "s1", now - 10)
+        self.push(3, 2, "s2", now)
+        self.tick()
+        self.assertEqual(self.reads(), [["feat"]])
+        self.assertEqual(self.branch("feat"), {"pr": {"url": URL.format(3), "at": now}})
+        got = self.state(3)["subscribers"]
+        self.assertEqual([(s["conv"][-1], s["via"], s["push"], s["status"]) for s in got],
+                         [("1", "push", {"sha": "s1", "at": now - 10}, "active"),
+                          ("2", "push", {"sha": "s2", "at": now}, "active")])
+        self.tick()
+        self.assertEqual(self.reads(), [["feat"], ["3"]], "the PR is read, the branch no more")
+
+    def test_a_reused_branch_promotes_to_the_new_pr_not_the_merged_one(self):
+        self.fixture("pr-o-r-1", node(1, state="MERGED", sha="old"))
+        self.fixture("pr-o-r-2", node(2, sha="new"))
+        self.fixture("branch-o-r-feat", [node(2, sha="new")])
+        self.subscribe(1, 9)
+        self.push(2, 1, "new", int(self.t))
+        self.tick()
+        self.assertEqual([s["conv"] for s in self.state(2)["subscribers"]], [conv(2, 1)])
+        self.assertEqual([s["conv"] for s in self.state(1)["subscribers"]], [conv(1, 9)])
+        self.assertEqual(self.branch("feat")["pr"]["url"], URL.format(2))
+
+    def test_a_branch_whose_pr_merged_unseen_promotes_to_the_known_pr_at_its_push(self):
+        self.fixture("pr-o-r-5", node(5, state="MERGED", sha="x"))
+        self.fixture("pr-o-r-6", node(6, state="MERGED", sha="y", branch="other"))
+        self.push(5, 1, "x", int(self.t))
+        self.push(6, 1, "z", int(self.t), branch="other")
+        self.subscribe(5, 9)
+        self.subscribe(6, 9)
+        self.tick()
+        self.assertEqual([s["conv"] for s in self.state(5)["subscribers"]], [conv(5, 9), conv(5, 1)])
+        self.assertEqual(self.branch("feat"), {"pr": {"url": URL.format(5), "at": int(self.t)}})
+        self.assertEqual([s["push"]["sha"] for s in self.branch("other")["subscribers"]], ["z"])
+        self.assertIn("due", self.branch("other"))
+        self.assertEqual([s["conv"] for s in self.state(6)["subscribers"]], [conv(6, 9)])
+
+    def test_prune_clears_a_branch_a_week_after_its_last_push(self):
+        self.push(1, 1, "a", 100, branch="old")
+        self.push(1, 1, "b", int(self.t), branch="live")
+        self.run_pass()
+        self.assertEqual(self.branch("old"), {})
+        self.assertEqual(len(self.branch("live")["subscribers"]), 1)
+        self.assertIn("due", self.branch("live"))
+
+    def test_an_ended_pr_leaves_the_poller_and_a_push_or_a_watch_brings_it_back_reopened(self):
+        now = int(self.t)
+        self.fixture("pr-o-r-7", node(7, sha="s1"))
+        self.fixture("branch-o-r-feat", [node(7, sha="s1")])
+        self.push(7, 1, "s1", now - 10)
+        self.tick()
+        self.tick()
+        self.assertEqual(self.reads(), [["feat"], ["7"]])
+        self.fixture("pr-o-r-7", node(7, state="CLOSED", sha="s1"))
+        self.fixture("branch-o-r-feat", [])
+        self.t += wakes.POLL
+        self.tick()
+        self.assertEqual(("ended" in self.state(7), "due" in self.state(7)), (True, False))
+        read = len(self.reads())
+        self.fixture("pr-o-r-7", node(7, sha="s1"))
+        self.fixture("branch-o-r-feat", [node(7, sha="s1")])
+        for _ in range(3):
+            self.t += wakes.POLL
+            self.tick()
+        self.assertEqual((len(self.reads()), "ended" in self.state(7)), (read, True), "a reopen with no push is unread")
+        self.fixture("pr-o-r-7", node(7, sha="s2"))
+        self.fixture("branch-o-r-feat", [node(7, sha="s2")])
+        self.push(7, 1, "s2", now)
+        self.tick()
+        self.tick()
+        st = self.state(7)
+        self.assertEqual((st["subscribers"][0]["push"], st["last"]["state"], "ended" in st, "due" in st),
+                         ({"sha": "s2", "at": now}, "OPEN", False, True))
+        self.fixture("pr-o-r-7", node(7, state="CLOSED", sha="s2"))
+        self.t += wakes.POLL
+        self.tick()
+        self.assertEqual(("ended" in self.state(7), "due" in self.state(7)), (True, False))
+        self.fixture("pr-o-r-7", node(7, sha="s2"))
+        got = wakes.subscribe(URL.format(7), sub(7, 1, via="push", push={"sha": "s2", "at": now}), now=self.t)
+        self.assertEqual(got, {"changed": True})
+        self.tick()
+        self.assertEqual((self.state(7)["last"]["state"], "ended" in self.state(7), "due" in self.state(7)),
+                         ("OPEN", False, True))
+
+    def test_an_ended_pr_added_again_is_read_once_and_leaves(self):
+        self.fixture("pr-o-r-1", node(1, state="MERGED"))
+        wakes.subscribe(URL.format(1), {"conv": conv(1, 1), "via": "watch"}, now=self.t)
+        self.tick()
+        self.assertEqual(("ended" in self.state(1), "due" in self.state(1)), (True, False))
+        self.assertEqual(wakes.subscribe(URL.format(1), {"conv": conv(1, 2), "via": "watch"}, now=self.t),
+                         {"changed": True})
+        self.t += wakes.POLL
+        self.tick()
+        self.t += wakes.POLL
+        self.tick()
+        self.assertEqual((self.reads(), "due" in self.state(1)), ([["1"], ["1"]], False))
+
+    def test_promote_refuses_another_repos_pr(self):
+        # o/other#1's head is on o/r's branch feat, at the push: it is no PR of o/r, so the branch keeps its push.
+        other = "https://github.com/o/other/pull/1"
+        self.fixture("pr-o-other-1", node(1, sha="s1", url=other))
+        wakes.subscribe(other, sub(1, 9), now=self.t)
+        self.push(1, 1, "s1", int(self.t))
+        self.tick()
+        self.assertEqual(wakes.read()[("PR", other)]["last"]["head_repo"], "o/r")
+        self.assertEqual([s["conv"] for s in wakes.read()[("PR", other)]["subscribers"]], [conv(1, 9)])
+        self.assertEqual([s["conv"] for s in self.branch("feat")["subscribers"]], [conv(1, 1)])
+
+
+class CadenceTests(Polled, unittest.TestCase):
+    """A PR or branch is read again at the hot delay (60 s) while something is about to change, else at the cold
+    one (330 s here); a wake is held for a confirming read, up to 10 minutes."""
+    POLL_S, SETTLE_MIN = "330", "10"
+
+    def due_in(self, doc):
+        return doc["due"] - self.t
+
+    def test_a_pending_check_or_a_fresh_head_reads_at_the_hot_delay(self):
+        self.fixture("pr-o-r-1", node(1, **checks({"name": "e2e", "status": "IN_PROGRESS"})))
+        self.fixture("pr-o-r-2", node(2, **checks({"name": "e2e", "conclusion": "SUCCESS"},
+                                                   committed=wakes.iso(self.t))))
+        self.subscribe(1, 1)
+        self.subscribe(2, 1)
+        self.tick()
+        self.assertEqual((self.due_in(self.state(1)), self.due_in(self.state(2))), (60, 60))
+        self.t += 59
+        self.tick()
+        self.t += 1
+        self.tick()
+        self.assertEqual(self.reads(), [["1", "2"], ["1", "2"]])
+
+    def test_an_idle_pr_reads_at_the_cold_delay(self):
+        self.fixture("pr-o-r-1", node(1, **checks({"name": "e2e", "conclusion": "SUCCESS"})))
+        self.subscribe(1, 1)
+        self.tick()
+        self.assertEqual(self.due_in(self.state(1)), 330)
+        self.t += 329
+        self.tick()
+        self.assertEqual(self.reads(), [["1"]])
+        self.t += 1
+        self.tick()
+        self.assertEqual(self.reads(), [["1"], ["1"]])
+
+    def test_a_branch_with_no_pr_reads_at_the_hot_delay_only_while_its_push_is_fresh(self):
+        self.push(1, 1, "a", int(self.t), branch="fresh")
+        self.push(1, 1, "a", int(self.t) - 31 * 60, branch="stale")
+        self.tick()
+        self.assertEqual((self.due_in(self.branch("fresh")), self.due_in(self.branch("stale"))), (60, 330))
+
+    def test_a_wake_held_to_settle_gets_its_confirming_read_at_the_hot_delay(self):
+        self.fixture("pr-o-r-1", node(1, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""})))
+        self.subscribe(1, 1)
+        self.tick()
+        self.assertEqual((self.due_in(self.state(1)), self.sends(1)), (60, []))
+        self.t += 60
+        self.tick()
+        self.t += 330
+        self.tick()
+        self.assertEqual(self.reads(), [["1"], ["1"], ["1"]])
+        self.assertEqual([e.split("\n")[0] for e in self.sends(1)], ["send a1/s1 WAKE ci-failed · PR #1 @ a1"])
+
+
+class BaseTests(Polled, unittest.TestCase):
+    """The base branch's head moving under a PR whose session holds each WAKE unacked, as a lead at work does."""
+
+    def read(self, base, **more):
+        """GitHub now shows PR 1 on base head base, its baseRefOid held at b0 as for a conflicting PR; two reads, and
+        the first call subscribes its live session."""
+        self.fixture("pr-o-r-1", node(1, baseRef={"target": {"oid": base}}, **more))
+        if not self.state(1).get("subscribers"):
+            self.subscribe(1, 1)
+        for _ in range(2):
+            self.t += wakes.POLL
+            self.tick()
+
+    def woken(self):
+        return [e.removeprefix("send a1/s1 ").split("\n")[:2] for e in self.sends(1)]
+
+    def test_a_conflicting_pr_wakes_once_per_base_head(self):
+        for base in ("b1", "b2", "b3"):
+            self.read(base, mergeable="CONFLICTING")
+        self.assertEqual(self.woken(), [["WAKE conflict · PR #1 @ a1", f"conflict: feat conflicts with main @ {b}"]
+                                        for b in ("b1", "b2", "b3")])
+
+    def test_a_base_that_moves_without_conflict_wakes_nobody(self):
+        for base in ("b1", "b2", "b3"):
+            self.read(base, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}))
+        self.assertEqual(self.woken(), [["WAKE ci-failed · PR #1 @ a1", "failed: unit"]])
+        self.assertEqual(self.state(1)["last"]["base_sha"], "b3")
+
+    def test_a_check_github_never_started_wakes_nobody_and_a_real_failure_beside_it_still_does(self):
+        scan = {"name": "scan", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "",
+                "annotations": {"nodes": [{"message": BILLING}]}}
+        for base in ("b1", "b2"):
+            self.read(base, **checks(scan))
+        self.assertEqual(self.woken(), [])
+        self.assertEqual(self.state(1)["last"]["checks"]["rollup"], "BLOCKED")
+        for base in ("b3", "b4"):
+            self.read(base, **checks(scan, {"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}))
+        self.assertEqual(self.woken(), [["WAKE ci-failed · PR #1 @ a1", "failed: unit"]])
+
+
+class Killed(BaseException):
+    """A kill mid-pass: as SIGKILL ends a process, no `except Exception` of the pass stops it."""
+
+
+def kill(*_):
+    raise Killed
+
+
+class CrashTests(Wakes, unittest.TestCase):
+    """A pass killed mid-wake. Each effect is asked for by a field a committed write left, and is recorded only by a
+    later write, so a new pass runs a wake the killed one never sent, and sends one it sent unrecorded at most once
+    more."""
+
+    def test_a_pass_killed_between_a_wakes_send_and_its_record_sends_it_once_more_and_records_it(self):
+        self.subscribe(901, 1, 2)
+        send = self.fx.send
+
+        def sent_then_killed(address, text):
+            send(address, text)
+            raise Killed
+        self.fx.send = sent_then_killed
+        with self.assertRaises(Killed):
+            self.observe(901)
+        st = self.state(901)
+        self.assertEqual((len(self.sends(901)), st["pending"]["phase"], "owner" in st, "delivered" in st),
+                         (1, "offered", False, False))
+        self.fx.send = send
+        self.run_pass()
+        self.run_pass()
+        first, again = self.sends(901)
+        self.assertEqual((again, first.split()[1]), (first, "a901/s1"))
+        st = self.state(901)
+        self.assertEqual((st["owner"], st["delivered"], st["pending"]["phase"], st["pending"]["due"]),
+                         (conv(901, 1), {st["pending"]["key"]: conv(901, 1)}, "delivered", self.t + 600))
+
+    def test_a_pass_killed_before_a_wakes_send_sends_it_at_the_next_pass(self):
+        # After the offer is written, before the deliver sends it: the next pass sends it with no new read.
+        self.subscribe(902, 1)
+        self.fx.during = kill
+        with self.assertRaises(Killed):
+            self.observe(902)
+        self.assertEqual((self.sends(902), self.state(902)["pending"]["phase"]), ([], "offered"))
+        self.fx.during = None
+        self.run_pass()
+        self.assertEqual((len(self.sends(902)), self.state(902)["owner"]), (1, conv(902, 1)))
+
+    def test_a_pass_killed_while_a_reads_packet_is_built_sends_it_at_the_next_read(self):
+        # Before the read is written: its doc is still due, so the next tick reads it again and wakes for it.
+        self.subscribe(903, 1)
+        read = lambda keys: {k: pr_facts(903) for k in keys}
+        self.fx.building = kill
+        with self.assertRaises(Killed):
+            wakes.tick(self.clock, self.fx, read)
+        self.assertEqual((self.sends(903), "last" in self.state(903), self.state(903)["due"]), ([], False, 0))
+        self.fx.building = None
+        self.assertTrue(wakes.tick(self.clock, self.fx, read))
+        self.assertEqual((len(self.sends(903)), self.state(903)["owner"]), (1, conv(903, 1)))
+
+
+if __name__ == "__main__":
+    unittest.main()

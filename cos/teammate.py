@@ -18,8 +18,8 @@ A teammate whose PROFILE.md names a `machine:` lives on that Reason Network mach
 and on any other machine `ask` sends the question to that machine's `teammates` Reason session and prints the reply,
 so the teammate's access (an MCP server's credentials, say) never has to leave its machine. `cos teammate host`, run
 there by its launchd job, answers those questions one at a time. Without a `machine:` a teammate answers wherever
-it is asked, as before. The host also runs the orchestrator's deliver action on this machine's cos-actions session
-(cos/bin/deliver.py), in its own thread.
+it is asked, as before. The host also listens as this machine's cos-actions session, in its own thread, and logs each
+message there (cos/bin/deliver.py's serve): the human's pop-ups another machine sends here.
 
 A claude teammate whose PROFILE.md names an `account:` runs on that Claude Code account of the machine it answers
 on: `default` is Claude Code's own ~/.claude, any other name the ~/.claude-<name> that holds .claude.json. Without
@@ -1111,7 +1111,8 @@ def host(once=False):
     as the teammates whose PROFILE.md names this machine and that answered here before (their profile.json). Each
     reply goes back to its sender with the answer's stdout, stderr and rc. With once, after one message.
 
-    Beside it, in its own thread so no answer holds it up, the cos-actions session runs deliver (actions)."""
+    Beside it, in its own thread so no answer holds it up, it listens as the cos-actions session and logs each message
+    (actions)."""
     try:
         me, _ = team()
     except (profiles.Error, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
@@ -1145,13 +1146,7 @@ def listen(session, handle, once=False):
 def actions(once=False):
     sys.path.append(str(Path(__file__).resolve().parent / "bin"))
     import deliver
-
-    def handle(sender, message_id, body):
-        try:
-            deliver.serve(sender, body)
-        except Exception as e:
-            print(f"cos deliver: {sender}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-    return listen(deliver.SESSION, handle, once)
+    return listen(deliver.SESSION, lambda sender, _, body: deliver.serve(sender, body), once)
 
 
 def serve(me, sender, message_id, body):

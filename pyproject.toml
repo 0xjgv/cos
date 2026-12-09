@@ -7,7 +7,7 @@ name = "cos"
 dynamic = ["version"]
 description = "The chief of staff's tools: start, close, evidence and prompts"
 requires-python = ">=3.11"
-dependencies = ["restate-sdk[serve]==1.4.2"]
+dependencies = []
 
 [project.scripts]
 cos = "cos.cli:main"

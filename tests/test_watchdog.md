@@ -4,11 +4,17 @@ stub `rex`,
 `gh` and `claude` stubs that log each call and fail,
 the lead's transcript in a temp config,
 a Codex chief in `chief.json` naming the test's own process,
-a local HTTP server standing in for restate-server's ingress alone (`PR.get` answers each PR's state, and the admin API is a closed port, as on every machine but the orchestrator),
+the test's own `wakes.db` under its scratch state root,
+its PR docs written per test,
 and the clock patched,
 so nothing real runs.
-An open task with a PR: a PR object that does not list the task's lead (one never read, as when the lead's push went unseen) gets one `PR.subscribe` with `via: ledger`, the lead's address, worktree, this machine's person, its pane and its real cwd, and none once it is listed;
-a lead listed declined or offline, a PR last read merged or closed, an ended task and a task whose `pr` is a change's compare key (nothing reads one yet) get none, and nothing is sent for the last.
+An open task with a PR: a PR doc that does not list the task's lead (one never read, as when the lead's push went unseen) gets one entry through `wakes.subscribe` with `via: ledger`,
+the lead's address,
+worktree,
+its pane and its real cwd,
+and `due` 0 so the loop reads it at its next pass,
+and none once it is listed;
+a lead listed declined or offline, a PR last read merged or closed, an ended task and a task whose `pr` is a change's compare key (nothing reads one yet) get none, each doc left as it was and no row written for the last.
 A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` item to the driver and rings the chief, naming the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <PR> --take`;
 the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included.
 While the lead's `cos teammate ask` is in flight, its missed wake files and rings nothing; once the ask is killed it is filed and rung.
@@ -17,9 +23,9 @@ A ring Reason fails is tried again each pass while its item is open, until one g
 A chief with two conversations, one whose Reason address cannot be read and one whose send is only queued, is unknown, not unreachable: the item is filed once and its ring left untold, and the next pass's delivered ring marks it told with no second item.
 A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
 A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) gets no subscribe (not even for a former lead's conversation rex-agents still records under its id), and its ready PR is no orphan;
-its missed wake is filed and rung with no word of a lead: `Take the PR: cos watch <PR> --take.` With no admin API, a missed wake read through the ingress is filed and rung.
-A `PR.get` that fails prints one line for its task and the next task's wake is still filed; a Restate that does not answer prints one line per PR task, and a task with no PR gets nothing.
-`cos watchdog` alone prints, for a PR task, the subscribe or the item for the chief it would send, and writes and sends nothing.
+its missed wake is filed and rung with no word of a lead: `Take the PR: cos watch <PR> --take.` A subscribe that fails (another writer holding `wakes.db`'s write lock past its 5 s) prints one line for its task, naming `database is locked`, and the next task's wake is still filed;
+a `wakes.db` that cannot be read (bytes that are not SQLite) prints one line for the ledger's PR tasks, naming the file and the cause, and a task with no PR gets nothing.
+`cos watchdog` alone prints, for a PR task, the subscribe or the item for the chief it would send, and writes nothing (`wakes.db` included) and sends nothing.
 Pending rings,
 with `cos tell` run from lead `a`'s shell: a tell,
 or a `cos flag`,

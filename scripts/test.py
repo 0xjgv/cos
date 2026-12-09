@@ -22,12 +22,11 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# A unit's whole environment is base() and a temp HOME of its own: only these of the runner's variables (CI's
-# COS_REQUIRE_DURABLE turns a durable skip into a failure), then junk
+# A unit's whole environment is base() and a temp HOME of its own: only these of the runner's variables, then junk
 # where a forgotten stub would reach real state (a chief's ledger, this machine's restate-server, Reason's pop-ups).
-PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR", "COS_REQUIRE_DURABLE")
+PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR")
 JUNK = {"LEDGER_AS": "leaked-ledger-as", "LEDGER_DIR": "/nonexistent/leaked-ledger-dir",
-        "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9",
+        "COS_RESTATE_ADMIN": "http://127.0.0.1:9",
         "BUMP": "leaked-bump", "COS_ROLE": "leaked-cos-role", "REASON_NETWORK": "/nonexistent/leaked-reason-network"}
 # A unit may run TIMEOUT seconds: three times the slowest healthy unit measured (test_queue.Queue, 301 s in a full run
 # on a 10-core Mac while other runners shared its slots, 203 s on Linux CI), and short enough that CI, whose whole run
@@ -48,7 +47,8 @@ print(json.dumps(found))
 
 
 def base():
-    """Every unit's environment but HOME: a durable unit finds restate-sdk where the runner would, never downloads it."""
+    """Every unit's environment but HOME: a unit finds packages and uv's cache where the runner would, never downloads
+    them."""
     env = {k: os.environ[k] for k in PASSED if k in os.environ}
     env["PYTHONUSERBASE"] = site.getuserbase()
     if uv := shutil.which("uv"):  # a unit whose uv lookup failed resolves packages into its temp HOME instead

@@ -17,6 +17,7 @@ import keys  # noqa: E402
 import prstate  # noqa: E402
 import wakes  # noqa: E402
 
+REAL_EFFECTS = wakes.Effects  # Wakes swaps wakes.Effects for a refusal; a test of the real outside builds this
 URL = "https://github.com/o/r/pull/{}"
 UNIT, E2E = {"name": "unit", "url": ""}, {"name": "e2e", "url": ""}
 THREAD = {"id": "T1", "seen": "", "path": "a.py", "line": 3, "author": "rev", "body": "rename this", "url": "u1"}
@@ -123,19 +124,23 @@ class Outside:
 class Wakes:
     """A TestCase mixin: each test gets its own state root and Outside, and its clock starts at the real time. ACK_S,
     POLL_S and SETTLE_MIN set the ack delay, the cold read delay (the hot one is the lesser of it and 60 s) and the
-    settle cap."""
+    settle cap. Nothing reaches this machine: a call that falls back to the real outside (wakes.Effects) fails the
+    test, and cos-gh runs a gh that does not exist, so a tick given no states reads nothing."""
     ACK_S, POLL_S, SETTLE_MIN = "600", "1", "0"
 
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="cos-wakes-"))
         self.addCleanup(shutil.rmtree, self.dir, True)
-        env = mock.patch.dict(os.environ, {"COS_STATE": str(self.dir / "state"), "COS_ACK_S": self.ACK_S})
+        env = mock.patch.dict(os.environ, {"COS_STATE": str(self.dir / "state"), "COS_ACK_S": self.ACK_S,
+                                           "COS_GH_BIN": str(self.dir / "no-gh")})
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("LEDGER_DIR", None)  # claim.state_root reads LEDGER_DIR first
+        refuse = AssertionError("a call reached the real outside: pass it the test's fx")
         for patch in (mock.patch.object(wakes, "POLL", int(self.POLL_S)),
                       mock.patch.object(wakes, "HOT", min(int(self.POLL_S), 60)),
-                      mock.patch.object(prstate, "SETTLE_MAX_S", float(self.SETTLE_MIN) * 60)):
+                      mock.patch.object(prstate, "SETTLE_MAX_S", float(self.SETTLE_MIN) * 60),
+                      mock.patch.object(wakes, "Effects", side_effect=refuse)):
             patch.start()
             self.addCleanup(patch.stop)
         self.t, self.fx = time.time(), Outside()

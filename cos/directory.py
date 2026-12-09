@@ -1,13 +1,15 @@
-"""Read task assignments, each PR's last GitHub state and subscribers in Restate, and current Reason addresses."""
+"""Read task assignments, each PR's last GitHub state and subscribers in this machine's wakes.db, and current Reason
+addresses."""
 import argparse
 import json
 import os
 import subprocess
+import sys
 import time
 from functools import cache
 from pathlib import Path
 
-from .bin import identities, ingress, keys, prstate
+from .bin import identities, keys, prstate
 from .ledger import model
 from .ledger.cli import Refuse, open_store
 from .ledger.store import Corrupt, Store
@@ -139,8 +141,9 @@ def ledger_section(ledger, target, archive, objects):
 
 
 def restate_section(sections, objects, error, target, archive):
-    """Subscribers of the PR and Branch objects in Restate: the PRs of the matched tasks, or one PR, or all.
-    A PR is ended when Restate says so or its last read on GitHub is closed or merged."""
+    """Subscribers of the PR and branch docs in wakes.db (objects, each doc's subscribers as wakes.subscribers reads
+    them): the PRs of the matched tasks, or one PR, or all. A PR is ended when its doc says so or its last read on
+    GitHub is closed or merged."""
     out = {"error": error, "prs": []}
     if objects is None:
         return out
@@ -148,7 +151,7 @@ def restate_section(sections, objects, error, target, archive):
     wanted = keys.change_key(target)
     seen = observations(objects)
     for (kind, key), state in sorted(objects.items()):
-        subs = [s for s in ingress.subscribers(state) if native(s["conv"])]
+        subs = [s for s in state["subscribers"] if native(s["conv"])]
         if not subs or bool(state.get("ended") or (seen.get(key) or {}).get("state") in ("CLOSED", "MERGED")) != archive:
             continue
         if target and key != wanted and key not in matched:
@@ -156,13 +159,13 @@ def restate_section(sections, objects, error, target, archive):
         people = []
         for s in subs:
             contact = resolve(s["conv"])
-            people.append({"conversation": native(s["conv"]), "owner": s["owner"] == state.get("owner"),
+            people.append({"conversation": native(s["conv"]), "owner": s["conv"] == state.get("owner"),
                            "status": s.get("status"), "reason": contact["status"], "address": contact["address"],
                            "recorded_address": s.get("address") or None, "worktree": s.get("worktree") or None,
                            "via": s.get("via") or None, "since": s.get("since"), "push": s.get("push"),
                            "offline": s.get("offline"), "detail": contact.get("detail")})
         out["prs"].append(dict({k: state[k] for k in ("pending", "ended", "missed") if k in state}, object=kind,
-                               key=key, timeline=ingress.timeline(kind, key), subscribers=people))
+                               key=key, subscribers=people))
     return out
 
 
@@ -238,9 +241,9 @@ def human(sections, target, archive, restate):
             if len(entry["history"]) > 1:
                 lines.extend(f"    {a['at']} #{a['event']} {person_line(a)}" for a in entry["history"][:-1])
     if restate["error"]:
-        lines.append(f"restate: unreachable: {restate['error']}")
+        lines.append(f"restate: {restate['error']}")
     for pr in restate["prs"]:
-        lines.append(f"restate {pr['object']} {pr['key']} (timeline {pr['timeline']})")
+        lines.append(f"restate {pr['object']} {pr['key']}")
         lines.extend(f"  {subscriber_line(person)}" for person in pr["subscribers"])
     if not any(s["entries"] for s in sections) and not restate["prs"]:
         lines.append("No archived PRs match." if archive else "No tasks or working PRs match.")
@@ -257,9 +260,13 @@ def main(argv):
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
     resolve.cache_clear()
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "bin"))
+    import wakes  # as cos/bin's tools import it, with its siblings
     try:
-        objects, error = ingress.objects("PR", "Branch"), None
-    except ingress.Error as exc:
+        objects = {(kind, key): dict(doc, subscribers=wakes.subscribers(doc))
+                   for (kind, key), doc in wakes.read().items() if kind in ("PR", "Branch")}
+        error = None
+    except wakes.Error as exc:
         objects, error = None, str(exc)
     try:
         sections = [ledger_section(d, args.target, args.archive, objects) for d in directories(args.all)]

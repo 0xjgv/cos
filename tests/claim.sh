@@ -1,60 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset LEDGER_DIR LEDGER_AS CLAUDE_CODE_SESSION_ID
+unset LEDGER_DIR LEDGER_AS CLAUDE_CODE_SESSION_ID COS_RESTATE_INGRESS COS_RESTATE_ADMIN
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-claim-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
-ingress= procs=
-trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || true
+holder= procs=
+trap '[[ -z $holder ]] || { kill "$holder"; wait "$holder"; } 2>/dev/null || true
       [[ -z $procs ]] || kill $procs 2>/dev/null || true; rm -rf "$tmp"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
-# The stub exits when its stdin, a FIFO this shell holds open as fd 9, closes: when this test dies, by SIGKILL too.
-cat >"$tmp/ingress.py" <<'PY'
-import http.server, json, os, sys, threading, time
-threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
-class Ingress(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("content-length") or 0))
-        if os.path.exists(sys.argv[1] + ".hang") and self.path.startswith(open(sys.argv[1] + ".hang").read()):
-            time.sleep(30)
-        if os.path.exists(sys.argv[1] + ".trickle") and self.path.startswith(open(sys.argv[1] + ".trickle").read()):
-            # The reply a part at a time, each 4 s after the last: no one socket read waits the hook's 5 s.
-            for part in (b"HTTP/1.1 200 OK\r\n", b"content-type: application/json\r\n", b"content-length: 2\r\n\r\n", b"{}"):
-                time.sleep(4)
-                self.wfile.write(part)
-                self.wfile.flush()
-            return
-        with open(sys.argv[1], "a") as log:
-            log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"),
-                                  "body": json.loads(body or b"null")}) + "\n")
-        down = os.path.exists(sys.argv[1] + ".down")
-        replies = json.load(open(sys.argv[1] + ".replies")) if os.path.exists(sys.argv[1] + ".replies") else {}
-        self.send_response(500 if down else 202)
-        self.end_headers()
-        self.wfile.write(json.dumps({"message": "down"} if down else
-                                    replies.get(self.path, {"status": "Accepted"})).encode())
-    def log_message(self, *args):
-        pass
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
-print(server.server_port, flush=True)
-server.serve_forever()
-PY
-serve() {
-  rm -f "$tmp/hold" && mkfifo "$tmp/hold"
-  exec 9<>"$tmp/hold"
-  python3 "$tmp/ingress.py" "$1" >"$1.port" <"$tmp/hold" 9>&- &
-  ingress=$!
-  for _ in {1..50}; do [[ -s $1.port ]] && break; sleep 0.1; done
-  export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$1.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$1.port")
-}
-serve "$tmp/ingress.log"
+# The hooks keep their state in $COS_STATE/wakes.db and reach no network: no COS_RESTATE_* address is set, and
+# reason-network is a stub that logs each call, which no hook makes.
 export COS_STATE=$tmp/state
-# The session's machine, from machine.json (a later case reads reason-network who instead), and its pane.
 mkdir -p "$tmp/state"
-echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$tmp/state/machine.json"
-printf '#!/bin/sh\necho "$*" >>"%s/reason.log"\necho '"'"'{"person": "who-person", "sessions": []}'"'"'\n' "$tmp" >"$tmp/reason-network"
+echo '{"reason": "m", "person": "m-person", "rex": null}' >"$tmp/state/machine.json"
+printf '#!/bin/sh\necho "$*" >>"%s/reason.log"\n' "$tmp" >"$tmp/reason-network"
 chmod +x "$tmp/reason-network"
 export REASON_NETWORK=$tmp/reason-network REX_BLOCK=block:pane-1
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -73,6 +34,31 @@ git -C "$tmp/wt" remote add work "$tmp/remotes/github.com-work/O/R.git"
 git -C "$tmp/wt" checkout -q -b "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m one
 
+# docs: every row of $COS_STATE/wakes.db as one JSON object keyed "<kind> <key>"; {} with no file.
+docs() {
+  python3 - "$COS_STATE/wakes.db" <<'PY'
+import json, os, sqlite3, sys
+found = {}
+if os.path.exists(sys.argv[1]):
+    found = {f"{kind} {key}": json.loads(doc)
+             for kind, key, doc in sqlite3.connect(sys.argv[1]).execute("SELECT kind, key, doc FROM docs")}
+print(json.dumps(found, sort_keys=True))
+PY
+}
+# seed <JSON [[kind, key, doc], ...]>: those rows written through wakes.py, as the loop writes them.
+seed() {
+  python3 - "$root/bin" "$1" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import wakes
+with wakes.write() as tx:
+    for kind, key, doc in json.loads(sys.argv[2]):
+        tx.put(kind, key, doc)
+PY
+}
+snap() { docs >"$tmp/docs"; }
+unchanged() { [[ $(docs) == "$(cat "$tmp/docs")" ]] || fail "$1: wakes.db changed: $(docs)"; }
+snap
 hook() {
   local label=$1 sid=$2 cwd=$3 command=$4 out
   (cd "$cwd" && bash -c "$command") >/dev/null 2>&1 || true
@@ -82,43 +68,42 @@ hook() {
     fail "$label: hook exited $?"
   [[ -z $out ]] || fail "$label: hook printed '$out'"
 }
-sent() { grep -c . "$tmp/ingress.log" 2>/dev/null || true; }
-none() { [[ $(sent) == "$2" ]] || fail "$1: sent $(cat "$tmp/ingress.log")"; }
-# subscribed <label> <conv> <branch> <requests so far> [<the hook's cwd> [<person> [<pane>]]]
+# subscribed <label> <conv> <branch> [<the hook's cwd> [<pane>]]: wakes.db changed, and its row for the branch holds
+# the session's entry with its push of the branch's head.
 subscribed() {
-  local label=$1 conv=$2 dst=${3:-$branch} n=$4 cwd=${5:-$tmp/wt} person=${6:-m-person} pane=${7-block:pane-1}
-  [[ $(sent) == "$n" ]] || fail "$label: $(sent) requests, want $n: $(cat "$tmp/ingress.log" 2>/dev/null)"
-  tail -n 1 "$tmp/ingress.log" | jq -e --arg c "claude-code:$conv" --arg b "$dst" --arg wt "$tmp/wt" \
-    --arg sha "$(git -C "$tmp/wt" rev-parse "$dst")" --arg cwd "$cwd" --arg person "$person" --arg pane "$pane" \
-    '(.body.sub.push.at | type) == "number"
-     and .path == "/restate/send/Branch/" + ("o/r " + $b | @uri) + "/subscribe"
-     and .idem == "sub:o/r:\($b):\($c):\($sha):\(.body.sub.push.at)"
-     and .body == {sub: {conv: $c, worktree: $wt, via: "push", push: {sha: $sha, at: .body.sub.push.at},
-                         person: $person, pane: $pane, cwd: $cwd}}' >/dev/null ||
-    fail "$label: sent $(tail -n 1 "$tmp/ingress.log")"
+  local label=$1 conv=claude-code:$2 dst=$3 cwd=${4:-$tmp/wt} pane=${5-block:pane-1}
+  [[ $(docs) != "$(cat "$tmp/docs")" ]] || fail "$label: wakes.db did not change"
+  docs | jq -e --arg k "Branch o/r $dst" --arg c "$conv" --arg wt "$tmp/wt" \
+    --arg sha "$(git -C "$tmp/wt" rev-parse "$dst")" --arg cwd "$cwd" --arg pane "$pane" \
+    '[.[$k].subscribers[] | select(.conv == $c)] | length == 1 and (.[0] | (.push.at | type) == "number"
+       and del(.push.at, .since) == {conv: $c, address: "", worktree: $wt, via: "push", pane: $pane, cwd: $cwd,
+                                    status: "active", push: {sha: $sha}, offline: null})' >/dev/null ||
+    fail "$label: wakes.db $(docs | jq -c --arg k "Branch o/r $dst" '.[$k]')"
+  snap
 }
 
 hook "cd, then push, from another cwd" s-1 "$tmp/elsewhere" "echo canary-7f3 && cd '$tmp/wt' && git push origin $branch"
-subscribed "cd, then push, from another cwd" s-1 "$branch" 1 "$tmp/elsewhere"
-! grep -rq canary-7f3 "$tmp/state" "$tmp/ingress.log" || fail "the command text was stored or sent"
+subscribed "cd, then push, from another cwd" s-1 "$branch" "$tmp/elsewhere"
+! grep -rq canary-7f3 "$tmp/state" || fail "the command text was stored"
 
 git -C "$tmp/wt" commit -q --allow-empty -m two
 git -C "$tmp/wt" branch -q -u "origin/$branch"
 CLAUDE_CODE_SESSION_ID=s-2 hook "git -C, no refspec, session id from the environment" "" "$tmp/elsewhere" "git -C '$tmp/wt' push"
-subscribed "git -C push, a second session's push" s-2 "$branch" 2 "$tmp/elsewhere"
-[[ ! -e $tmp/reason.log ]] || fail "machine.json names the person, yet reason-network ran: $(cat "$tmp/reason.log")"
+subscribed "git -C push, a second session's push" s-2 "$branch" "$tmp/elsewhere"
+docs | jq -e --arg k "Branch o/r $branch" '[.[$k].subscribers[].conv] == ["claude-code:s-1", "claude-code:s-2"]' >/dev/null ||
+  fail "a second session's push did not join the first's: $(docs)"
 
 # A clean tree: the stash is a no-op, or refused under a lead's cos/shims; the hook sees the same either way.
 hook "git stash push" s-3 "$tmp/wt" "git stash push -q"
-none "git stash push" 2
+unchanged "git stash push"
 
 git -C "$tmp/wt" reset -q --hard HEAD~1
 git -C "$tmp/wt" commit -q --allow-empty -m other-line
 hook "failed push after another session's push" s-4 "$tmp/wt" "git push origin $branch; echo done"
-none "failed push" 2
+unchanged "failed push"
 git -C "$tmp/wt" checkout -q -b never-pushed
 hook "failed push of a new branch" s-4 "$tmp/wt" "git push nowhere never-pushed; true"
-none "failed push of a new branch" 2
+unchanged "failed push of a new branch"
 
 git -C "$tmp/wt" checkout -q "$branch"
 git -C "$tmp/wt" reset -q --hard "origin/$branch"
@@ -126,15 +111,15 @@ git -C "$tmp/wt" commit -q --allow-empty -m three
 export GIT_COMMITTER_DATE="@$(( $(date +%s) - 700 )) +0000"
 hook "stale push" s-5 "$tmp/wt" "git push origin HEAD"
 unset GIT_COMMITTER_DATE
-none "stale reflog" 2
+unchanged "stale reflog"
 
 git -C "$tmp/wt" commit -q --allow-empty -m four
 hook "push HEAD:refs/heads/<branch> with options" s-6 "$tmp/wt" "git -c core.x=1 push --force-with-lease -o ci.skip origin HEAD:refs/heads/$branch"
-subscribed "refspec with dst" s-6 "$branch" 3
+subscribed "refspec with dst" s-6 "$branch"
 hook "another session's no-op push of the same commit" s-8 "$tmp/wt" "git push origin $branch; true"
-none "no-op push of a pushed commit" 3
+unchanged "no-op push of a pushed commit"
 hook "another session's failed push of the same commit" s-8 "$tmp/wt" "git push nowhere-remote $branch; git push origin $branch; true"
-none "failed push of a pushed commit" 3
+unchanged "failed push of a pushed commit"
 
 for bad in 'not json' '{"session_id": "s-7", "cwd": "/nonexistent", "tool_input": {"command": "git push"}}' \
            '{"session_id": "bad id", "cwd": "'"$tmp/wt"'", "tool_input": {"command": "git push origin HEAD"}}' \
@@ -144,7 +129,7 @@ for bad in 'not json' '{"session_id": "s-7", "cwd": "/nonexistent", "tool_input"
   out=$(printf '%s' "$bad" | python3 "$root/bin/claim.py" 2>&1) || fail "bad payload: exited $?: $bad"
   [[ -z $out ]] || fail "bad payload printed '$out': $bad"
 done
-none "bad payloads" 3
+unchanged "bad payloads"
 # A hook that raises still exits 0 and prints nothing, but leaves its traceback: only the payload that is not JSON raises.
 grep -q "^[0-9T:-]*Z cos claim-hook: Traceback" "$tmp/state/.sessions/hook.log" &&
   [[ $(grep -c "cos claim-hook: " "$tmp/state/.sessions/hook.log") == 1 ]] &&
@@ -154,90 +139,75 @@ rm "$tmp/state/.sessions/hook.log"
 
 git -C "$tmp/wt" commit -q --allow-empty -m five
 hook "a non-GitHub remote" s-6 "$tmp/wt" "git push lab $branch"
-none "a non-GitHub remote" 3
+unchanged "a non-GitHub remote"
 hook "an ssh-alias GitHub remote" s-6 "$tmp/wt" "git push work $branch"
-subscribed "an ssh-alias GitHub remote" s-6 "$branch" 4
+subscribed "an ssh-alias GitHub remote" s-6 "$branch"
 
 git -C "$tmp/wt" checkout -q main
 git -C "$tmp/wt" commit -q --allow-empty -m on-main
 hook "main, with no origin/HEAD" s-6 "$tmp/wt" "git push origin main"
-none "main, with no origin/HEAD" 4
+unchanged "main, with no origin/HEAD"
 git -C "$tmp/wt" checkout -q -b trunk
 git -C "$tmp/wt" push -q origin trunk
 git -C "$tmp/wt" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
 git -C "$tmp/wt" commit -q --allow-empty -m on-trunk
 hook "the default branch origin/HEAD names" s-6 "$tmp/wt" "git push origin trunk"
-none "the default branch origin/HEAD names" 4
+unchanged "the default branch origin/HEAD names"
 git -C "$tmp/wt" checkout -q main
 git -C "$tmp/wt" commit -q --allow-empty -m main-again
-echo '{"reason": "m", "rex": null, "orchestrator": "boss"}' >"$tmp/state/machine.json"
 (unset REX_BLOCK; hook "main, once origin/HEAD names another default" s-6 "$tmp/wt" "git push origin main")
-subscribed "main, not the default; the person from reason-network who, no pane" s-6 main 5 "$tmp/wt" who-person ""
-echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$tmp/state/machine.json"
+subscribed "main, not the default, no pane" s-6 main "$tmp/wt" ""
 
 git -C "$tmp/wt" checkout -q "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m lead
 LEDGER_DIR=$tmp/state/cos-x LEDGER_AS=a-lead hook "a lead's push" s-10 "$tmp/wt" "git push origin $branch"
-subscribed "a lead's push subscribes its conversation, as any session's" s-10 "$branch" 6
+subscribed "a lead's push subscribes its conversation, as any session's" s-10 "$branch"
 hook "a push on the line after a heredoc commit" s-11 "$tmp/wt" "git commit -q --allow-empty -F - <<'EOF'
 fix: the reader's claim
 
 it's renewed
 EOF
 git push -q origin $branch && git rev-parse HEAD"
-subscribed "a push on the line after a heredoc commit" s-11 "$branch" 7
+subscribed "a push on the line after a heredoc commit" s-11 "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m multi-line
 hook "a push on a later line, after a comment, continued" s-12 "$tmp/wt" "set -e
 git rev-parse HEAD  # it's the head
 git push -q origin \\
   $branch 2>&1 | tail -2"
-subscribed "a push on a later line, after a comment, continued" s-12 "$branch" 8
+subscribed "a push on a later line, after a comment, continued" s-12 "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m heredoc-cd
 hook "a push after a heredoc whose body says cd" s-13 "$tmp/wt" "cat >/dev/null <<'EOF'
 cd /nonexistent/example
 EOF
 true && git push -q origin $branch"
-subscribed "a push after a heredoc whose body says cd" s-13 "$branch" 9
+subscribed "a push after a heredoc whose body says cd" s-13 "$branch"
 hook "a push after a commit whose heredoc message says cd" s-14 "$tmp/wt" "git commit -q --allow-empty -m \"\$(cat <<'DOC'
 cd /nonexistent/example
 DOC
 )\"
 git push -q origin $branch"
-subscribed "a push after a commit whose heredoc message says cd" s-14 "$branch" 10
+subscribed "a push after a commit whose heredoc message says cd" s-14 "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m six
-touch "$tmp/ingress.log.down"
-hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 11
-[[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
-  grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
-    "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"
-rm "$tmp/ingress.log.down"
-kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
-git -C "$tmp/wt" commit -q --allow-empty -m seven
-hook "restate-server down" s-9 "$tmp/wt" "git push origin $branch"
-[[ $(grep -c . "$tmp/state/.sessions/hook.log") == 2 ]] &&
-  tail -n 1 "$tmp/state/.sessions/hook.log" | grep -q "claude-code:s-9 o/r $branch .*: POST $COS_RESTATE_INGRESS/restate/send/" ||
-  fail "restate-server down: hook.log '$(cat "$tmp/state/.sessions/hook.log")'"
+mkdir -p "$tmp/broken/wakes.db"
+COS_STATE=$tmp/broken hook "wakes.db cannot be opened" s-9 "$tmp/wt" "git push origin $branch"
+[[ $(grep -c . "$tmp/broken/.sessions/hook.log") == 1 ]] &&
+  grep -qxE "[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): $tmp/broken/wakes.db: unable to open database file" \
+    "$tmp/broken/.sessions/hook.log" || fail "wakes.db cannot be opened: hook.log '$(cat "$tmp/broken/.sessions/hook.log" 2>/dev/null)'"
+unchanged "a push whose wakes.db cannot be opened"
+[[ ! -e $tmp/reason.log ]] || fail "a push hook ran reason-network: $(cat "$tmp/reason.log")"
 
-log=$tmp/session.log
 export COS_STATE=$tmp/session-state
 mkdir -p "$COS_STATE" "$tmp/resumed-in"
-echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$COS_STATE/machine.json"
-jq -n --arg u https://github.com/o/r/pull/ '
-  def row(n; subs): {service_key: ($u + n), value_utf8: (subs | tojson)};
-  def call(n): "/restate/call/PR/" + ($u + n | @uri) + "/session";
-  {"/query": {rows: [row("1"; [{conv: "claude-code:s-1", status: "active"}, {conv: "claude-code:s-2", status: "offline"}]),
-                     row("2"; [{conv: "claude-code:s-1", status: "offline"}]),
-                     row("3"; [{conv: "claude-code:s-1", status: "declined"}]),
-                     row("4"; [{conv: "claude-code:s-10", status: "active"}]),
-                     {service_key: ($u + "5"), value_utf8: "not json"},
-                     row("6"; [{conv: "claude-code:s-1", status: "offline"}]),
-                     row("7"; [{owner: "cos-x/t", conv: "claude-code:s-1", status: "active"}]),
-                     row("8"; [{owner: "cos-x/t", conv: "claude-code:s-1", status: "offline"}])]},
-   (call("2")): {changed: true, packet: "WAKE ci-failed · PR #2\nYou own this wake."},
-   (call("6")): {changed: true, packet: null},
-   (call("8")): {changed: true, packet: null}}' >"$log.replies"
-serve "$log"
+u=https://github.com/o/r/pull/
+seed "$(jq -nc --arg u "$u" '
+  def e(c; st): {conv: ("claude-code:" + c), status: st, via: "watch", worktree: "/w", pane: "block:old", cwd: "/old"};
+  def wake: {key: "aaaaaaa/ci-failed", packet: "WAKE ci-failed · PR #2"};
+  [["PR", $u + "1", {subscribers: [e("s-1"; "active"), e("s-2"; "offline")], owner: "claude-code:s-1"}],
+   ["PR", $u + "2", {subscribers: [e("s-1"; "offline")], missed: wake, wake: wake}],
+   ["PR", $u + "3", {subscribers: [e("s-1"; "declined")]}],
+   ["PR", $u + "4", {subscribers: [e("s-10"; "active")]}],
+   ["PR", $u + "6", {subscribers: [e("s-1"; "offline")]}]]')"
+snap
 # session: runs the hook and writes its run time, spawn to exit, to $tmp/took; no python3 start of this script is in it.
 # With HOOK_S exported, a hook still running after that many seconds is killed and exits 124.
 session() {
@@ -253,86 +223,92 @@ open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp
     fail "$label: hook exited $?"
   [[ $out == "$want" ]] || fail "$label: hook printed '$out', want '$want'"
 }
-sql="SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' AND strpos(value_utf8, '\"claude-code:s-1\"') > 0"
-requests() {
-  [[ $(grep -c . "$log" 2>/dev/null) == "$2" ]] || fail "$1: $(cat "$log" 2>/dev/null)"
-  jq -se --arg sql "$sql" ".[0] == {path: \"/query\", idem: null, body: {query: \$sql}} and $3" "$log" >/dev/null ||
-    fail "$1: sent $(cat "$log")"
-}
-call() { printf '{path: "/restate/%s/PR/%s/session", idem: null, body: {conv: "claude-code:s-1", live: %s%s}}' "$1" "$(jq -rn --arg k "https://github.com/o/r/pull/$2" '$k | @uri')" "$3" "${4:-}"; }
-at=', person: "m-person", pane: "block:pane-1", cwd: "'"$tmp/resumed-in"'"'
 
 session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
-requests "SessionEnd sends live false to each PR where the session (an earlier build's lead entry too) is active" 3 \
-  ".[1] == $(call send 1 false) and .[2] == $(call send 7 false)"
+docs | jq -e --slurpfile was "$tmp/docs" --arg u "$u" '
+  .["PR " + $u + "1"] as $one | $one.subscribers[0].offline.why == "session ended"
+  and [$one.subscribers[] | .status] == ["offline", "offline"] and ($one | has("owner") | not)
+  and del(.["PR " + $u + "1"]) == ($was[0] | del(.["PR " + $u + "1"]))' >/dev/null ||
+  fail "SessionEnd takes the session off only the PR where it is active, and gives up owning it: $(docs)"
 ended=$COS_STATE/.sessions/ended/claude-code:s-1
 [[ $(cat "$ended" 2>/dev/null) == prompt_input_exit ]] || fail "SessionEnd records no clean end at $ended"
 rm "$ended"
-: >"$log"
+snap
 session "SessionEnd, hung up" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "other"}' ""
 [[ ! -e $ended ]] || fail "a hangup's SessionEnd (reason other) records a clean end"
-[[ ! -s $log ]] || fail "a hangup's SessionEnd (reason other) hands its wakes on: sent $(cat "$log")"
+unchanged "a hangup's SessionEnd (reason other) hands its wakes on"
 session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
-: >"$log"
 session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume", "cwd": "'"$tmp/resumed-in"'"}' \
-  "cos: a WAKE for https://github.com/o/r/pull/2 came while this session was closed:
+  "cos: a WAKE for ${u}2 came while this session was closed:
 WAKE ci-failed · PR #2
-You own this wake."
-requests "SessionStart resume calls live true, with its machine, pane and cwd, on each PR where the session (an earlier build's lead entry too) is active or offline" 6 \
-  ".[1] == $(call call 1 true "$at") and .[2] == $(call call 2 true "$at") and .[3] == $(call call 6 true "$at") and .[4] == $(call call 7 true "$at") and .[5] == $(call call 8 true "$at")"
+You own this wake. Next if you don't answer: none.
+Nothing to push? Answer with cos ack ${u}2 \"<why>\"; add --ask to put a question to your human.
+cos unwatch ${u}2 stops these."
+docs | jq -e --arg u "$u" --arg cwd "$tmp/resumed-in" '
+  def me(n): .["PR " + $u + n].subscribers[] | select(.conv == "claude-code:s-1");
+  [me("1", "2", "6") | .status == "active" and .offline == null and .pane == "block:pane-1" and .cwd == $cwd]
+    == [true, true, true]
+  and (me("3") | .status == "declined" and .pane == "block:old")
+  and (.["PR " + $u + "4"].subscribers[0].pane == "block:old")
+  and (.["PR " + $u + "2"] | .owner == "claude-code:s-1" and (has("missed") | not)
+       and .pending.phase == "delivered" and .pending.started == true and .pending.key == "aaaaaaa/ci-failed")' >/dev/null ||
+  fail "SessionStart resume puts the session back where it was listed, at its pane and cwd, with the wake it missed: $(docs)"
 [[ ! -e $ended ]] || fail "SessionStart resume leaves the clean end at $ended"
-: >"$log"
+snap
 for skip in '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "startup"}' \
             '{"hook_event_name": "SessionEnd", "session_id": "bad id"}'; do
   session "skipped: $skip" "$skip" ""
 done
-[[ ! -s $log ]] || fail "SessionStart startup or a bad session id sent $(cat "$log")"
-# A hang lasts 30 s; the hook cuts it near 1 s. The bound proves the cut, not the budget: 5 s holds under a machine
-# loaded by many leads' make test, where 1.3 s did not.
-for hang in /query /restate/send/; do
-  printf %s "$hang" >"$log.hang"
-  # The send comes only after the /query answers inside the hook's 0.8 s; on a loaded machine that answer can miss it,
-  # which ends the hook at the /query (also a cut, not this case's): run it again, at most 3 times.
-  for _ in 1 2 3; do
-    rm -f "$COS_STATE/.sessions/hook.log"
-    session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
-    [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
-      fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 5 s"
-    [[ $hang == /query ]] || ! tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "SessionEnd: POST [^ ]*/query: (timeout|TimeoutError)\\('timed out'\\)$" || continue
-    break
-  done
-  tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST [^ ]*$hang.*timed out" ||
-    fail "SessionEnd, $hang hangs: hook.log '$(cat "$COS_STATE/.sessions/hook.log")'"
-done
-rm "$log.hang" "$COS_STATE/.sessions/hook.log"
-touch "$log.down"
-session "SessionEnd, admin refuses" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
-session "SessionStart, admin refuses" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume"}' ""
-rm "$log.down"
-kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
-session "SessionEnd, restate-server down" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
-[[ -e $ended ]] || fail "SessionEnd with restate-server down records no clean end"
+unchanged "SessionStart startup or a bad session id"
+# The loop or a CLI holding the file's write lock past the hook's 0.8 s: SessionEnd gives up within a bound a loaded
+# machine keeps, logs the cause and exits 0.
+python3 -c 'import sqlite3, sys, time
+db = sqlite3.connect(sys.argv[1], isolation_level=None)
+db.execute("BEGIN IMMEDIATE")
+open(sys.argv[2], "w").close()
+time.sleep(60)' "$COS_STATE/wakes.db" "$tmp/held" &
+holder=$!
+for _ in {1..100}; do [[ -e $tmp/held ]] && break; sleep 0.1; done
+[[ -e $tmp/held ]] || fail "the lock holder never took the lock"
+session "SessionEnd, wakes.db locked" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+kill "$holder"; wait "$holder" 2>/dev/null || true; holder=
+[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
+  fail "SessionEnd, wakes.db locked: took $(cat "$tmp/took") s, over 5 s"
 hooklog=$COS_STATE/.sessions/hook.log
+[[ $(grep -c . "$hooklog") == 1 ]] &&
+  grep -qxE "[0-9T:-]+Z claude-code:s-1 SessionEnd: $COS_STATE/wakes.db: database is locked" "$hooklog" ||
+  fail "SessionEnd, wakes.db locked: hook.log '$(cat "$hooklog" 2>/dev/null)'"
+unchanged "SessionEnd, wakes.db locked"
+mkdir -p "$tmp/broken-session/wakes.db"
+COS_STATE=$tmp/broken-session session "SessionEnd, wakes.db cannot be opened" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+COS_STATE=$tmp/broken-session session "SessionStart, wakes.db cannot be opened" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume"}' ""
+COS_STATE=$tmp/broken-session session "SessionEnd, wakes.db cannot be opened" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+[[ -e $tmp/broken-session/.sessions/ended/claude-code:s-1 ]] || fail "SessionEnd with no wakes.db records no clean end"
+hooklog=$tmp/broken-session/.sessions/hook.log
 [[ $(grep -c . "$hooklog") == 3 ]] &&
-  sed -n 1p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST $COS_RESTATE_ADMIN/query: HTTP 500: \{\"message\": \"down\"\}$" &&
-  sed -n 2p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionStart: POST $COS_RESTATE_ADMIN/query: HTTP 500: " &&
-  sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST $COS_RESTATE_ADMIN/query: " ||
-  fail "session hooks with restate-server down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
+  sed -n 1p "$hooklog" | grep -qxE "[0-9T:-]+Z claude-code:s-1 SessionEnd: $tmp/broken-session/wakes.db: unable to open database file" &&
+  sed -n 2p "$hooklog" | grep -qxE "[0-9T:-]+Z claude-code:s-1 SessionStart: $tmp/broken-session/wakes.db: unable to open database file" &&
+  sed -n 3p "$hooklog" | grep -qxE "[0-9T:-]+Z claude-code:s-1 SessionEnd: $tmp/broken-session/wakes.db: unable to open database file" ||
+  fail "session hooks with no wakes.db: hook.log '$(cat "$hooklog" 2>/dev/null)'"
 session "SessionEnd, a session id with a path" '{"hook_event_name": "SessionEnd", "session_id": "x/../../escaped", "reason": "logout"}' ""
 [[ -e "$COS_STATE/.sessions/ended/claude-code:x%2F..%2F..%2Fescaped" && ! -e "$COS_STATE/escaped" ]] ||
   fail "a session id with a path writes outside .sessions/ended: $(find "$COS_STATE" -name '*escaped*')"
+[[ ! -e $tmp/reason.log ]] || fail "a session hook ran reason-network: $(cat "$tmp/reason.log")"
 
-log=$tmp/stop.log
 export COS_STATE=$tmp/stop-state
 stops=$COS_STATE/.sessions/stops.jsonl hooklog=$COS_STATE/.sessions/hook.log
-reason=$'cos: the WAKE packet above is not answered.\nIf you already handled it, stop again.'
-jq -n --arg r "$reason" --arg u https://github.com/o/r/pull/ '
-  def stop(s): "/restate/call/Owner/" + ("claude-code:" + s | @uri) + "/stop";
-  {(stop("s-1")): {owed: [{pr: ($u + "1"), key: "k1", flags: ["ci-failed"]}], reason: $r},
-   (stop("s-2")): {owed: [{pr: ($u + "1"), key: "k1", flags: ["ci-failed"]},
-                          {pr: ($u + "2"), key: "k2", flags: ["review-threads", "conflict"]}], reason: null},
-   (stop("s-3")): {owed: [], reason: null}}' >"$log.replies"
-serve "$log"
+mkdir -p "$COS_STATE"
+gate() { printf '{"reason": "m", "person": "m-person", "rex": null, "stop_gate": "%s"}\n' "$1" >"$COS_STATE/machine.json"; }
+# owes(conv; n; key; flags): PR n's row, where conv owns the PR and holds the delivered wake key, not pushed since,
+# that the PR's last read still flags.
+owes='def owes(c; n; k; f): ["PR", "https://github.com/o/r/pull/" + n, {subscribers: [{conv: c, status: "active",
+  via: "push"}], owner: c, pending: {key: k, to: c, phase: "delivered", at: "2026-01-01T00:00:00Z", tried: [],
+  gen: "g"}, last: {state: "OPEN", flags: f, wake_key: k}, sessions: {(c): {wake: {key: k, at: 0}}}}];'
+seed "$(jq -nc "$owes"'
+  [owes("claude-code:s-1"; "0"; "k0"; ["conflict"]), owes("claude-code:s-1"; "1"; "k1"; ["ci-failed"]),
+   owes("claude-code:s-1"; "9"; "k9"; ["conflict"]), owes("claude-code:s-2"; "2"; "k2"; ["review-threads", "conflict"]),
+   owes("claude-code:s-2"; "3"; "k3"; ["ci-failed"]), owes("claude-code:s-4"; "4"; "k4"; ["ci-failed"])]')"
+gate block
 payload() { printf '{"hook_event_name": "Stop", "session_id": "%s", "stop_hook_active": %s, "cwd": "/w"}' "$1" "${2:-false}"; }
 # rows <label> <conv> <want>: the session's rows in stops.jsonl, each with an ISO `at`, are <want> without it.
 rows() {
@@ -341,57 +317,41 @@ rows() {
     fail "$1: stops.jsonl '$(cat "$stops" 2>/dev/null)'"
 }
 row() { printf '{"v": 1, "conv": "claude-code:%s", "pr": "https://github.com/o/r/pull/%s", "key": "k%s", "flags": %s, "blocked": %s}' "$@"; }
-# The rows a hook wrote before: the session's own keys go to Owner.stop as seen, another session's do not.
+# The rows a hook wrote before: the session's own keys count as named, another session's do not.
 mkdir -p "${stops%/*}"
 printf '%s\n' "$(row s-1 0 0 '["conflict"]' true | jq -c '.at = "2026-01-01T00:00:00Z"')" \
-  "$(row s-9 9 9 '[]' false | jq -c '.at = "2026-01-01T00:00:00Z"')" >"$stops"
+  "$(row s-9 9 9 '["conflict"]' false | jq -c '.at = "2026-01-01T00:00:00Z"')" >"$stops"
+reason="cos: the WAKE packet above for ${u}1 (ci-failed); ${u}9 (conflict) is not answered.
+If you already handled it on GitHub, stop again; otherwise push once, or answer with cos ack <PR url> \"<why>\" (--ask to put a question to your human), then stop."
 out=$(payload s-1 | python3 "$root/bin/claim.py" 2>&1) || fail "Stop with a reason: hook exited $?"
 jq -se --arg r "$reason" '. == [{decision: "block", reason: $r}]' <<<"$out" >/dev/null ||
   fail "Stop with a reason: printed '$out', not one block decision"
-rows "Stop with a reason: one blocked row" s-1 "[$(row s-1 0 0 '["conflict"]' true), $(row s-1 1 1 '["ci-failed"]' true)]"
-[[ $(grep -c . "$log") == 1 ]] && jq -e '. == {path: "/restate/call/Owner/claude-code%3As-1/stop", idem: null, body: {seen: [{pr: "https://github.com/o/r/pull/0", key: "k0"}]}}' "$log" >/dev/null ||
-  fail "Stop: sent $(cat "$log")"
-session "Stop owing two wakes, no reason" "$(payload s-2)" ""
-rows "Stop with no reason: a row per owed wake, not blocked" s-2 \
-  "[$(row s-2 1 1 '["ci-failed"]' false), $(row s-2 2 2 '["review-threads", "conflict"]' false)]"
-session "Stop owing nothing" "$(payload s-3)" ""
-[[ $(grep -c . "$stops") == 5 ]] || fail "Stop owing nothing wrote a row: $(cat "$stops")"
-: >"$log"
-session "Stop with stop_hook_active" "$(payload s-1 true)" ""
+rows "Stop with a reason: a blocked row per wake not named before" s-1 \
+  "[$(row s-1 0 0 '["conflict"]' true), $(row s-1 1 1 '["ci-failed"]' true), $(row s-1 9 9 '["conflict"]' true)]"
+session "Stop with stop_hook_active" "$(payload s-4 true)" ""
 session "Stop, a bad session id" "$(payload "bad id")" ""
-[[ ! -s $log && $(grep -c . "$stops") == 5 && ! -e $hooklog ]] ||
-  fail "a stop the gate refused, or a bad session id, sent $(cat "$log") or wrote a row"
-printf %s /restate/call/ >"$log.hang"
-session "Stop, restate-server hangs" "$(payload s-1)" ""
-# The 30 s hang cut at the hook's 5 s budget, within a bound a loaded machine keeps.
-[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 10) }' ||
-  fail "Stop, restate-server hangs: took $(cat "$tmp/took") s, over 10 s"
-rm "$log.hang"
-printf %s /restate/call/ >"$log.trickle"
-session "Stop, restate-server trickles" "$(payload s-1)" ""
-# 16 s of parts, each inside a socket read's 5 s: the budget bounds the whole call.
-[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 10) }' ||
-  fail "Stop, restate-server trickles: took $(cat "$tmp/took") s, over 10 s"
-rm "$log.trickle"
-touch "$log.down"
-session "Stop, restate-server refuses" "$(payload s-1)" ""
-rm "$log.down"
-kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
-session "Stop, restate-server down" "$(payload s-1)" ""
-[[ $(grep -c . "$hooklog") == 4 && $(grep -c . "$stops") == 5 ]] &&
-  sed -n 1,2p "$hooklog" | grep -cE "^[0-9T:-]+Z claude-code:s-1 Stop: POST $COS_RESTATE_INGRESS/restate/call/Owner/claude-code%3As-1/stop: .*timed out" | grep -qx 2 &&
-  sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: HTTP 500: \{\"message\": \"down\"\}$" &&
-  sed -n 4p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: " ||
-  fail "Stop with restate-server slow, refusing or down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
+[[ $(grep -c . "$stops") == 4 && ! -e $hooklog ]] ||
+  fail "a stop the gate refused, or a bad session id, wrote a row: $(cat "$stops")"
+gate off
+session "Stop owing two wakes, the gate off" "$(payload s-2)" ""
+rows "Stop with no reason: a row per owed wake, not blocked" s-2 \
+  "[$(row s-2 2 2 '["review-threads", "conflict"]' false), $(row s-2 3 3 '["ci-failed"]' false)]"
+session "Stop owing nothing" "$(payload s-3)" ""
+[[ $(grep -c . "$stops") == 6 ]] || fail "Stop owing nothing wrote a row: $(cat "$stops")"
+mkdir -p "$tmp/broken-stop/wakes.db"
+COS_STATE=$tmp/broken-stop session "Stop, wakes.db cannot be opened" "$(payload s-1)" ""
+[[ $(grep -c . "$tmp/broken-stop/.sessions/hook.log") == 1 && ! -e $tmp/broken-stop/.sessions/stops.jsonl ]] &&
+  grep -qxE "[0-9T:-]+Z claude-code:s-1 Stop: $tmp/broken-stop/wakes.db: unable to open database file" \
+    "$tmp/broken-stop/.sessions/hook.log" ||
+  fail "Stop with no wakes.db: hook.log '$(cat "$tmp/broken-stop/.sessions/hook.log" 2>/dev/null)'"
+[[ ! -e $hooklog ]] || fail "a Stop hook logged: $(cat "$hooklog")"
 
 # Antigravity (agy) payloads: camelCase, the conversation in conversationId, the shell command in toolCall.args.
-log=$tmp/agy.log
 export COS_STATE=$tmp/agy-state
 mkdir -p "$COS_STATE"
-echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$COS_STATE/machine.json"
-jq -n --arg r "$reason" '{("/restate/call/Owner/" + ("antigravity:g-1" | @uri) + "/stop"):
-  {owed: [{pr: "https://github.com/o/r/pull/1", key: "k1", flags: ["ci-failed"]}], reason: $r}}' >"$log.replies"
-serve "$log"
+gate block
+seed "$(jq -nc "$owes"'[owes("antigravity:g-1"; "1"; "k1"; ["ci-failed"])]')"
+snap
 agy() { # agy <event> <conversation> <cwd> [<tool> <command> | <extra JSON fields>]
   if [[ $1 == *ToolUse ]]; then
     jq -nc --arg e "$1" --arg s "$2" --arg c "$3" --arg t "$4" --arg cmd "$5" \
@@ -402,29 +362,32 @@ agy() { # agy <event> <conversation> <cwd> [<tool> <command> | <extra JSON field
     jq -nc --arg e "$1" --arg s "$2" --arg c "$3" --argjson x "$extra" '{hookEventName: $e, conversationId: $s, cwd: $c} + $x'
   fi
 }
+# agy_pushed <label>: the branch's row holds g-1's push of the worktree's head, from the worktree, and nothing else
+# in wakes.db changed.
+agy_pushed() {
+  docs | jq -e --slurpfile was "$tmp/docs" --arg sha "$(git -C "$tmp/wt" rev-parse HEAD)" --arg wt "$tmp/wt" '
+    (.["Branch o/r juan/Feat-1"].subscribers[] | select(.conv == "antigravity:g-1")
+     | .push.sha == $sha and .via == "push" and .worktree == $wt)
+    and del(.["Branch o/r juan/Feat-1"]) == ($was[0] | del(.["Branch o/r juan/Feat-1"]))' >/dev/null ||
+    fail "$1: wakes.db $(docs)"
+  snap
+}
 git -C "$tmp/wt" commit -q --allow-empty -m agy
 (cd "$tmp/wt" && git push -q origin "$branch" 2>/dev/null)
 session "agy push" "$(agy PostToolUse g-1 "$tmp/wt" run_command "git push origin $branch")" ""
-[[ $(grep -c . "$log") == 1 ]] && jq -e --arg sha "$(git -C "$tmp/wt" rev-parse HEAD)" \
-  '.path == "/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe" and .body.sub.conv == "antigravity:g-1"
-   and .body.sub.push.sha == $sha and .body.sub.via == "push"' "$log" >/dev/null || fail "agy push: sent $(cat "$log")"
-: >"$log"
+agy_pushed "agy push"
 # agy runs a command in its first workspace folder in path order, for a chief its ledger's agy folder, and says so in
 # cwd: a push there names the repo with cd or -C.
 mkdir -p "$tmp/agy-folder"
 git -C "$tmp/wt" commit -q --allow-empty -m agy-cd
 (cd "$tmp/wt" && git push -q origin "$branch" 2>/dev/null)
-: >"$log"
 session "agy push from its folder" "$(agy PostToolUse g-1 "$tmp/agy-folder" run_command "git push origin $branch")" ""
-[[ ! -s $log ]] || fail "agy: a push outside any repo sent $(cat "$log")"
+unchanged "agy: a push outside any repo"
 session "agy push from its folder with cd" \
   "$(agy PostToolUse g-1 "$tmp/agy-folder" run_command "cd $tmp/wt && git push origin $branch")" ""
-[[ $(grep -c . "$log") == 1 ]] && jq -e --arg sha "$(git -C "$tmp/wt" rev-parse HEAD)" \
-  '.body.sub.push.sha == $sha and .body.sub.worktree == "'"$tmp/wt"'"' "$log" >/dev/null ||
-  fail "agy push with cd: sent $(cat "$log")"
-: >"$log"
+agy_pushed "agy push with cd"
 session "agy push from another tool" "$(agy PostToolUse g-1 "$tmp/wt" view_file "git push origin $branch")" ""
-[[ ! -s $log ]] || fail "agy: a push named outside run_command sent $(cat "$log")"
+unchanged "agy: a push named outside run_command"
 deny='{"decision": "deny", "reason": "the human merges: cos queue (a command that only names a merge or deploy runs when every command in it is one of grep, egrep, fgrep, rg, ledger, cat, echo, head, tail, wc, date, true, :, cd, ls or git commit/log/show/diff/status/add/blame: run it alone)"}'
 allow='{"decision": "allow"}'
 for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT repos/o/r/pulls/7/merge" \
@@ -709,20 +672,22 @@ wait "$check" 2>/dev/null || true
 kill -0 "$fake" 2>/dev/null || fail "kill -- -$pgid killed the fake session"
 kill "$fake"; wait "$fake" 2>/dev/null || true; procs=
 session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"
-[[ ! -s $log ]] || fail "agy guard sent $(cat "$log")"
+unchanged "agy guard"
+reason="cos: the WAKE packet above for ${u}1 (ci-failed) is not answered.
+If you already handled it on GitHub, stop again; otherwise push once, or answer with cos ack <PR url> \"<why>\" (--ask to put a question to your human), then stop."
 session "agy Stop with a reason" \
   "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 0}')" \
   "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"
-[[ $(grep -c . "$log") == 1 ]] && jq -e '.path == "/restate/call/Owner/antigravity%3Ag-1/stop"' "$log" >/dev/null ||
-  fail "agy Stop: sent $(cat "$log")"
-: >"$log"
+# Without its row, a stop the gate asked about would name the wake again.
+rm "$COS_STATE/.sessions/stops.jsonl"
 session "agy Stop it continues" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": true}')" ""
 session "agy Stop canceled by the human" "$(agy Stop g-1 /w '{"terminationReason": "USER_CANCELED", "continuationActive": false}')" ""
 # agy 1.5.21 sends the stop after a refused one with continuationActive false; executionNum counts the refusals this
 # turn and is 0 again at the next turn (measured), whose stop the gate asks about, as "agy Stop with a reason" does.
 session "agy Stop after a refused one" \
   "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 1}')" ""
-[[ ! -s $log ]] || fail "agy Stop that continues, was canceled or was refused already sent $(cat "$log")"
+[[ ! -e $COS_STATE/.sessions/stops.jsonl ]] ||
+  fail "agy Stop that continues, was canceled or was refused already wrote $(cat "$COS_STATE/.sessions/stops.jsonl")"
 # An agy chief's first SessionStart names its conversation in chief.json: agy has no --session-id to set it at launch.
 mkdir -p "$tmp/agy-ledger"
 chief() { jq -nc --argjson pid "$1" '{procs: [{pid: $pid, start: "x"}], conv: null, previous: "old", pane: "block:c",
@@ -744,7 +709,7 @@ jq '.harness = null | .conv = "claude-c"' "$tmp/agy-ledger/chief.json" >"$tmp/ag
 LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, a claude chief's record" "$(agy SessionStart g-3 /w)" ""
 jq -e '.conv == "claude-c"' "$tmp/agy-ledger/chief.json" >/dev/null ||
   fail "agy SessionStart: chief.json $(cat "$tmp/agy-ledger/chief.json")"
-[[ ! -s $log ]] || fail "agy SessionStart sent $(cat "$log")"
+unchanged "agy SessionStart"
 # A Claude Code chief's record follows its conversation too: a /clear starts a new one, which a crash then resumes.
 mkdir -p "$tmp/claude-ledger"
 jq -nc --argjson pid $$ '{procs: [{pid: $pid, start: "x"}], conv: "c-1", previous: null, pane: "block:c", session: "s",
@@ -753,7 +718,7 @@ LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after 
   '{"hook_event_name": "SessionStart", "session_id": "c-2", "source": "clear", "cwd": "/w"}' ""
 jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart after /clear: chief.json $(cat "$tmp/claude-ledger/chief.json")"
-[[ ! -s $log ]] || fail "claude SessionStart after /clear sent $(cat "$log")"
+unchanged "claude SessionStart after /clear"
 # A session the chief starts from its shell (`claude -p`, `claude --resume <other>`) runs its hooks under the chief's
 # process too, but under its own claude first: not the chief's. Fake agents are bash under a link named claude; the
 # chief here is one too, recording its own pid, and runs the child.
@@ -777,7 +742,7 @@ jq -e '.conv == "c-4"' "$tmp/claude-ledger/chief.json" >/dev/null ||
 # cos board --delta cursor stays. A lead's, a plain session's and a Codex or agy chief's print nothing.
 cursor=$tmp/pc-ledger/board-cursor/$(python3 -c 'import hashlib, sys
 print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' claude-code:pc-1).json
-mkdir -p "${cursor%/*}" && echo '{}' >"$cursor" && : >"$log"
+mkdir -p "${cursor%/*}" && echo '{}' >"$cursor"
 precompact() {
   local label=$1 harness=$2 payload out; shift 2
   payload='{"hook_event_name": "PreCompact", "session_id": "pc-1", "transcript_path": "/t.jsonl", "cwd": "/w",
@@ -806,6 +771,6 @@ for label in "a lead" "a lead with COS_ROLE=lead" "a plain session" "a Codex chi
   [[ -z $out ]] || fail "PreCompact in $label printed '$out'"
 done
 [[ -e $cursor ]] || fail "PreCompact dropped the chief's board cursor"
-[[ ! -s $log ]] || fail "PreCompact sent $(cat "$log")"
-kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
+unchanged "PreCompact"
+[[ ! -e $tmp/reason.log ]] || fail "a hook ran reason-network: $(cat "$tmp/reason.log")"
 echo "cos-claim: ok"

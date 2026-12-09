@@ -122,16 +122,18 @@ rm "$tmp/tasks/job.json"
 
 seed_ledgers
 
-# Two stalled PRs, as their PR objects last read them.
+# Two stalled PRs, as wakes.db holds their last reads.
 jq -n 'def url: "https://github.com/o/r/pull/\(.)";
   {tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review", fields: {pr: ($n | url)}}], leads: 2}' \
   >"$tmp/board"
 jq -n 'def url: "https://github.com/o/r/pull/\(.)";
-  {rows: [range(1; 3) as $n | {service_name: "PR", service_key: ($n | url), key: "last",
-  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: ($n | url),
+  [range(1; 3) as $n | ["PR", ($n | url), {last: {state: "OPEN", number: $n, title: "PR \($n)", url: ($n | url),
   sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
-  checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"} | tojson)}]}' \
-  >"$tmp/query.json"
+  checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"}}]]' |
+  python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import wakes
+with wakes.write() as tx:
+    for row in json.load(sys.stdin):
+        tx.put(*row)' "$root/bin"
 # held [COS_LOAD_MAX=<cap>] <the start's args>: its refusal at COS_QUEUE_MAX=2, the rerun line keeping each cap set.
 held() { local s pre=(); [[ $1 != COS_LOAD_MAX=* ]] || { pre=("$1"); shift; }
   s=$(printf '%q ' COS_QUEUE_MAX=2 ${pre[@]+"${pre[@]}"} "$root/bin/cos-start" "$@")
@@ -152,7 +154,7 @@ eval "set -- ${got##*then: }"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
 COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
-rm "$tmp/query.json" "$tmp/board"
+rm "$tmp/state/wakes.db" "$tmp/board"
 
 # A start holds while COS_LEADS_MAX (5 by default) open tasks of this ledger have a lead, the board's leads, which the
 # promise's leads<N reads too; the queue is empty and the load 0 here, so only this cap can hold it.

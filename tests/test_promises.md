@@ -1,7 +1,9 @@
 `tests/test_promises.py`: `cos promises` (`cos/bin/promises.py`) and the `when` grammar (`cos/bin/when.py`),
 run in this process on the real ledger over temp ledgers,
 with Reason,
-the chief's session registry and Restate's ingress (`PR.get`) faked and the clock,
+the chief's session registry and Restate's ingress (`PR.get`) faked,
+the test's own `wakes.db` under its scratch state root,
+and the clock,
 the load average and `cos queue` patched.
 A promise on a task fires once when the task ends: held under `cos` before, one item on the request for the driver from `cos`, keyed `fired:<req>`, holding `FIRED <req>: <text> (when <terms>)`, and one ring to the live chief at its address now, after which the request waits on the driver;
 a second pass, a pass after the chief answers the item, and a pass that read the board before another fired, file and ring nothing.
@@ -10,7 +12,8 @@ With no live chief the item waits open in the inbox for the driver, the output s
 A chief that restarted between filing and firing, each pass its own `cos promises --auto` process, gets the ring at the conversation and address it has when the promise fires.
 A PR term fires once its PR object reads it merged or closed (an owner and repo in capitals read by their lowercase key), and a PR whose read fails is printed as unread and does not hold.
 A PR with no PR object, or one never read, is printed as unread under `--auto`, its reason `no PR object: run cos watch <url> so cos reads it`, and does not hold.
-`queue<N` counts only ready and stalled items, `leads<N` only open tasks with a lead, a request with one left out by the pass and the ledger alike, `load<N` the 1-minute load average, and each fires on its condition; `cos queue` unreadable (Restate's admin API down) does not hold.
+`queue<N` counts only ready and stalled items, `leads<N` only open tasks with a lead, a request with one left out by the pass and the ledger alike, `load<N` the 1-minute load average, and each fires on its condition;
+`cos queue` unreadable (a `wakes.db` that cannot be read) does not hold, its line naming the file and the cause.
 Every term must hold.
 A term on another ledger's task fires once that task ends, the ledger's name dotted (`cos-y.codex`), and one on a ledger removed since it was filed is printed as unread.
 In `cos-app.codex`, a symlink to another disk's `cos-app` whose `build` was dropped, `cos-app/build` waits on the `cos-app` beside the symlink, whose `build` is active, and fires once that one is done.

@@ -5,11 +5,10 @@ inbox item whose ring reached no chief is rung again.
   cos watchdog          what --auto would do for each PR task and pending ring; it writes and sends nothing
   cos watchdog --auto   act on it, as `cos serve` does each minute unless machine.json's auto_watchdog is off
 
-For each open task with a PR, its PR object read through the ingress (PR.get on COS_RESTATE_INGRESS, which every
-machine reaches; one line for a task whose read fails), unless it is read merged or closed: when it lists no entry for
-the lead's conversation (its push went unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`,
-after any session there, as its push would have; PR.subscribe changes no entry already there, so a declined one stays
-declined.
+For each open task with a PR, its PR doc in this machine's wakes.db (one read a ledger; one line for a ledger whose
+read fails), unless it is read merged or closed: when it lists no entry for the lead's conversation (its push went
+unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`, after any session there, as its push
+would have; wakes.subscribe changes no entry already there, so a declined one stays declined.
 When the PR, read open, holds a wake no live session takes (missed, or a flagged or ready head while its lead has no
 live pane; a task with no lead, the chief's own, has no pane to lose), no other active subscriber owns the PR, and its
 lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item per wake key goes to the driver, keyed
@@ -27,13 +26,12 @@ import sys
 from pathlib import Path
 
 import effects
-import ingress
 import keys
 import prstate
 import review_queue
 import revive
 import waiting
-from claim import person
+import wakes
 from revive import now
 
 USAGE = "usage: cos watchdog [--auto]"
@@ -54,43 +52,47 @@ def tell(rung, ledger, conv, text):
 
 
 def subscribe(t, url, conv, live):
-    """PR.subscribe for t's lead, as its push would have, after any session already there."""
+    """wakes.subscribe for t's lead, as its push would have, after any session already there."""
     f = t.get("fields") or {}
     address, worktree, mine = effects.conversation_address(conv), f.get("worktree") or "", effects.lead_panes(t, live)[1]
     sub = {"conv": conv, "address": address if isinstance(address, str) else "", "worktree": worktree, "via": "ledger",
-           "person": person(), "pane": mine[0]["block"] if len(mine) == 1 else "",
-           "cwd": os.path.realpath(worktree) if worktree else ""}
-    ingress.send("PR", url, "subscribe", {"sub": sub, "take": False})
+           "pane": mine[0]["block"] if len(mine) == 1 else "", "cwd": os.path.realpath(worktree) if worktree else ""}
+    wakes.subscribe(url, sub)
 
 
 def follow(ledger, tasks, live, recs, save, items, auto):
-    """One pass over the ledger's open tasks with a PR not read merged or closed: a lead the PR object does not list is
+    """One pass over the ledger's open tasks with a PR not read merged or closed: a lead the PR doc does not list is
     subscribed, and a PR read open whose wake no live session takes is filed for the chief and rung, unless its lead
     waits on a teammate's answer (waiting.live, read when that wake is found). items are the ledger's open inbox items:
     an orphan item on the task's history but not among them was answered."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
+    try:
+        docs = wakes.read()
+    except wakes.Error as exc:
+        print(f"{label}: PR checks failed: {exc}")
+        return
     for t in tasks:
         pr = (t.get("fields") or {}).get("pr")
-        # A compare key has no PR object to subscribe to: nothing reads one yet.
+        # A compare key has no PR doc to subscribe to: nothing reads one yet.
         url = keys.change_key(pr) if keys.is_pr(pr) else None
         if t.get("state") in ("done", "dropped") or not url:
             continue
         key = f"{label}/{t.get('id')}"
         try:
-            state = ingress.call("PR", url, "get", timeout=5) or {}
+            state = docs.get(("PR", url)) or {}
             s = state["last"] if isinstance(state.get("last"), dict) else {}
             if s.get("state") in ("MERGED", "CLOSED"):
                 continue
             # A task with no lead (the chief's own) has no lead conversation, even one rex-agents records under its id.
             led = prstate.has_lead(t)
-            conv, subs = (effects.lead_conversation(t) if led else None), ingress.subscribers(state)
+            conv, subs = (effects.lead_conversation(t) if led else None), wakes.subscribers(state)
             if conv and all(x["conv"] != conv for x in subs):
                 if auto:
                     subscribe(t, url, conv, live)
                 print(f"{key}: {url} lists no entry for its lead: " + ("subscribed it" if auto else "would subscribe it"))
                 continue
             owner = state.get("owner")
-            held = owner != conv and any(x["owner"] == owner and x["status"] == "active" for x in subs)
+            held = owner != conv and any(x["conv"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
             waits = bool(s.get("flags")) or s.get("ready") is True
             gone = led and not missed and waits and not effects.lead_panes(t, live)[1]

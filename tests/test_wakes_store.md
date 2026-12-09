@@ -1,0 +1,9 @@
+`tests/test_wakes_store.py`: `wakes.db` as processes of their own share it, on a temp state root with no Restate address set and a stub `reason-network`.
+While another connection holds the file's write lock,
+six SessionStart resume hooks (`cos claim-hook`) for subscribers of one PR,
+four `cos watch` runs on four other PRs and one pass (`wakes.tick`, its GitHub reads all failing, its outside reaching nothing) queue on it,
+then race for it at once when it goes: each exits 0 and no hook logs to `.sessions/hook.log`,
+the PR lists each of the six active at its own cwd,
+the pass's failed read moved that PR's next read on and stamped the `("Loop", "pass")` row,
+and each watched PR holds its one subscriber.
+`cos wakes` exits 1 with `cos wakes: <path>: database is locked` while another connection holds the lock past its 5 s, and with `cos wakes: <path>: unable to open database file` when a directory stands at the file's path.
