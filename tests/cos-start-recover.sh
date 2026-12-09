@@ -39,7 +39,17 @@ jq '.state = "dropped"' "$tmp/r.before" >"$tmp/tasks/r.json"
 refuses "recover dropped" "cos-start: task r is dropped: nothing to recover" --recover r
 cp "$tmp/r.before" "$tmp/tasks/r.json"
 echo r >"$tmp/workers"
-refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run LEDGER_DIR=$(printf %q "$LEDGER_DIR") cos revive --dry-run, then the husk: line it prints for r alone, then LEDGER_DIR=$(printf %q "$LEDGER_DIR") cos start --recover r" --recover r
+refuses "recover live" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run LEDGER_DIR='$LEDGER_DIR' cos revive --dry-run, then the husk: line it prints for r alone, then LEDGER_DIR='$LEDGER_DIR' cos start --recover r" --recover r
+# Each printed command, pasted into another shell in a UTF-8 locale, selects the ledger the start had, bytes and all.
+odd="$tmp/state/資料 it's" && loc=$(locale -a | grep -i -x -E '[a-z_]*\.utf-?8') && loc=${loc%%$'\n'*}
+got=$(LC_ALL=${loc:-C} LEDGER_DIR=$odd "$root/bin/cos-start" --recover r 2>&1 >/dev/null) && fail "odd ledger: exited 0"
+for cmd in "${got#*run }" "${got##*then }"; do
+  for sh in bash zsh sh; do
+    command -v "$sh" >/dev/null || continue
+    seen=$(LC_ALL=${loc:-C} "$sh" -c "${cmd%% cos *}"' sh -c '\''printf %s "$LEDGER_DIR"'\') || fail "odd ledger: $sh refused $cmd"
+    [[ $seen == "$odd" ]] || fail "odd ledger: $sh selected '$seen' from: $cmd"
+  done
+done
 : >"$tmp/workers"
 touch "$tmp/pr-merged"
 refuses "recover merged" "cos-start: r's PR https://github.com/o/r/pull/7 is merged: cos close r, never resume it" --recover r
