@@ -6,7 +6,6 @@ import shlex
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -71,8 +70,7 @@ class FlagTests(unittest.TestCase):
         start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
                                env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
         (config / "sessions").mkdir(parents=True, exist_ok=True)
-        (config / "sessions" / f"{pid}.json").write_text(json.dumps(
-            {"pid": pid, "sessionId": conv, "startedAt": int(time.time() * 1000)}))
+        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
         rec = json.loads((ledger / "chief.json").read_text())
         (ledger / "chief.json").write_text(json.dumps(
             dict(rec, procs=[{"pid": pid, "start": start, "config": str(config)}], conv="conv-before-clear")))
@@ -165,8 +163,8 @@ class FlagTests(unittest.TestCase):
             with self.subTest(target):
                 got = self.flag(target, f"issue {n}")
                 self.assertEqual((got.returncode, got.stderr, got.stdout), (0, "", f"filed #{n} in cos-x; no live chief "
-                                 "reached, so the next cos watchdog --auto pass that reads "
-                                 "this ledger rings its chief\n"))
+                                 "reached, so the next cos watchdog --auto pass that reads this ledger rings its "
+                                 "chief\n"))
         self.assertEqual(len(self.items(self.cos_x)), len(targets))
         self.assertEqual(self.items(self.me), [])
 
@@ -237,29 +235,6 @@ class FlagTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stdout), (1, ""))
         self.assertIn("Bad key", got.stderr)
         self.assertEqual(self.items(self.cos_x), [])
-
-    def test_a_deliver_lock_that_cannot_be_opened_files_the_item_and_rings_no_one(self):
-        self.chief(self.cos_x)
-        (self.cos_x / "deliver.lock").mkdir()
-        got = self.flag("x", "x breaks")
-        self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertRegex(got.stdout, r"\Afiled #1 in cos-x; not rung: its deliver\.lock: \[Errno 21\] Is a directory: "
-                                     r".*, so the next cos watchdog --auto pass that reads this ledger and can take "
-                                     r"the lock rings its chief\n\Z")
-        self.assertEqual(([(i["status"], i["ring"]) for i in self.items(self.cos_x)], self.sends()),
-                         ([("open", "pending")], []))
-        key = self.items(self.cos_x)[0]["key"]
-        self.assertEqual(self.flag("x", "x breaks").stdout, f"#1 already open in cos-x (key {key}); not rung again\n")
-
-    def test_a_relative_ledger_path_is_refused_by_the_ledger_and_leaves_no_lock(self):
-        # A relative state root, from the folder above it, names the ledger state/cos-x.
-        self.chief(self.cos_x)
-        env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
-        got = self.flag("cos-x", "x breaks", cwd=self.tmp, env=dict(env, COS_STATE="state"))
-        self.assertEqual((got.returncode, got.stdout), (1, ""))
-        self.assertIn("LEDGER_DIR must be an absolute path whose parent exists", got.stderr)
-        self.assertEqual((os.path.exists(self.cos_x / "deliver.lock"), self.items(self.cos_x), self.sends()),
-                         (False, [], []))
 
 
 if __name__ == "__main__":

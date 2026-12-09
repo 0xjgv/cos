@@ -16,15 +16,9 @@ lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item pe
 orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
 item is answered first; the task's record keeps the item rung, and goes once its task ends or leaves the ledger.
 Then each open inbox item whose ring is pending (filed with ledger ask --ring, as cos tell and cos flag file theirs,
-when no live chief took their ring) rings the ledger's chief with its text and (inbox #<n>), through
-review_queue.ring_item, until a ring reaches it (ledger rung) or the item closes; a ledger with none makes no call for
-it, and an answer cos decide left undelivered (a decision: item) is never rung here. A ledger whose deliver.lock
-another run holds is not waited for, and one whose chief has no live address, or whose Reason who fails, is asked of
-Reason once per conversation of its chief: its items left wait for the next pass. An item whose send Reason only
-queued or failed, whose chief moved during its lookup, or whose ledger failed, is rung again next pass, and the
-ledger's next item still rings.
-A pass that cannot read rex-agents reads each ledger's inbox alone and rings its pending items, with no board read, no
-PR task followed and the record left as it was, and exits 1.
+when no live chief took their ring) rings the ledger's chief through review_queue.ring_item, which never waits here for
+the ledger's deliver.lock, until a ring reaches it (ledger rung) or the item closes; an answer cos decide left
+undelivered (a decision: item) is never rung here.
 <state root>/.sessions/watchdog.json is its record; an entry may hold keys an older cos wrote there, which nothing
 reads.
 """
@@ -50,12 +44,14 @@ SAID = {"delivered": "told its {}", "unreachable": "its {} not reached",
 
 
 def tell(rung, ledger, conv, text):
-    """Sends text to ledger's chief (rung "chief"; conv is unused) with review_queue.chief_send: delivered; unreachable
-    only when each of its conversations was absent or queued, none at all included; else unknown, told again next
-    pass: Reason's who or send failed for one, or a chief process that ran one stopped running it during its lookup
-    (moved)."""
-    got = review_queue.chief_send(ledger, text)
-    return "delivered" if "delivered" in got else "unreachable" if got <= {"absent", "queued"} else "unknown"
+    """Sends text to ledger's chief (rung "chief"; conv is unused): delivered, unreachable only when each of its
+    conversations is, else unknown."""
+    got = set()
+    for c in dict.fromkeys(review_queue.chief_conversations(ledger)):
+        got.add(effects.send(c, text))
+        if "delivered" in got:
+            return "delivered"
+    return "unknown" if "unknown" in got else "unreachable"
 
 
 def subscribe(t, url, conv, live):
@@ -139,40 +135,15 @@ def follow(ledger, tasks, live, recs, save, items, auto):
 
 
 def ring(ledger, items, auto):
-    """Rings the ledger's chief again with each of items, its open inbox items, whose ring is pending (filed with
-    ledger ask --ring, as cos tell and cos flag file theirs, and no live chief reached since), through
-    review_queue.ring_item; with auto off it says it would. A line each. An answer cos decide left undelivered (its
-    decision: item, review_queue.undelivered) is never rung here: cos decide and cos queue deliver it. It never waits
-    for the ledger's deliver.lock, which a cos tell or cos flag holds while it files and rings: once that lock is held
-    (busy), or none of the chief's conversations has a live address or Reason's who failed (absent), the rest wait for
-    the next pass, which would meet it too; a send Reason only queued or failed, which may be one message's, or a
-    chief that moved during the lookup (waiting), holds up no other."""
+    """Rings the ledger's chief again with each of items, its open inbox items, whose ring is pending, but an answer
+    cos decide left undelivered (review_queue.undelivered); with auto off it says it would. A line each."""
     label = Path(ledger).name
-    pending = [i for i in items if i.get("ring") == "pending" and isinstance(i.get("n"), int)
-               and not review_queue.undelivered(i)]
-    for k, i in enumerate(pending):
+    for i in [i for i in items if i.get("ring") == "pending" and not review_queue.undelivered(i)]:
         if not auto:
             print(f"{label}: inbox #{i['n']}: its ring is pending: would ring its chief")
             continue
-        try:
-            state, how = review_queue.ring_item(ledger, i["n"], wait=False)
-        except Exception as exc:  # the ledger's other items run
-            print(f"{label}: inbox #{i['n']}: ring failed, rung again next pass: {type(exc).__name__}: {exc}")
-            continue
-        print(f"{label}: inbox #{i['n']}: {how}"
-              + (", rung again next pass" if state in ("waiting", "absent", "busy", "failed") else ""))
-        if state in ("busy", "absent"):
-            rest = [f"#{j['n']}" for j in pending[k + 1:]]
-            if rest:
-                print(f"{label}: inbox {', '.join(rest)}: rung next pass, as #{i['n']} is")
-            return
-
-
-def open_items(ledger):
-    """The ledger's open inbox items, or None when ledger inbox cannot be read."""
-    inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json",
-                              env=dict(os.environ, LEDGER_DIR=ledger))
-    return None if inbox is None else [i for i in inbox if isinstance(i, dict) and i.get("status") == "open"]
+        pending, how = review_queue.ring_item(ledger, i["n"], wait=False)
+        print(f"{label}: inbox #{i['n']}: {how}" + (", rung again next pass" if pending else ""))
 
 
 def watch(ledger, live, recs, save, auto):
@@ -180,24 +151,16 @@ def watch(ledger, live, recs, save, auto):
     then the ring of each inbox item whose ring is pending, with auto acted on and recs kept, else printed."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
-    items = open_items(ledger) if board else None
-    if board is None or items is None:
+    inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) \
+        if board else None
+    if board is None or inbox is None:
         print(f"{label}: ledger read failed")
         return
+    items = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open"]
     kept = {f"{label}/{t.get('id')}" for t in board["tasks"] if t.get("state") not in ("done", "dropped")}
     for key in [k for k in recs if k.partition("/")[0] == label and k not in kept]:
         del recs[key]
     follow(ledger, board["tasks"], live, recs, save, items, auto)
-    ring(ledger, items, auto)
-
-
-def ring_only(ledger, auto):
-    """The ring of each of the ledger's pending inbox items, from its inbox alone: a pass that cannot read rex-agents
-    reads no board, follows no PR task and leaves the record as it was."""
-    items = open_items(ledger)
-    if items is None:
-        print(f"{Path(ledger).name}: ledger read failed")
-        return
     ring(ledger, items, auto)
 
 
@@ -208,11 +171,6 @@ def main(argv):
     live = effects.live_workers(timeout=effects.SUPERVISOR_S if argv else None)
     if live is None:
         print("cos watchdog: rex-agents status --all failed", file=sys.stderr)
-        for ledger in effects.ledgers()[1]:
-            try:
-                ring_only(ledger, bool(argv))
-            except Exception as exc:  # the next ledgers run
-                print(f"{Path(ledger).name}: cos watchdog's rings failed: {type(exc).__name__}: {exc}")
         return 1
     if not argv:
         recs, ledgers = revive.peek(RECORD), effects.ledgers()[1]

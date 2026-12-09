@@ -66,8 +66,8 @@ class TwoChiefsTests(unittest.TestCase):
         for name, harness, conv in (("cos-repo", "agy", "a"), ("cos-repo.codex", "codex", "c")):
             (state / name).mkdir(parents=True)
             chief.write(state / name, {"procs": [me], "conv": conv, "harness": harness})
-        for name, conv in (("cos-repo", "antigravity:a"), ("cos-repo.codex", "codex:c")):
-            self.assertEqual(review_queue.chief_conversations(state / name), [(conv, me["pid"], me["start"])])
+        self.assertEqual(review_queue.chief_conversations(state / "cos-repo"), ["antigravity:a"])
+        self.assertEqual(review_queue.chief_conversations(state / "cos-repo.codex"), ["codex:c"])
 
     def test_a_chief_with_no_conversation_yet_is_not_sent_the_humans_answer(self):
         # A Codex or agy chief's SessionStart fires at the human's first prompt, so until then chief.json names no

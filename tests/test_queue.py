@@ -737,17 +737,14 @@ class Queue(unittest.TestCase):
             f.write(json.dumps({"seq": n, "v": 3, "at": iso(0), "actor": "driver", **e}) + "\n")
         return n
 
-    def chief(self, ledger=None, conv="conv-chief", address="me/chief@m", stale=False):
+    def chief(self, ledger=None, conv="conv-chief", address="me/chief@m"):
         """A live chief on the ledger: this test's own process, whose Claude Code registry names conv (chief.json's
-        conv predates a /clear), at address on Reason. stale: that registry is an earlier process's under the same
-        pid, its startedAt a minute before this one started."""
+        conv predates a /clear), at address on Reason."""
         pid, config = os.getpid(), self.tmp / "claude"
         start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
                                env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
-        began = datetime.strptime(start, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
         (config / "sessions").mkdir(parents=True, exist_ok=True)
-        (config / "sessions" / f"{pid}.json").write_text(json.dumps(
-            {"pid": pid, "sessionId": conv, "startedAt": int(((began - 60) if stale else time.time()) * 1000)}))
+        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
         (Path(ledger or self.ledger) / "chief.json").write_text(json.dumps(
             {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear"}))
         (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
@@ -954,14 +951,6 @@ class Queue(unittest.TestCase):
         self.assertEqual((item["task"], item["to"], item["status"]), (None, "driver", "open"))
         self.assertEqual(self.sends(), [])
 
-    def test_an_answer_for_a_chief_whose_pid_holds_an_earlier_processs_registry_is_never_sent_or_closed(self):
-        # The registry at the chief's pid names conv-chief, live at its address, but its startedAt is a minute before
-        # the chief's process started: an earlier process's, under a reused pid.
-        self.chief(stale=True)
-        self.assertIn("the chief was not reached (left as inbox item #22", self.decide("cos-x:ask:#13", "approve",
-                                                                                      code=1))
-        self.assertEqual((self.item(22)["status"], self.sends()), ("open", []))
-
     def test_an_ask_on_a_request_names_the_request_and_its_answer_reaches_the_chief(self):
         req = "req-20"
         self.append(kind="new", task=req, title="Pick a db", lead=None,
@@ -1037,7 +1026,7 @@ class Queue(unittest.TestCase):
     def test_an_answer_for_a_chief_with_no_address_is_never_closed_or_sent_until_it_has_one(self):
         # The task-less ask #13's asker is the chief, whose conversation has no Reason address; chief.json's previous,
         # the one before its /clear, runs elsewhere at an address of its own. Both are conversation ids as Claude Code
-        # writes them, so a fallback to previous that took only such ids would send.
+        # writes them.
         now, before = "c41ef000-2222-4333-8444-555555555555", "07be4000-2222-4333-8444-555555555555"
         self.chief(conv=now)
         rec = json.loads((self.ledger / "chief.json").read_text())

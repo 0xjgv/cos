@@ -11,16 +11,12 @@ issue, or an evidence path that does not exist or, made absolute, holds a newlin
 The item (ledger ask - --to driver --as flag --ring) names the sender: its ledger, LEDGER_AS, conversation, repo,
 branch and commit (sender), then each evidence path, made absolute. Its key is --key, else
 flag:<hash of the ledger and the issue>, so the same issue flagged again, by anyone, finds the open item: that is not
-rung again. A new item rings the ledger's live chief (review_queue.ring_held, under the ledger's deliver.lock, held
-from before the ledger ask (hold); with a lock it cannot open, a ledger folder not made yet included, it files the
-item and does not ring, and says so); with none reached, or not rung, its ring stays pending, and cos watchdog --auto
-rings the chief with it until one is reached, once, for a ledger it reads (effects.watched); another waits in its
-inbox for its chief's next start.
+rung again. A new item rings the ledger's live chief (ring); with none reached its ring stays pending, and cos watchdog
+--auto rings the chief with it until one is reached.
 Exits 0 once the item is written or found, 1 when the ledger refuses it.
 
 Runs under the system python3 (3.9); stdlib only."""
 import argparse
-import contextlib
 import hashlib
 import json
 import os
@@ -121,38 +117,14 @@ def normal(issue):
     return " ".join(issue.lower().split())
 
 
-def hold(held, ledger):
-    """Takes the ledger's deliver.lock into held, an ExitStack, for a cos tell or cos flag about to file an item and
-    ring with it: None once held, else why not, and the item is filed unrung. A path that is not absolute, which its
-    ledger ask refuses, gets no lock, so no lock file lands in the caller's folder. Any lock that cannot be opened (a
-    ledger folder not made yet, which its ledger ask makes, one it cannot read, a directory at deliver.lock) is the
-    error, which ring reports."""
-    if not os.path.isabs(ledger):
-        return "the ledger refuses its path"
-    try:
-        held.enter_context(effects.deliver_lock(ledger))
-    except OSError as exc:
-        return exc
-    return None
-
-
-def ring(ledger, n, text, unheld=None):
+def ring(ledger, n, text):
     """The line to print for new item #n, filed with --ring, once text is given to the ledger's live chief
-    (review_queue.ring_held): whether it was reached, and what happens when it was not: cos watchdog --auto rings it
-    again for a ledger it reads (effects.watched), else it waits in the inbox for its chief's next start. The caller
-    holds the ledger's deliver.lock (effects.deliver_lock) from before its ledger ask, so this first ring comes before
-    any watchdog's; a caller that could not open it passes the error (unheld), and the item is not rung, since a send
-    needs the lock. `cos tell` rings with it too."""
-    name, waits = Path(ledger).name, "; it waits in the inbox for its chief's next start"
-    retry = ", so the next cos watchdog --auto pass that reads this ledger{} rings its chief"
-    if unheld is not None:
-        return f"filed #{n} in {name}; not rung: its deliver.lock: {unheld}" + (
-            retry.format(" and can take the lock") if effects.watched(ledger) else waits)
+    (review_queue.ring_item, which marks it rung): whether it was reached, else that cos watchdog --auto rings it.
+    `cos tell` rings with it too."""
     import review_queue  # here, not at the top: only a new item rings, and review_queue imports most of cos/bin
-    state, how = review_queue.ring_held(ledger, n, text)
-    if state in ("waiting", "absent", "failed"):
-        how += retry.format("") if effects.watched(ledger) else waits
-    return f"filed #{n} in {name}; {how}"
+    pending, how = review_queue.ring_item(ledger, n, text)
+    return f"filed #{n} in {Path(ledger).name}; {how}" + (
+        ", so the next cos watchdog --auto pass that reads this ledger rings its chief" if pending else "")
 
 
 def main(argv):
@@ -178,21 +150,19 @@ def main(argv):
     who, head = sender()
     text = f"FLAG {head}: {issue}" + (f"\nevidence: {' '.join(shlex.quote(p) for p in paths)}" if paths else "")
     key = a.key or "flag:" + hashlib.sha256("\n".join([name, normal(issue)]).encode()).hexdigest()[:16]
-    with contextlib.ExitStack() as held:
-        unheld = hold(held, ledger)
-        ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key",
-                                   key, "--ring", env=dict(os.environ, LEDGER_DIR=ledger))
-        if not ok:
-            print(f"cos flag: ledger ask in {name} failed: {err.strip()}", file=sys.stderr)
-            return 1
-        item = json.loads(out)
-        if item.get("existing"):
-            print(f"#{item['seq']} already open in {name} (key {key}); not rung again")
-            return 0
-        n, line = item["seq"], issue.splitlines()[0]
-        line = line if len(line) <= 200 else line[:197] + "..."
-        print(ring(ledger, n, f"FLAG #{n} in {name} from {who}: {line}. Read it with `ledger show #{n}`; triage, "
-                              f"then `ledger answer {n} \"<what you did>\"`.", unheld))
+    ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key", key,
+                               "--ring", env=dict(os.environ, LEDGER_DIR=ledger))
+    if not ok:
+        print(f"cos flag: ledger ask in {name} failed: {err.strip()}", file=sys.stderr)
+        return 1
+    item = json.loads(out)
+    if item.get("existing"):
+        print(f"#{item['seq']} already open in {name} (key {key}); not rung again")
+        return 0
+    n, line = item["seq"], issue.splitlines()[0]
+    line = line if len(line) <= 200 else line[:197] + "..."
+    print(ring(ledger, n, f"FLAG #{n} in {name} from {who}: {line}. Read it with `ledger show #{n}`; triage, then "
+                          f"`ledger answer {n} \"<what you did>\"`."))
     return 0
 
 

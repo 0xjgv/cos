@@ -138,8 +138,8 @@ def leftovers(conv, worktree, kept=None):
     conv's scratchpad, <tmp>/claude-<uid>/<project>/<sessionId> (a server or a `tail -F` loop its lead left behind);
     and each of kept, {pid: start}, that still runs with that start (the lead's tree, read before its pane closed).
     Never this process or its ancestors. A worktree that is a repository's main checkout (its .git a directory) matches
-    nothing: the chief and the human work there. A registry entry counts only for the process that owns it (owns).
-    None when ps or lsof cannot be read."""
+    nothing: the chief and the human work there. A registry entry outlives a killed process and its pid can be reused:
+    a process that started after the entry's startedAt is another one. None when ps or lsof cannot be read."""
     procs = processes()
     read, cwds, _ = effects.run("lsof", "-a", "-d", "cwd", "-Fpn", timeout=60)
     if procs is None or not read:
@@ -167,7 +167,11 @@ def leftovers(conv, worktree, kept=None):
                     f"claude-code:{reg['sessionId']}" == conv
                     or isinstance(reg.get("cwd"), str) and inside(os.path.realpath(reg["cwd"]))):
                 continue
-            if owns(reg, procs[reg["pid"]][1]):
+            try:
+                began = datetime.strptime(procs[reg["pid"]][1], "%a %b %d %H:%M:%S %Y")
+            except ValueError:
+                continue
+            if began.replace(tzinfo=timezone.utc).timestamp() <= started(reg) / 1000:
                 leads.append(reg["pid"])
     mine, children = ancestors() | {os.getpid()}, {}
     for p, (parent, _, _) in procs.items():
@@ -519,18 +523,6 @@ def started(reg):
     return value if isinstance(value, int) else 0
 
 
-def owns(reg, start):
-    """Whether the registry entry reg is the process that started at start (identities.lstart): an entry outlives a
-    killed process and its pid can be reused, so a process that started after the entry's startedAt, or an entry with
-    none or one past what a time holds (10**15 ms, year 33658), is another one."""
-    ms = started(reg)
-    try:
-        began = datetime.strptime(start, "%a %b %d %H:%M:%S %Y")
-    except ValueError:
-        return False
-    return 0 < ms < 10 ** 15 and began.replace(tzinfo=timezone.utc).timestamp() <= ms / 1000
-
-
 def attempt(s, landed):
     """(entered, why, keyed, reply): /restart typed and entered; reply "landed" once landed() says so, else one of
     FINAL once Claude Code writes it to the session's transcript, else None. landed() first: a re-exec'd session can
@@ -653,35 +645,26 @@ def chiefs():
     return [s for ledger in effects.ledgers()[1] for s in chief_sessions(ledger)]
 
 
-def listed(rec):
-    """The processes the chief.json record rec holds, each a dict with its pid; none when its procs is no list."""
-    procs = rec.get("procs")
-    return [p for p in procs if isinstance(p, dict) and isinstance(p.get("pid"), int)] if isinstance(procs, list) \
-        else []
-
-
 def running(rec):
-    """The processes the chief.json record rec holds (listed) that still run, each by its pid and the start it had."""
-    return [p for p in listed(rec) if alive(p["pid"], str(p.get("start")))]
+    """The processes the chief.json record rec holds that still run, each by its pid and the start it had."""
+    return [p for p in rec.get("procs") or [] if isinstance(p, dict) and isinstance(p.get("pid"), int)
+            and alive(p["pid"], str(p.get("start")))]
 
 
 def chief_sessions(ledger):
-    """The ledger's live Claude Code chief processes, from <ledger>/chief.json, as sessions with their ledger and
-    start; none for a chief on another harness. A chief from cos 0.9.0 holds chief.lock instead, which carries its
-    token, so it is not read: such a chief is not restarted."""
+    """The ledger's live chief processes, from <ledger>/chief.json, as sessions with their ledger and start. A chief
+    from cos 0.9.0 holds chief.lock instead, which carries its token, so it is not read: such a chief is not
+    restarted."""
     rec = chief_record(ledger)
     found = []
-    if (rec.get("harness") or "claude") != identities.HARNESSES["claude-code"]["cli"]:
-        return found
     for proc in running(rec):
-        # Its registry names the conversation it runs now; chief.json's can predate a /clear. One its process does
-        # not own (owns) is an earlier process's, left under a reused pid.
+        # Its registry names the conversation it runs now; chief.json's can predate a /clear.
         config = proc.get("config") or rec.get("config")
         reg = registry(proc["pid"], config)
         # Rex sets REX_BLOCK in a pane but not REX_SESSION, so chief.json's session is mostly null; Rex takes a
         # block ID wherever a session goes.
         pane = {"session": proc.get("session") or proc["pane"], "block": proc["pane"]} if proc.get("pane") else None
-        if reg and owns(reg, str(proc["start"])):
+        if reg:
             found.append(dict(session(reg, pane, "chief", config), ledger=str(ledger), start=str(proc["start"])))
     return found
 

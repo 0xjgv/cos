@@ -118,8 +118,7 @@ class Promises(unittest.TestCase):
         start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
                                env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
         (config / "sessions").mkdir(parents=True, exist_ok=True)
-        (config / "sessions" / f"{pid}.json").write_text(json.dumps(
-            {"pid": pid, "sessionId": conv, "startedAt": int(time.time() * 1000)}))
+        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
         rec = json.loads((self.x / "chief.json").read_text())
         (self.x / "chief.json").write_text(json.dumps(
             dict(rec, procs=[{"pid": pid, "start": start, "config": str(config)}], conv=conv)))

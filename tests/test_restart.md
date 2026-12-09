@@ -42,7 +42,7 @@ an installed version flipping back and forth between two restarts a session once
 `--name` limits the pass to one worker;
 bad usage (`--name` with no worker, `--auto` with another flag) is refused and types nothing;
 a pane not running Claude Code is skipped.
-The chief (the pane's session, named by `chief.json` with its recorded flags and a start before its registry's `startedAt`): a stale chief gets `/exit`,
+The chief (the pane's session, named by `chief.json` with its recorded flags): a stale chief gets `/exit`,
 then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>.' LEDGER_DIR=<ledger> cos chief --model opus --resume <id>` and Enter,
 and it is back on the installed version with the same conversation under a new pid,
 with no Reason line,

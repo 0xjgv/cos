@@ -64,8 +64,6 @@ and a `cos watch` PR whose `PR.decide` answers `recorded: false`;
 with a read GitHub answers malformed (a list for `data`) or no ingress to send it to, the merge still recorded with exit 0;
 a merge GitHub refuses (the stub `gh pr merge` exiting 1 while `merge-fails` exists) recording nothing, keeping its item and sending no read, the PR open to the next read (`cos pr`), since the stub answers the read after a merge only once a merge of that PR exited 0 (`merged-<owner>+<repo>+<n>`);
 the delivery item filed in the decide write closed once sent,
-an answer to the chief's task-less ask while the registry at its pid is an earlier process's (its `startedAt` a minute before the chief's process started) left open with nothing sent,
-though that registry's conversation is live,
 one left by a crash between the record and the send delivered once by the next run,
 an answer to the chief's task-less ask while its conversation has no Reason address,
 `chief.json`'s `previous`,

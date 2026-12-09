@@ -17,9 +17,8 @@ which files one inbox item on the request for the driver, from cos and keyed fir
 only while that set still arms the when, the request is still held, and each term the ledger judges itself (a task
 here, by any name that finds this ledger's directory, and leads<N) still holds, so it fires once each time its when is
 set, whatever runs. The ledger composes the item's
-text from what it holds as it writes; this rings the ledger's live chief with it at its address now
-(review_queue.send_chief), once. With no live chief the item waits in the inbox, which the chief reads at its next
-start. A blocked
+text from what it holds as it writes; this rings the ledger's live chief with it at its address now, once. With no
+live chief the item waits in the inbox, which the chief reads at its next start. A blocked
 task whose wait_for task is done or dropped fires the same way, keyed fired:<task>. A ledger whose `ledger fire`
 fails (its lock held past LEDGER_S) fires nothing more that pass. Nothing of a promise lives outside its ledger, so a
 chief restart loses none.

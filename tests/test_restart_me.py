@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_restart import NEW, PINNED, REAL_REGISTRY, START, Base  # noqa: E402  (it puts cos/bin on the path)
+from test_restart import NEW, PINNED, REAL_REGISTRY, Base  # noqa: E402  (it puts cos/bin on the path)
 import effects  # noqa: E402
 import restart  # noqa: E402
 import revive  # noqa: E402
@@ -221,7 +221,7 @@ class Pass(Me):
         ledger.mkdir(parents=True)
         (ledger / "events.jsonl").write_text("")
         (ledger / "chief.json").write_text(json.dumps({
-            "procs": [{"pid": self.c.pid, "start": START, "pane": "block:b", "session": None, "config": str(self.home)}],
+            "procs": [{"pid": self.c.pid, "start": "s", "pane": "block:b", "session": None, "config": str(self.home)}],
             "conv": "ch1", "pane": "block:b", "session": None, "cwd": "/", "config": str(self.home)}))
         stack.enter_context(mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(ledger)])))
         stack.enter_context(mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []))

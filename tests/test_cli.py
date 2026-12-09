@@ -7,7 +7,6 @@ jobs as LaunchAgents, or staged as LaunchDaemons for an admin, and the retired j
 import ast
 import concurrent.futures
 import contextlib
-import errno
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -954,119 +953,23 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos promises --auto: off (machine.json auto_promises)\n", got.stdout)
         self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
 
-    @staticmethod
-    def ring_event(n, at, kind="ask", **more):
-        """A ledger event: by default lead-a's `cos tell` item #n, filed at seconds ago."""
-        return json.dumps({"seq": n, "v": 3, "at": iso(at), "actor": "lead-a", "kind": kind, **(
-            {"task": None, "to": "driver", "text": f"lead-a: DONE: {n}", "options": []} if kind == "ask" else {}),
-            **more}) + "\n"
-
-    def ring_lines(self, got):
-        """doctor's lines that name a ledger here, escaped or not, or the state root."""
-        return [line for line in got.stdout.splitlines()
-                if re.match(r'(PROBLEM )?("?cos-|' + re.escape(str(self.state)) + ")", line)]
-
     def test_doctor_lists_each_inbox_item_whose_ring_is_pending_and_a_ledger_it_cannot_read(self):
         self.real_ledger()
-        event = self.ring_event
-        # cos-a: #1 pending; #2 filed with no ring; #3 rung; #4 answered while pending; cos-link, a link to it, is the
-        # same ledger. cos-c's log is no ledger's. A name with a newline prints on one line.
+
+        def event(n, at, kind="ask", **more):  # by default lead-a's `cos tell` item #n, filed at seconds ago
+            return json.dumps({"seq": n, "v": 3, "at": iso(at), "actor": "lead-a", "kind": kind, **(
+                {"task": None, "to": "driver", "text": f"lead-a: DONE: {n}", "options": []} if kind == "ask" else {}),
+                **more}) + "\n"
+        # cos-a: #1 pending; #2 filed with no ring; #3 rung; #4 answered while pending. cos-b's log is no ledger's.
         (self.state / "cos-a/events.jsonl").write_text(
             event(1, 3 * 3600, ring=True) + event(2, 600) + event(3, 600, ring=True) + event(4, 600, ring=True)
             + event(5, 60, "rung", item=3) + event(6, 60, "answer", item=4, text="seen"))
-        (self.state / "cos-link").symlink_to(self.state / "cos-a")
-        (self.state / "cos-b/events.jsonl").write_text(event(1, 5 * 60, ring=True))
-        for name, log in (("cos-c", "not json\n"), ("cos-\nd", event(1, 60, ring=True)), ("cos-\ne", "not json\n")):
-            (self.state / name).mkdir()
-            (self.state / name / "events.jsonl").write_text(log)
-        # A lead's environment: its own ledger outside the state root, with an item pending, and a LEDGER_AS the
-        # ledger refuses.
-        out = self.dir / "elsewhere/cos-out"
-        out.mkdir(parents=True)
-        (out / "events.jsonl").write_text(event(1, 60, ring=True))
-        self.env.update(LEDGER_DIR=str(out), LEDGER_AS="bad name!")
+        (self.state / "cos-b/events.jsonl").write_text("not json\n")
         got = self.doctor()
-        # The ledger's own cause, its one-line JSON refusal, which escapes the newline and any non-ASCII character in
-        # the temp folder's path itself.
-        def corrupt(name):
-            return json.dumps({"error": "corrupt_log", "message": f"{self.state}/{name}/events.jsonl: malformed line 1"})
-        self.assertEqual(self.ring_lines(got), [
-            '"cos-\\nd": inbox #1 not rung yet (filed 1m ago)',
-            '"cos-\\ne": ledger inbox failed, so its rings not made yet are not listed: ' + corrupt("cos-\ne"),
-            "cos-a: inbox #1 not rung yet (filed 3h ago)", "cos-b: inbox #1 not rung yet (filed 5m ago)",
-            "cos-c: ledger inbox failed, so its rings not made yet are not listed: " + corrupt("cos-c")],
-            got.stdout)
-
-    @unittest.skipIf(os.geteuid() == 0, "root reads a folder whatever its mode")
-    def test_a_state_root_entry_or_state_root_doctor_cannot_read_is_a_line_with_its_cause_and_doctor_goes_on(self):
-        self.real_ledger()
-        (self.state / "machine.json").write_text(LAPTOP)  # not the orchestrator: no PR read lists the ledgers
-        (self.state / "cos-b/events.jsonl").write_text(self.ring_event(1, 5 * 60, ring=True))
-        (self.state / "cos-a").chmod(0)
-        self.addCleanup((self.state / "cos-a").chmod, 0o755)
-        got = self.doctor()
-        denied = lambda path: OSError(errno.EACCES, os.strerror(errno.EACCES), str(path))
-        self.assertEqual(self.ring_lines(got), [f"cos-a: {denied(self.state / 'cos-a/events.jsonl')}",
-                                                "cos-b: inbox #1 not rung yet (filed 5m ago)"], got.stdout)
-        self.assertIn("\nrex: ", got.stdout)
-        self.assertNotIn("Traceback", got.stderr)
-        # A state root it can enter but not list.
-        self.state.chmod(0o311)
-        self.addCleanup(self.state.chmod, 0o755)
-        got = self.doctor()
-        self.assertEqual(self.ring_lines(got), [f"{self.state}: {denied(self.state)}"], got.stdout)
-        self.assertIn("\nrex: ", got.stdout)
-        self.assertNotIn("Traceback", got.stderr)
-
-    def test_a_link_that_loops_and_a_state_root_that_is_no_folder_are_each_a_line_with_its_cause(self):
-        self.real_ledger()
-        (self.state / "cos-b/events.jsonl").write_text(self.ring_event(1, 5 * 60, ring=True))
-        loop = self.state / "cos-loop"
-        loop.symlink_to(loop)
-        # Each cause as Python renders it, which quotes a path holding an apostrophe in double quotes.
-        with mock.patch.dict(os.environ, self.env):
-            self.assertEqual(cli._pending_rings(), [
-                "cos-b: inbox #1 not rung yet (filed 5m ago)",
-                f"cos-loop: {OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(loop))}"])
-        root = self.dir / "root-file"
-        root.write_text("")
-        with mock.patch.dict(os.environ, self.env, COS_STATE=str(root)):
-            self.assertEqual(cli._pending_rings(),
-                             [f"{root}: {OSError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(root))}"])
-
-    def test_a_relative_state_root_lists_its_ledgers_pending_rings(self):
-        # The ledger refuses a relative LEDGER_DIR: doctor names each ledger by its absolute path.
-        self.real_ledger()
-        (self.state / "cos-b/events.jsonl").write_text(self.ring_event(1, 5 * 60, ring=True))
-        got = cos(["doctor"], argv0=self.bin / "cos", env=dict(self.env, COS_STATE="state"), cwd=self.dir)
-        self.assertEqual(self.ring_lines(got), ["cos-b: inbox #1 not rung yet (filed 5m ago)"], got.stdout)
-
-    def test_a_relative_state_root_whose_working_directory_is_gone_is_a_line_with_its_cause_and_doctor_goes_on(self):
-        # doctor runs in a folder removed once it started, so no relative path can be made absolute.
-        gone = self.dir / "gone"
-        gone.mkdir()
-        code = (f"import os, sys; os.rmdir(os.getcwd()); sys.path.insert(0, {str(ROOT)!r}); "
-                f"sys.argv[0] = {str(self.bin / 'cos')!r}; from cos import cli; sys.exit(cli.main(['doctor']))")
-        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=gone,
-                             env=dict(self.env, COS_STATE="state"))
-        cause = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
-        self.assertIn(f"\nstate: the working directory it is relative to cannot be read: {cause}\n", got.stdout)
-        self.assertIn("\nrex: ", got.stdout)
-        self.assertNotIn("Traceback", got.stderr)
-
-    def test_a_ledger_inbox_past_its_bound_is_a_line_naming_it_and_the_next_ledger_is_read(self):
-        self.real_ledger()
-        # cos-a's events.jsonl is a FIFO no one writes: its reader waits until the bound cuts it off.
-        (self.state / "cos-a/events.jsonl").unlink()
-        os.mkfifo(self.state / "cos-a/events.jsonl")
-        (self.state / "cos-b/events.jsonl").write_text(self.ring_event(1, 5 * 60, ring=True))
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(cli, "INBOX_S", 1):
-            began = time.monotonic()
-            got = cli._pending_rings()
-        self.assertLess(time.monotonic() - began, 30)
-        self.assertEqual(got, ["cos-a: ledger inbox failed, so its rings not made yet are not listed: Command "
-                               "'('ledger', 'inbox', '--all', '--json', '--as', 'cos')' timed out after 1 seconds",
-                               "cos-b: inbox #1 not rung yet (filed 5m ago)"])
+        corrupt = json.dumps({"error": "corrupt_log", "message": f"{self.state}/cos-b/events.jsonl: malformed line 1"})
+        self.assertEqual([line for line in got.stdout.splitlines() if line.startswith("cos-")],
+                         ["cos-a: inbox #1 not rung yet (filed 3h ago)", f"cos-b: ledger inbox failed: {corrupt}"])
+        self.assertEqual(self.problems(got), [], got.stdout)
 
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
         hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],

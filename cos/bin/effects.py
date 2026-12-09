@@ -5,7 +5,6 @@ import json
 import os
 import re
 import shlex
-import stat
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -144,42 +143,12 @@ def read_json(check, *command, env=None, timeout=None):
     return data if data is not None and check(data) else None
 
 
-def ledger_dir(d):
-    """Whether d, a Path in a state root, is a ledger directory: a named folder holding events.jsonl. Raises OSError
-    when d cannot be read, a link that loops or leads nowhere included."""
-    return not d.name.startswith(".") and stat.S_ISDIR(d.stat().st_mode) and (d / "events.jsonl").exists()
-
-
-def ledgers(root=None):
-    """(the state root, or root, each ledger directory under it: ledger_dir, of the entries is_dir reads as folders,
-    so a link that loops or leads nowhere is skipped, as is an entry gone, or whose path came to pass through a file,
-    before ledger_dir reads it)."""
-    def found(d):
-        try:
-            return ledger_dir(d)
-        except (FileNotFoundError, NotADirectoryError):
-            return False
-    root = root or state_root()
-    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and found(d)) if Path(root).is_dir() else []
-    return root, [f"{root}/{d.name}" for d in dirs]
-
-
-def watched(ledger):
-    """Whether ledger is one of the ledgers cos watchdog --auto rings: ledgers() under the state root `cos serve`
-    reads, COS_STATE or else XDG's, whatever LEDGER_DIR names (profiles.state_root), by the folder its path names.
-    False for a ledger outside it, or a state root that cannot be listed."""
-    import profiles  # here, not at the top: only a ring that reached no chief asks
-    try:
-        found = ledgers(profiles.state_root())[1]
-    except OSError:
-        return False
-    for d in found:
-        try:
-            if os.path.samefile(d, ledger):
-                return True
-        except OSError:
-            continue
-    return False
+def ledgers():
+    """(the state root, each ledger directory under it: a named folder holding events.jsonl)."""
+    root = state_root()
+    dirs = sorted(d for d in Path(root).iterdir() if d.is_dir() and not d.name.startswith(".")) \
+        if Path(root).is_dir() else []
+    return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
 
 
 BOARD_S = 20
@@ -521,21 +490,17 @@ def conversation_address(conv, timeout=60):
     return max(reversed(live), key=lambda s: s.get("since") or 0).get("address") if live else None
 
 
-def send(conv, text, current):
-    """moved when current(), asked once Reason's `who` returns, whatever it returned, says conv is no longer the one to
-    send to, so no send ran; else delivered when Reason took text for conv's live address; absent when its `who` lists
-    no live address for conv; queued when Reason only queued it (its `queued:` receipt: the session went offline since
-    `who`); unread when its `who` failed, so no send ran; unknown when the send ran and exited nonzero, so text may have
-    arrived."""
+def send(conv, text):
+    """delivered when Reason took text for conv's live address; unreachable with no live address, or queued for one
+    offline (Reason's `queued:` receipt: the session went offline since `who`); unknown when Reason cannot be read or
+    its send fails."""
     address = conversation_address(conv)
-    if not current():
-        return "moved"
     if address is READ_FAILED:
-        return "unread"
+        return "unknown"
     if not isinstance(address, str) or not address:
-        return "absent"
+        return "unreachable"
     ok, out, _ = run(REASON, "send", address, text, timeout=60)
-    return "unknown" if not ok else "queued" if "queued:" in out else "delivered"
+    return "unknown" if not ok else "unreachable" if "queued:" in out else "delivered"
 
 
 def packet(s, ci=None):
