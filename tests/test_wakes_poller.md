@@ -18,17 +18,24 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   the new PR on a reused branch,
   a merged PR at its push,
   a branch pruned a week after its last push,
-  an ended PR read no more until a push or a subscribe brings it back,
+  an ended PR read once more after its end notice went,
+  then no more until a push or a subscribe brings it back,
+  a closed PR whose end notice goes unknown at each pass kept in the reads,
+  so its read of a reopen with no push clears its end and wakes its subscriber,
+  an ended PR out of the reads that a later `cos watch` brings back read once,
+  telling that watcher nothing and closing it by none,
+  then read no more,
   a PR of another repo whose head is the branch left unpromoted,
   and a reused branch with no open PR not promoted to an older PR read open before this pass.
 - `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest, each read by a pass within `DRIFT_S` of its due and not before;
   a hot PR whose read takes 10 s read at each of three passes starting 0.3, 60.1 and 120.2 s in, its next read due from when its read began;
-  a branch with a pending push 33 minutes old read in the same call as its repo's PR, which a later `cos watch` made due and which reads merged at that push, so the watcher gets the end notice in that pass, the pusher at the PR's next read, and the PR then ends;
-  a pusher moved onto a PR the same pass read merged and ended (its one watcher had declined) told of the end and closed at the PR's next read, the end keeping its time, and, its end notice answered unknown, the notice kept beside the end and told and closed at the next pass;
+  a branch with a pending push 33 minutes old read in the same call as its repo's PR, which a later `cos watch` made due and which reads merged at that push, so the watcher gets the end notice in that pass, the pusher at the PR's next read, and the PR then ends and is read once more, then no more;
+  a pusher moved onto a PR the same pass read merged and ended (its one watcher had declined) told nothing and closed by none at the PR's next read, which takes the PR out of the reads again;
   a pusher moved onto a PR that had ended, whose branch's read finds it open again, told no end and closed by none, that read changing no end and leaving the PR due, and the PR's own open read clearing the old end, its told and its closes;
   that PR a week after its end kept with its new subscriber, due its read, and not pruned before it;
-  that PR merging before its next read telling the pusher of the merge and the watcher nothing more, the end keeping its time;
-  a closed PR whose branch's read finds it open at that head while its own read still says closed keeping its told and its closes, so its next read tells and closes the pusher alone;
+  a closed PR whose branch's read finds it open at that head while its own read, at its cold delay, still says closed keeping its end, its read telling the pusher, added after the end, nothing, closing it by none and taking the PR out of the reads;
+  a PR whose read finds it closed kept in the reads while its end notice goes unknown, then, after its subscriber's push, its read at its cold delay failing in the pass that tells the notice, its next read standing, so the next pass reads the PR open again and clears its end;
+  a PR whose last end notice is told at a pass with no read of it read once more at its cold delay, which takes it out of the reads, and no more;
   a merged PR whose branch read still lists it open keeping its end;
   and a merge that makes its PR due at once (`review_queue.read_now`) while that PR's read is out keeping its next read due at once, for a PR already due at once too.
 - `BaseTests`: a conflict wakes once per base head, a base that moves under a failed check wakes nobody, and a check GitHub never started wakes nobody while a real failure beside it does.

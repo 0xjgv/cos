@@ -165,6 +165,7 @@ class CloseAtOnceTests(Closes, unittest.TestCase):
         # in the pass that took it.
         self.answers(824, "close_idle", "unknown: closed t824; the ledger item to its driver failed too")
         self.ended(824, 1)
+        self.observe(824, "c2", state="MERGED", flags=())  # its notice told since its read, this read takes it out
         by = self.close(824)["due"]
         self.put(824, lambda st: st["ended"].update(at=wakes.iso(self.t - wakes.PRUNE_S + 25)))
         self.later(30)
@@ -278,6 +279,7 @@ class AutoCloseTests(Closes, unittest.TestCase):
             self.answers(809, kind, "unknown: a ledger board could not be read")
         self.fx.failing.add("--notify")
         self.ended(809, 1)
+        self.observe(809, "c2", state="MERGED", flags=())  # its notice told since its read, this read takes it out
         for _ in range(2):
             self.later(4)
         self.assertEqual((self.close(809)["try"], self.close(809)["due"], len(self.popups(809))), (3, None, 1))

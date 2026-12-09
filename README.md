@@ -518,7 +518,7 @@ Offline conversations keep their IDs.
 An unavailable Reason read shows unknown.
 
 The PR state is its doc's last read (`last`) in this machine's `wakes.db`, with its timestamp and age.
-The poller reads a PR while a session is subscribed to it (a lead subscribes by its push) until every subscriber is told it ended;
+The poller reads a PR while a session is subscribed to it (a lead subscribes by its push) until a read finds it merged or closed and every subscriber told it ended;
 a push or `cos watch` reads it again, so a reopen returns the PR and its history to the working directory, and its state is kept 7 days after it ends;
 a PR no session subscribed to is `unobserved`.
 Open and unread PRs stay in the working directory even if their task ends.
@@ -897,7 +897,7 @@ for `cos pr` (from its doc's `last`, `no_checks` and `acks`),
 when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason (`change: no read of <PR>`).
 Each PR is read every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while it has checks running, a fresh head or a wake to confirm, by its own state alone; a pushed branch with no PR yet is read every `COS_POLL_HOT_S` for 30 minutes after its newest push, then every `COS_POLL_S`.
 Each delay counts from when the read began, and a pass reads each PR or branch due within 5 seconds of its start (half `COS_POLL_HOT_S` at most), so one read every `COS_POLL_HOT_S` (60) is read at each pass, however long a read takes or late a pass starts.
-A pushed branch with no PR yet is also read in the same call as each PR of its repo, so a PR that reads merged at the branch's push takes that pusher on, and the PR's next read tells it the end, even when every subscriber the PR had was told or had declined.
+A pushed branch with no PR yet is also read in the same call as each PR of its repo, so a PR that reads merged at the branch's push takes that pusher on, and the PR's next read tells it the end unless the end was recorded first (every subscriber the PR had told or declined).
 A read that fails is never stored as a PR's facts: the PR or branch is left unread for that read, and what its doc last read stands.
 GitHub answers a query it could run in part with `data` and `errors`,
 each error's `path` starting at the alias of the PR or branch it belongs to: a field it could not read is `null` in a PR that reads whole beside it,
@@ -1163,14 +1163,16 @@ Delivery needs `cos serve` (`com.0xjgv.cos`) running on the session's machine: a
 `cos teammate host`, which `cos serve` runs, listens as that machine's `cos-actions` session, where your pop-ups from another machine land, and logs each message there, acting on none; `cos doctor` reports a machine where no `reason-network listen --as cos-actions` runs.
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
-When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the loop stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
+When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once.
+The loop stops reading the PR at a read that finds it merged or closed with no line left to go, so a PR whose last line went after its read is read once more, and a reopen while a line is still out is read;
+after that, a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
 A line its machine cannot answer (`unknown`) goes again at the next pass under the same end, the key its close is kept by.
-A subscriber added after the end gets its line at the PR's next read that finds it merged or closed, and the end keeps its time.
-A branch's read only moves its pushers onto the PR and makes it due a read: the PR's own read alone tells them its end or reopens it, and a pass sends a PR's end lines and closes only after it applies its read of that PR.
+The end is recorded once each subscriber was told or had declined, and a subscriber added after it, by its push, `cos watch` or the watchdog, gets no line and no close: the PR's next read reopens it or, with no line left to go, takes it out of the reads again.
+A branch's read only moves its pushers onto the PR and makes it due a read: the PR's own read alone tells them an end not yet recorded or reopens it, and when a pass reads a PR, it applies that read before it sends the PR's end lines and closes.
 A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) makes the PR due a read at once (`wakes.hurry`), so the next pass, within a minute, reads it and that line does not wait for the poll, even when a read of it was out as you merged.
 Your approve of a ready PR with no reason tells no one, since the PR's end notice tells its lead it merged; an approve with a reason, and every reject, tells the ledger task's lead (the chief for a task it owns), while a `watch:ready:` PR's reject alone goes to its subscriber.
 That reject is recorded (`told` null) before it goes, so a `cos decide` killed in between leaves it to the first pass 10 minutes on, which tries it again each pass until it reaches someone or no active subscriber is left, and then `told` names who got it, `""` for no one;
-when that last record fails, `cos decide` says the reject went, names the cause and exits 1, and when `wakes.db` fails after the reject is recorded and before it went, `cos decide` says it is recorded and not sent, names the cause and exits 1, and the pass sends it.
+when that last record fails after a subscriber was reached, `cos decide` says the reject went, names the cause and exits 1, and when `wakes.db` fails after the reject is recorded and before it went, `cos decide` says it is recorded and not sent, names the cause and exits 1, and the pass sends it.
 A reject that reached no one and whose record of that fails is the pass's to try again: `cos decide` says so, names the cause and exits 1, without asking you to tell it.
 A `cos decide` that waited for the reject's lock while a pass took it, and finds its record gone from the PR's last 20 decisions, says who was told is unknown and exits 1, sending nothing.
 It goes to the owner first,

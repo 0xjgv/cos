@@ -25,5 +25,5 @@ The next pass promotes it to the PR declined, and the pass that reads the PR's f
 `cos ack` answers the wake delivered after `cos watch`: it clears `pending`, keeps the owner and records the reason in `acks`.
 A second `cos ack` exits 1, and the pass that reads the acked state again sends nothing.
 
-A closed PR's read tells its owner the exact end notice, and the PR leaves the reads (`ended` set, no `due`).
+A closed PR's read tells its owner the exact end notice, and its next read, with no notice out, takes the PR out of the reads (`ended` set, no `due`).
 Reopened, it wakes its owner again with the same WAKE once the owner runs `cos watch`, and `ended` is cleared.

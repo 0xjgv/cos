@@ -228,8 +228,9 @@ class ImportTests(Cutover, unittest.TestCase):
             "subscribers": [stored(11, k) for k in (1, 2, 3, 5)], **{k: old[k] for k in ("last", "acks")}, "due": 0,
             "telling": {**old["telling"], conv(11, 1): told}, "told": {conv(11, k): told for k in (2, 5)},
             "end_at": old["ended"]["at"]},
-            "an end under a week old ends at its own end once each entry is told, read until then; the end notice of "
-            "a close left unfinished goes again at the first pass, at the told its close is known by")
+            "an end under a week old ends at its own end once each entry is told, read until a read finds no notice "
+            "out; the end notice of a close left unfinished goes again at the first pass, at the told its close is "
+            "known by")
         self.assertEqual(got[("PR", u(8))], {"subscribers": [stored(8, 1), stored(8, 3)], "due": 0,
                                              "last": self.old[("PR", u(8))]["last"]})
         self.assertEqual({key for key in got if key[0] == "PR"}, {("PR", u(n)) for n in (1, 2, 5, 6, 7, 8, 11)})

@@ -393,12 +393,11 @@ def end(doc, now):
 
 def close(doc, now):
     """The PR ends once every entry not declined was told, at now or at the end the cutover carried (end_at), and an
-    end already recorded keeps its time: it leaves the poll set, to be pruned a week on."""
+    end already recorded keeps its time: a read that then finds it merged or closed with no notice out takes it out
+    of the poll set (observe), and it is pruned a week on."""
     told = doc.get("told") or {}
-    if all(s["status"] == "declined" or s["conv"] in told for s in subscribers(doc)):
-        if not doc.get("ended"):
-            doc["ended"] = {"at": doc.pop("end_at", None) or iso(now)}
-        doc.pop("due", None)
+    if all(s["status"] == "declined" or s["conv"] in told for s in subscribers(doc)) and not doc.get("ended"):
+        doc["ended"] = {"at": doc.pop("end_at", None) or iso(now)}
 
 
 def hot(s, now):
@@ -415,7 +414,9 @@ def needs_packet(doc, s):
 
 
 def observe(doc, s, base, now):
-    """Stores the read s and acts on it; base is s's packet, built outside the transaction (needs_packet)."""
+    """Stores the read s and acts on it; base is s's packet, built outside the transaction (needs_packet). A merged or
+    closed read ends the PR unless its end is recorded (end), so an entry added after the end is told nothing, and
+    takes it out of the poll set once no end notice is out: one still out keeps it read, so a reopen is seen."""
     if prstate.superseded(doc.get("last"), s):
         return
     doc["last"] = dict(s, read_at=iso(now))
@@ -429,7 +430,10 @@ def observe(doc, s, base, now):
         doc.pop("settle", None)
     if s["state"] in ("MERGED", "CLOSED"):
         doc.pop("ready", None)
-        end(doc, now)
+        if not doc.get("ended"):
+            end(doc, now)
+        if not doc.get("telling"):
+            doc.pop("due", None)
         return
     if any(doc.get(k) for k in ENDS):
         for k in (*ENDS, "delivered"):
@@ -567,17 +571,18 @@ def report(doc, who, key, gen, result, why, started, now):
 
 
 def end_report(doc, who, at, ok, notice, now):
-    """Applies the answer to who's end notice of the end at: ok makes it told at at, the close's identity (deliver keeps
-    a close's result by it), and arms its reap at once, bound an ack delay on; not ok keeps it being told at at, which
-    the next pass tells again; an entry declined, or gone, by now is told nothing and closed by none."""
-    telling, live = dict(doc.get("telling") or {}), (sub_of(doc, who) or {}).get("status", "declined") != "declined"
-    if telling.get(who) != at or live and not ok:
+    """Applies the answer to who's end notice of the end at, notice how it went: ok makes it told at at, the close's
+    identity (deliver keeps a close's result by it), and arms its reap at once, bound an ack delay on, whether or not
+    who declined since; not ok keeps it being told at at, which the next pass tells again; a notice never sent (notice
+    None: its entry declined, or gone, before it went) is retired, telling nobody and closed by none."""
+    telling = dict(doc.get("telling") or {})
+    if telling.get(who) != at or notice and not ok:
         return
     del telling[who]
     doc["telling"] = telling
     if not telling:
         doc.pop("telling")
-    if ok and live:
+    if ok:
         doc["told"] = {**(doc.get("told") or {}), who: at}
         session_of(doc, who)["close"] = {"told": at, "notice": notice, "by": now + ack_delay(), "due": now, "try": 1,
                                          "busy": 0}
@@ -940,7 +945,7 @@ def branch_read(key, facts, why, start, clock, prs):
     promotes the branch to the PR of its repo find_pr picks at its newest push among prs, this pass's PR reads, and
     facts; a read that failed (why, kept as its unread) promotes nothing, so no branch moves on what an earlier read
     left. It adds the branch's entries to that PR and leaves it due, and changes no end: the PR's own next read tells
-    them its end, or reopens it (observe)."""
+    them an end not yet recorded, or reopens it (observe)."""
     (repo, branch), now = key.split(" ", 1), clock()
     with write() as tx:
         b = tx.get("Branch", key)
@@ -1076,8 +1081,8 @@ def delivered(url, fx, what, request):
 
 def tell_end(url, doc, who, clock, fx):
     """Tells who its PR ended, never resuming it, and reports the answer to that end (its telling at): failed (gone or
-    elsewhere) is given up, unknown goes again at the next pass at that at, and an entry declined or gone since is told
-    nothing, its notice retired."""
+    elsewhere) is given up, unknown goes again at the next pass at that at, and an entry declined or gone before it
+    goes is told nothing, its notice retired (end_report)."""
     at, entry, result, notice = doc["telling"][who], sub_of(doc, who) or {}, "declined", None
     if entry.get("status", "declined") != "declined":
         text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "

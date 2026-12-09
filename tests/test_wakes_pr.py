@@ -306,9 +306,10 @@ class PRWakeTests(Wakes, unittest.TestCase):
         st = self.state(113)
         self.assertEqual(sorted(st["told"]), [conv(113, 1), conv(113, 3)])
         self.assertIn("at", st["ended"])
-        self.assertNotIn("due", st, "it left the poll set")
+        self.assertIn("due", st, "told after its read, it is read once more")
         self.observe(113, "c2", state="MERGED", flags=())
-        self.assertEqual((len(self.sends(113)), self.state(113)["ended"]), (2, st["ended"]))
+        self.assertEqual((len(self.sends(113)), self.state(113)["ended"], "due" in self.state(113)),
+                         (2, st["ended"], False), "that read, with no notice out, takes it out of the poll set")
         # A merged PR never reopens: an open read taken before the merge that lands after it changes nothing.
         self.observe(113, "c3")
         self.assertEqual((self.state(113)["last"]["state"], sorted(self.state(113)["told"]), len(self.sends(113))),
@@ -397,7 +398,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
     def test_prune_clears_an_ended_pr_at_its_own_end_and_keeps_a_live_one(self):
         self.subscribe(117, 1)
         self.subscribe(118, 1)
-        self.observe(117, state="MERGED", flags=())
+        for cycle in ("c1", "c2"):  # the second read, its notice told since the first, takes it out of the poll set
+            self.observe(117, cycle, state="MERGED", flags=())
         self.assertEqual(("due" in self.state(117), "due" in self.state(118)), (False, True))
         ended = self.state(117)["ended"]
         self.later(wakes.PRUNE_S - 1)
@@ -411,7 +413,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         # A week after its end, the ack question its session asked has not popped up yet: the PR stays until it does,
         # then goes with its send locks.
         self.subscribe(120, 1)
-        self.observe(120, state="MERGED", flags=())
+        for cycle in ("c1", "c2"):  # the second read, its notice told since the first, takes it out of the poll set
+            self.observe(120, cycle, state="MERGED", flags=())
         self.put(120, lambda st: st.update(acks=[{"key": "k", "conv": conv(120, 1), "reason": "may I skip it?",
                                                   "ask": True, "popped": None, "at": wakes.iso(self.t)}]))
         self.fx.failing.add("--notify")
@@ -1172,7 +1175,8 @@ class SessionTests(Wakes, unittest.TestCase):
                          [(None, True), ({"alice": b["sha"]}, False)])
         self.assertEqual([e.split()[1] for e in self.sends(211) + self.sends(212)], ["a/chief", "a/chief"])
         for n, left in ((211, 212), (212, None)):
-            self.observe(n, "c2", state="MERGED", flags=())
+            for cycle in ("c2", "c3"):  # the second read, its notice told since the first, takes it out of the poll set
+                self.observe(n, cycle, state="MERGED", flags=())
             self.later(wakes.PRUNE_S)
             self.assertEqual(self.state(n), {})
             if left:
@@ -1238,12 +1242,13 @@ class RecheckTests(Wakes, unittest.TestCase):
         st = self.state(151)
         self.assertEqual((st["ended"], "telling" in st, self.told(151)), ({"at": at}, False, []))
 
-    def test_a_subscriber_declined_while_its_own_end_notice_is_out_is_closed_by_none(self):
+    def test_a_subscriber_declined_while_its_own_end_notice_is_out_is_told_and_closed(self):
+        # A notice that went is told at its end and arms its close, whether or not its entry declined since.
         self.subscribe(143, 1)
         self.declines(143, 1, lambda r: r.get("fyi"))
         self.observe(143, state="MERGED", flags=())
-        self.assertEqual((self.told(143), self.told(143, close=True)), ([conv(143, 1)], []))
-        self.assertEqual(("told" in self.state(143), "ended" in self.state(143), self.mine(143, 1)), (False, True, None))
+        self.assertEqual((self.told(143), self.told(143, close=True)), ([conv(143, 1)], [conv(143, 1)]))
+        self.assertEqual((list(self.state(143)["told"]), "ended" in self.state(143)), ([conv(143, 1)], True))
 
     def test_a_lead_declined_while_another_close_is_out_still_gets_its_close(self):
         # A close goes while its PR reads ended at the end its lead was told, whether or not that lead declined since.

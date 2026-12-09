@@ -241,24 +241,27 @@ HELP = (
             "(15; COS_ACK_S seconds overrides it), or at the next pass after its session ended; a wake no subscriber "
             "can take pops you up once per head with each offline subscriber's resume line",
             "a merged or closed PR gets one end notice per non-declined subscriber, delivered as a wake is but never "
-            "resuming a gone session, one added after the end at the next read that finds it merged or closed; a "
-            "notice answered `unknown` goes again at the next pass; a pass sends a PR's end notices and closes only "
-            "after it applies its read of that PR",
+            "resuming a gone session, and one added once each was told or had declined gets none; a notice "
+            "answered `unknown` goes again at the next pass; when a pass reads a PR, it applies that read before it "
+            "sends the PR's end notices and closes",
             "right after a subscriber is told, the pass closes the task it leads on the PR (`cos help close`): "
             "until an ack delay has passed only once its pane reads its turn is over, then whatever it reads; an "
             "`unknown` answer is asked again, three times in all, then pops you up to run `cos close` by hand, "
             "whether or not that subscriber declined the PR since",
-            "once every such subscriber is told, the PR leaves the reads, and its row goes a week later, once no "
-            "read is due, no ack question or reject it holds is left to send and no close is left to run or pop up; "
+            "the PR leaves the reads at a read that finds it merged or closed with no end notice out, so one whose "
+            "last notice is told after its read is read once more, and a reopen while a notice is out is read; once "
+            "every such subscriber is told, its row goes a week later, once no read is due, no ack question or "
+            "reject it holds is left to send and no close is left to run or pop up; "
             "a push reads it again through its branch, and so does `cos watch`, so a reopened PR wakes again, but a "
             "reopen with neither goes unseen",
             "the PR's duty subscriber (its owner while active, else the first active one, else the first not declined) "
             "has the pass re-request a reviewer past the head (README's Re-request; a failed one pops you up) and pop "
             "you up once per head for a ready PR while a `cos watch` subscriber has not declined it",
             "a pushed branch's read moves its subscribers onto the PR at their newest push, else its open PR, never "
-            "an older merged one, and leaves that PR due a read, which tells them its end or reopens it: the "
-            "branch's read changes no end; the branch then sends each later push straight to that PR, so the owner's "
-            "push acks its wake with no read between, and its row goes 7 days after its last push",
+            "an older merged one, and leaves that PR due a read, which tells them an end not yet recorded or "
+            "reopens it: the branch's read changes no end; the branch then sends each later push straight to that "
+            "PR, so the owner's push acks its wake with no read between, and its row goes 7 days after its last "
+            "push",
             "exits 1 when wakes.db cannot be opened or read, or is locked past 5 s, naming the file and the cause; "
             "else 0, a pass another one held included")),
         ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (

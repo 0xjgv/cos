@@ -282,8 +282,9 @@ def convert(objects, me, now, held):
                 doc["delivered"] = {k: v for k, v in doc["delivered"].items() if k != old["pending"].get("key")}
             tally["prs"] += 1
         if (doc.get("last") or {}).get("state") in ("MERGED", "CLOSED"):
-            # As a pass ends it: each entry neither declined nor told is being told, and the PR, read until then,
-            # ends once each was, at Restate's end when it had one.
+            # As a pass ends it: each entry neither declined nor told is being told, and the PR ends once each was,
+            # at Restate's end when it had one; due at once, as every import is, it is read until a read finds it
+            # with no notice out.
             doc.pop("ready", None)
             if end:
                 doc["end_at"] = old["ended"]["at"]

@@ -12,4 +12,5 @@ Covers the subscriptions `cos/bin/wakes.py` writes for a hook or the CLI, and th
   bad keys and entries raising `ValueError` with nothing written,
   a branch counting each push once per session,
   and one read per pass of each PR and branch due,
-  an ended PR read no more.
+  an ended PR read once more after its end notice went,
+  then no more.
