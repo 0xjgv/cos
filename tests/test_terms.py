@@ -255,17 +255,6 @@ class LeadRuleTests(Fixture):
         self.assertIn("`<state root>/verify/<sha>.running` stays after every run, so it never shows a run is live.",
                       self.text)
 
-    def test_a_fresh_context_brief_check_writes_its_file_at_the_head(self):
-        self.assertIn("a fresh-context subagent reads the brief", self.text)
-        self.assertIn("writes `.cos/brief-check/<head>.md`", self.text)
-        bullet = [line for line in self.text.splitlines() if line.startswith("- **Brief check.**")]
-        self.assertEqual(len(bullet), 1, "one Brief check bullet")
-        self.assertIn("`## Writers` names every writer (file:line) of each stored field or state transition whose meaning "
-                      "changed, including jobs, crons, migrations and every caller of a changed function, and what each "
-                      "now does;", bullet[0])
-        self.assertIn("`## Deleting paths` names each path that deletes or overwrites data and the inputs that reach it, "
-                      "naming each actor and status, never \"everything else\".", bullet[0])
-
     def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head(self):
         self.assertIn("Unless the chief waived it, have the answer of a `reviewer` teammate of another model family than yours",
                       self.text)
@@ -282,10 +271,10 @@ class LeadRuleTests(Fixture):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
         example = self.text.partition("before a PR's `DONE:`:\n  `")[2].partition("`")[0]
         self.assertEqual(sorted(json.loads(example)), ["assumptions", "consults", "criteria", "open_risks", "pr",
-                                                       "review", "rules", "sha"])
+                                                       "review", "sha"])
         shape = json.loads(example)
         objects = {"criteria": ["command", "criterion", "exit_code", "output_tail", "pass"], "review": ["where", "why"],
-                   "consults": ["outcome", "question", "teammate", "thread"], "rules": ["decision", "id", "rule"]}
+                   "consults": ["outcome", "question", "teammate", "thread"]}
         for key, keys in objects.items():
             self.assertIsInstance(shape[key], list, key)
             self.assertTrue(shape[key] and all(isinstance(e, dict) and sorted(e) == keys for e in shape[key]), key)
@@ -295,6 +284,11 @@ class LeadRuleTests(Fixture):
             self.assertIs(type(criterion["pass"]), bool)
             self.assertIs(type(criterion["exit_code"]), int)
         self.assertIn("`pass` saying whether the output meets the criterion", self.text)
+
+    def test_the_pr_body_carries_the_decision_on_each_unasked_rule_of_the_counted_review(self):
+        self.assertIn("and each `UNASKED` rule in the `## Rules` of the review `cos evidence` counts, with your decision.",
+                      self.text)
+        self.assertNotIn("- **Brief check.**", self.text)
 
     def test_the_reviewers_question_holds_no_credential_file(self):
         self.assertIn("with the diff (no credential file, generated file or lockfile)", self.text)
