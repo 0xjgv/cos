@@ -7,7 +7,7 @@ The stop gate (`cos machine --write --stop-gate block`) now gates only the sessi
 A pass reads each PR and pushed branch whose read is due (every `COS_POLL_S`, or every `COS_POLL_HOT_S` by that PR's own state), fires its timers, delivers its wakes, end notices and closes through this machine's deliver, and makes its re-requests and pop-ups.
 A wake a hook hands on (a clean session end, a `cos watch --take`) and the end notice of a merge you approve in `cos queue` go at a later pass of the loop, not at once.
 `cos board`, `cos queue`, `cos watches`, `cos directory`, `cos pr`, the doctor's PR checks and `queue<N` read this machine's `wakes.db`, so they work on every machine and show the PRs of that machine's sessions.
-On the machine that ran restate-server, update with `make install` from a checkout of this build.
+On the machine that ran restate-server, update with `make install` from a clean clone of this build, into an absent `wakes.db`: the one supported path.
 It runs `scripts/restate_cutover.py` first,
 which reads restate-server's admin API once and writes into `wakes.db`,
 in one transaction,
@@ -15,7 +15,7 @@ each PR not ended,
 or ended under a week ago,
 telling its end again to each session whose close its Owner left unfinished,
 that has an entry of this machine (its Reason person is `machine.json`'s) and each branch's entries of this machine.
-A PR or branch a hook already wrote into `wakes.db` keeps what it holds and gains the other entries and the fields it lacks; each record of both stays, a reject included, and the newer read stands, though an open one never replaces a merged one.
+It writes nothing over a PR or branch a hook already wrote into `wakes.db`: that doc stays as it is, and the cutover names its key on a line, since Restate's entries, history, wake and end state for it are lost.
 It ends with a `("Cutover", "restate")` row holding the counts it prints.
 A wake pending at the cutover is offered again or has its ack timer armed, so none is left that no timer ends.
 Then the installer's `cos install-launchd --refresh` retires `com.0xjgv.restate-server`, and the Restate data dir stays where it was.

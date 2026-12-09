@@ -83,7 +83,7 @@ make install   # scripts/restate_cutover.py, then installs dist/ with `uv tool i
 cos doctor     # check the machine
 ```
 
-On the machine that ran restate-server, the first install of this build is `make install` from a checkout of it.
+On the machine that ran restate-server, the first install of this build is `make install` from a clean clone of it, into an absent `wakes.db`: the one supported path.
 Before the installer,
 it runs `scripts/restate_cutover.py`,
 which reads restate-server's admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`) once and writes into this machine's `wakes.db`,
@@ -100,12 +100,8 @@ and its end notice again,
 at the first pass,
 for each session whose close its Owner left unfinished (Restate kept no notice's outcome, which a close needs),
 and each branch's entries of this machine.
-A PR or branch a hook or this loop already wrote into `wakes.db` keeps what it holds and gains the entries of other conversations and the fields it lacks.
-Each record of both stays (acks, decisions with one verdict per head and never an approve over a reject, delivered wakes, sessions, re-requests, pop-ups and who was told),
-the newer read's fields stand,
-though an open read never replaces a merged one,
-and Restate's owner stays while `wakes.db`'s doc names none and has not declined it;
-a merged or closed PR tells each entry of both not yet told before it ends.
+It writes nothing over a PR or branch a hook or this loop already wrote into `wakes.db`, as they can once `cos update` installed this build: that doc stays as it is, and the cutover names its key on a line, then the supported path.
+Restate's entries, history, wake and end state for that key are lost, and its sessions come back by their next push, `cos watch` or `cos watchdog --auto`.
 A wake pending at the cutover is offered again at the first pass or gets its ack timer armed an ack delay on, so no wake is left that no timer ends, and one it drops (its key no longer the PR's wake) leaves the PR's delivered wakes, so a read offers it again;
 each PR it leaves for want of an entry of this machine is named on a line.
 It ends with a `("Cutover", "restate")` row holding the counts it prints, and with that row there a rerun reads and writes nothing.

@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Carries this machine's Restate state into <state root>/wakes.db once, before `cos install-launchd --refresh`
-retires restate-server: `make install` runs it first and stops when it exits 1.
+retires restate-server: `make install` runs it first and stops when it exits 1. The one supported path is the
+runbook's, make install from a clean clone into an absent wakes.db.
 
 It reads restate-server's admin SQL API (COS_RESTATE_ADMIN, default http://127.0.0.1:19070) with one SELECT and
-writes through wakes.py in one transaction, ending with the ("Cutover", "restate") row, which holds the counts it
-prints. With that row in wakes.db it reads nothing, writes nothing and exits 0.
+writes through wakes.py in one transaction, never over a doc wakes.db already holds, ending with the
+("Cutover", "restate") row, which holds the counts it prints. With that row in wakes.db it reads nothing, writes
+nothing and exits 0.
 
 This machine's entries: an old entry is this machine's when its person, read as ingress.py's UPGRADES read it (its
 person, else its address's machine), is machine.json's person, which each hook stamped on the entries it wrote; an
-entry that names no machine is not carried, but for a decline (cos unwatch records a stranger's with none) whose
-conversation an entry of this machine holds on any PR or branch. The other old rules hold too: one entry per
-conversation, the first, and none without one; owner, which UPGRADES reads as the conversation, is dropped, since wakes
-keys an entry by it; cwd is the worktree when unset.
+entry that names no machine is not carried. The other old rules hold too: one entry per conversation, the first, and
+none without one; owner, which UPGRADES reads as the conversation, is dropped, since wakes keys an entry by it; cwd is
+the worktree when unset.
 
 Carried, for each PR not ended that has an entry of this machine (imported: prs, entries): those entries; its last,
 no_checks, acks, decisions (a reject's told null, which Restate kept for one that reached no one, as "", so no pass
@@ -26,23 +27,18 @@ pending (else skipped: stale, and its key goes from delivered, so the first read
 Each Owner's wake and CI round for the PR go to the PR doc's sessions[conv] for each of those entries (sessions); the
 reviewers it re-requested and the ready pop-ups it showed, with the PR's own older marks, go to rerequested
 ({reviewer: sha}, a mark at the PR's head kept over another) and popped, whichever Owner held them.
-A PR that ended under a week ago (PRUNE_S) and has an entry of this machine (ends) keeps the same but its pending and
-due, and keeps its ended. Each PR keeps its told and telling of those entries, but for an entry told whose close its
-Owner had not finished (no reply for that told, or unknown before its REAPS-th try), which is being told again from now
-(closes): Restate kept no end notice's outcome, and a close that names none is refused.
+A PR that ended under a week ago (PRUNE_S) and has an entry of this machine (ends) keeps the same but its pending.
+Each PR keeps its told and telling of those entries, but for an entry told whose close its Owner had not finished (no
+reply for that told, or unknown before its REAPS-th try), which is being told again from now (closes): Restate kept no
+end notice's outcome, and a close that names none is refused. On a read that found the PR merged or closed, each entry
+neither declined nor told is being told too (wakes.end), and the PR ends, at Restate's end when it had one, only once
+each such entry was told, read again until then.
 Each branch keeps its entries of this machine, due 0 (branches), and its pointer to a PR wakes.db holds after the
 import (pointers).
-A PR or branch doc wakes.db already holds, a hook or the loop of this cos having written it first (merged), keeps
-what it holds, its entries first, then gains the entries of other conversations and each field it lacks. A read's
-fields (READ) come from the newer read (read_at), but one that found the PR merged is never replaced by one that did
-not (prstate.superseded); the pending of the other, which goes, takes its key from delivered as a stale one does,
-unless the newer's doc holds that wake. Each record of both stays: delivered, notified and told by key, acks by key,
-conversation and at, sessions per conversation, rerequested and popped as for Owners, and decisions by sha, one verdict
-each (the first, but never an approve over a reject at its sha) and a note once per reason, then each keeps its last
-KEPT; telling keeps an entry told by neither. wakes.db's owner stands, else Restate's while its entry is not declined.
-Then, on a read that found the PR merged or closed, each entry neither declined nor told is being told (wakes.end), and
-the PR ends, at its first end's at, only once each such entry was told, read again (due) until then; on an open read
-it keeps no end, nor an end's closes.
+
+Kept: a PR or branch it would carry whose key wakes.db already holds, a hook or the loop having written it first,
+keeps that doc as it is and gains nothing from Restate (kept), each named on a line with what it loses: Restate's
+entries, history, wake and end state for it. Its sessions come back by their next push, cos watch or the watchdog.
 
 Skipped: PRs that ended a week ago or more (ended); PRs whose entries are all another machine's or name none, each
 named on a line (elsewhere); entries of another machine (other_machine) or naming none (no_machine); a row, key or
@@ -83,11 +79,8 @@ SQL = "SELECT service_name, service_key, key, value_utf8 FROM state WHERE servic
 OLD_DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "status": "active", "since": "", "push": None,
                 "offline": None}
 CARRIED = ("last", "no_checks", "acks", "decisions", "ready", "delivered", "missed", "notified", "wake")
-# A read's fields, which the newer of two reads of one PR gives its doc.
-READ = ("last", "no_checks", "ready", "wake", "pending", "missed")
-IMPORTED = ("prs", "entries", "sessions", "reoffered", "armed", "handed_on", "ends", "closes", "branches", "pointers",
-            "merged")
-SKIPPED = ("ended", "elsewhere", "other_machine", "no_machine", "unreadable", "stale", "bare_branches", "owners")
+IMPORTED = ("prs", "entries", "sessions", "reoffered", "armed", "handed_on", "ends", "closes", "branches", "pointers")
+SKIPPED = ("ended", "elsewhere", "kept", "other_machine", "no_machine", "unreadable", "stale", "bare_branches", "owners")
 
 
 def shown(text):
@@ -137,16 +130,9 @@ def ran_here():
     return None
 
 
-def machine_of(s):
-    """The machine an old entry names, as ingress.py's UPGRADES read it: its person, else its address's machine."""
-    return s.get("person") or str(s.get("address") or "").partition("/")[0]
-
-
-def entries(raw, me, tally, ours=()):
+def entries(raw, me, tally):
     """(the entries of this machine in raw, an old PR's or branch's subscribers, in wakes' shape; the persons of the
-    others), by the rules the module docstring names; tally counts the entries left out. A decline that names no
-    machine, as cos unwatch records a stranger's, is this machine's when its conversation is one of ours, those an
-    entry of this machine holds."""
+    others), by the rules the module docstring names; tally counts the entries left out."""
     mine, others, seen = [], [], set()
     for s in raw if isinstance(raw, list) else []:
         conv = s.get("conv") if isinstance(s, dict) else None
@@ -157,8 +143,8 @@ def entries(raw, me, tally, ours=()):
             continue
         seen.add(conv)
         s = {**OLD_DEFAULTS, **s}
-        person = machine_of(s)
-        if person != me and not (not person and s["status"] == "declined" and conv in ours):
+        person = s.get("person") or str(s["address"] or "").partition("/")[0]
+        if person != me:
             tally["other_machine" if person else "no_machine"] += 1
             others.append(person)
             continue
@@ -216,106 +202,15 @@ def unfinished(url, old, owned, convs):
     return found
 
 
-def theirs(had, doc):
-    """Whether doc's read (its last) wins over had's: had holds none, or doc's was read later, except that a read
-    that found the PR merged is never replaced by one that did not (prstate.superseded)."""
-    a, b = had.get("last"), doc.get("last")
-    if not (a and b):
-        return not a
-    if prstate.superseded(a, b) or prstate.superseded(b, a):
-        return prstate.superseded(b, a)
-    return (prstate.epoch(b.get("read_at") or "") or 0) > (prstate.epoch(a.get("read_at") or "") or 0)
-
-
-def acks(rows):
-    """rows, a PR's acks, one per (key, conv, at), the first of each, in time order, the last KEPT."""
-    found = {}
-    for row in rows:
-        found.setdefault((row.get("key"), row.get("conv"), row.get("at")), row)
-    return sorted(found.values(), key=lambda r: str(r.get("at") or ""))[-wakes.KEPT:]
-
-
-def verdicts(rows):
-    """rows, a PR's decisions, in time order, the last KEPT: a note once per (sha, reason), and one verdict per sha,
-    the first, but an approve never stands over a reject at its sha, whichever came first."""
-    kept = []
-    for row in sorted(rows, key=lambda r: str(r.get("at") or "")):
-        same = next((k for k in kept if k.get("sha") == row.get("sha") and (
-            "note" not in (k.get("verdict"), row.get("verdict"))
-            or (k.get("verdict"), k.get("reason")) == (row.get("verdict"), row.get("reason")))), None)
-        if same is None:
-            kept.append(row)
-        elif (same.get("verdict"), row.get("verdict")) == ("approve", "reject"):
-            kept = [k for k in kept if k is not same] + [row]
-    return kept[-wakes.KEPT:]
-
-
-def merged(had, doc):
-    """(doc, as converted, over had, the doc wakes.db holds for its key, as the module docstring says; how many entries
-    it gained)."""
-    mine = had.get("subscribers") or []
-    new = [s for s in doc.get("subscribers") or [] if s["conv"] not in {x.get("conv") for x in mine}]
-    win, lose = (doc, had) if theirs(had, doc) else (had, doc)
-    out = {**{k: v for k, v in doc.items() if k not in READ}, **{k: v for k, v in had.items() if k not in READ},
-           **{k: win[k] for k in READ if k in win}}
-    delivered = {**(doc.get("delivered") or {}), **(had.get("delivered") or {})}
-    # A wake the newer read's doc neither holds nor delivered is offered again.
-    lost = (lose.get("pending") or {}).get("key")
-    if lost and lost != (win.get("pending") or {}).get("key") and lost not in (win.get("delivered") or {}):
-        delivered.pop(lost, None)
-    theirs_s, ours_s = doc.get("sessions") or {}, had.get("sessions") or {}
-    rerequested, popped = marks({"rerequested": doc.get("rerequested"), "popped": doc.get("popped")},
-                                [{"rerequested": had.get("rerequested"), "ready": had.get("popped")}],
-                                (out.get("last") or {}).get("sha"))
-    told = {**(doc.get("told") or {}), **(had.get("told") or {})}
-    owner = had.get("owner") or doc.get("owner")
-    fields = {"subscribers": mine + new, "delivered": delivered, "rerequested": rerequested, "popped": popped,
-              "notified": {**(doc.get("notified") or {}), **(had.get("notified") or {})},
-              "acks": acks([*(had.get("acks") or []), *(doc.get("acks") or [])]),
-              "decisions": verdicts([*(had.get("decisions") or []), *(doc.get("decisions") or [])]),
-              "sessions": {c: {**theirs_s.get(c, {}), **ours_s.get(c, {})} for c in {**theirs_s, **ours_s}},
-              # Restate's owner stays while wakes.db's doc names none and its entry is not declined.
-              "owner": owner if any(s["conv"] == owner and s["status"] != "declined" for s in mine + new) else None,
-              "told": told, "telling": {c: at for c, at in {**(doc.get("telling") or {}), **(had.get("telling") or {})}
-                                        .items() if c not in told}}
-    for name, value in fields.items():
-        out.pop(name, None)
-        if value:
-            out[name] = value
-    return out, len(new)
-
-
-def ends(doc, ended, now):
-    """doc's end as its read and its entries make it: a read that found the PR merged or closed tells each entry
-    neither declined nor told (wakes.end) and ends the PR only once each was told, at ended, its first end, when it
-    has one, and is read again until then; an open read keeps no end, nor its closes."""
-    if (doc.get("last") or {}).get("state") in ("MERGED", "CLOSED"):
-        doc.pop("ready", None)
-        doc.pop("ended", None)
-        wakes.end(doc, now)
-        if "ended" not in doc:
-            doc.setdefault("due", 0)
-        elif ended:
-            doc["ended"] = ended
-        return
-    for k in ("ended", "told", "telling"):
-        doc.pop(k, None)
-    for mine in (doc.get("sessions") or {}).values():
-        mine.pop("close", None)
-
-
 def convert(objects, me, now, held):
-    """({(kind, key): doc} to write, the tally, [(url, persons)] for each PR left to another machine) from objects,
-    {(service, key): state}, merging into held, {(kind, key): doc} wakes.db holds."""
-    tally, docs, elsewhere, owned = Counter(), {}, [], {}
+    """({(kind, key): doc} to write, the tally, [(url, persons)] for each PR left to another machine, [key] for each
+    kept) from objects, {(service, key): state}, never over a key in held, the {(kind, key)} wakes.db holds."""
+    tally, docs, elsewhere, kept, owned = Counter(), {}, [], [], {}
     for (service, key), state in sorted(objects.items()):
         if service == "Owner" and isinstance(state.get("prs"), dict):
             for url, e in state["prs"].items():
                 if isinstance(e, dict):
                     owned.setdefault(url, []).append((key, e))
-    ours = {s.get("conv") for (service, _), state in objects.items() if service in ("PR", "Branch")
-            for s in (state.get("subscribers") if isinstance(state.get("subscribers"), list) else [])
-            if isinstance(s, dict) and machine_of(s) == me}
     for (service, url), old in sorted(objects.items()):
         if service != "PR":
             continue
@@ -328,14 +223,17 @@ def convert(objects, me, now, held):
         if old.get("ended") and not (end and now - end < wakes.PRUNE_S):
             tally["ended"] += 1
             continue
-        subs, others = entries(old.get("subscribers"), me, tally, ours)
+        subs, others = entries(old.get("subscribers"), me, tally)
         if not subs:
             tally["elsewhere"] += 1
             elsewhere.append((url, others))
             continue
-        convs, had = {s["conv"] for s in subs}, held.get(("PR", url)) or {}
+        if ("PR", url) in held:
+            kept.append(url)
+            continue
+        convs = {s["conv"] for s in subs}
         owner = old.get("owner") if old.get("owner") in convs else None
-        doc = {"subscribers": subs, **{k: old[k] for k in CARRIED if old.get(k)}}
+        doc = {"subscribers": subs, "due": 0, **{k: old[k] for k in CARRIED if old.get(k)}}
         if owner:
             doc["owner"] = owner
         if doc.get("decisions"):  # Restate's told null is a reject that reached nobody; here it is one not yet sent
@@ -343,9 +241,9 @@ def convert(objects, me, now, held):
                                 for d in doc["decisions"]]
         sessions = {}
         for conv, e in owned.get(url, []):
-            kept = {k: e[k] for k in ("wake", "ci") if e.get(k)}
-            if conv in convs and kept:
-                sessions[conv] = kept
+            record = {k: e[k] for k in ("wake", "ci") if e.get(k)}
+            if conv in convs and record:
+                sessions[conv] = record
         if sessions:
             doc["sessions"] = sessions
         for name, value in zip(("rerequested", "popped"),
@@ -360,29 +258,27 @@ def convert(objects, me, now, held):
                           **dict.fromkeys(again, wakes.iso(now))}
         tally["closes"] += len(again)
         if end:
-            doc["ended"] = old["ended"]
             tally["ends"] += 1
         else:
-            doc["due"] = 0
-            # The newer read's pending stands; one not carried, as a stale one, frees its key.
-            pending = carried(old, subs, owner, now, tally) if theirs(had, old) else None
+            # A pending not carried, as a stale one, frees its key.
+            pending = carried(old, subs, owner, now, tally)
             if pending:
                 doc["pending"] = pending
             elif old.get("pending") and isinstance(doc.get("delivered"), dict):
                 doc["delivered"] = {k: v for k, v in doc["delivered"].items() if k != old["pending"].get("key")}
-            tally.update(prs=1)
-        tally["sessions"] += len(sessions)
-        added = len(subs)
-        if had:
-            doc, added = merged(had, doc)
-            tally["merged"] += 1
-        ends(doc, min((e for e in (had.get("ended"), old.get("ended")) if e), key=lambda e: str(e.get("at")),
-                      default=None), now)
+            tally["prs"] += 1
+        if (doc.get("last") or {}).get("state") in ("MERGED", "CLOSED"):
+            # As a pass ends it: each entry neither declined nor told is being told, and the PR, read until then,
+            # ends once each was, at Restate's end when it had one.
+            doc.pop("ready", None)
+            wakes.end(doc, now)
+            if "ended" in doc and end:
+                doc["ended"] = old["ended"]
         for name in ("told", "telling"):
             if not doc.get(name):
                 doc.pop(name, None)
         docs[("PR", url)] = doc
-        tally["entries"] += added
+        tally.update(entries=len(subs), sessions=len(sessions))
     tally["owners"] = sum(1 for (service, _), state in objects.items() if service == "Owner"
                           and not any(("PR", url) in docs for url in state.get("prs") or {}))
     for (service, key), old in sorted(objects.items()):
@@ -394,20 +290,19 @@ def convert(objects, me, now, held):
             continue
         subs, _ = entries(old.get("subscribers"), me, tally)
         doc = {"subscribers": subs, "due": 0} if subs else {}
-        pr, had = old.get("pr"), held.get(("Branch", key))
+        pr = old.get("pr")
         if isinstance(pr, dict) and (("PR", pr.get("url")) in docs or ("PR", pr.get("url")) in held):
             doc["pr"] = pr
-            if "pr" not in (had or {}):  # a branch wakes.db holds keeps its own pointer
-                tally["pointers"] += 1
         if not doc:
             tally["bare_branches"] += 1
             continue
-        if had:
-            doc = merged(had, doc)[0]
-            tally["merged"] += 1
+        if ("Branch", key) in held:
+            kept.append(key)
+            continue
         docs[("Branch", key)] = doc
-        tally["branches"] += 1
-    return docs, tally, elsewhere
+        tally.update(branches=1, pointers=int("pr" in doc))
+    tally["kept"] = len(kept)
+    return docs, tally, elsewhere, kept
 
 
 def parse(rows):
@@ -447,8 +342,8 @@ def cutover():
     with wakes.write() as tx:
         raced = tx.get(*MARKER)
         if not raced:
-            held = {(kind, key): doc for kind in ("PR", "Branch") for key, doc in tx.all(kind).items()}
-            docs, tally, elsewhere = convert(objects, me, now, held)
+            held = {(kind, key) for kind in ("PR", "Branch") for key in tx.all(kind)}
+            docs, tally, elsewhere, kept = convert(objects, me, now, held)
             tally["unreadable"] += bad
             for (kind, key), doc in docs.items():
                 tx.put(kind, key, doc)
@@ -466,6 +361,12 @@ def cutover():
     for url, others in elsewhere:
         print(f"restate_cutover: not carried, no entry of this machine: {url} "
               f"({', '.join(shown(p) or 'none' for p in others) or 'no entry'})")
+    for key in kept:
+        print(f"restate_cutover: not carried, {db.name} already holds it: {shown(key)} (Restate's entries, history, "
+              "wake and end state for it are lost; its sessions come back by their next push, cos watch or the "
+              "watchdog)")
+    if kept:
+        print("restate_cutover: the one supported path is make install from a clean clone into an absent wakes.db")
     return 0
 
 
