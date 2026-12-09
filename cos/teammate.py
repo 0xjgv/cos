@@ -104,8 +104,6 @@ tools: [read_file, grep_search, find_by_name, list_dir, edit_file, write_file, r
 
 """
 THREAD_DAYS = 1
-# How an asker shows a codex or agy teammate a file it cannot read.
-WAY_OUT = "commit the files in a git repo and ask from there, or put their text in the question"
 # Teammates over Reason Network: the envelope tag on questions and replies between machines, the Reason session
 # each machine's host listens as, and how long one `reason-network listen` waits before it is run again.
 WIRE = "cos-teammate/1"
@@ -555,12 +553,8 @@ def agy_argv(home, run_dir, terms, harness, prompt, resume, repos):
 
 def agy_reply(done):
     result = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
-    why = result.get("error") or done.stderr or str(result)
-    if '"read_file" permission' in str(why):  # agy's own fix for a denied read would unfence the run
-        why = (f"it was denied a file read and gave no answer, since it reads only its folder, its memory and a copy of "
-               f"a git repo's HEAD; {WAY_OUT}")
     return (result.get("response") if result.get("status") == "SUCCESS" else None), None, \
-        result.get("conversation_id"), why
+        result.get("conversation_id"), result.get("error") or done.stderr or str(result)
 
 
 @contextlib.contextmanager
@@ -1030,8 +1024,8 @@ def ask_remote(name, machine, machines, question, thread_id):
 def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=False):
     """ask's work on this machine: the teammate at path answers as itself, logged under asker; a global one reads
     asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy. A
-    local ask with no asker_dir came from a dir in no git repo, which a global codex or agy teammate cannot read: it
-    and the asker are told so."""
+    local ask with no asker_dir came from outside a git work tree, of which a codex or agy teammate gets no copy: it and
+    the asker are told so, and a read agy was denied there is named as such."""
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
     # The folder itself is flocked from the read of profile.json to its write, so two asks of one name check and
@@ -1062,6 +1056,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
         print(f"cos teammate: thread {thread_id} is unknown or older than {THREAD_DAYS} day; answering fresh",
               file=sys.stderr)
     began, reply, cost, session, err, model = time.monotonic(), None, None, None, "no session returned", None
+    outside = False
     # PROFILE.md is read per question, so an edited role takes effect at the next ask.
     version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
     # The commit the asker's worktree is at when it asks, which cos evidence matches to the PR head; None outside a
@@ -1072,15 +1067,16 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
         head = None
     try:
         _, terms, harness = role(path)
-        model, body = harness["model"], question
-        if local and not asker_dir and harness["kind"] != "claude":
-            print(f"cos teammate: {name} cannot read your files, since you asked from a directory in no git repo; to "
-                  f"show it some, {WAY_OUT}", file=sys.stderr)
-            body += (f"\n\nThe asker's directory is in no git repo, so no copy of it reaches you and a read there "
-                     f"fails: you read only your folder, {path.parent}, and your memory directory. Ask them for a "
-                     f"file's text when you need it.")
+        model, outside = harness["model"], local and not asker_dir and harness["kind"] != "claude"
+        if outside:
+            print(f"cos teammate: {name} gets no copy of your files, since you asked from outside a git work tree; to "
+                  f"show it some, commit them in a git repo and ask from there, or put their text in the question",
+                  file=sys.stderr)
+            terms += (f"\n\nThe asker asked from outside a git work tree, so no copy of their files reaches you: you "
+                      f"read only your folder, {path.parent}, and your memory directory. Ask them for a file's text "
+                      f"when you need it.")
         reply, cost, session = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness, asker,
-                                      body, resume, [asker_dir] if asker_dir else [])
+                                      question, resume, [asker_dir] if asker_dir else [])
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
         err = e
     outcome = "answered" if session else "error"
@@ -1088,6 +1084,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
                  "turnaround_s": round(time.monotonic() - began), "cost_usd": cost, "role": version,
                  "session": session, "thread": resume, "model": model, "head": head})
     if not session:
+        if outside and '"read_file" permission' in str(err):  # agy's own fix would lift the run's fence
+            err = "agy was denied a read of your files and gave no answer"
         print(f"cos teammate: {name} could not answer: {' '.join(str(err).split())[:300]}", file=sys.stderr)
         return 1
     print(f"{reply}\n\nthread: {session}")

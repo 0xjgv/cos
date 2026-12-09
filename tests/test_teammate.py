@@ -224,8 +224,8 @@ AGY_RUN = mock.Mock(returncode=0, stderr="", stdout=json.dumps(
 AGY_DENIED = ('i: no output produced \u2014 a tool required the "read_file" permission that headless mode cannot prompt '
               'for, so it was auto-denied. Add an allow-rule under permissions.allow in settings.json (e.g. '
               'read_file(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve.')
-OUTSIDE = ("cos teammate: echo cannot read your files, since you asked from a directory in no git repo; to show it "
-           "some, commit the files in a git repo and ask from there, or put their text in the question\n")
+OUTSIDE = ("cos teammate: echo gets no copy of your files, since you asked from outside a git work tree; to show it "
+           "some, commit them in a git repo and ask from there, or put their text in the question\n")
 SECRET_FILES = (".credentials.json", "auth.json", ".env*", "*.pem", "*.key")
 
 
@@ -253,6 +253,11 @@ def codex_config(args):
 def filesystem(args):
     """The filesystem table of a codex argv's permissions profile."""
     return tomllib.loads(next(a for a in args if a.startswith("permissions.")))["permissions"]["teammate"]["filesystem"]
+
+
+def agent_terms(args):
+    """What an agy argv's agent file holds after its frontmatter: the terms and memory notes, read during the run."""
+    return (Path(args[args.index("--add-dir") + 1]) / ".agents/agents/cos-teammate.md").read_text()
 
 
 def add_dirs(args):
@@ -1771,9 +1776,9 @@ class AskTest(RepoTest):
         self.profile = write_profile(self.repo / "teammates/echo/PROFILE.md", "description: d\n", "## Role\n")
         self.log = self.tmp / "state/teammates/echo/requests.jsonl"
 
-    def ask(self, question, thread=None, result=OK_RUN):
+    def ask(self, question, thread=None, result=OK_RUN, during=lambda command: None):
         runs = []
-        with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs, result)), \
+        with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs, result, during)), \
                 mock.patch("sys.stdout") as out, mock.patch("sys.stderr") as err, \
                 mock.patch.dict(os.environ, LEDGER_AS="lead-x"):
             rc = teammate.ask("echo", question, thread)
@@ -1899,38 +1904,44 @@ class AskTest(RepoTest):
     def test_a_codex_or_agy_teammate_asked_from_no_git_repo_is_told_what_it_reads_and_the_asker_the_way_out(self):
         for spec, thread in (("codex:gpt-6.2-astra:high", "t-1"), ("agy:gemini-4-neon-xhigh", "c-1")):
             with self.subTest(spec):
-                home = self.outside(spec)
-                rc, out, err, runs = self.ask("read ./file and say what limits X", result=None)
+                home, agent = self.outside(spec), []
+                rc, out, err, runs = self.ask("read ./file and say what limits X", result=None, during=lambda args:
+                                              agent.append(agent_terms(args)) if args[0] == "agy" else None)
                 self.assertEqual((rc, out, err), (0, f"ANSWER: 7\n\nthread: {thread}\n", OUTSIDE))
-                prompt = runs[0][runs[0].index("-p") + 1] if spec.startswith("agy") else runs[0][-1]
-                self.assertIn(f"read ./file and say what limits X\n\nThe asker's directory is in no git repo, so no "
-                              f"copy of it reaches you and a read there fails: you read only your folder, {home}, and "
-                              f"your memory directory. Ask them for a file's text when you need it.", prompt)
+                terms = agent[0] if agent else codex_config(runs[0])["developer_instructions"]
+                self.assertIn(f"\n\nThe asker asked from outside a git work tree, so no copy of their files "
+                              f"reaches you: you read only your folder, {home}, and your memory directory. Ask them for "
+                              f"a file's text when you need it.", terms)
                 self.assertEqual(self.entries()[-1]["question"], "read ./file and say what limits X")
 
-    def test_an_agy_run_that_a_denied_read_ended_with_no_answer_says_so_in_cos_words(self):
+    def test_an_agy_run_that_a_denied_read_ended_with_no_answer_says_so_in_cos_words_outside_a_repo(self):
         self.outside("agy:gemini-4-neon-xhigh")
         denied = mock.Mock(returncode=0, stderr="", stdout=json.dumps(
             {"conversation_id": "c-1", "status": "ERROR", "response": "", "error": AGY_DENIED, "denied_actions": []}))
         rc, out, err, _ = self.ask("read ./file and say what limits X", result=denied)
         self.assertEqual((rc, out), (1, ""))
-        self.assertEqual(err, OUTSIDE + "cos teammate: echo could not answer: agy -p exit 0: it was denied a file read "
-                         "and gave no answer, since it reads only its folder, its memory and a copy of a git repo's "
-                         "HEAD; commit the files in a git repo and ask from there, or put their text in the question\n")
+        self.assertEqual(err, OUTSIDE + "cos teammate: echo could not answer: agy was denied a read of your files and "
+                         "gave no answer\n")
         self.assertEqual((self.entries()[-1]["outcome"], self.entries()[-1]["session"]), ("error", None))
+        # From a repo it read a snapshot of, agy's own words stand, cut as any failure's.
+        os.chdir(self.repo)
+        self.git("commit", "-q", "--allow-empty", "-m", "one", cwd=self.repo)
+        rc, out, err, _ = self.ask("read ./file and say what limits X", result=denied)
+        self.assertEqual((rc, out), (1, ""))
+        self.assertEqual(err, f"cos teammate: echo could not answer: agy -p exit 0: {AGY_DENIED}"[:337] + "\n")
 
     def test_a_claude_teammate_from_no_git_repo_and_a_codex_one_from_a_repo_get_no_note(self):
         self.outside("claude:opus:high")
         rc, out, err, runs = self.ask("q?")
         self.assertEqual((rc, err), (0, ""))
-        self.assertNotIn("no git repo", runs[0][runs[0].index("-p") + 1])
+        self.assertNotIn("outside a git work tree", " ".join(runs[0]))
         os.chdir(self.repo)
         self.git("commit", "-q", "--allow-empty", "-m", "one", cwd=self.repo)
         self.outside("codex:gpt-6.2-astra:high")
         os.chdir(self.repo)
         rc, out, err, runs = self.ask("q?", result=None)
         self.assertEqual((rc, err), (0, ""))
-        self.assertNotIn("no git repo", runs[0][-1])
+        self.assertNotIn("outside a git work tree", " ".join(runs[0]))
 
     def test_a_name_logged_for_another_live_profile_is_refused_and_a_moved_one_re_points(self):
         self.assertEqual(self.ask("q?")[0], 0)
