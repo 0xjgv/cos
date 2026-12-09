@@ -385,7 +385,7 @@ class ChiefRuleTests(Fixture):
     def test_a_fix_names_the_pr_it_repairs_and_a_class_on_two_tasks_goes_to_the_human_as_a_structure_fix(self):
         self.assertIn("A defect found in a merged PR gets a fix brief whose `## Scope` holds `repairs: <PR URL>`, and a "
                       "`lesson:` on the task that built that PR naming the mistake's class.", self.text)
-        self.assertIn("When `cos report` shows a class on two tasks, propose to me its fix at the highest level that "
+        self.assertIn("When a class shows on two tasks (`cos report` lists them), propose to me its fix at the highest level that "
                       "works: one owner in the code, a type or a check whose error names the fix, a test proven to fail "
                       "on the past mistake, a guideline entry, and a memory note only when none fits.", self.text)
         self.assertIn("`ledger say <lead> \"lesson: [<class>] <what was wrong> -> <what was right>\"`, `<class>` a "

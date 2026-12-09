@@ -6,7 +6,7 @@ transcripts on this machine.
 
 For the ledger LEDGER_DIR names and the last <days> days (7 by default) it prints the tasks whose PR merged (a task
 `done` with a `pr`, by the time its state was set to done); reviewer asks per merged task, an ask being a line of a
-`reviewer` or `reviewer-<x>` teammate's log here whose `from` is the task and whose outcome is not `lesson`; tokens
+`reviewer` or `reviewer-<x>` teammate's log here whose `from` is the task (or `<task> via <machine>`) and whose outcome is not `lesson`; tokens
 per merged task, from its `lead_conversation`'s transcript and its subagents', one call per message id; the lessons
 recorded, and each class (the slug a lesson opens with, `lesson: [<class>] ...`) seen on two or more tasks; and each
 task with `repairs`, the PR it repairs and the task whose `pr` is that PR.
@@ -80,8 +80,9 @@ def asks(tasks, errors):
         if skipped:
             errors.append(f"{log}: {skipped} lines skipped, each no JSON object")
         for e in lines:
-            if e.get("from") in found and e.get("outcome") != "lesson":
-                found[e["from"]] += 1
+            asker = str(e.get("from")).partition(" via ")[0]  # an ask relayed from another machine, as verify.judge reads it
+            if asker in found and e.get("outcome") != "lesson":
+                found[asker] += 1
     return found
 
 

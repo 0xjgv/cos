@@ -16,7 +16,7 @@ REPORT = ROOT / "cos/bin/report.py"
 UUID = "0b6f6c3e-1111-4222-8333-444455556666"
 GONE = "9a9a9a9a-1111-4222-8333-444455556666"  # a conversation with no transcript on this machine
 USAGE = "usage: cos report [--since <days>]\n"
-ESC = "x\n\x1b[2J"
+ESC = "x\n\x1b[2J\u061c"
 
 
 def pr(n):
@@ -64,7 +64,7 @@ LOGS = {
         {"from": "alpha", "outcome": "lesson"}, {"from": "bravo", "outcome": "answered"},
         {"from": "charlie", "outcome": "error"}, {"outcome": "tidy"}, {"from": "echo", "outcome": "answered"}],
     "reviewer-g": [{"from": "alpha", "outcome": "answered"}] * 2 + [
-        {"from": "bravo", "outcome": "answered"}, {"from": "golf", "outcome": "answered"}],
+        {"from": "bravo via other-machine", "outcome": "answered"}, {"from": "golf", "outcome": "answered"}],
     "design-advisor": [{"from": "delta", "outcome": "answered"}] * 4,
     "reviewers": [{"from": "charlie", "outcome": "answered"}] * 5,
 }
@@ -80,7 +80,7 @@ merged: 4 tasks
   delta https://github.com/acme/widgets/pull/14 Delta
   charlie https://github.com/acme/widgets/pull/13 Charlie
   alpha https://github.com/acme/widgets/pull/11 Alpha fix
-  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J"
+  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"
 reviewer asks per merged task: median 1.5, max 5
   alpha 5
   bravo 2
@@ -91,7 +91,7 @@ tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5)
 lessons: 6 recorded, 2 with no class
   [missed-caller] on 2 tasks: alpha, bravo
     alpha: [missed-caller] grep every caller
-    bravo: "[missed-caller] x\\n\\u001b[2J"
+    bravo: "[missed-caller] x\\n\\u001b[2J\\u061c"
 repairs: 2 tasks
   hotel repairs https://github.com/Acme/Widgets/pull/11, built by alpha
   india repairs https://github.com/acme/widgets/pull/99, built by no task on this ledger
@@ -172,8 +172,8 @@ class Report(unittest.TestCase):
 
     def test_outside_text_prints_escaped_on_one_line(self):
         out = self.run_report().stdout
-        self.assertIn('  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J"\n', out)
-        self.assertIn('    bravo: "[missed-caller] x\\n\\u001b[2J"\n', out)
+        self.assertIn('  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"\n', out)
+        self.assertIn('    bravo: "[missed-caller] x\\n\\u001b[2J\\u061c"\n', out)
         self.assertEqual([c for c in out if not c.isprintable() and c != "\n"], [])
 
     def test_since_widens_the_window(self):
@@ -186,7 +186,7 @@ class Report(unittest.TestCase):
             "  delta https://github.com/acme/widgets/pull/14 Delta",
             "  charlie https://github.com/acme/widgets/pull/13 Charlie",
             "  alpha https://github.com/acme/widgets/pull/11 Alpha fix",
-            '  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J"'])
+            '  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"'])
 
     def test_a_folder_with_no_ledger_exits_1(self):
         empty = self.tmp / "empty"
