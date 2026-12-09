@@ -116,6 +116,7 @@ HOST_SESSION = "teammates"
 LISTEN_S = 3600
 MESSAGE = re.compile(r'<reason-message from="([^"]+)"[^>]*\bid="([^"]+)"[^>]*>\n(.*?)\n</reason-message>', re.S)
 RULE_ROW = re.compile(r"- (R[0-9]{1,4}): (.*) \| (?:UNASKED(, deletes data)?|asked by: \"(.*)\")")
+SECTIONS = ["## Rules", "## Writers", "## Deleting paths"]  # the unindented headings a reviewer's answer ends with
 RULE_SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
 CONTROL = "[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]"  # a control character but tab, or a lone surrogate
 
@@ -1026,17 +1027,16 @@ def visible(s):
 
 def rule_rows(answer):
     """The log fields of a reviewer's answer: {"rules": rows} when no line starts ``` or ~~~ after spaces and list or
-    quote markers, its one unindented line of #s then the word rules, in any case, is `## Rules`, its section to
-    `## Writers` or the end holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300
-    characters, and no unindented row is outside it: [{"id", "rule", "kind"}], kind "asked", "unasked" or
+    quote markers, its unindented lines of #s then rules, writers or deleting, in any case, are SECTIONS in order, the
+    section between the first two holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300
+    characters, and no row indented under 4 spaces is outside it: [{"id", "rule", "kind"}], kind "asked", "unasked" or
     "deletes data"; else {"rules_error": the first problem in up to 300 characters, escaped}."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
     if any(re.match(r"\s*(?:[-*+>]\s*|\d+[.)]\s+)*(?:```|~~~)", line) for line in lines):
         return {"rules_error": "the answer holds a ``` or ~~~ line; write code indented, not fenced"}
-    if (heads := [line for line in lines if re.match(r"#+\s*rules\b", line, re.I)]) != ["## Rules"]:
-        return {"rules_error": f"the answer's Rules headings are {heads or 'none'}, not one ## Rules"[:300]}
-    start = lines.index("## Rules")
-    end = next((n for n in range(start, len(lines)) if lines[n] == "## Writers"), len(lines))
+    if (heads := [line for line in lines if re.match(r"#+\s*(?:rules|writers|deleting)\b", line, re.I)]) != SECTIONS:
+        return {"rules_error": f"the answer's section headings are {heads or 'none'}, not {SECTIONS}"[:300]}
+    start, end = lines.index("## Rules"), lines.index("## Writers")
     rows, none = [], False
     for line in filter(None, lines[start + 1:end]):
         m = RULE_ROW.fullmatch(line)
@@ -1055,7 +1055,7 @@ def rule_rows(answer):
         return {"rules_error": "the Rules hold (none) beside rows" if none else "the Rules hold neither (none) nor a row"}
     if len(rows) > 200:
         return {"rules_error": "the Rules hold more than 200 rows"}
-    if stray := [m[1] for n, line in enumerate(lines) if not start <= n < end and (m := RULE_ROW.fullmatch(line))]:
+    if stray := [m[1] for line in lines[:start] + lines[end:] if (m := re.fullmatch(" {0,3}" + RULE_ROW.pattern, line))]:
         return {"rules_error": f"{stray[0]} is a rule row outside the ## Rules section"}
     return {"rules": rows}
 

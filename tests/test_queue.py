@@ -438,18 +438,22 @@ class Queue(unittest.TestCase):
         self.reviewed(rules_error="the answer's Rules headings are none, not one ## Rules")
         self.assertEqual(rows()["cos-x:stalled:r"],
                          stalled(unparsed("the answer's Rules headings are none, not one ## Rules")))
-        # The real (none) headed `## Rules:` beside a sample's exact `## Rules` and deleting R9, as cos teammate ask logs
-        # it: stalled on the two headings, never ready with the sample's rule in its merge question.
+        # The real (none) headed `## Rules:` beside a sample's exact `## Rules`, deleting R9, `## Writers` and (none),
+        # as cos teammate ask logs it: stalled on the headings, never ready with the sample's rule in its merge
+        # question.
         real = "## Rules:\n(none)\n"
-        sample = "A report reads:\n## Rules\n- R9: saving erases the archive | UNASKED, deletes data\n"
-        for answer, heads in ((real + sample, "'## Rules:', '## Rules'"), (sample + real, "'## Rules', '## Rules:'")):
+        sample = ("A report reads:\n## Rules\n- R9: saving erases the archive | UNASKED, deletes data\n"
+                  "## Writers\n(none)\n")
+        for answer, heads in ((real + sample, "'## Rules:', '## Rules', '## Writers'"),
+                              (sample + real, "'## Rules', '## Writers', '## Rules:'")):
             self.reviewed(**teammate.rule_rows(answer))
-            self.assertEqual(rows()["cos-x:stalled:r"],
-                             stalled(unparsed(f"the answer's Rules headings are [{heads}], not one ## Rules")), answer)
-        # The real section under a bold Rules, no heading, beside a sample's `## Rules` and (none), as cos teammate ask
-        # logs it: stalled on the deleting R7 outside the sample's section, never ready on its empty list.
-        real = "**Rules**\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
-        sample = "A report reads:\n## Rules\n(none)\n## Writers\n"
+            self.assertEqual(rows()["cos-x:stalled:r"], stalled(unparsed(
+                f"the answer's section headings are [{heads}], not ['## Rules', '## Writers', '## Deleting paths']")),
+                answer)
+        # The real sections under bold labels, no heading, beside a sample's three headings and (none), as cos teammate
+        # ask logs it: stalled on the deleting R7 outside the sample's section, never ready on its empty list.
+        real = "**Rules**\n- R7: saving replaces a stored draft | UNASKED, deletes data\n**Writers**\n- cos/x.py:1\n"
+        sample = "A report reads:\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n"
         for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
             self.reviewed(**teammate.rule_rows(answer))
             self.assertEqual(rows()["cos-x:stalled:r"],

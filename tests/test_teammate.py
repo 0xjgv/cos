@@ -87,10 +87,12 @@ RULES_ANSWER = ("Two findings.\n\n## Rules \r\n"
                 '- R1: a reviewer\'s rows are logged | asked by: "logs the rows in that answer\'s log entry"\n\n'
                 "- R2: a bad row is logged as answered | UNASKED\r\n"
                 "- R3: cos close removes the worktree | UNASKED, deletes data\n"
-                "## Writers \r\n- past the Rules, so no row\n")
+                "## Writers \r\n- past the Rules, so no row\n## Deleting paths\n(none)\n")
 RULES = [{"id": "R1", "rule": "a reviewer's rows are logged", "kind": "asked"},
          {"id": "R2", "rule": "a bad row is logged as answered", "kind": "unasked"},
          {"id": "R3", "rule": "cos close removes the worktree", "kind": "deletes data"}]
+# The two sections an answer ends with after its ## Rules, each (none).
+TAIL = "## Writers\n(none)\n## Deleting paths\n(none)\n"
 SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
 # A code fence: of backticks around a sample report, of tildes, of backticks indented two spaces, of four backticks
 # around a three-backtick example, opened after a list item's or a quote's marker (its closer indented under the item),
@@ -102,6 +104,11 @@ FENCED = ("```markdown\n## Rules\n(none)\n## Writers\n(none)\n```\n", "~~~\n## R
           "```python\nwrite(x)\n```\n", "```diff\n+```python\n+write(x)\n```\n",
           "````markdown\n```\n## Rules\n(none)\n## Writers\n(none)\n")
 FENCE_REFUSED = "the answer holds a ``` or ~~~ line; write code indented, not fenced"
+
+
+def heads_refused(heads):
+    """The rules_error of an answer whose unindented Rules, Writers and Deleting headings are heads, a list's text."""
+    return f"the answer's section headings are {heads}, not ['## Rules', '## Writers', '## Deleting paths']"
 
 
 class AnswerTest(StateTest):
@@ -2076,14 +2083,15 @@ class AskTest(RepoTest):
             self.assertEqual((rc, out, err), (0, f"{RULES_ANSWER}\n\nthread: s-1\n", ""), name)
             self.assertEqual((entry["outcome"], entry["rules"]), ("answered", RULES), name)
             self.assertNotIn("rules_error", entry)
-        rc, out, err, _, entry = self.review("No rule.\n\n## Rules\n\n(none)\n")
+        rc, out, err, _, entry = self.review(f"No rule.\n\n## Rules\n\n(none)\n{TAIL}")
         self.assertEqual((rc, err, entry["rules"]), (0, "", []))
         # A sample report a finding quotes before the section, indented as code, is not read.
-        sample = "    ## Rules\n    - R9: a quoted rule | UNASKED\n    ## Writers\n"
+        sample = "    ## Rules\n    - R9: a quoted rule | UNASKED\n    ## Writers\n    ## Deleting paths\n"
         rc, out, err, _, entry = self.review(f"Finding 1 quotes a report:\n{sample}{RULES_ANSWER}")
         self.assertEqual((rc, err, entry.get("rules")), (0, "", RULES))
         # Each bound reached, not passed: 200 rows, each rule 300 characters, each id four digits.
-        entry = self.review("## Rules\n" + "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9800, 10000)))[4]
+        rows = "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9800, 10000))
+        entry = self.review(f"## Rules\n{rows}{TAIL}")[4]
         self.assertEqual([(r["id"], len(r["rule"])) for r in entry["rules"]],
                          [(f"R{n}", 300) for n in range(9800, 10000)])
 
@@ -2098,14 +2106,16 @@ class AskTest(RepoTest):
                 (f"- R1: {'x' * 301} | UNASKED", "R1's rule runs past 300 characters"),
                 ("- R1: one | UNASKED\n- R1: two | UNASKED", "R1 is on more than one Rules line"),
                 ("(none)\n- R1: one | UNASKED", "the Rules hold (none) beside rows"),
-                ("\n## Writers\n- R1: past the Rules | UNASKED", "the Rules hold neither (none) nor a row"),
+                ("\n## Writers\n- R1: past the Rules | UNASKED\n## Deleting paths",
+                 "the Rules hold neither (none) nor a row"),
                 ("- R1: one | UNASKED\n## Unasked\n- R2: two | UNASKED", f"a Rules line is neither {SHAPE}: ## Unasked"),
-                ("- R1: one | UNASKED\n## Writers\n- cos/x.py:1 writes it:\n  ~~~\n  write(x)\n  ~~~", FENCE_REFUSED),
+                ("- R1: one | UNASKED\n## Writers\n- cos/x.py:1 writes it:\n  ~~~\n  write(x)\n  ~~~\n"
+                 "## Deleting paths", FENCE_REFUSED),
                 ("- R12345: an id past four digits | UNASKED",
                  f"a Rules line is neither {SHAPE}: - R12345: an id past four digits | UNASKED"),
                 ("".join(f"- R{n}: rule {n} | UNASKED\n" for n in range(1, 202)), "the Rules hold more than 200 rows"),
                 (f"- R1 {'y' * 400}", f"a Rules line is neither {SHAPE}: - R1 {'y' * 400}"[:300])):
-            answer = f"Findings.\n\n## Rules\n{section}\n"
+            answer = f"Findings.\n\n## Rules\n{section}\n" + ("(none)\n" if "## Writers" in section else TAIL)
             rc, out, err, _, entry = self.review(answer)
             self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), section)
             self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", wrong), section)
@@ -2114,74 +2124,100 @@ class AskTest(RepoTest):
                                   f"({wrong}); cos evidence needs one on a task with a brief and no review waiver\n")
             self.assertTrue(err[:-1].isprintable(), err)
 
-    def test_an_answer_with_more_than_one_rules_heading_is_refused_never_logged_as_either_section(self):
-        # An unfenced sample's heading, after the real section or before it, never stands in for the real one, exact or
-        # mistyped `## Rules:`: a sample's deleting R9 never replaces the real (none), and a sample's (none) never
-        # replaces a real R7 indented one space.
-        exact = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
-        for real, sample, heads in (
-                (exact, "A report reads:\n## Rules\n(none)\n## Writers\n", "'## Rules', '## Rules'"),
-                (exact, "A report reads:\n## Rules\n- R9: a quoted rule | UNASKED\n## Writers\n", "'## Rules', '## Rules'"),
-                ("## Rules:\n(none)\n## Writers\n(none)\n",
-                 "A report reads:\n## Rules\n- R9: saving erases the archive | UNASKED, deletes data\n## Writers\n",
-                 "'## Rules:', '## Rules'"),
-                ("## Rules:\n - R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n",
-                 "A report reads:\n## Rules\n(none)\n## Writers\n", "'## Rules:', '## Rules'"),
-                (exact, "A report reads:\n### rules\n(none)\n", "'## Rules', '### rules'"),
-                ("## Rules\n- R1: one | UNASKED\n", "#Rules (continued)\n- R2: two | UNASKED\n",
-                 "'## Rules', '#Rules (continued)'")):
-            for answer, shown in ((f"Finding 1.\n\n{real}{sample}", heads), (f"{sample}Finding 1.\n\n{real}",
-                                                                          ", ".join(reversed(heads.split(", "))))):
-                wrong = f"the answer's Rules headings are [{shown}], not one ## Rules"
-                rc, out, err, _, entry = self.review(answer)
-                self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
-                                 ("answered", None, wrong), answer)
-                self.assertEqual(err, f"cos teammate: logged reviewer's answer with no ## Rules section that parses "
-                                      f"({wrong}); cos evidence needs one on a task with a brief and no review waiver\n")
+    def test_an_answer_whose_headings_are_not_the_three_sections_is_refused_never_logged_as_either_section(self):
+        # An unfenced sample, after the real sections or before them, never stands in for them, whether the real Rules
+        # heading is exact, mistyped `## Rules:` or a bold `**Rules**`, whether the real Writers and Deleting paths are
+        # there, and whether the sample has none of its own, a `## Writers` and (none), or all three: a sample's
+        # deleting R9 never replaces the real (none), and a sample's (none) never replaces a real deleting R7,
+        # unindented or indented one space. A real (none) under a bold Rules with no heading of its own, beside a
+        # sample with all three, is one no heading tells apart from that sample, so it is left out.
+        r7 = "- R7: saving replaces a stored draft | UNASKED, deletes data\n"
+        r9 = "- R9: saving erases the archive | UNASKED, deletes data\n"
+        full = "## Writers\n- cos/x.py:1\n## Deleting paths\n(none)\n"
+        for label, row, sample in (("## Rules", r7, "## Rules\n(none)\n"), ("## Rules", r7, f"## Rules\n{r9}"),
+                                   ("## Rules:", "(none)\n", f"## Rules\n{r9}"),
+                                   ("## Rules:", f" {r7}", "## Rules\n(none)\n"),
+                                   ("**Rules**", "(none)\n", f"## Rules\n{r9}"),
+                                   ("**Rules**", f" {r7}", "## Rules\n(none)\n"),
+                                   ("**Rules**", r7, "## Rules\n(none)\n")):
+            for real_tail, sample_tail in ((full, ""), (full, "## Writers\n(none)\n"), (full, full), ("", ""),
+                                           ("", "## Writers\n(none)\n"), *([("", full)] if row != "(none)\n" else [])):
+                real, quoted = f"{label}\n{row}{real_tail}", f"A report reads:\n{sample}{sample_tail}"
+                for answer in (f"Finding 1.\n\n{real}{quoted}", f"{quoted}Finding 1.\n\n{real}"):
+                    rc, out, err, _, entry = self.review(answer)
+                    self.assertEqual((entry["outcome"], entry.get("rules")), ("answered", None), answer)
+                    self.assertEqual(err, f"cos teammate: logged reviewer's answer with no ## Rules section that "
+                                          f"parses ({entry['rules_error']}); cos evidence needs one on a task with a "
+                                          "brief and no review waiver\n", answer)
 
-    def test_an_answer_whose_one_rules_heading_is_not_exactly_rules_is_refused_naming_it(self):
-        for head, named in (("## Rules:", "'## Rules:'"), ("### Rules", "'### Rules'"), ("#rules", "'#rules'"),
-                            ("## RULES", "'## RULES'"), ("## Rules\x1b[2J؜", "'## Rules\\x1b[2J\\u061c'")):
-            entry = self.review(f"Looks fine.\n{head}\n- R7: saving replaces a stored draft | UNASKED, deletes data\n")[4]
+    def test_an_answer_whose_section_headings_are_not_exactly_the_three_in_order_is_refused_naming_them(self):
+        # Any unindented line of #s then rules, writers or deleting, in any case, is one, a finding's own heading
+        # among them.
+        r7 = "- R7: saving replaces a stored draft | UNASKED, deletes data\n"
+        for answer, named in (
+                (f"## Rules:\n{r7}{TAIL}", "'## Rules:', '## Writers', '## Deleting paths'"),
+                (f"### Rules\n{r7}{TAIL}", "'### Rules', '## Writers', '## Deleting paths'"),
+                (f"#rules\n{r7}{TAIL}", "'#rules', '## Writers', '## Deleting paths'"),
+                (f"## RULES\n{r7}{TAIL}", "'## RULES', '## Writers', '## Deleting paths'"),
+                (f"## Rules\x1b[2J؜\n{r7}{TAIL}", "'## Rules\\x1b[2J\\u061c', '## Writers', '## Deleting paths'"),
+                (f"## Rules\n{r7}## Writers:\n(none)\n## Deleting paths\n(none)\n",
+                 "'## Rules', '## Writers:', '## Deleting paths'"),
+                (f"## Rules\n{r7}## Writers\n(none)\n### deleting\n(none)\n",
+                 "'## Rules', '## Writers', '### deleting'"),
+                (f"## Rules\n{r7}## Writers\n(none)\n", "'## Rules', '## Writers'"),
+                (f"## Rules\n{r7}## Deleting paths\n(none)\n## Writers\n(none)\n",
+                 "'## Rules', '## Deleting paths', '## Writers'"),
+                (f"## Rules\n{r7}#Rules (continued)\n- R8: two | UNASKED\n{TAIL}",
+                 "'## Rules', '#Rules (continued)', '## Writers', '## Deleting paths'"),
+                (f"### Rules engine\nThe loader drops a draft.\n\n## Rules\n{r7}{TAIL}",
+                 "'### Rules engine', '## Rules', '## Writers', '## Deleting paths'"),
+                (f"## Rules\n{r7}{TAIL}### Writers of the draft\n- cos/x.py:1\n",
+                 "'## Rules', '## Writers', '## Deleting paths', '### Writers of the draft'")):
+            entry = self.review(f"Looks fine.\n{answer}")[4]
             self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
-                             ("answered", None, f"the answer's Rules headings are [{named}], not one ## Rules"), head)
+                             ("answered", None, heads_refused(f"[{named}]")), answer)
 
     def test_a_rule_row_outside_the_rules_section_is_refused_never_logged_as_no_rules(self):
-        # The real section under a bold Rules, no heading, and an unfenced sample's `## Rules` with (none), in either
-        # order: the sample's heading is the only one, and the real deleting R7 outside it refuses the answer.
-        real = "**Rules**\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
-        sample = "A report reads:\n## Rules\n(none)\n## Writers\n"
-        for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
-            rc, out, err, _, entry = self.review(answer)
-            self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
-                             ("answered", None, "R7 is a rule row outside the ## Rules section"), answer)
-            self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (R7 "
-                                  "is a rule row outside the ## Rules section); cos evidence needs one on a task "
-                                  "with a brief and no review waiver\n")
-        # A sample indented as code, before the real section or after it under Writers, holds no row.
-        real = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
-        sample = "A report reads:\n    ## Rules\n    - R9: a quoted rule | UNASKED\n    ## Writers\n"
-        for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
-            self.assertEqual(self.review(answer)[4].get("rules"),
-                             [{"id": "R7", "rule": "saving replaces a stored draft", "kind": "deletes data"}], answer)
+        # The real sections under bold labels, no heading, and an unfenced sample's three headings with (none), in
+        # either order: the sample's headings are the only ones, and the real deleting R7 outside them refuses the
+        # answer, unindented or indented up to three spaces (a list item, not code, to Markdown).
+        sample = "A report reads:\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n"
+        for indent in ("", " ", "   "):
+            real = f"**Rules**\n{indent}- R7: saving replaces a stored draft | UNASKED, deletes data\n**Writers**\n"
+            for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
+                rc, out, err, _, entry = self.review(answer)
+                self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
+                                 ("answered", None, "R7 is a rule row outside the ## Rules section"), answer)
+                self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (R7 "
+                                      "is a rule row outside the ## Rules section); cos evidence needs one on a task "
+                                      "with a brief and no review waiver\n")
+        # A sample indented as code, four spaces or a tab, before the real sections or after them, holds no heading
+        # and no row.
+        real = f"## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n{TAIL}"
+        for indent in ("    ", "\t"):
+            sample = "A report reads:\n" + "".join(f"{indent}{line}\n" for line in (
+                "## Rules", "- R9: a quoted rule | UNASKED", "## Writers", "(none)", "## Deleting paths", "(none)"))
+            for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
+                self.assertEqual(self.review(answer)[4].get("rules"),
+                                 [{"id": "R7", "rule": "saving replaces a stored draft", "kind": "deletes data"}],
+                                 answer)
 
     def test_a_reviewers_answer_with_no_rules_section_is_logged_answered_with_what_was_wrong(self):
         for answer in ("Looks fine.\n", "Looks fine.\n**Rules**\n(none)\n",
                        "A report reads:\n    ## Rules\n    (none)\nLooks fine.\n"):
             rc, out, err, _, entry = self.review(answer)
             self.assertEqual((rc, out), (0, f"{answer}\n\nthread: s-1\n"), answer)
-            self.assertEqual(err, "cos teammate: logged reviewer's answer with no ## Rules section that parses (the "
-                                  "answer's Rules headings are none, not one ## Rules); cos evidence needs one on a "
-                                  "task with a brief and no review waiver\n")
-            self.assertEqual((entry["outcome"], entry["rules_error"]),
-                             ("answered", "the answer's Rules headings are none, not one ## Rules"))
+            self.assertEqual(err, f"cos teammate: logged reviewer's answer with no ## Rules section that parses "
+                                  f"({heads_refused('none')}); cos evidence needs one on a task with a brief and no "
+                                  "review waiver\n")
+            self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", heads_refused("none")))
             self.assertNotIn("rules", entry)
 
     def test_an_answer_that_holds_a_code_fence_anywhere_is_refused_never_logged_as_the_reviewers_rules(self):
         # Alone, before the real section or after it under Writers: no fence's extent is read, so the real section's
         # deleting R7 is never replaced by a fenced sample's (none). A line that starts with a code span of three
         # backticks, which opens no fence, is refused too.
-        real = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n- cos/x.py:1\n"
+        real = f"## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n{TAIL}"
         for fence in (*FENCED, "```a``b``` is the draft key.\n"):
             for answer in (f"A report reads:\n{fence}Looks fine.\n", f"Finding 1 quotes:\n{fence}\n{real}",
                            f"Finding 1.\n\n{real}A report reads:\n{fence}"):
