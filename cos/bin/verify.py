@@ -78,8 +78,7 @@ RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|re
 # context, algorithm, renames, submodules, binary files as full binary patches, and no attributes file.
 DIFF = ("-c", "core.attributesFile=/dev/null", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
-        "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short",
-        "--no-relative")
+        "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short")
 # git's words for a commit or repo that is not there, which leave a brief check unverified, not failed.
 ABSENT = r"not a git repository|bad revision|unknown revision|bad object|ambiguous argument|No such file"
 # A judge reads the lead's repo and writes nothing there: a partial clone's missing object fails it, never fetched.
@@ -214,7 +213,8 @@ def patch_id(wt, base, x):
         return b""
     objects = os.fsdecode(run("rev-parse", ("rev-parse", "--path-format=absolute", "--git-path", "objects"))[:-1])
     with tempfile.TemporaryDirectory() as empty:  # an OSError of its own is the caller's to catch
-        run("init", ("init", "-q", "--bare", "--template=", f"--object-format=sha{1 if len(base) == 40 else 256}", empty))
+        run("init", ("init", "-q", "--bare", "--template=", f"--object-format=sha{1 if len(base) == 40 else 256}", empty),
+            **alone)
         diff = run("diff", (*DIFF, forks[0].decode(), x, "--"), where=empty, GIT_OBJECT_DIRECTORY=objects, **alone)
     return b"" if b"\0" in diff else (run("patch-id", ("patch-id", "--verbatim"), diff).split() or [b""])[0]
 

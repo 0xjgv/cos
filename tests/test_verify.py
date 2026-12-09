@@ -1283,10 +1283,10 @@ class EvidenceGit(Fixture, unittest.TestCase):
         self.unjudged("2222222", "merge-base")
 
     def test_a_scratch_repo_it_cannot_make_judges_no_earlier_answer_and_a_waiver_or_an_answer_at_the_head_stands(self):
-        # cos evidence in a python3 whose temp dir is read-only, where the patch id's scratch repo would go.
-        readonly = self.tmp / "readonly"
-        readonly.mkdir(mode=0o555)
-        script = (f"import runpy, sys, tempfile\ntempfile.tempdir = {str(readonly)!r}\n"
+        # cos evidence in a python3 whose temp dir is a file, where the patch id's scratch repo would go.
+        notdir = self.tmp / "notdir"
+        notdir.write_text("")
+        script = (f"import runpy, sys, tempfile\ntempfile.tempdir = {str(notdir)!r}\n"
                   f"sys.path.insert(0, {str(VERIFY.parent)!r})\nsys.argv = [{str(VERIFY)!r}, 'a']\n"
                   "runpy.run_path(sys.argv[0], run_name='__main__')\n")
 
@@ -1309,7 +1309,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
         code, out, err = cos()
         self.assertEqual((code, out), (1, ""), err)
         self.assertTrue(err.startswith(f"cos-evidence: a: independent review: could not judge the answer at "
-                                       f"{answered[:7]}: [Errno 13] Permission denied: "), err)
+                                       f"{answered[:7]}: [Errno 20] Not a directory: "), err)
         # A later answer at the head stands.
         with (self.teammates / "reviewer/requests.jsonl").open("a") as log:
             log.write(json.dumps({"time": "t", "from": "a", "outcome": "answered", "session": "th-9",
@@ -1411,12 +1411,20 @@ class PatchId(unittest.TestCase):
                                    f'. {shlex.quote(str(ROOT / "cos/shims/next-path.sh"))}\nexec "$bin" "$@"')
         (self.tmp / "global").write_text("[safe]\n\tdirectory = *\n")
         self.environ(PATH=f"{self.tmp / 'bin'}:{os.environ['PATH']}", OWNED=self.repo,
-                     GIT_CONFIG_GLOBAL=str(self.tmp / "global"))
+                     GIT_CONFIG_GLOBAL=str(self.tmp / "global"), GIT_CONFIG_NOSYSTEM="1")
         self.assertTrue(self.keeps(base, merged))
         # Without the line git refuses the repo: the stub does read it as another user's.
         (self.tmp / "global").write_text("")
         with self.assertRaisesRegex(verify.Refused, "^git merge-base failed: .*safe.directory"):
             self.keeps(base, merged)
+
+    def test_the_scratch_repo_reads_no_init_setting_of_the_callers(self):
+        # A global init.defaultBranch git refuses as a branch name would fail the scratch repo's git init.
+        base = self.commit({b"f": self.text({18: "main's\n"})}, self.fork)
+        merged = self.commit({b"f": self.text({5: "the change\n", 18: "main's\n"})}, self.head, base)
+        (self.tmp / "global").write_text('[init]\n\tdefaultBranch = "main "\n')
+        self.environ(GIT_CONFIG_GLOBAL=str(self.tmp / "global"))
+        self.assertTrue(self.keeps(base, merged))
 
     def test_a_sha_256_repo_keeps_a_far_merge(self):
         self.repo = str(self.tmp / "repo256")
