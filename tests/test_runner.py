@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -36,6 +37,15 @@ class EnvTests(unittest.TestCase):
 """
 # Its EXIT trap runs on SIGTERM, never on SIGKILL; a sleep a broken runner leaks ends in 30 s.
 SLEEPER = "trap 'kill $!; echo trapped >trapped.txt' EXIT\nsleep 30 &\necho $$ >sleeper.pid\nwait\n"
+# A unit that prints, then hangs on two children it starts: one dies of SIGTERM, one ignores it, as its own child does.
+# Its EXIT trap kills neither, so only a kill of the unit's process group ends them.
+HANGER = ("echo hanger-output-so-far\ntrap 'echo trapped >trapped.txt' EXIT\n"
+          "sleep 30 &\necho $! >child.pid\n"
+          "sh -c 'trap \"\" TERM; echo $$ >stubborn.pid; sleep 30' &\n"
+          "while [ ! -s stubborn.pid ]; do sleep 0.05; done\necho $$ >sleeper.pid\nwait\n")
+# The unit after one that ended: it lists in alive.txt each .pid file of the earlier one that names a process still
+# running.
+AFTER = "for f in *.pid; do kill -0 \"$(cat \"$f\")\" 2>/dev/null && echo \"$f\"; done >alive.txt\ntrue\n"
 
 
 def module(cls, tests):
@@ -66,18 +76,18 @@ class RunnerTests(unittest.TestCase):
             (root / "tests" / name).write_text(text)
         return root
 
-    def start(self, root, **kw):
-        runner = subprocess.Popen([sys.executable, "scripts/test.py", "-j", "2"], cwd=root, stdout=subprocess.PIPE,
-                                  text=True, **kw)
+    def start(self, root, *args, **kw):
+        runner = subprocess.Popen([sys.executable, "scripts/test.py", *(args or ("-j", "2"))], cwd=root,
+                                  stdout=subprocess.PIPE, text=True, **kw)
         self.addCleanup(runner.stdout.close)
         self.addCleanup(lambda: runner.poll() is None and (runner.kill(), runner.wait()))
         return runner
 
-    def sleeper(self, root):
-        """The pid of tests/sleeper.sh's unit, once it runs."""
-        path, deadline = root / "sleeper.pid", time.monotonic() + 10
+    def sleeper(self, root, name="sleeper"):
+        """The pid a unit wrote to <name>.pid, once it has: tests/sleeper.sh's unit, once it runs."""
+        path, deadline = root / f"{name}.pid", time.monotonic() + 10
         while not (path.exists() and path.read_text().endswith("\n")):
-            self.assertLess(time.monotonic(), deadline, "the sleeper unit never started")
+            self.assertLess(time.monotonic(), deadline, f"the {name} unit never started")
             time.sleep(0.05)
         return int(path.read_text())
 
@@ -171,10 +181,23 @@ class RunnerTests(unittest.TestCase):
             return sorted(re.findall(r"^ok +[\d.]+s (\S+)$", run.stdout, re.M))
         self.assertEqual(ran("claim.sh"), ["claim.sh"])
         self.assertEqual(ran("laim"), ["claim.sh", "xclaim.sh"])
+        self.assertEqual(ran("xclaim.sh", "claim.sh", "laim"), ["claim.sh", "xclaim.sh"])
         # make test passes UNITS to the runner, so one unit runs as make test runs them all.
-        make = subprocess.run(["make", "-n", "test", "UNITS=claim.sh"], cwd=RUNNER.parents[1], capture_output=True,
-                              text=True, timeout=60)
-        self.assertIn("scripts/test.py claim.sh\n", make.stdout)
+        make = subprocess.run(["make", "-n", "test", "UNITS=claim.sh typo"], cwd=RUNNER.parents[1],
+                              capture_output=True, text=True, timeout=60)
+        self.assertIn("scripts/test.py claim.sh typo\n", make.stdout)
+
+    def test_a_filter_that_keeps_no_unit_is_refused_beside_one_that_keeps_some_and_nothing_runs(self):
+        root = self.tree({"claim.sh": "touch ran.txt\n", "xclaim.sh": "touch ran.txt\n"})
+        # claim.sh.x holds the name of a unit and is held by none; Claim differs from claim.sh in case alone.
+        for args, unmatched in ((["claim.sh", "typo"], "typo"), (["typo"], "typo"),
+                                (["--list", "laim", "typo"], "typo"),
+                                (["typo", "claim.sh", "claim.sh.x", "Claim"], "typo claim.sh.x Claim")):
+            run = subprocess.run([sys.executable, "scripts/test.py", *args], cwd=root, capture_output=True, text=True,
+                                 timeout=60)
+            self.assertEqual((run.returncode, run.stdout), (2, ""), args)
+            self.assertEqual(run.stderr.splitlines()[-1], f"test.py: error: no unit matches {unmatched}", args)
+        self.assertFalse((root / "ran.txt").exists(), "a unit ran beside a filter that keeps none")
 
     def test_list_prints_each_units_name_of_its_root_and_runs_nothing(self):
         root = self.tree({"test_pair.py": PAIR, "test_broken.py": "import no_such_module_here\n",
@@ -196,26 +219,160 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(run.returncode, 2)
         self.assertIn("--root needs --list", run.stderr)
 
-    def test_sigterm_ends_the_running_units_and_prints_the_failures_so_far(self):
-        root = self.tree({"a-fails.sh": "echo a-fails-output\nexit 1\n", "sleeper.sh": SLEEPER})
+    def pids(self, root, *names):
+        return [int((root / f"{name}.pid").read_text()) for name in names]
+
+    def gone(self, pids, why):
+        deadline = time.monotonic() + 5
+        while any(map(alive, pids)):
+            self.assertLess(time.monotonic(), deadline, f"{why}: {[p for p in pids if alive(p)]} of {pids} live")
+            time.sleep(0.05)
+
+    def test_sigterm_ends_the_running_units_groups_and_prints_the_failures_and_the_running_units_output(self):
+        # Two units at a time: a-fails.sh ends, hanger.sh and idle.sh hang, and z-never.sh waits for its turn.
+        root = self.tree({"a-fails.sh": "echo a-fails-output\nexit 1\n", "hanger.sh": HANGER,
+                          "idle.sh": "echo idle-output-so-far\necho $$ >idle.pid\nexec sleep 30\n",
+                          "z-never.sh": "touch never.txt\n"})
         runner = self.start(root)
         self.assertRegex(runner.stdout.readline(), r"^FAIL +[\d.]+s a-fails\.sh$")
-        sleeper = self.sleeper(root)
-        runner.send_signal(signal.SIGTERM)
+        self.sleeper(root)
+        self.sleeper(root, "idle")
+        started = self.pids(root, "sleeper", "child", "stubborn", "idle")
+        # Signals in a row, as a closed terminal or a tree kill sends: those after the first change nothing.
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            runner.send_signal(sig)
         out = runner.stdout.read()
         self.assertEqual(runner.wait(10), 130)
         self.assertIn("===== FAIL a-fails.sh (exit 1)\na-fails-output\n", out)
-        self.assertFalse(alive(sleeper))
+        self.assertRegex(out, r"\n===== INTERRUPTED hanger\.sh \(after [\d.]+s\)\nhanger-output-so-far\n")
+        self.assertRegex(out, r"\n===== INTERRUPTED idle\.sh \(after [\d.]+s\)\nidle-output-so-far\n")
+        self.assertIn("\n1 units (interrupted: 2 running, 1 not started), 1 failed, ", out)
+        self.assertIn("\nFAILED: a-fails.sh\nINTERRUPTED: hanger.sh idle.sh\n", out)
         self.assertTrue((root / "trapped.txt").exists(), "the unit got SIGKILL, not SIGTERM")
+        self.assertFalse((root / "never.txt").exists())
+        # The unit's children too: the one SIGTERM ends and the one only SIGKILL ends.
+        self.gone(started, "an interrupted unit's process group outlived the runner")
 
-    def test_a_kill_of_the_runners_process_group_ends_its_units(self):
-        # As `cos verify` ends an interrupted check that outlives its SIGTERM: os.killpg on its group.
-        root = self.tree({"sleeper.sh": SLEEPER})
+    def test_a_unit_that_ended_before_the_interrupt_reached_the_runner_fails_or_passes_as_it_ended(self):
+        # The runner is stopped while both units run, they end, and only then does it get its SIGTERM: neither was
+        # running when the interrupt came, though the runner had not yet seen either end.
+        wait = "echo $$ >{0}.pid\nwhile [ ! -e go ]; do sleep 0.05; done\necho {0}-output\n"
+        root = self.tree({"fails.sh": wait.format("fails") + "exit 1\n", "passes.sh": wait.format("passes")})
+        runner = self.start(root)
+        units = [self.sleeper(root, "fails"), self.sleeper(root, "passes")]
+        runner.send_signal(signal.SIGSTOP)
+        (root / "go").touch()
+        deadline = time.monotonic() + 10
+        while "".join(subprocess.run(["ps", "-o", "stat=", "-p", ",".join(map(str, units))], capture_output=True,
+                                     text=True).stdout.split()).strip("Z+"):
+            self.assertLess(time.monotonic(), deadline, "the units never ended")
+            time.sleep(0.05)
+        runner.send_signal(signal.SIGTERM)
+        runner.send_signal(signal.SIGCONT)
+        out = runner.stdout.read()
+        self.assertEqual(runner.wait(10), 130)
+        self.assertEqual(sorted(re.findall(r"^(ok|FAIL) +[\d.]+s (\S+)$", out, re.M)),
+                         [("FAIL", "fails.sh"), ("ok", "passes.sh")])
+        self.assertIn("\n===== FAIL fails.sh (exit 1)\nfails-output\n", out)
+        self.assertIn("\n2 units (interrupted: 0 running, 0 not started), 1 failed, ", out)
+        self.assertTrue(out.endswith("\nFAILED: fails.sh\n"), out)
+        self.assertNotIn("INTERRUPTED", out)
+
+    def test_no_unit_starts_after_a_signal_that_comes_while_a_pass_fills_the_slots(self):
+        # The runner's own run(), with three slots free and a signal that lands as the first unit starts: a window of
+        # milliseconds in a real run, so the units and the slots here are stand-ins.
+        runner = types.ModuleType("cos_test_runner")  # compiled here: an import would write bytecode beside it
+        runner.__file__ = str(RUNNER)
+        exec(compile(RUNNER.read_text(), str(RUNNER), "exec"), runner.__dict__)
+        told, started = [], []
+
+        class Unit:
+            def __init__(self, name, argv, env, held):
+                self.name, self.start = name, time.monotonic()
+                self.proc = types.SimpleNamespace(poll=lambda: None, wait=lambda timeout=None: 0)
+                started.append(name)
+                told.append(signal.SIGTERM)
+
+            def signal(self, sig):
+                pass
+
+            def kill(self):
+                pass
+
+            def close(self):
+                return f"{self.name}-output"
+
+        todo, done, cut = [("a.sh", []), ("b.sh", []), ("c.sh", [])], [], []
+        with mock.patch.object(runner, "Unit", Unit), mock.patch.object(runner, "slot", lambda: 0):
+            runner.run(todo, 3, done, cut, {}, 900, told)
+        self.assertEqual((started, [name for name, _ in todo], done), (["a.sh"], ["b.sh", "c.sh"], []))
+        self.assertEqual([(name, output) for name, _, output in cut], [("a.sh", "a.sh-output")])
+
+    def test_a_unit_past_the_timeout_when_the_interrupt_comes_fails_as_timed_out(self):
+        # stuck.sh ignores SIGTERM, so the runner is waiting out its timeout's stop when the interrupt comes.
+        root = self.tree({"stuck.sh": "trap '' TERM\necho stuck-output\necho $$ >stuck.pid\nsleep 30\n",
+                          "z-never.sh": "touch never.txt\n"})
+        runner = self.start(root, "-j", "1", "--timeout", "1")
+        stuck = self.sleeper(root, "stuck")
+        time.sleep(2.5)
+        runner.send_signal(signal.SIGTERM)
+        out = runner.stdout.read()
+        self.assertEqual(runner.wait(10), 130)
+        self.assertRegex(out, r"^FAIL +[\d.]+s stuck\.sh \(timed out after 1 s\)\n")
+        self.assertIn("\n===== FAIL stuck.sh (timed out after 1 s)\nstuck-output\n", out)
+        self.assertIn("\n1 units (interrupted: 0 running, 1 not started), 1 failed, ", out)
+        self.assertTrue(out.endswith("\nFAILED: stuck.sh\n"), out)
+        self.assertFalse((root / "never.txt").exists())
+        self.gone([stuck], "the unit that ignored SIGTERM")
+
+    def test_a_unit_past_the_timeout_is_killed_with_its_group_fails_as_timed_out_and_frees_its_slot(self):
+        root = self.tree({"hanger.sh": HANGER, "z-after.sh": AFTER})
+        # Every slot but one is another runner's, so z-after.sh starts only on the slot hanger.sh held, which is free
+        # only once nothing of hanger.sh's group runs.
+        slots = root / "home" / ".cache" / "cos-test-slots"
+        slots.mkdir(parents=True)
+        for i in range(1, os.cpu_count()):
+            f = (slots / str(i)).open("w")
+            self.addCleanup(f.close)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        run = subprocess.run([sys.executable, "scripts/test.py", "-j", "2", "--timeout", "1.5"], cwd=root,
+                             capture_output=True, text=True, timeout=25)
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertEqual(re.findall(r"^(?:ok|FAIL) +[\d.]+s (.+)$", run.stdout, re.M),
+                         ["hanger.sh (timed out after 1.5 s)", "z-after.sh"])
+        self.assertIn("\n===== FAIL hanger.sh (timed out after 1.5 s)\nhanger-output-so-far\n", run.stdout)
+        self.assertIn("\n2 units, 1 failed, ", run.stdout)
+        self.assertIn("\nFAILED: hanger.sh\n", run.stdout)
+        self.assertTrue((root / "trapped.txt").exists(), "the unit got SIGKILL, not SIGTERM")
+        self.assertEqual((root / "alive.txt").read_text(), "", "the unit's slot was free before its group ended")
+        # The default is 900 s, and no timeout at all is refused.
+        text = subprocess.run([sys.executable, "scripts/test.py", "--help"], cwd=root, capture_output=True,
+                              text=True, timeout=60).stdout
+        self.assertIn("a unit running longer is killed and fails (default: 900)", " ".join(text.split()))
+        (root / "alive.txt").unlink()
+        for bad in ("0", "-1", "nan"):
+            run = subprocess.run([sys.executable, "scripts/test.py", "--timeout", bad], cwd=root,
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 2, bad)
+            self.assertIn("--timeout must be over 0", run.stderr)
+        self.assertFalse((root / "alive.txt").exists(), "a unit ran with no timeout")
+
+    def test_a_unit_that_ends_leaves_no_process_of_its_group_behind(self):
+        # A passing unit whose child outlives it, as a server a test forgot to stop.
+        root = self.tree({"leaver.sh": "sleep 30 &\necho $! >left.pid\n", "z-after.sh": AFTER})
+        run = subprocess.run([sys.executable, "scripts/test.py", "-j", "1"], cwd=root, capture_output=True, text=True,
+                             timeout=25)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", run.stdout, re.M), ["leaver.sh", "z-after.sh"])
+        self.assertEqual((root / "alive.txt").read_text(), "", "a child the unit left ran on beside the next unit")
+
+    def test_a_kill_of_the_runners_process_group_ends_its_units_groups(self):
+        # As `cos verify` ends an interrupted check that outlives its SIGTERM: os.killpg on its group. The units run in
+        # groups of their own, which the kill does not reach.
+        root = self.tree({"hanger.sh": HANGER})
         runner = self.start(root, process_group=0)
-        sleeper = self.sleeper(root)
+        self.sleeper(root)
+        started = self.pids(root, "sleeper", "child", "stubborn")
         os.killpg(runner.pid, signal.SIGKILL)
         runner.wait()
-        deadline = time.monotonic() + 5
-        while alive(sleeper):
-            self.assertLess(time.monotonic(), deadline, "the unit outlived its runner's group")
-            time.sleep(0.05)
+        self.gone(started, "the unit's process group outlived its runner's")

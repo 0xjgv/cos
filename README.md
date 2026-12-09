@@ -10,7 +10,7 @@ Chiefs and leads run a versioned, checksummed release of it, not a live dotfiles
 
 ## Install
 
-cos is a private repo, so anonymous downloads fail.
+cos is a public repo, and the install line below downloads its installer with `gh`.
 With [uv](https://docs.astral.sh/uv/) and a `gh` logged in to an account that can read 0xjgv/cos, install the latest release:
 
 ```sh
@@ -241,13 +241,32 @@ and a Codex lead every hook through `rex-agents launch --config` (rex-agents#13)
 its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
 `cos start` refuses a Codex lead when `rex-agents launch --help` lists no `--config`.
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
-The guard refuses a command whose text names `gh pr merge` (`gh`'s or `pr`'s flags before `merge` too), a `gh api` merge (a PUT to `pulls/<n>/merge`, a `mergePullRequest` mutation) or a deploy script in run position, unless each command it runs is inert.
+The guard refuses a command whose text names a merge or a deploy script in run position, unless each command it runs is inert.
+A merge is `gh pr merge` (`gh`'s or `pr`'s flags before `merge` too, and with `--auto`),
+a `gh api` PUT to `pulls/<n>/merge` or `merge-async` (`<n>` a number or a variable),
+a `gh api` call of `repos/<owner>/<repo>/merges` (it merges one branch into another),
+or a `mergePullRequest`,
+`enablePullRequestAutoMerge` or `enqueuePullRequest` mutation.
+A deploy script is in run position at a command's start, run by itself or by `python` or `uv run`.
+The guard also reads the words of each command that holds a deploy script's name, past its `NAME=value` assignments and the wrappers it knows with their options, so `AWS_PROFILE=prod python3 deploy_web.py`, `nohup python3 deploy_web.py` and `sudo -u root python3 deploy_web.py` are refused too.
+The guard reads the text as written and again without the quoting of each word of one piece,
+so `gh pr 'merge'`,
+`gh pr mer\ge` and `gh api -X "PUT"` are refused as the plain commands are,
+while a quoted text of several words stays one argument (`gh issue create --title 'the pr' --body 'merge it'` runs).
+A command that names nothing costs time linear in its length: the guard looks for `pr` within 300 characters of `gh`, and for a deploy command's start in the 300 characters before the script's name.
+A command that names a merge, holds a deploy script's name or holds `kill` is then read word by word with Python's `shlex`, whose cost grows with the square of a single word's length (0.15 s for a word of 100 KB, 5.5 s for one of 800 KB, python 3.9.6).
 The inert commands are `grep`, `egrep`, `fgrep`, `rg` (without `--pre` or `--hostname-bin`), `ledger`, `cat`, `echo`, `head`, `tail`, `wc`, `date`, `true`, `:`, `cd`, `ls` and `git commit`, `log`, `show`, `diff`, `status`, `add` and `blame`.
 A `git` one may follow `--no-pager` or `-P`, and `git commit` and `git add` count only without `--edit`, `--patch` or `--interactive`, which open an editor or a prompt.
 Each counts only with no variable assignment or wrapper (`env`, `sudo`, `xargs`) before it, though a shell keyword (`if`, `then`, `do`) may come first and a lone `fi`, `done`, `esac` or `}` counts as inert, and a command substitution's commands count too.
 So a `git commit -m`, a `grep`, a `ledger say` or a quoted heredoc written by `cat` that only names a merge runs, while `gh pr comment --body '...'` that names one is refused, as is `bash test.sh && git commit -m '...'`: run the two apart.
 It refuses a command that names a merge and that it cannot read, one nested too deep say.
-It does not follow a file such a command writes (a script, a git hook or config), which a later command that names nothing can run, and it reads quoting as Python's `shlex` does, so bash's `$'...'` can hide a command from it.
+The guard is a filter over one Bash command's text that stops a mistake, not a boundary: an agent's `gh` and `git` carry your own token, and nothing on GitHub stops a session that sets out to merge.
+It does not follow a file such a command writes (a script, a git hook or config), which a later command that names nothing can run.
+It does not read a tool that is not the shell: an MCP server's merge tool, or a Code Mode `REPL`.
+It does not see a name the text does not hold: a variable (`m=merge; gh pr $m`), a `gh` alias, an escape in bash's `$'...'` (`$'\x6derge'`), or words `xargs` puts together.
+It reads quoting as Python's `shlex` does, so bash's `$'...'` can also hide a command from it (`$'\''` closes no quote there).
+It names no merge in a REST call `curl` makes (a mutation's name counts in any command), a push or a ref update to the default branch, or a workflow run.
+A `python` flag that takes a value (`python3 -X dev deploy_web.py`) or `python3 -m` hides a deploy, and so do assignments or a wrapper in a command handed to another program as text (`watch -n 5 'A=1 python3 deploy_web.py'`, `ssh host nohup python3 deploy_web.py`).
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,
@@ -1704,8 +1723,14 @@ the logged `head` is the asker's checkout, not the copy or diff the reviewer rea
 and a PR retargeted to another base keeps a review of its exact head.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
+<<<<<<< HEAD
 The lead commits, then runs `cos verify` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.
 `cos verify` is the installed cos, never the lead's branch, so no commit of the lead's changes the code that records the verdict; the check itself runs the merged tree, the lead's test runner included.
+=======
+The lead commits, then runs `cos verify` before every push: it is the lead's own proof, on its machine, before the head leaves it.
+CI is the second net, on Linux, for every pull request (the end of this section), and replaces none of it.
+`cos verify` is the installed cos and the runner at the tip of the default branch, never the lead's branch, so no commit of the lead's changes the code that judges its head.
+>>>>>>> origin/main
 The record it writes is a file the lead's own Unix user can write too (see the open risks).
 It refuses a done or dropped task, one with no `check` or `worktree` field, a worktree with no commit or with uncommitted changes (commit first), and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
 it fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
@@ -1762,8 +1787,10 @@ a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_
 the merge onto the tip reads the lead repo's `info/attributes` and global attributes file beside the tip's `.gitattributes`, and runs any merge driver the lead's repo configures;
 a record stays a pass once the tip moves on, so a head verified on an older tip shows only as `n behind`, counted against the lead clone's last fetch of origin, not origin itself;
 the record is written on the machine that runs `cos verify`, so a lead on another machine than the chief's leaves its PR stalled in that chief's `cos queue`.
-In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request when it gets the `ci` label (once per label; remove and add it to run again), on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
-Label a pull request `ci` when it changes shell or process handling that may differ under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`).
+In cos, `test.yml` runs `make test` on Linux for every pull request: when it opens or reopens, on each push to it, and when a draft is marked ready.
+A draft gets no run, a push cancels the run of the pull request's earlier head, and a label starts none, so no head runs twice for one.
+It also runs on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
+cos is a public repo, where GitHub's standard runners cost nothing, so every head gets the run: it catches what differs under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`), which `cos verify` on a Mac cannot.
 A pull request with no checks, or only checks GitHub never started, counts as green 2 minutes (`COS_NO_CHECKS_S` seconds) after its `PR` object first read that head so.
 
 Leads keep ownership of their PRs when follow-up requests arrive.
@@ -1812,8 +1839,8 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish |
 | `changes/`, `scripts/changelog.sh` | Each PR's changelog entry as its own file, which `sh scripts/changelog.sh X.Y.Z` folds into `CHANGELOG.md` at release; `scripts/release.sh` refuses while one is left |
 | `scripts/reflow.py` | Puts each sentence of a Markdown file on its own line; `make test` runs its `--check` on `README.md`, `AGENTS.md`, `tests/*.md` and `changes/*.md` |
-| `scripts/test.py`, `Makefile` | The runner `make test` uses, one process per unit, and the `test`, `package`, `install` and `release` targets |
-| `.github/workflows/test.yml` | `make test` on Linux, on demand and nightly (Local check) |
+| `scripts/test.py`, `Makefile` | The runner `make test` uses, one process per unit, each killed and failed once it runs 900 s (`--timeout`), and the `test`, `package`, `install` and `release` targets |
+| `.github/workflows/test.yml` | `make test` on Linux, for every pull request, by hand and nightly (Local check) |
 | `cos/shims/` | What a lead's `PATH` finds first: `gh` as the repo owner's account, and `git`, which refuses `git stash` |
 | `cos/skills/` | The `handoff` and `teammates` skills an install links into each Claude Code config and `~/.agents` |
 

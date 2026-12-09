@@ -96,13 +96,15 @@ refuses "codex lead, no --config" "cos-start: a Codex lead needs rex-agents laun
   vh --repo "$repo" --branch feat-vh --title "Lead vh" --brief "$tmp/brief vh.md" --done "PR green" --harness codex:gpt-6.1-sol --why trial
 rm "$tmp/no-config"
 # Terms at the end of a brief (an old rex-agents): a sed that fails on the overlay fails the terms step, though the
-# sed on LEAD.md after it would succeed.
+# sed on LEAD.md after it would succeed. Its other calls run the sed after its own directory, which it takes off PATH
+# (cos/shims/next-path.sh): the path `command -v sed` prints may be a shim that searches PATH again and finds this stub.
 mkdir -p "$tmp/badsed"
 cat >"$tmp/badsed/sed" <<SH
 #!/bin/sh
 for a; do last=\$a; done
 case "\$*:\$last" in *"s#PLUGIN#"*:*/on-claude.md) echo "sed: on-claude.md: unreadable" >&2; exit 1 ;; esac
-exec $(command -v sed) "\$@"
+. "$root/shims/next-path.sh"
+exec "\$bin" "\$@"
 SH
 chmod +x "$tmp/badsed/sed"
 spec 'Bad sed.' >"$tmp/brief bs.md"

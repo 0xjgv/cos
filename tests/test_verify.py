@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -882,11 +883,9 @@ class Evidence(Fixture, unittest.TestCase):
         self.refuses(f"cos-evidence: a: no evidence file {self.ev}")
 
     def test_a_git_that_fails_to_read_the_head_is_no_verdict_and_one_that_finds_no_commit_leaves_it_unverified(self):
-        real = shutil.which("git")
-
-        def log_fails(line):  # git log alone fails, with line its last
+        def log_fails(line):  # git log alone fails, with line its last; the rest run the git after its own directory
             stub(self.tmp / "bin/git", f'for a; do [ "$a" = log ] && {{ echo "{line}" >&2; exit 128; }}; done\n'
-                                       f'exec {real} "$@"')
+                                       f'. {shlex.quote(str(ROOT / "cos/shims/next-path.sh"))}\nexec "$bin" "$@"')
 
         log_fails("fatal: unable to read 1234: Permission denied")
         failed = "git log failed: fatal: unable to read 1234: Permission denied"
