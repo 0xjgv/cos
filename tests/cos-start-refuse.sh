@@ -81,6 +81,13 @@ brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: ok.md src/*.py <path> a
   spec_refuses "patterns" '"files:" names src/*.py, a glob or placeholder that matches no file: list each path
 "files:" names <path>, a glob or placeholder that matches no file: list each path
 "files:" names a?b, a glob or placeholder that matches no file: list each path'
+# A repairs: line names the merged PR the work repairs: a PR URL as GitHub writes one, never an issue, a compare key,
+# PR 0 or nothing; the first such line outside a fenced block counts.
+for url in https://github.com/o/r/issues/3 "https://github.com/o/r/compare/main...feat#led/t" https://github.com/o/r/pull/0 \
+  "https://github.com/o/r/pull/3 extra" ""; do
+  brief_of "$goal" "$done_ok" "$none" "$scope"$'\n'"repairs: $url"$'\nrepairs: https://github.com/o/r/pull/4' |
+    spec_refuses "repairs '$url'" "\"repairs:\" names ${url:-nothing}, not a PR URL: https://github.com/<owner>/<repo>/pull/<n>"
+done
 [[ $(wc -l <<<"$template") -le 12 ]] || fail "the template is over 12 lines"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 && ! -e "$tmp/brief s.terms.md" ]] || fail "spec refusals changed state"
 # In the shape: a heading inside a fenced block, which is no section, numbered items, a proof on a continuation line,
@@ -91,9 +98,15 @@ brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: ok.md src/*.py <path> a
 brief_of $'Ship it, as this log shows:\n```\n## Done criteria\n```' $'1. It works.\n   proof: a test.\n2. It is fast. proof: a timing.\n3. It is empty. proof: []\n4. It lists. proof: this output:\n```\n- First entry\n1. Second\n```\n5. It runs. proof:\n```\nmake test\n```' \
   $'- Where it lives. default: cos/bin. decides: lead\n- Its name.\n  default: spec. decides: human\n- Its args. default: [] decides: chief.' \
   $'This repo.\n```\nfiles: /etc/hosts\n```\nfiles: `cos/bin/`, ./README.md,docs\n\tnew/file.py app/[id]/page.tsx\n  cos/bin/spec.py docs/\nNot a path: this line ends the list.' >"$tmp/brief s.md"
-"$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief s.md" --done D --dry-run >/dev/null 2>"$tmp/err" ||
+"$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief s.md" --done D --dry-run >"$tmp/out" 2>"$tmp/err" ||
   fail "a brief in the shape: $(cat "$tmp/err")"
-rm "$tmp/brief s.md"
+grep -q repairs= "$tmp/out" && fail "a brief with no repairs: line recorded one: $(cat "$tmp/out")"
+# A repairs: line outside a fenced block, after one inside it, goes on the task as repairs=, backticks dropped.
+{ cat "$tmp/brief s.md"; printf '%s\n' '```' 'repairs: https://github.com/o/r/pull/1' '```' 'repairs: `https://github.com/o/r/pull/7`'; } >"$tmp/brief r.md"
+"$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief r.md" --done D --dry-run >"$tmp/out" 2>"$tmp/err" ||
+  fail "a brief with a repairs: line: $(cat "$tmp/err")"
+grep -q '^ledger set s .* repairs=https://github.com/o/r/pull/7 ' "$tmp/out" || fail "repairs: not recorded: $(cat "$tmp/out")"
+rm "$tmp/brief s.md" "$tmp/brief r.md" "$tmp/out"
 for bad in list rm done prune; do
   refuses "branch $bad" "cos-start: branch name is a wt-impl subcommand: $bad" a --repo "$repo" --branch "$bad" --title T --brief "$tmp/brief a.md" --done D
 done

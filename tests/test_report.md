@@ -1,0 +1,16 @@
+`tests/test_report.py`: `cos report` (`cos/bin/report.py`) run as the system `python3` runs it, on a scratch ledger read through the package's own `ledger`, scratch reviewer logs under the state root and a scratch lead transcript under a temp `HOME`, with event times set relative to now.
+The whole report of the last 7 days compared with one literal.
+The merged tasks: done with a `pr` inside the window, in the order they merged, and not a task done before the window though a later note keeps it updated, a task done with no `pr`, or a task done in the window, reopened and dropped.
+Reviewer asks per merged task: the median, the max and the three highest, each task with its own count, from the `reviewer` and `reviewer-<x>` logs, while a `lesson` line, a line with no `from`, an ask from a task that did not merge, and the `design-advisor` and `reviewers` logs count for nothing.
+Tokens from a lead transcript and its subagent's, with each message id counted once and each kind of token weighted, and the merged tasks with no transcript listed as not in reach.
+Lessons recorded in the window (not one recorded before it), the ones with no class counted (a bracket after the start of a lesson makes no class), a class on two tasks printed with its lessons, and a class on one task, twice, left out, as is a `decision:` note.
+A task whose `repairs` names, in another case, the PR another task built, and one whose repaired PR no task on the ledger built.
+Two runs on the same inputs print the same output.
+A run leaves every file and folder under the state root and `HOME` as it was, bytes and mtimes included.
+A title and a lesson holding a newline and an escape sequence print on one line, quoted and escaped, with no raw control character in stdout.
+`--since 30` widens the window to take the task merged 10 days ago.
+Failures exit 1 with the cause on stderr: a `LEDGER_DIR` with no `events.jsonl`,
+a ledger `ledger` refuses as malformed,
+a reviewer log line that is no JSON object (named with `1 lines skipped`, while the rest of the report prints in full),
+and an unreadable reviewer log (named with its `PermissionError`, while the other log's asks still count).
+Usage errors (`--since 0`, `--since x`, `--since` alone, an extra argument after `--since 7`, a bare argument) exit 2 with the usage line and print nothing on stdout.

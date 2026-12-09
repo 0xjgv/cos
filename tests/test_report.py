@@ -1,0 +1,234 @@
+"""Covers cos report (cos/bin/report.py) run as the system python3 runs it, on a scratch ledger read through the
+package's own `ledger`, scratch reviewer logs and a scratch lead transcript."""
+
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORT = ROOT / "cos/bin/report.py"
+UUID = "0b6f6c3e-1111-4222-8333-444455556666"
+GONE = "9a9a9a9a-1111-4222-8333-444455556666"  # a conversation with no transcript on this machine
+USAGE = "usage: cos report [--since <days>]\n"
+ESC = "x\n\x1b[2J"
+
+
+def pr(n):
+    return f"https://github.com/acme/widgets/pull/{n}"
+
+
+# (task, days ago, kind, fields of the event), in the order they happened.
+EVENTS = [
+    ("echo", 12, "new", {"title": "Echo"}),
+    ("echo", 10, "set", {"fields": {"pr": pr(15), "state": "done"}}),
+    ("alpha", 9, "new", {"title": "Alpha fix", "lead": "lead-a"}),
+    ("alpha", 9, "say", {"text": "lesson: [stale-base] rebased too late"}),
+    ("charlie", 8, "new", {"title": "Charlie"}),
+    ("delta", 8, "new", {"title": "Delta"}),
+    ("delta", 6, "set", {"fields": {"pr": pr(14), "state": "done"}}),
+    ("delta", 6, "say", {"text": "lesson: plain words, see [docs]"}),
+    ("bravo", 5, "new", {"title": f"Ship {ESC}"}),
+    ("charlie", 5, "set", {"fields": {"pr": pr(13), "lead_conversation": f"claude-code:{GONE}"}}),
+    ("charlie", 4, "set", {"fields": {"state": "done"}}),
+    ("charlie", 4, "say", {"text": "lesson: [stale-base] base moved"}),
+    ("charlie", 4, "say", {"text": "lesson: [stale-base] base moved again"}),
+    ("alpha", 3, "set", {"fields": {"pr": pr(11), "lead_conversation": f"claude-code:{UUID}"}}),
+    ("foxtrot", 3, "new", {"title": "Foxtrot"}),
+    ("golf", 3, "new", {"title": "Golf"}),
+    ("hotel", 3, "new", {"title": "Hotel"}),
+    ("india", 3, "new", {"title": "India"}),
+    ("echo", 3, "say", {"text": "note: still watching"}),  # its updated falls in the window, its merge before it
+    ("alpha", 2, "set", {"fields": {"state": "done"}}),
+    ("alpha", 2, "say", {"text": "lesson: [missed-caller] grep every caller"}),
+    ("foxtrot", 2, "set", {"fields": {"state": "done"}}),
+    ("foxtrot", 2, "say", {"text": "lesson: no slug here"}),
+    ("golf", 2, "set", {"fields": {"pr": pr(17), "state": "done"}}),
+    ("golf", 2, "set", {"fields": {"state": "active"}}),
+    ("golf", 2, "set", {"fields": {"state": "dropped"}}),  # done in the window, then dropped
+    ("golf", 2, "say", {"text": "decision: [missed-caller] not a lesson"}),
+    ("bravo", 1, "set", {"fields": {"pr": pr(12), "state": "done"}}),
+    ("bravo", 1, "say", {"text": f"lesson: [missed-caller] {ESC}"}),
+    ("hotel", 1, "set", {"fields": {"repairs": "https://github.com/Acme/Widgets/pull/11"}}),
+    ("india", 1, "set", {"fields": {"repairs": pr(99)}}),
+]
+
+# Each teammate's log: alpha 3 + 2, bravo 1 + 1, charlie 1, delta 0 from the reviewer logs.
+LOGS = {
+    "reviewer": [{"from": "alpha", "outcome": "answered"}] * 3 + [
+        {"from": "alpha", "outcome": "lesson"}, {"from": "bravo", "outcome": "answered"},
+        {"from": "charlie", "outcome": "error"}, {"outcome": "tidy"}, {"from": "echo", "outcome": "answered"}],
+    "reviewer-g": [{"from": "alpha", "outcome": "answered"}] * 2 + [
+        {"from": "bravo", "outcome": "answered"}, {"from": "golf", "outcome": "answered"}],
+    "design-advisor": [{"from": "delta", "outcome": "answered"}] * 4,
+    "reviewers": [{"from": "charlie", "outcome": "answered"}] * 5,
+}
+
+A = {"input_tokens": 1_000_000, "cache_creation_input_tokens": 400_000, "cache_read_input_tokens": 0,
+     "output_tokens": 0}  # 1.5M units
+B = {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1_000_000,
+     "output_tokens": 100_000}  # 0.6M units
+
+EXPECTED = """\
+cos report: ledger led, the last 7 days
+merged: 4 tasks
+  delta https://github.com/acme/widgets/pull/14 Delta
+  charlie https://github.com/acme/widgets/pull/13 Charlie
+  alpha https://github.com/acme/widgets/pull/11 Alpha fix
+  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J"
+reviewer asks per merged task: median 1.5, max 5
+  alpha 5
+  bravo 2
+  charlie 1
+tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5): median 2.1M, max 2.1M
+  alpha 2.1M
+  not in reach: bravo, charlie, delta
+lessons: 6 recorded, 2 with no class
+  [missed-caller] on 2 tasks: alpha, bravo
+    alpha: [missed-caller] grep every caller
+    bravo: "[missed-caller] x\\n\\u001b[2J"
+repairs: 2 tasks
+  hotel repairs https://github.com/Acme/Widgets/pull/11, built by alpha
+  india repairs https://github.com/acme/widgets/pull/99, built by no task on this ledger
+"""
+
+
+def lines(path, records):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+
+
+def snapshot(*roots):
+    """(path, bytes or None for a folder, mtime_ns) of every file and folder under roots."""
+    found = []
+    for root in roots:
+        for top, dirs, files in os.walk(root):
+            found.append((top, None, os.stat(top).st_mtime_ns))
+            found += [(p, Path(p).read_bytes(), os.stat(p).st_mtime_ns) for p in (os.path.join(top, f) for f in files)]
+    return sorted(found)
+
+
+class Report(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="cos-report-"))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
+        self.state, self.home, bin_dir = self.tmp / "state", self.tmp / "home", self.tmp / "bin"
+        self.led = self.state / "led"
+        for d in (self.led, self.home, bin_dir):
+            d.mkdir(parents=True)
+        code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; "
+                "sys.exit(main())")
+        ledger = bin_dir / "ledger"
+        ledger.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -B -c {shlex.quote(code)} \"$@\"\n")
+        ledger.chmod(0o755)
+        self.env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(self.home), "LEDGER_DIR": str(self.led),
+                    "COS_STATE": str(self.state)}
+        now = time.time()
+        lines(self.led / "events.jsonl", [
+            {"v": 3, "seq": seq, "actor": "driver", "task": task, "kind": kind,
+             "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - days * 86400)), **fields}
+            for seq, (task, days, kind, fields) in enumerate(EVENTS, 1)])
+        for name, records in LOGS.items():
+            lines(self.log(name), [{"time": "2026-12-01T00:00:00Z", "question": "q", **r} for r in records])
+        main = self.home / ".claude/projects/p" / f"{UUID}.jsonl"
+        lines(main, [{"type": "assistant", "message": {"id": "msg_a", "usage": A}},
+                     {"type": "assistant", "message": {"id": "msg_a", "usage": A}},
+                     {"type": "user", "message": {"role": "user", "content": "go"}}])
+        lines(main.with_suffix("") / "subagents/a.jsonl", [{"message": {"id": "msg_b", "usage": B}},
+                                                           {"message": {"id": "msg_a", "usage": A}}])
+
+    def log(self, name):
+        return self.state / "teammates" / name / "requests.jsonl"
+
+    def run_report(self, *args, **env):
+        return subprocess.run(["python3", "-B", str(REPORT), *args], capture_output=True, text=True,
+                              env={**self.env, **env}, stdin=subprocess.DEVNULL, timeout=120)
+
+    def test_the_ledger_sees_the_scratch_events(self):
+        tasks = json.loads(subprocess.run(["ledger", "board", "--all", "--json"], capture_output=True, text=True,
+                                          env=self.env, check=True).stdout)["tasks"]
+        self.assertEqual(len(tasks), len({e[0] for e in EVENTS}))
+
+    def test_the_report_of_the_last_7_days(self):
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(done.stdout, EXPECTED)
+
+    def test_same_inputs_give_the_same_output(self):
+        first, second = self.run_report(), self.run_report()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual((first.returncode, first.stdout, first.stderr),
+                         (second.returncode, second.stdout, second.stderr))
+
+    def test_it_writes_nothing(self):
+        before = snapshot(self.state, self.home)
+        self.assertEqual(self.run_report().returncode, 0)
+        self.assertEqual(snapshot(self.state, self.home), before)
+
+    def test_outside_text_prints_escaped_on_one_line(self):
+        out = self.run_report().stdout
+        self.assertIn('  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J"\n', out)
+        self.assertIn('    bravo: "[missed-caller] x\\n\\u001b[2J"\n', out)
+        self.assertEqual([c for c in out if not c.isprintable() and c != "\n"], [])
+
+    def test_since_widens_the_window(self):
+        done = self.run_report("--since", "30")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines()[:7], [
+            "cos report: ledger led, the last 30 days",
+            "merged: 5 tasks",
+            "  echo https://github.com/acme/widgets/pull/15 Echo",
+            "  delta https://github.com/acme/widgets/pull/14 Delta",
+            "  charlie https://github.com/acme/widgets/pull/13 Charlie",
+            "  alpha https://github.com/acme/widgets/pull/11 Alpha fix",
+            '  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J"'])
+
+    def test_a_folder_with_no_ledger_exits_1(self):
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        done = self.run_report(LEDGER_DIR=str(empty))
+        self.assertEqual((done.returncode, done.stdout, done.stderr),
+                         (1, "", f"cos report: no ledger at {empty}: it holds no events.jsonl\n"))
+
+    def test_a_ledger_that_fails_exits_1_with_its_error(self):
+        with open(self.led / "events.jsonl", "r+") as fh:
+            body = fh.read()
+            fh.seek(0)
+            fh.write("not json\n" + body)
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertTrue(done.stderr.startswith("cos report: ledger board --all failed: "), done.stderr)
+        self.assertIn("malformed line 1", done.stderr)
+
+    def test_a_reviewer_log_line_that_is_no_json_object_is_named_and_the_rest_counted(self):
+        with open(self.log("reviewer-g"), "a") as fh:
+            fh.write("{torn\n")
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout, EXPECTED)
+        self.assertEqual(done.stderr,
+                         f"cos report: {self.log('reviewer-g')}: 1 lines skipped, each no JSON object\n")
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_an_unreadable_reviewer_log_is_named_with_its_cause(self):
+        log = self.log("reviewer")
+        log.chmod(0)
+        self.addCleanup(log.chmod, 0o644)
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("reviewer asks per merged task: median 0.5, max 2\n  alpha 2\n  bravo 1\n", done.stdout)
+        self.assertEqual(done.stderr, f"cos report: {log}: [Errno 13] Permission denied: '{log}'\n")
+
+    def test_usage_errors_exit_2(self):
+        for args in (["--since", "0"], ["--since", "x"], ["--since"], ["--since", "7", "extra"], ["extra"]):
+            done = self.run_report(*args)
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (2, "", USAGE), args)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -37,7 +37,8 @@ SCRIPTS = {"close": "close.py", "start": "cos-start", "check": "check.py", "veri
            "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
-           "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py"}
+           "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py",
+           "report": "report.py"}
 # The names an old install put on PATH for a command whose script has another name now.
 OLD_SCRIPTS = {"close": "cos-close", "check": "cos-check", "evidence": "cos-evidence"}
 PROMPTS = ("cos", "lead", "lead-codemode")
@@ -345,8 +346,10 @@ HELP = (
             "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
             "file or directory the lead changes, split by spaces or commas, continued on indented lines up to a "
             "fence, outside a fenced block; none absolute, `.`, with `..` or a glob or placeholder character `*?<>`, "
-            "while `[id]` names a route): a line per problem, then the template; `--recover` relaunches a task "
-            "whatever its brief holds",
+            "while `[id]` names a route), or whose `## Scope` has a `repairs:` line naming no PR URL: a line per "
+            "problem, then the template; `--recover` relaunches a task whatever its brief holds",
+            "a `## Scope` line `repairs: <PR URL>`, outside a fenced block, names the merged PR the work repairs; "
+            "the task records it as `repairs=`",
             "refused before any change, `--dry-run` included (a lead with a live worker of yours is started already, "
             "skips it and records neither flag, saying so), while an open task of the repo on the ledger shares a "
             "path with the brief's `files:` (a directory covers what lies under it), as declared in its brief, "
@@ -587,6 +590,16 @@ HELP = (
             "`--live` reads the open tasks' PRs from GitHub and Rex now instead, and writes nothing",
             "without LEDGER_DIR, all but `--delta` read the one ledger whose chief works in this repo, else exit 2 "
             "naming the ledgers; `--all` prints a section per ledger in the state root, from the same one query")),
+        ("report", "[--since <days>]", "how the leads of this ledger did in the last days", "rL",
+         ("report [--since <days>]",), (
+            "for the ledger LEDGER_DIR names and the last <days> days (7 by default): the tasks whose PR merged; "
+            "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "
+            "`reviewer-<x>` teammate's log here from the task whose outcome is not `lesson`; tokens per merged task "
+            "from its lead transcript and subagents here, or `not in reach`; lessons recorded, and each class "
+            "(`lesson: [<class>] ...`) seen on two or more tasks, with those lessons; each task with `repairs` "
+            "(a brief's `repairs: <PR URL>` line), the PR it repairs and the task that built it",
+            "calls no model and no network and writes nothing; a source it cannot read is named with its cause and "
+            "it exits 1, a usage error 2")),
         ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",
          ("queue [--json]", "queue --next", "queue --serve [--port N]"), (
             "every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks "
