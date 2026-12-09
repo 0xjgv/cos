@@ -31,7 +31,8 @@ def term(text):
             raise ValueError(f"{text}: {text} is a request; a term names a task")
         return Term("task", text, text)
     if "/" in text:  # a PR URL, or <ledger>/<task>
-        raise ValueError(f"{text if text.isprintable() else json.dumps(text)}: a term names a task in this ledger: for a PR, the PR's task; for another ledger's "
+        shown = text if text.isprintable() else json.dumps(text)
+        raise ValueError(f"{shown}: a term names a task in this ledger: for a PR, the PR's task; for another ledger's "
                          f"task, file the promise there")
     if TIME.fullmatch(text):
         try:

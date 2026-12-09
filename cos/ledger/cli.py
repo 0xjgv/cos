@@ -108,7 +108,7 @@ def compared(field, value):
     return (keys.change_key(value) or value) if field == "pr" else value
 
 
-def checked_when(store, s, text):
+def checked_when(s, text):
     """text's terms written as the ledger keeps them, once each parses and each task term names a task here."""
     try:
         terms = when.parse(text)
@@ -157,7 +157,7 @@ def cmd_request(store, a):
         return {"kind": "new", "task": tid, "title": title, "lead": None,
                 "fields": {"kind": "request", "from": "chief" if a.promise else "human", "text": a.text,
                            **({"key": a.key} if a.key else {}),
-                           **({"when": checked_when(store, s, a.when)} if a.when is not None else {})}}
+                           **({"when": checked_when(s, a.when)} if a.when is not None else {})}}
     e = write(store, a.actor, build)
     if found:
         e = {**found[0], "existing": True}
@@ -187,7 +187,7 @@ def cmd_set(store, a):
         if "when" in fields:
             need(model.is_request(t), "bad_when", "when is a request's field; a task waits with wait_for.")
         if fields.get("when"):
-            fields["when"] = checked_when(store, s, fields["when"])
+            fields["when"] = checked_when(s, fields["when"])
         req = fields.get("request")
         if req:
             need(req in s.tasks, "bad_request", f"Unknown request: {req}.")
@@ -296,8 +296,8 @@ def cmd_ask(store, a):
     return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
 
 
-def unmet(store, s, field, value):
-    """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s, store's; None when each
+def unmet(s, field, value):
+    """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s; None when each
     the ledger judges holds: a task here ended, leads<N. cos promises judges the rest (a time, the queue, the load)
     before it runs ledger fire."""
     try:
@@ -340,7 +340,7 @@ def cmd_fire(store, a):
              f"{a.task}: #{a.armed} arms its {a.field} no more: set again, cleared or fired since.")
         waits = model.request_views(s)[a.task]["status"] == "held" if a.field == "when" else t["state"] == "blocked"
         need(waits, "not_due", f"{a.task} waits on its {a.field} no more.")
-        why = unmet(store, s, a.field, t["fields"][a.field])
+        why = unmet(s, a.field, t["fields"][a.field])
         need(not why, "not_due", f"{a.task}: {why}.")
         if i := keyed(s, f"fired:{a.task}", a.task, "driver"):  # another's ask: an open FIRED item disarms
             raise Refuse("key_conflict", f"Key fired:{a.task} is on open item #{i['n']} from {i['from'] or '-'}.")
