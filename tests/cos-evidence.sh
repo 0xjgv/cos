@@ -491,13 +491,14 @@ jq --arg w "$wt"$'\n' --arg e "$ev" '.fields.worktree = $w | .fields.evidence = 
   mv "$tmp/t" "$tmp/task.json"
 refuses "a worktree ending in a newline" "cos-evidence: a: rules: worktree $wt\\x0a is gone"
 # A jq that fails while it reads the worktree is no worktree: never the path its output names with a dot cut off.
-real_jq=$(command -v jq)  # before the stub below takes its name
+# Its other calls run the jq after its own directory, which it takes off PATH (cos/shims/next-path.sh): the path
+# `command -v jq` prints may be a shim that searches PATH again and finds this stub, forever.
+mkdir "$tmp/badjq"
 printf '%s\n' '#!/bin/sh' '[ "$1 $2" = "-j .fields.worktree | strings" ] && { printf "%s." "$WT_SEEN"; exit 5; }' \
-  'exec "$REAL_JQ" "$@"' >"$tmp/bin/jq"
-chmod +x "$tmp/bin/jq"
-REAL_JQ=$real_jq WT_SEEN="$wt" refuses "a jq that fails on the worktree" \
+  '. "$NEXT_PATH"' 'exec "$bin" "$@"' >"$tmp/badjq/jq"
+chmod +x "$tmp/badjq/jq"
+PATH="$tmp/badjq:$PATH" NEXT_PATH="$root/shims/next-path.sh" WT_SEEN="$wt" refuses "a jq that fails on the worktree" \
   "cos-evidence: a: its worktree could not be read"
-rm "$tmp/bin/jq"
 # A worktree stored as no string is none, as cos queue reads it: never a directory named after it.
 retask '.fields.worktree = 7'
 out=$("$root/bin/cos-evidence" a 2>&1) && fail "a worktree stored as a number: passed"

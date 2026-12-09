@@ -50,6 +50,7 @@ A main whose runner takes `--list` but lists through a helper that refuses `--li
 so does one that prints argparse's refusal of `--list` word for word but exits 1.
 A base whose `scripts/test.py` hands its work to `scripts/impl.py`, the real runner, so its own text never names `--list`, lists all the same, run from its own checkout: a head whose `make test` runs `a.sh` alone fails `not run or failed: test_b.B1` and `test_b.B2`.
 With a `git` on `PATH` that fails `ls-tree`, a rerun there refuses (exit 2, `git ls-tree --name-only failed: fatal: injected`) rather than take the runner as absent, and the failed record stands.
+That stub `git` passes its other calls to the git after its own directory (`cos/shims/next-path.sh`), so a shim on PATH that searches PATH again never finds the stub.
 A base runner that lists, but not here (it exits `cannot list here` on `--list`), fails the head, exit 0 and `units: null`, with `the base's runner could not list the merge-base's units: cannot list here` and the same for the head's and the base's.
 A check that rewrites a tracked file and then runs every unit fails `the check changed tracked files`; one that checks out `HEAD^` first fails `the check moved HEAD from <sha7> to <parent7>`.
 A head that passed, rerun once its check puts the checkout on an orphan branch and fails, fails `the check exited 2` then `could not read the checkout after the check: git rev-parse --verify failed: fatal: Needed a single revision`, `--judge` reading the failure and no worktree left.

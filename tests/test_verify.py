@@ -3,6 +3,7 @@ import errno
 import fcntl
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -468,8 +469,10 @@ class Verify(unittest.TestCase):
         # git failing to read main's tree is no runner absent: the run refuses, and the record stays failed.
         fails = self.tmp / "gitfails"
         fails.mkdir()
+        # Its other calls run the git after its own directory, which it takes off PATH (cos/shims/next-path.sh): the
+        # path shutil.which("git") finds may be a shim that searches PATH again and finds this stub, forever.
         (fails / "git").write_text(f'#!/bin/sh\ncase " $* " in *" ls-tree "*) echo "fatal: injected" >&2; exit 128 ;; '
-                                   f'esac\nexec {shutil.which("git")} "$@"\n')
+                                   f'esac\n. {shlex.quote(str(ROOT / "cos/shims/next-path.sh"))}\nexec "$bin" "$@"\n')
         (fails / "git").chmod(0o755)
         r = self.verify("a", env=dict(self.env, PATH=f"{fails}:{self.env['PATH']}"))
         self.assertEqual((r.returncode, r.stderr), (2, "cos verify: git ls-tree --name-only failed: fatal: injected\n"))

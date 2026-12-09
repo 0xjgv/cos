@@ -10,7 +10,7 @@ Chiefs and leads run a versioned, checksummed release of it, not a live dotfiles
 
 ## Install
 
-cos is a private repo, so anonymous downloads fail.
+cos is a public repo, and the install line below downloads its installer with `gh`.
 With [uv](https://docs.astral.sh/uv/) and a `gh` logged in to an account that can read 0xjgv/cos, install the latest release:
 
 ```sh
@@ -1730,7 +1730,8 @@ the logged `head` is the asker's checkout, not the copy or diff the reviewer rea
 and a PR retargeted to another base keeps a review of its exact head.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
-The lead commits, then runs `cos verify` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.
+The lead commits, then runs `cos verify` before every push: it is the lead's own proof, on its machine, before the head leaves it.
+CI is the second net, on Linux, for every pull request (the end of this section), and replaces none of it.
 `cos verify` is the installed cos and the runner at the tip of the default branch, never the lead's branch, so no commit of the lead's changes the code that judges its head.
 The record it writes is a file the lead's own Unix user can write too (see the open risks).
 It refuses a done or dropped task, one with no `check` or `worktree` field, a worktree with no commit or with uncommitted changes (commit first), and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
@@ -1813,8 +1814,10 @@ a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_
 the merge onto the tip reads the lead repo's `info/attributes` and global attributes file beside the tip's `.gitattributes`, and runs any merge driver the lead's repo configures;
 a record stays a pass once the tip moves on, so a head verified on an older tip shows only as `n behind`, counted against the lead clone's last fetch of origin, not origin itself;
 the record is written on the machine that runs `cos verify`, so a lead on another machine than the chief's leaves its PR stalled in that chief's `cos queue`.
-In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request when it gets the `ci` label (once per label; remove and add it to run again), on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
-Label a pull request `ci` when it changes shell or process handling that may differ under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`).
+In cos, `test.yml` runs `make test` on Linux for every pull request: when it opens or reopens, on each push to it, and when a draft is marked ready.
+A draft gets no run, a push cancels the run of the pull request's earlier head, and a label starts none, so no head runs twice for one.
+It also runs on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
+cos is a public repo, where GitHub's standard runners cost nothing, so every head gets the run: it catches what differs under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`), which `cos verify` on a Mac cannot.
 A pull request with no checks, or only checks GitHub never started, counts as green 2 minutes (`COS_NO_CHECKS_S` seconds) after its `PR` object first read that head so.
 
 Leads keep ownership of their PRs when follow-up requests arrive.
@@ -1863,8 +1866,8 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish |
 | `changes/`, `scripts/changelog.sh` | Each PR's changelog entry as its own file, which `sh scripts/changelog.sh X.Y.Z` folds into `CHANGELOG.md` at release; `scripts/release.sh` refuses while one is left |
 | `scripts/reflow.py` | Puts each sentence of a Markdown file on its own line; `make test` runs its `--check` on `README.md`, `AGENTS.md`, `tests/*.md` and `changes/*.md` |
-| `scripts/test.py`, `Makefile` | The runner `make test` uses, one process per unit, and the `test`, `package`, `install` and `release` targets |
-| `.github/workflows/test.yml` | `make test` on Linux, on demand and nightly (Local check) |
+| `scripts/test.py`, `Makefile` | The runner `make test` uses, one process per unit, each killed and failed once it runs 900 s (`--timeout`), and the `test`, `package`, `install` and `release` targets |
+| `.github/workflows/test.yml` | `make test` on Linux, for every pull request, by hand and nightly (Local check) |
 | `cos/shims/` | What a lead's `PATH` finds first: `gh` as the repo owner's account, and `git`, which refuses `git stash` |
 | `cos/skills/` | The `handoff` and `teammates` skills an install links into each Claude Code config and `~/.agents` |
 

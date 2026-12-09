@@ -13,6 +13,7 @@ so it writes none of Codex's shared memories,
 which keeps that PATH under a startup file (`BASH_ENV`) that puts a decoy first,
 and a Codex lead is refused before any change by a rex-agents without `--config`.
 A sed that fails on the overlay fails the terms step at the end of a brief (an old rex-agents) though the sed on `LEAD.md` after it would succeed.
+That stub `sed` passes its other calls to the sed after its own directory (`cos/shims/next-path.sh`), so a shim on PATH that searches PATH again never finds the stub.
 `--harness codex:gpt-6.2-sol:high` runs the lead's Codex overlay: its heading once,
 then the overlay's terms with no frontmatter and none of the Claude overlay's,
 the Codex plugin's installed cache filled in,
