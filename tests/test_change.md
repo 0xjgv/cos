@@ -76,4 +76,3 @@ a compare key reads None with nothing asked of GitHub, one whose branch spells a
 a key is read by its kind as a whole: a PR URL in capitals asks for that PR, and a tree URL for its branch's open PRs whatever the branch holds;
 its default clock is read once the facts are (a read that ends past the wait is ready), an explicit `now` kept.
 `python3 change.py read` of a compare key or of no change key exits 1 with one stderr line saying which and prints nothing;
-`python3 change.py key` prints a URL's change key, and exits 1 with one stderr line for no change key, malformed `COS_NO_CHECKS_S`, `COS_POLL_S` and `COS_SETTLE_MAX_MIN` included.

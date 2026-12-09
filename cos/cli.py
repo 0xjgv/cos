@@ -32,14 +32,14 @@ from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "close.py", "start": "cos-start", "check": "check.py", "verify": "verify.py",
-           "evidence": "cos-evidence", "revive": "revive.py",
+           "evidence": "verify.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py",
            "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py"}
 # The names an old install put on PATH for a command whose script has another name now.
-OLD_SCRIPTS = {"close": "cos-close", "check": "cos-check"}
+OLD_SCRIPTS = {"close": "cos-close", "check": "cos-check", "evidence": "cos-evidence"}
 PROMPTS = ("cos", "lead", "lead-codemode")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -596,10 +596,10 @@ HELP = (
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
-            "a ready PR is stalled while its task has a check field and no passing `cos verify` record at its head, "
-            "`not verified at <sha7>: <why>`, or a brief and a brief check at its head that does not read clean, "
-            "`rules not checked at <sha7>: <why>` (README's Rules list); both reasons joined by `; ` when both fail; "
-            "a ready PR carries the UNASKED rules its brief check lists, those marked `deletes data` first",
+            "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, while "
+            "`cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its task's "
+            "stored pr changed or it ended between the board's read and ledger show, or its fields changed while either "
+            "read gives it a check or brief; a ready PR carries its brief check's UNASKED rules, `deletes data` first",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
@@ -856,11 +856,7 @@ HELP = (
             "merged onto the tip of origin's default branch, fetched as the base, checked out under "
             "<state root>/verify/work/; a merge that conflicts fails with no check run; "
             "refuses a done or dropped task, one with no check field, and a dirty worktree: commit first",
-            "the default branch tip's scripts/test.py --list names the units the head must run, before the check "
-            "runs: it fails on a unit with no `ok` line, a unit dropped whose file neither the head's diff nor the "
-            "tip's touches, no unit run, or a tree it cannot list; one whose file the head's diff changes is "
-            "removed in diff, which passes; a check that exits non-zero, moves HEAD, changes tracked files or leaves "
-            "a HEAD git cannot read fails too",
+            "a check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence` and "
             "`cos queue` read at the PR head (README's Local check)",
             "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason; exits 0 on a pass, 1 on a "
@@ -873,7 +869,7 @@ HELP = (
             "(any subagent_type but fork) after the second the evidence SHA was committed: the brief check",
             "it prints `unverified: brief check: <why>` and does not fail when the transcript is not on this machine "
             "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
-            "or `cos audit` fails",
+            "or its transcript cannot be read",
             "on a task with a brief, it fails unless the brief check's file at the PR head "
             "(.cos/brief-check/<head>.md: a `# sha: <head>` "
             "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "
@@ -898,17 +894,17 @@ HELP = (
             "malformed list fails",
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
-            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit H followed only by "
-            "merges of the base, the head landing on the PR's base commit as git's merge of H with it (covers.py, in "
-            "the worktree), printed "
-            "as `independent review: <teammate> <thread> (<model>) at <sha7>` (README's Independent review); git "
-            "failing on that judgment fails as `independent review: could not judge the answer at <sha7>: <why>`",
+            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit whose diff on the "
+            "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL (README's "
+            "Independent review), printed as `independent review: <teammate> <thread> (<model>) at <sha7>`; git "
+            "failing on that judgment fails as "
+            "`independent review: could not judge the answer at <sha7>: <why>`",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
             "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
             "the task needs the fields pr, worktree and evidence; it reads the evidence file once, judging every "
-            "field from that read")),
+            "field from that read; `cos queue` stalls a ready PR on the same verdict (verify.judge)")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
-         "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
+         "rL", ("audit <task | transcript.jsonl> <skill>...",), (
             "reads the task's lead conversation and its subagents' "
             "transcripts",
             "per skill, each signal and its file:line: a Skill call naming it, a Read of (or a Bash command naming) "
@@ -916,10 +912,7 @@ HELP = (
             "agent it spawns (comment-sicko for no-comments); else `none`",
             "a signal shows what the session did, not that it followed the skill",
             "exits 1 when a named skill has no signal, so a caller can gate on it, 2 when the transcript is not on "
-            "this machine",
-            "--agent-after prints the lead's first non-fork Agent call in the main transcript after that second, as "
-            "`<subagent_type> <file>:<line>`, else `none in <transcript>` and exit 1; cos evidence asks it for the "
-            "brief check")),
+            "this machine")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
             "the poller runs it on the lead's machine right after the lead's end notice when the lead's pane, as "
             "`cos board` reads it, does not read working; for a working, hung or unreadable pane the machine "

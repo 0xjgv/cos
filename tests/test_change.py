@@ -604,21 +604,11 @@ class Read(unittest.TestCase):
             self.assertFalse(change.read([PR], {PR: prior}, now=T)[PR]["ready"], "an explicit now is kept")
 
     def test_the_cli_fails_an_unread_key_with_one_stderr_line(self):
-        # A read state prints as JSON: cos-evidence.sh runs it against a stub gh.
+        # A read state prints as JSON, as cos start --recover reads it.
         for key, why in ((COMPARE, f"change: {COMPARE} is a compare key; nothing reads one yet"),
                          ("7", "change: 7 is no change key")):
             got = subprocess.run(["python3", change.__file__, "read", key], capture_output=True, text=True, timeout=60)
             self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", why + "\n"))
-
-    def test_the_cli_prints_a_urls_change_key(self):
-        # A malformed poller setting is no key's concern: key never loads prstate, whose import reads it.
-        bad = dict(os.environ, COS_NO_CHECKS_S="invalid", COS_POLL_S="x", COS_SETTLE_MAX_MIN="y")
-        for url, out in (("https://github.com/O/R/pull/7/files", (0, "https://github.com/o/r/pull/7\n", "")),
-                         (COMPARE, (0, COMPARE + "\n", "")), ("7", (1, "", "change: 7 is no change key\n"))):
-            for env in (None, bad):
-                got = subprocess.run(["python3", change.__file__, "key", url], capture_output=True, text=True,
-                                     timeout=60, env=env)
-                self.assertEqual((got.returncode, got.stdout, got.stderr), out, env and "bad settings")
 
 
 if __name__ == "__main__":

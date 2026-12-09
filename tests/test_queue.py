@@ -214,6 +214,27 @@ class Queue(unittest.TestCase):
         path = self.tmp / name
         return path.read_text() if path.exists() else ""
 
+    def verified(self, wt, ev=None, **over):
+        """r's PR 1 head verified as cos evidence judges it: r's worktree wt, its evidence file ev (absolute; by default
+        under wt) at the head, carrying R1 to R20, and citing a reviewer of another model family whose answer this
+        machine's teammate log holds at the head."""
+        ev = ev or wt / ".cos/evidence.json"
+        ev.parent.mkdir(parents=True, exist_ok=True)
+        ev.write_text(json.dumps({"pr": "https://github.com/o/r/pull/1", "sha": "1" * 40,
+                                  "criteria": [{"criterion": "c", "command": "true", "exit_code": 0, "output_tail": "",
+                                                "pass": True}],
+                                  "review": [{"where": "x:1", "why": "y"}], "assumptions": [], "open_risks": [],
+                                  "consults": [{"teammate": "reviewer", "thread": "th-r", "question": "q",
+                                                "outcome": "o"}],
+                                  "rules": [{"id": f"R{n}", "rule": "x", "decision": "assumption"} for n in range(1, 21)],
+                                  **over}))
+        log = self.tmp / "state/teammates/reviewer/requests.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(json.dumps({"from": "r", "outcome": "answered", "session": "th-r", "model": "gpt-6.2-astra",
+                                   "head": "1" * 40}) + "\n")
+        self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": str(ev), "model": "claude-opus-5-5"})
+        return ev
+
     def test_queue_ranks_every_item_by_kind_then_age(self):
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -288,7 +309,7 @@ class Queue(unittest.TestCase):
         self.assertTrue(question["question"].startswith("Merge #1 [review waived: doc-only: a README line] PR 1? "),
                         question["question"])
 
-    def test_a_ready_pr_whose_task_has_a_check_is_stalled_until_cos_verify_passes_at_its_head(self):
+    def test_a_ready_pr_whose_task_has_a_check_is_stalled_until_cos_evidence_verifies_its_head(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
         import review_queue
 
@@ -299,37 +320,85 @@ class Queue(unittest.TestCase):
         def rows():
             return {k: i["ask"] for k, i in items().items()}
 
+        def stalled(why):  # r's ask, one line cut to 200 characters as every ask is
+            return prstate.one_line(f"not verified at 1111111: {why}: {line}")
+
         sha, line = "1" * 40, "#1 PR 1 (review APPROVED, checks SUCCESS)"
         self.append(kind="set", task="r", fields={"check": "make test"})
-        # g has no check: ready as before.
-        self.assertEqual(rows(), {"cos-x:stalled:r": f"not verified at 1111111: no record: {line}",
+        # g has neither a check nor a brief, and no evidence file: ready as before. r has a check and no evidence.
+        self.assertEqual(rows(), {"cos-x:stalled:r": stalled("needs fields pr, worktree and evidence"),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
+        ev = self.verified(self.tmp / "wt r")
+        self.assertEqual(rows()["cos-x:stalled:r"], stalled("verify: no record; run cos verify"))
         verify = self.tmp / "state/verify"
         verify.mkdir()
         (verify / f"{sha}.running").touch()  # the marker a run makes before its record
-        record = {"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["not run or failed: a.sh"],
-                  "units": {"removed": []}}
+        record = {"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["not run or failed: a.sh"]}
         passed = dict(record, exit=0, verdict="pass", why=[])
-        (verify / f"{sha}.json").write_text(json.dumps(record))
-        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: not run or failed: a.sh: {line}")
-        (verify / f"{sha}.json").write_text(json.dumps(dict(record, why=[""])))
-        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: failed: {line}")
-        (verify / f"{sha}.json").write_text(json.dumps(dict(passed, command="make ci")))
-        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: for another command: {line}")
+        for written, why in ((record, "not run or failed: a.sh"), (dict(record, why=[""]), "failed"),
+                             (dict(passed, command="make ci"), "for another command")):
+            (verify / f"{sha}.json").write_text(json.dumps(written))
+            self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"verify: {why}; run cos verify"))
         (verify / f"{sha}.json").write_text(json.dumps(passed))
-        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
-        (verify / f"{sha}.json").write_text(json.dumps(dict(passed, units={"removed": ["test_b.B2", "c.sh"]},
-                                                            skipped=2)))
-        notes = "(removed in diff: test_b.B2, c.sh; 2 tests skipped)"
         r = items()["cos-x:ready:r"]
-        self.assertEqual(r["ask"], f"merge {line} {notes}")
-        # The merge question the human answers shows them too.
+        self.assertEqual(r["ask"], f"merge {line}")
         question, = review_queue.questions([r])
-        self.assertTrue(question["question"].startswith(f"Merge #1 PR 1 {notes}? "), question["question"])
+        self.assertTrue(question["question"].startswith("Merge #1 PR 1? "), question["question"])
+        # The verdict is the whole of cos evidence's, not the record's alone: evidence at another head stalls it.
+        self.verified(self.tmp / "wt r", ev, sha="2" * 40)
+        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"stale: evidence at {'2' * 40}, PR head {sha}"))
+        self.verified(self.tmp / "wt r", ev)
         # A run at its head in progress: still stalled, saying so, though the record there passed.
         with (verify / f"{sha}.running").open("w") as held:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: running: {line}")
+            self.assertEqual(rows()["cos-x:stalled:r"], stalled("verify: running; run cos verify"))
+
+    def test_a_ready_pr_is_judged_by_the_one_ledger_show_after_the_board(self):
+        # r verified at its head with check make test and no reviewer: its review stands on a waiver alone.
+        self.verified(self.tmp / "wt r", consults=[])
+        self.append(kind="set", task="r", fields={"check": "make test"})
+        verify = self.tmp / "state/verify"
+        verify.mkdir()
+        (verify / f"{'1' * 40}.running").touch()  # the marker a run makes before its record
+        (verify / f"{'1' * 40}.json").write_text(json.dumps({"sha": "1" * 40, "command": "make test", "exit": 0,
+                                                            "verdict": "pass", "why": []}))
+        bin_ = self.tmp / "bin"
+        (bin_ / "ledger").rename(bin_ / "ledger-real")
+
+        def rows(then):  # r's PR rows, its ledger show running then (sh) in place of the plain show
+            stub(bin_, "ledger", f'[ "$1 $2" = "show r" ] || exec {bin_}/ledger-real "$@"\n{then}')
+            return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
+                    if i["task"] == "r" and i["kind"] in ("ready", "stalled")}
+
+        def changed(waived=""):  # r's row stalled, its title showing the board's waiver
+            return {"cos-x:stalled:r": f"not verified at 1111111: its task changed while it was read: #1 "
+                                       f"{waived}PR 1 (review APPROVED, checks SUCCESS)"}
+
+        # The lead waived its own review, and the chief clears it after the board's read: the board's waiver with the
+        # show's history would read as the chief's.
+        self.append(kind="set", task="r", actor="r", fields={"review_waived": "lead draft"})
+        self.assertEqual(rows(f'{bin_}/ledger-real set r review_waived= --as driver >/dev/null\n'
+                              f'exec {bin_}/ledger-real "$@"'), changed("[review waived: lead draft] "))
+        # The task moves to PR 9 after the board's read.
+        self.assertEqual(rows(f'{bin_}/ledger-real "$@" | sed \'s#/pull/1"#/pull/9"#g\''), changed())
+        # The chief's waiver, read alike by the board and the show: ready.
+        self.append(kind="set", task="r", actor="driver", fields={"review_waived": "chief draft"})
+        plain = f'exec {bin_}/ledger-real "$@"'
+        self.assertEqual(rows(plain), {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, "
+                                                        "checks SUCCESS)"})
+        # One set moves the task to PR 9 and clears its gates after the board's read: no gate is left to judge it by.
+        self.assertEqual(rows(f'{bin_}/ledger-real set r pr=https://github.com/o/r/pull/9 check= brief= --as driver '
+                              f'>/dev/null\n{plain}'), changed("[review waived: chief draft] "))
+        # Back on PR 1 with no gate, a field the merge offer does not read, set between the reads, leaves it ready.
+        self.append(kind="set", task="r", actor="driver", fields={"pr": "https://github.com/o/r/pull/1"})
+        self.assertEqual(rows(f'{bin_}/ledger-real set r progress=half --as driver >/dev/null\n{plain}'),
+                         {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, checks SUCCESS)"})
+        # So does a move from active to review between the reads: the task is still open.
+        self.assertEqual(rows(f'{bin_}/ledger-real set r state=review --as driver >/dev/null\n{plain}'),
+                         {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, checks SUCCESS)"})
+        # The chief drops it between the reads, its fields alike: no merge offer.
+        self.assertEqual(rows(f'{bin_}/ledger-real set r state=dropped --as driver >/dev/null\n{plain}'),
+                         changed("[review waived: chief draft] "))
 
     def test_a_ready_pr_whose_task_has_a_brief_is_stalled_until_a_brief_check_at_its_head_lists_its_rules(self):
         def rows():
@@ -341,57 +410,34 @@ class Queue(unittest.TestCase):
                                       "## Deleting paths", "(none)", ""]))
 
         def stalled(why):  # r's ask, one line cut to 200 characters as every ask is
-            return prstate.one_line(f"{why}: {line}")
+            return prstate.one_line(f"not verified at 1111111: {why}: {line}")
 
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
         bcn = f".cos/brief-check/{'1' * 40}.md"  # how a problem names it
         bcf = wt / bcn
         bcf.parent.mkdir(parents=True)
-        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md"), "worktree": str(wt)})
+        self.verified(wt, self.tmp / "evidence r.json")  # kept outside the worktree, which goes below
+        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
         # g has no brief: ready as before. r has one, and no brief check at its head.
-        self.assertEqual(rows(), {"cos-x:stalled:r": stalled(f"rules not checked at 1111111: {bcn} is missing"),
+        self.assertEqual(rows(), {"cos-x:stalled:r": stalled(f"rules: {bcn} is missing"),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
         brief_check("(none)")
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
         # A file the reader refuses: one for another head, or one holding a line of another shape.
         brief_check("(none)", names="3" * 40)
-        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules not checked at 1111111: {bcn} is for another "
-                                                            "head, not 1111111; rerun the brief check"))
+        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules: {bcn} is for another head, not 1111111; rerun the "
+                                                            "brief check"))
         brief_check("- R2: a 404 drops the row | unasked")
-        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules not checked at 1111111: {bcn} has a Rules line "
-                                                            'that is neither (none), - R<n>: <rule> | asked by: '
-                                                            '"<line>" nor - R<n>: <rule> | UNASKED[, deletes data]: '
-                                                            "- R2: a 404 drops the row | unasked"))
+        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules: {bcn} has a Rules line that is neither (none), "
+                                                            '- R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | '
+                                                            "UNASKED[, deletes data]: - R2: a 404 drops the row | unasked"))
         gone = self.tmp / "gone"
         self.append(kind="set", task="r", fields={"worktree": str(gone)})
-        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules not checked at 1111111: worktree {gone} is gone"))
-        # Both gates fail: one stalled item names both reasons.
+        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules: worktree {gone} is gone"))
+        # Its first problem names it: with a check field and no record, the record's.
         self.append(kind="set", task="r", fields={"check": "make test"})
-        self.assertEqual(rows(), {"cos-x:stalled:r": stalled("not verified at 1111111: no record; rules not checked "
-                                                             f"at 1111111: worktree {gone} is gone"),
+        self.assertEqual(rows(), {"cos-x:stalled:r": stalled("verify: no record; run cos verify"),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
-
-    def test_a_ready_prs_notes_are_of_the_read_of_its_record_that_passed_it(self):
-        # In this process: the record at r's head, which passed with a unit removed and 2 tests skipped, is replaced
-        # by a failed one with neither right after its first read.
-        sys.path.insert(0, str(ROOT / "cos/bin"))
-        import review_queue
-        import verify
-        self.append(kind="set", task="r", fields={"check": "make test"})
-        (self.tmp / "state/verify").mkdir(parents=True)
-        (self.tmp / "state/verify" / f"{'1' * 40}.running").touch()  # the marker a run makes before its record
-        passed = {"sha": "1" * 40, "command": "make test", "exit": 0, "verdict": "pass", "why": [],
-                  "units": {"removed": ["test_b.B2"]}, "skipped": 2}
-        reads = [passed]
-
-        def read(sha):
-            return reads.pop(0) if reads else dict(passed, exit=2, verdict="fail", why=["the check exited 2"],
-                                                   units=None, skipped=None)
-
-        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(verify, "read", read):
-            items = review_queue.queue()[0]
-        self.assertEqual(next(i["ask"] for i in items if i["id"] == "cos-x:ready:r"), "merge #1 PR 1 (review "
-                         "APPROVED, checks SUCCESS) (removed in diff: test_b.B2; 2 tests skipped)")
 
     def test_a_ready_prs_row_names_the_base_it_was_verified_on_and_how_far_its_origin_moved_since(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
@@ -411,7 +457,8 @@ class Queue(unittest.TestCase):
         base = git("rev-parse", "HEAD~2")
         git("update-ref", "refs/remotes/origin/main", "HEAD")
         sha, line = "1" * 40, "#1 PR 1 (review APPROVED, checks SUCCESS)"
-        self.append(kind="set", task="r", fields={"check": "make test", "worktree": str(wt)})
+        self.verified(wt, self.tmp / "evidence r.json")  # kept outside the worktree, which goes below
+        self.append(kind="set", task="r", fields={"check": "make test"})
         verify = self.tmp / "state/verify"
         verify.mkdir()
         (verify / f"{sha}.running").touch()  # the marker a run makes before its record
@@ -423,12 +470,10 @@ class Queue(unittest.TestCase):
             return next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
 
         r = ready()
-        self.assertEqual(r["ask"], f"merge {line} (removed in diff: c.sh; 2 tests skipped; "
-                                   f"verified on main@{base[:7]}, 2 behind)")
-        # The merge question keeps the notes that weaken a test, not how far behind, which moves as origin does.
+        self.assertEqual(r["ask"], f"merge {line} (verified on main@{base[:7]}, 2 behind)")
+        # The merge question leaves out how far behind, which moves as origin does.
         question, = review_queue.questions([r])
-        self.assertTrue(question["question"].startswith("Merge #1 PR 1 (removed in diff: c.sh; 2 tests skipped)? "),
-                        question["question"])
+        self.assertTrue(question["question"].startswith("Merge #1 PR 1? "), question["question"])
         (verify / f"{sha}.json").write_text(json.dumps(dict(passed, units=None, skipped=None)))
         git("update-ref", "refs/remotes/origin/main", base)
         self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]})")
@@ -438,7 +483,7 @@ class Queue(unittest.TestCase):
         self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]})")
         # A record that names no default branch, from before cos verify merged a head onto its base, names none.
         (verify / f"{sha}.json").write_text(json.dumps({k: v for k, v in passed.items() if k != "default_branch"}))
-        self.assertEqual(ready()["ask"], f"merge {line} (removed in diff: c.sh; 2 tests skipped)")
+        self.assertEqual(ready()["ask"], f"merge {line}")
 
     def media(self):
         """Each ready item's media, as cos queue --json prints it."""
@@ -551,7 +596,7 @@ class Queue(unittest.TestCase):
         self.assertEqual(ids, ["cos-x:ready:g", "watch:ready:o/r#7", "cos-x:ready:r", "cos-x:ready:h"])
 
     def test_a_watch_id_never_decides_a_pr_an_open_task_holds(self):
-        # r's PR 1 reads ready and is watched, but its ledger item is stalled: no cos verify record at its head.
+        # r's PR 1 reads ready and is watched, but its ledger item is stalled: its head is not verified.
         self.append(kind="set", task="r", fields={"check": "make test"})
         self.watch(watched(1), watched(7))
         self.assertIn("cos-x:stalled:r", [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)])
@@ -1651,7 +1696,8 @@ class Queue(unittest.TestCase):
         # its question names them before the PR it shows, those that delete data first, each group in the file's order.
         wt, sha = self.tmp / "wt r", "1" * 40
         (wt / ".cos/brief-check").mkdir(parents=True)
-        self.append(kind="set", task="r", fields={"worktree": str(wt), "brief": str(self.tmp / "brief r.md")})
+        self.verified(wt)
+        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
         tail = (f"https://github.com/o/r/pull/1 into main at {sha}. Type something to send it back to its lead with "
                 "your words as the reason. [cos cos-x:ready:r]")
 
@@ -2021,7 +2067,8 @@ class Queue(unittest.TestCase):
         # and the asker offers the question again with the rules now listed. A send-back keeps the human's words.
         wt, sha = self.tmp / "wt r", "1" * 40
         (wt / ".cos/brief-check").mkdir(parents=True)
-        self.append(kind="set", task="r", fields={"worktree": str(wt), "brief": str(self.tmp / "brief r.md")})
+        self.verified(wt)
+        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
         self.append(kind="set", task="g", fields={"held": "2" * 40})  # r alone waits for the asker
 
         def brief_check(*rules):
