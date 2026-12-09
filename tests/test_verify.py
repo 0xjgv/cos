@@ -1347,7 +1347,7 @@ class PatchId(unittest.TestCase):
         self.repo = str(self.tmp / "repo256")
         done = subprocess.run(["git", "init", "-q", "--object-format=sha256", self.repo], env=self.env,
                               capture_output=True, text=True)
-        if done.returncode and re.search(r"unknown|object-format|unsupported", done.stderr):
+        if done.returncode and re.search(r"unknown hash algorithm|unknown option .object-format", done.stderr):
             self.skipTest(f"this git makes no SHA-256 repo: {done.stderr.strip()}")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.fork = self.commit({b"f": self.text()})
@@ -1374,7 +1374,7 @@ class PatchId(unittest.TestCase):
     def test_a_text_diff_that_holds_a_nul_keeps_nothing(self):
         # git calls a file binary by its first 8000 bytes alone, so one whose first NUL comes later diffs as text, and
         # patch-id reads none of a line past its NUL: such a diff has no id, and so keeps no review, a far merge's
-        # included. So does an image the repo's own info/attributes diffs as text.
+        # included.
         late = b"x" * 9000 + b"\0"
         fork = self.commit({b"f": self.text(), b"l": late + b"a\n"})
         head = self.commit({b"f": self.text({5: "the change\n"}), b"l": late + b"b\n"}, fork)
@@ -1383,12 +1383,21 @@ class PatchId(unittest.TestCase):
             {b"f": self.text({5: "the change\n", 18: "main's\n"}), b"l": late + b"b\n"}, head, base)))
         self.assertFalse(verify.keeps(self.repo, fork, head, self.commit(
             {b"f": self.text({5: "the change\n"}), b"l": late + b"c\n"}, head)))
-        (self.tmp / "repo/.git/info").mkdir(parents=True, exist_ok=True)
-        (self.tmp / "repo/.git/info/attributes").write_text("p diff\n")
-        fork = self.commit({b"f": self.text(), b"p": self.binary(b"\0")})
-        head = self.commit({b"f": self.text({5: "the change\n"}), b"p": self.binary(b"\x7f")}, fork)
-        self.assertFalse(verify.keeps(self.repo, fork, head, self.commit(
-            {b"f": self.text({5: "the change\n"}), b"p": self.binary(b"\xff")}, head)))
+
+    def test_no_diff_driver_or_attribute_of_the_repos_own_makes_an_image_text(self):
+        # Diffed as text, an image whose NUL lies outside the hunks would keep an edit moved to another row of the same
+        # bytes, since a patch id reads no line number: neither the repo's info/attributes nor a diff driver its config
+        # names diffs it as text.
+        def image(row):
+            return b"P5\n\0\n" + b"".join(b"b\n" if n == row else b"a\n" for n in range(40))
+
+        self.git("config", "diff.images.binary", "false")
+        for said in ("p diff\n", "p diff=images\n"):
+            (self.tmp / "repo/.git/info/attributes").write_text(said)
+            fork = self.commit({b"f": self.text(), b"p": image(None)})
+            head = self.commit({b"f": self.text({5: "the change\n"}), b"p": image(20)}, fork)
+            self.assertFalse(verify.keeps(self.repo, fork, head, self.commit(
+                {b"f": self.text({5: "the change\n"}), b"p": image(30)}, head)), said)
 
     def test_no_tree_and_no_global_attributes_file_change_the_verdict(self):
         # Read, f -diff or f binary would diff f whole as a binary patch and void the far merge, and p diff would diff
@@ -1425,7 +1434,7 @@ class PatchId(unittest.TestCase):
                 (xdg / "git/attributes").unlink(missing_ok=True)
                 if where in ("attr.tree", "core.attributesFile"):
                     self.git("config", "--unset", where)
-        # The repo's own info/attributes is read: one that says nothing of f, or that f diffs as text, keeps.
+        # Nor does the repo's own info/attributes: one that says nothing of f, or that f diffs as text, keeps.
         info = self.tmp / "repo/.git/info/attributes"
         info.parent.mkdir(exist_ok=True)
         for said in ("", "f diff\n"):

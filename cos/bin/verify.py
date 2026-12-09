@@ -55,6 +55,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,17 +74,12 @@ EVIDENCE_MAX = 1 << 20  # bytes: the most of a lead's evidence file read
 SHA = re.compile(r"[0-9a-f]{40,64}")
 TEAMMATE = re.compile(r"[a-z0-9][a-z0-9-]*")  # a teammate's name, its log's directory under <state root>/teammates
 RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|removed")
-# The diff whose patch id names a change on the PR's base, every option pinned, so neither the lead's config nor its
-# environment changes the id: prefixes, quoting, context, algorithm, renames, submodules, binary files as full binary
-# patches, and no attributes file but the repo's own info/attributes.
-DIFF = ("-c", "core.quotePath=true", "-c", "core.attributesFile=/dev/null", "-c", "diff.suppressBlankEmpty=false", "-c", "diff.noprefix=false",
-        "-c", "diff.mnemonicPrefix=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
+# The diff whose patch id names a change on the PR's base, run in a repo with no config, every option pinned: prefixes,
+# context, algorithm, renames, submodules, binary files as full binary patches, and no attributes file.
+DIFF = ("-c", "core.attributesFile=/dev/null", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
         "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short",
         "--no-relative")
-# The empty tree of a SHA-1 and a SHA-256 repo, by the length of its ids.
-EMPTY_TREE = {40: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-              64: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
 # git's words for a commit or repo that is not there, which leave a brief check unverified, not failed.
 ABSENT = r"not a git repository|bad revision|unknown revision|bad object|ambiguous argument|No such file"
 # A judge reads the lead's repo and writes nothing there: a partial clone's missing object fails it, never fetched.
@@ -195,15 +191,15 @@ def family(model):
 
 
 def patch_id(wt, base, x):
-    """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
-    wt's repo, as bytes: b"" for an empty diff, a text diff that holds a NUL (patch-id reads no byte past one) or a count
-    of merge-bases other than one; Refused when git fails."""
-    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET,
-             "GIT_ATTR_SOURCE": EMPTY_TREE[len(base)], "GIT_ATTR_NOSYSTEM": "1"}  # no tree's attributes
+    """The id git patch-id --verbatim gives the diff (DIFF), run in an empty repo borrowing worktree wt's objects, from
+    the one merge-base of base and x to x, as bytes: b"" for an empty diff, one that holds a NUL (patch-id reads no byte
+    past it) or a count of merge-bases other than one; Refused when git fails."""
+    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_ATTR_SOURCE")},
+             **QUIET, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_NOSYSTEM": "1"}
 
-    def run(what, args, data=b""):
+    def run(what, args, data=b"", where=wt):
         try:
-            done = subprocess.run([*GIT, "-C", wt, *args], input=data, capture_output=True, env=plain, timeout=60)
+            done = subprocess.run([*GIT, "-C", where, *args], input=data, capture_output=True, env=plain, timeout=60)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise Refused(f"git {what}: {e}") from None
         if done.returncode:
@@ -214,7 +210,11 @@ def patch_id(wt, base, x):
     forks = run("merge-base", ("merge-base", "--all", base, x)).split()
     if len(forks) != 1:
         return b""
-    diff = run("diff", (*DIFF, forks[0].decode(), x, "--"))
+    objects = run("rev-parse", ("rev-parse", "--path-format=absolute", "--git-path", "objects"))
+    with tempfile.TemporaryDirectory() as empty:
+        run("init", ("init", "-q", "--bare", "--template=", f"--object-format=sha{1 if len(base) == 40 else 256}", empty))
+        Path(empty, "objects/info/alternates").write_bytes(objects)
+        diff = run("diff", (*DIFF, forks[0].decode(), x, "--"), where=empty)
     return b"" if b"\0" in diff else (run("patch-id", ("patch-id", "--verbatim"), diff).split() or [b""])[0]
 
 

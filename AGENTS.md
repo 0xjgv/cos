@@ -521,15 +521,15 @@ Good:
 
 ```python
 def patch_id(wt, base, x):
-    """The id git patch-id --verbatim gives the diff (DIFF) from the one merge-base of base and x to x, read in worktree
-    wt's repo, as bytes: b"" for an empty diff, a text diff that holds a NUL (patch-id reads no byte past one) or a count
-    of merge-bases other than one; Refused when git fails."""
-    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")}, **QUIET,
-             "GIT_ATTR_SOURCE": EMPTY_TREE[len(base)], "GIT_ATTR_NOSYSTEM": "1"}  # no tree's attributes
+    """The id git patch-id --verbatim gives the diff (DIFF), run in an empty repo borrowing worktree wt's objects, from
+    the one merge-base of base and x to x, as bytes: b"" for an empty diff, one that holds a NUL (patch-id reads no byte
+    past it) or a count of merge-bases other than one; Refused when git fails."""
+    plain = {**{k: v for k, v in env().items() if k not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_ATTR_SOURCE")},
+             **QUIET, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_ATTR_NOSYSTEM": "1"}
 
-    def run(what, args, data=b""):
+    def run(what, args, data=b"", where=wt):
         try:
-            done = subprocess.run([*GIT, "-C", wt, *args], input=data, capture_output=True, env=plain, timeout=60)
+            done = subprocess.run([*GIT, "-C", where, *args], input=data, capture_output=True, env=plain, timeout=60)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise Refused(f"git {what}: {e}") from None
         if done.returncode:
@@ -540,7 +540,11 @@ def patch_id(wt, base, x):
     forks = run("merge-base", ("merge-base", "--all", base, x)).split()
     if len(forks) != 1:
         return b""
-    diff = run("diff", (*DIFF, forks[0].decode(), x, "--"))
+    objects = run("rev-parse", ("rev-parse", "--path-format=absolute", "--git-path", "objects"))
+    with tempfile.TemporaryDirectory() as empty:
+        run("init", ("init", "-q", "--bare", "--template=", f"--object-format=sha{1 if len(base) == 40 else 256}", empty))
+        Path(empty, "objects/info/alternates").write_bytes(objects)
+        diff = run("diff", (*DIFF, forks[0].decode(), x, "--"), where=empty)
     return b"" if b"\0" in diff else (run("patch-id", ("patch-id", "--verbatim"), diff).split() or [b""])[0]
 ```
 

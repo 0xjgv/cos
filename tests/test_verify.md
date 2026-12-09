@@ -126,14 +126,18 @@ once the base holds the head only an answer at that head stands;
 an answer at no commit voids, and a base that is none, empty or no commit is no verdict (`verify.Refused`).
 In a blobless partial clone the diff fails as no verdict and fetches nothing, the clone's packs unchanged.
 A binary file diffs as a binary patch, since `git patch-id` reads a text line only up to a NUL: a one-pixel PPM image the change edits keeps through a far base merge, and the lead's later edit of its last byte, after a NUL, voids.
-A text diff that holds a NUL has no id and keeps nothing: a file whose first NUL comes past byte 8000, which git diffs as text, voids even a far merge and the lead's edit after the NUL; so does the image when the repo's own `info/attributes` diffs it as text.
-No tree and no attributes file but the repo's own `.git/info/attributes` changes the verdict: `f -diff`,
+A text diff that holds a NUL has no id and keeps nothing: a file whose first NUL comes past byte 8000, which git diffs as text, voids even a far merge and the lead's edit after the NUL.
+The diff runs in an empty repo,
+so neither the repo's own `info/attributes` (`p diff`) nor a diff driver its config names (`p diff=images` with `diff.images.binary` false) makes an image text: a PGM image whose NUL lies outside the hunks,
+its edited row moved to another row of the same bytes by the lead's later commit,
+voids.
+No tree and no attributes file changes the verdict: `f -diff`,
 `f binary` or `p diff`,
 committed in the base and also in the repo's uncommitted `.gitattributes`,
 in the tree `attr.tree` names,
 in the file `core.attributesFile` names or in `$XDG_CONFIG_HOME/git/attributes`,
 leaves a far base merge kept and the image's edit void,
 as in a repo with none;
-an empty `.git/info/attributes`, or one saying `f diff`, keeps the far merge.
+an empty `.git/info/attributes`, or one saying `f diff`, keeps the far merge too.
 A caller's `GIT_ATTR_SOURCE` naming a branch the repo lacks does not reach git, which would fail.
 A SHA-256 repo keeps a far base merge too, skipped only where git says it does not know the object format; any other failure of its `git init` fails the test with git's stderr.

@@ -389,6 +389,13 @@ class Queue(unittest.TestCase):
         # One set moves the task to PR 9 and clears its gates after the board's read: no gate is left to judge it by.
         self.assertEqual(rows(f'{bin_}/ledger-real set r pr=https://github.com/o/r/pull/9 check= brief= --as driver '
                               f'>/dev/null\n{plain}'), changed("[review waived: chief draft] "))
+        # Back on PR 1 with no gate, a field the merge offer does not read, set between the reads, leaves it ready.
+        self.append(kind="set", task="r", actor="driver", fields={"pr": "https://github.com/o/r/pull/1"})
+        self.assertEqual(rows(f'{bin_}/ledger-real set r progress=half --as driver >/dev/null\n{plain}'),
+                         {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, checks SUCCESS)"})
+        # The chief drops it between the reads, its fields alike: no merge offer.
+        self.assertEqual(rows(f'{bin_}/ledger-real set r state=dropped --as driver >/dev/null\n{plain}'),
+                         changed("[review waived: chief draft] "))
 
     def test_a_ready_pr_whose_task_has_a_brief_is_stalled_until_a_brief_check_at_its_head_lists_its_rules(self):
         def rows():

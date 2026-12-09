@@ -18,12 +18,16 @@ ready once its evidence, a reviewer's answer and a passing record are there, its
 with a `brief` field: the brief check's file at its head missing, naming another head, holding a Rules line of another shape, or its worktree gone, and ready once the file reads with no problem;
 with the `check` field set too, the record's problem first;
 judged by the one `ledger show` after the board,
-its fields and history together: a show whose fields differ from the board's stalls it as `its task changed while it was read`,
+its fields and history together: a show whose `pr` or state differs from the board's,
+or whose fields differ on a task either read gives a `check` or `brief`,
+stalls it as `its task changed while it was read`,
 whether the chief clears the lead's own waiver between the two reads,
 the show's `pr` is another PR's,
-or one `ledger set` moves it to another PR and clears its `check` and `brief`,
+one `ledger set` moves it to another PR and clears its `check` and `brief`,
 which would leave no gate and read as ready,
-while the chief's waiver both reads see alike is ready;
+or the chief drops it,
+while the chief's waiver both reads see alike is ready,
+and so is a task with no gate whose `progress` changes between the reads;
 a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with no such note;
 with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
 a ready PR's `media`, the captures its task's evidence file (its `evidence` field under its worktree, else `.cos/evidence.json` there) lists at its head (all of it or 7 characters, not 6, not an older head), as resolved paths in listed order, the first clip and the first 4 stills;
