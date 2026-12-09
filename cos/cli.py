@@ -340,7 +340,7 @@ HELP = (
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
             "[--code-mode] [--after <task>] [--beside <task>]... [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
-            "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do; a start ends with the `ledger set <lead> request=<req>` that links it to its request",
+            "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do; a start that launches (not `--dry-run` or `--recover`) ends with the `ledger set <lead> request=<req>` that links it to its request",
             "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
             "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
             "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
