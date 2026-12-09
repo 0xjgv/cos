@@ -2,13 +2,14 @@
 The whole report of the last 7 days compared with one literal.
 The merged tasks: done with a `pr` inside the window,
 in the order they merged,
-and not a task done before the window though a later note and a repeated `state=done` keep it updated,
-a task done with no `pr`,
+and not a task done before the window though a later note,
+a repeated `state=done` and a reopen closed again on its PR keep it updated,
+a task done with no `pr` or on a change key that is no PR,
 or a task done in the window,
 reopened and dropped,
 while a task merged before the window,
 reopened and merged again inside it on another PR counts.
-Reviewer asks per merged task: the median,
+Reviewer asks per merged task: the median (of an odd count, and of an even count in the 30-day window, the mean of the middle two),
 the max and the three highest,
 each task with its own count,
 from the `reviewer` and `reviewer-<x>` logs,
@@ -29,7 +30,14 @@ left out,
 as is a `decision:` note.
 A task whose `repairs` names, in another case, the PR another task built, one set before the window whose repaired PR no task on the ledger built, and one whose `repairs` is a compare key another task's `pr` holds, which is no PR URL.
 Two runs on the same inputs print the same output.
-A run, launched as `python3 cos/bin/report.py` with no `-B`, leaves every file and folder under the state root and `HOME` as it was, bytes and mtimes included, but `HOME/Library`, where macOS's `python3` caches its own startup modules, the ledger child run with no `-B` either.
+A run,
+launched as `python3 cos/bin/report.py` with no `-B`,
+leaves every file and folder under the state root and `HOME` as it was,
+bytes and mtimes included,
+but `HOME/Library`,
+where macOS's `python3` caches its own startup modules,
+the ledger child run with no `-B` and its bytecode cache sent under the state root,
+so a write of its own would show.
 A title and a lesson holding a newline, an escape sequence and U+061C, a bidirectional format character, print on one line, quoted and escaped, with no raw control or format character in stdout.
 `--since 30` widens the window to take the task merged 10 days ago.
 Failures exit 1 with the cause on stderr: a `LEDGER_DIR` with no `events.jsonl`,
@@ -37,6 +45,6 @@ a ledger `ledger` refuses as malformed,
 a reviewer log line that is no JSON object (named with `1 lines skipped`, while the rest of the report prints in full),
 and an unreadable reviewer log (named with its `PermissionError`, while the other log's asks still count under a label saying one log was unread),
 no readable reviewer log (no counts printed),
-and a done task whose history `ledger show` cannot give (a name of digits alone, read as an inbox item),
+and a done task whose history `ledger show` cannot give (a name of digits alone, read as an inbox item that does not exist, or as one that does),
 named on the merged line as one whose merge time is unknown.
 Usage errors (`--since 0`, `--since x`, `--since` alone, an extra argument after `--since 7`, a bare argument) exit 2 with the usage line and print nothing on stdout.
