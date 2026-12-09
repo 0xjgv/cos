@@ -628,6 +628,13 @@ class Grammar(unittest.TestCase):
                     when.parse(text)
                 self.assertIn(why, str(caught.exception))
 
+    def test_a_refused_term_is_shown_escaped(self):
+        import when
+        with self.assertRaises(ValueError) as caught:
+            when.parse("https://github.com/o/r/pull/7#x\u200e")
+        self.assertTrue(str(caught.exception).startswith('"https://github.com/o/r/pull/7#x\\u200e": a term names'),
+                        caught.exception)
+
     def test_counts_parse_whole_and_exact(self):
         import when
         huge = "9" * 309

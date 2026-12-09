@@ -1475,11 +1475,7 @@ with no set of its `when` and no FIRED item since (the one `ledger fire` files, 
 the request still reads `held`,
 and each term the ledger judges itself (a task here and `leads<N`) still holds;
 else it refuses with `not_due`, and the pass files and rings nothing.
-The pass judges the other terms (a PR, a time, `queue<N`, `load<N`, another ledger's task),
-reading each PR,
-the queue and each other ledger at most once per ledger to find what is due,
-then reads them again for each due one just before its `ledger fire`,
-so a read an earlier fire waited past never fires a later one.
+The pass judges the other terms (a time, `queue<N`, `load<N`), reading the queue at most once per ledger to find what is due, then reads them again for each due one just before its `ledger fire`, so a read an earlier fire waited past never fires a later one.
 So a promise fires once each time its `when` is set, to the same terms too, however many passes run, and `ledger set <req> when="<terms>"` on a fired request arms it again.
 Each `ledger` command the pass runs gives up after 20 seconds (the `ledger inbox` reads `queue<N` makes through `cos queue` have no such limit),
 and a ledger whose `ledger fire` fails fires nothing more that pass,

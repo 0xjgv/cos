@@ -31,4 +31,5 @@ a bad date,
 a non-UTC time,
 a cap below 1,
 a fractional count,
-`load<0` and `load>4`.
+`load<0` and `load>4`;
+a term holding `/` it refuses shows quoted and escaped when it holds a character that is not printable.

@@ -95,10 +95,9 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
             gone = led and not missed and s.get("flags") and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
-            # A missed wake of a head now read only ready to merge waits in cos queue too.
-            flags = wake.split("/")[1].replace("+", " ") if s.get("flags") and isinstance(wake, str) and "/" in wake \
-                else ""
-            if held or s.get("state") != "OPEN" or not flags:
+            flags = wake.split("/")[1].replace("+", " ") if isinstance(wake, str) and "/" in wake else ""
+            # A head read only ready to merge waits in cos queue, a missed wake of an older head too.
+            if held or s.get("state") != "OPEN" or not flags or (s.get("ready") is True and not s.get("flags")):
                 continue
             if led and waiting.current(waiting.live(Path(ledger).parent), ledger, t["lead"], now()):
                 continue

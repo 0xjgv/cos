@@ -8,6 +8,7 @@
 
 `ledger` (cos/ledger/cli.py, which loads this file by its path) refuses a bad term at filing; `cos promises`
 (promises.py) judges each. Imports no sibling. Runs under the system python3 (3.9); stdlib only."""
+import json
 import re
 from datetime import datetime, timezone
 from typing import List, NamedTuple
@@ -30,7 +31,7 @@ def term(text):
             raise ValueError(f"{text}: {text} is a request; a term names a task")
         return Term("task", text, text)
     if "/" in text:  # a PR URL, or <ledger>/<task>
-        raise ValueError(f"{text}: a term names a task in this ledger: for a PR, the PR's task; for another ledger's "
+        raise ValueError(f"{text if text.isprintable() else json.dumps(text)}: a term names a task in this ledger: for a PR, the PR's task; for another ledger's "
                          f"task, file the promise there")
     if TIME.fullmatch(text):
         try:

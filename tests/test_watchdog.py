@@ -348,12 +348,21 @@ class Watchdog(unittest.TestCase):
         last = dict(self.read(flags=("conflict",)), ready=False)
         self.assertEqual(self.lead_pane_gone(last), ([("driver", self.orphan(last["wake_key"]), "open")], [CHIEF_AT]))
 
+    def missed_older_head(self, last):
+        """A pass over PR 7 read as last with a missed conflict wake of an older head: (its items, the rings it sent)."""
+        missed = "b" * 40 + "/conflict/"
+        self.pr_task(last=last, subscribers=[{"conv": LEAD}], missed={"key": missed, "packet": "WAKE conflict"})
+        self.tick()
+        return self.items(), self.to()
+
     def test_a_missed_wake_of_a_pr_now_read_only_ready_to_merge_files_and_rings_nothing(self):
         # PR.observe sets the new read before it clears the old head's missed wake.
-        self.pr_task(last=dict(self.read(), ready=True), subscribers=[{"conv": LEAD}],
-                     missed={"key": "b" * 40 + "/conflict/", "packet": "WAKE conflict"})
-        self.tick()
-        self.assertEqual((self.items(), self.to()), ([], []))
+        self.assertEqual(self.missed_older_head(dict(self.read(), ready=True)), ([], []))
+
+    def test_a_missed_wake_beside_a_read_that_says_nothing_of_ready_still_files_and_rings(self):
+        # An older read holds no ready field, so it does not show the PR waits in cos queue.
+        self.assertEqual(self.missed_older_head(self.read()),
+                         ([("driver", self.orphan("b" * 40 + "/conflict/"), "open")], [CHIEF_AT]))
 
     def test_a_task_with_no_lead_is_the_chiefs_and_never_reads_as_a_gone_lead(self):
         # The chief's own task (ledger new with no --lead): no lead, no lead conversation, no pane of its own. The

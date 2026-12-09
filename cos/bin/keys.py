@@ -13,7 +13,7 @@ PR = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/pull/([0-9]{1,20})(/[^
 # A PR URL exactly as GitHub writes one and no more: what a writer (ledger set pr=, ledger decide --pr) and the merge
 # take, so every read and the merge name one repo.
 EXACT = re.compile(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/([1-9][0-9]{0,9})", re.ASCII)
-# base and branch are git refs from a strict charset; ledger is a ledger's directory name (when.py's) and task the
+# base and branch are git refs from a strict charset; ledger is a ledger's directory name and task the
 # ledger's task name (cos/ledger/cli.py's NAME).
 COMPARE = re.compile(r"https://github\.com/([a-z0-9_-]+)/([a-z0-9._-]+)/compare/([A-Za-z0-9._/-]+?)\.\.\."
                      r"([A-Za-z0-9._/-]+)#([A-Za-z0-9][A-Za-z0-9._-]{0,254})/([a-z0-9][a-z0-9_-]{0,62})", re.ASCII)
