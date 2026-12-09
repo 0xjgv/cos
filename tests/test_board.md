@@ -49,5 +49,5 @@ a cursor it cannot write (`board-cursor` a file, or a folder where the cursor go
 a read into a pipe whose reader is gone no cursor;
 a cursor whose time it cannot print (`1e308`), or whose lines are not text keyed by text, the whole board, then a cursor the next read uses;
 bad usage refused;
-without `LEDGER_DIR`, plain and `--live` read the one ledger whose `chief.json` cwd is this folder's repo, from a subfolder spelled through a symlink, and `LEDGER_DIR`, when set, still decides;
-outside any chief's repo, in a repo with two ledgers, and for `--delta` (which writes its cursor) exit 2 with one line naming the ledgers under the state root and `--all`, and no cursor.
+without `LEDGER_DIR`, plain and `--live` read the one ledger whose `chief.json` cwd is this folder's repo, from a subfolder spelled through a symlink, as does `--delta` with no conversation id (no cursor), and `LEDGER_DIR`, when set, still decides;
+outside any chief's repo, in a repo with two ledgers, and for `--delta` from a conversation (which writes its cursor) exit 2 with one line giving the cause and naming the ledgers under the state root and `--all`, and no cursor.

@@ -60,7 +60,7 @@ def repo_ledgers(directory, registered=False):
     root = effects.state_root()
     try:
         names = sorted(n for n in os.listdir(root) if not n.startswith("."))
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         names = []
     # Each name on its own, so one entry the scan cannot read hides no other.
     found, unread = [], []

@@ -663,7 +663,7 @@ class Board(unittest.TestCase):
         for args in (("board", "--now"), ("board", "--all", "--all"), ("board", "x")):
             got = self.cos(*args, env={"LEDGER_DIR": str(self.ledger)})
             self.assertEqual((got.returncode, got.stderr), (2, "usage: cos board [--live] [--all] [--delta]\n"), args)
-        got = self.cos("board")
+        got = self.cos("board", cwd=self.tmp)
         self.assertEqual((got.returncode, got.stderr), (
             2, f"cos board: LEDGER_DIR is not set and no one ledger's chief works in this repo; set it to one in "
                f"{self.tmp / 'state'} (cos-x), or pass --all\n"))
@@ -691,6 +691,11 @@ class Board(unittest.TestCase):
             self.assertIn("  tb - active no PR", got.stdout, args)
             self.assertNotIn("ta - ", got.stdout, args)
         self.assertIn("  ta - active no PR", self.cos("board", cwd=self.tmp / "a").stdout)
+        # --delta with no conversation id writes no cursor, so it reads this repo's ledger too, in full.
+        got = self.cos("board", "--delta", cwd=here)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("  tb - active no PR", got.stdout)
+        self.assertIn("no cursor written", got.stderr)
         # LEDGER_DIR still decides when set, whatever folder the board runs in.
         got = self.cos("board", cwd=here, env={"LEDGER_DIR": str(a)})
         self.assertIn("  ta - active no PR", got.stdout)
@@ -703,13 +708,14 @@ class Board(unittest.TestCase):
         (self.tmp / "nowhere").mkdir()
         two = self.make("cos-b.codex", [("tc", {})])
         (two / "chief.json").write_text((b / "chief.json").read_text())
-        refusal = (f"cos board: LEDGER_DIR is not set and no one ledger's chief works in this repo; set it to one in "
-                   f"{self.tmp / 'state'} (cos-a, cos-b, cos-b.codex, cos-x), or pass --all\n")
-        for cwd, env, why in ((self.tmp / "nowhere", {}, "no repo"), (self.tmp / "b", {}, "two ledgers"),
-                              (self.tmp / "a", {"CLAUDE_CODE_SESSION_ID": "c-1"}, "--delta writes its cursor")):
+        refusal = (f"cos board: LEDGER_DIR is not set and {{}}; set it to one in {self.tmp / 'state'} "
+                   f"(cos-a, cos-b, cos-b.codex, cos-x), or pass --all\n")
+        none = "no one ledger's chief works in this repo"
+        for cwd, env, why in ((self.tmp / "nowhere", {}, none), (self.tmp / "b", {}, none),
+                              (self.tmp / "a", {"CLAUDE_CODE_SESSION_ID": "c-1"}, "--delta writes its cursor there")):
             args = ("board", "--delta") if "--delta" in why else ("board",)
             got = self.cos(*args, cwd=cwd, env=env)
-            self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", refusal), why)
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", refusal.format(why)), cwd)
         self.assertEqual(list(self.tmp.glob("state/*/board-cursor")), [])
         self.assertEqual(self.admin.seen, [])
 
