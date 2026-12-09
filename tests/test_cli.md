@@ -116,6 +116,18 @@ while a read 5 minutes ago,
 a PR never read and another machine are none;
 with no cos ledger yet, `--alert` prints the lag, writes one stderr line naming the flag's failure and no record, so the run after the cos ledger appears files the item once, with no pop-up;
 in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the Poller is not reading;
+from the Poller objects' `keys` and `unread` in the same rows,
+a PR no object has read,
+unread for 10 minutes,
+is no lag,
+and for 12 minutes is one `poller-lag` problem naming it as gone unread for 12m and quoting the newest failed read with its key,
+age and cause,
+filed once and printed by plain `cos doctor`,
+while an unread key the Poller no longer holds,
+an entry with no dates and one that is no object count for nothing;
+a pushed branch unread for 30 minutes is counted beside two PRs (`2 open PRs and 1 pushed branch`) and named the stalest, its cause, `x`, a newline, `ESC[2J` and U+061C, shown quoted and escaped on the one line as `"x\n\u001b[2J\u061c"`;
+a PR read 22 minutes ago whose reads fail is late once, by its last read, and a failed read 14 minutes old leaves the advice at the Poller not reading, or at the load when it is over the cores;
+a key holding a bidirectional format character is shown escaped too;
 A #212-like PR flagged `conflict` for 33 minutes with no push since and a `cos verify` record of 1587 s at its head is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the Poller's lag;
 past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;
 once the task's lead is cleared (the chief's own), it names no pane and tells the chief what to do on the PR, not to revive a lead;

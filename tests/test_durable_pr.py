@@ -221,6 +221,41 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([e.split()[1] for e in got], ["a102/s1", "a102/s1"])
         self.assertEqual(self.state(102)["owner"], conv(102, 1))
 
+    def test_a_run_that_fails_again_at_one_head_wakes_again_and_a_read_of_the_same_run_does_not(self):
+        first, again = ({"failed": [{"name": "unit", "url": f"https://ci.example/unit/{run}"}]} for run in (100, 101))
+        self.subscribe(106, 1)
+        s = self.observe(106, checks=first)
+        self.observe(106, "c2", checks=first)
+        self.assertEqual((len(self.sends(106)), self.state(106)["delivered"]), (1, {s["wake_key"]: conv(106, 1)}),
+                         "the same failed run, read again")
+        self.observe(106, "c3", flags=(), checks={"rollup": "PENDING", "pending": ["unit"]})  # it runs again
+        new = self.observe(106, "c4", checks=again)
+        got = self.sends(106)
+        self.assertEqual([e.split()[1] for e in got], ["a106/s1", "a106/s1"], "it failed again: a new wake")
+        self.assertIn("\nfailed: unit https://ci.example/unit/101\n", got[1])
+        self.assertEqual(self.state(106)["delivered"], {s["wake_key"]: conv(106, 1), new["wake_key"]: conv(106, 1)})
+        self.observe(106, "c5", checks=again)
+        self.assertEqual(len(self.sends(106)), 2)
+
+    def test_a_wake_an_earlier_build_delivered_is_not_sent_again_until_its_run_fails_again(self):
+        first, again = ({"failed": [{"name": "unit", "url": f"https://ci.example/unit/{run}"}]} for run in (100, 101))
+        old = "aaaaaaa1/ci-failed/"
+        self.subscribe(107, 1)
+        s = self.observe(107, checks=first)
+        self.assertNotEqual(s["wake_key"], old)
+        # As an earlier build left a failed PR: its wake delivered, pending, and its last read, all under its key.
+        self.put(107, lambda st: (st["last"].update(wake_key=old), st["pending"].update(key=old),
+                                  st["wake"].update(key=old), st.update(delivered={old: conv(107, 1)})))
+        for cycle in ("c2", "c3"):
+            self.observe(107, cycle, checks=first)
+            st = self.state(107)
+            self.assertEqual((len(self.sends(107)), st["last"]["wake_key"], st["delivered"], st["pending"]["key"]),
+                             (1, old, {old: conv(107, 1)}, old), "the upgrade's reads: the same state, no wake again")
+        new = self.observe(107, "c4", checks=again)
+        st = self.state(107)
+        self.assertEqual((len(self.sends(107)), st["last"]["wake_key"], st["delivered"]),
+                         (2, new["wake_key"], {old: conv(107, 1), new["wake_key"]: conv(107, 1)}))
+
     def test_a_failed_send_marks_offline_and_the_second_gets_it(self):
         self.subscribe(103, 1, 2)
         self.flag("fail-a103_s1")
@@ -1639,6 +1674,12 @@ class SettleRuleTests(unittest.TestCase):
         self.assertEqual(self.due(record, 1000 + 600, pending=["e2e"])[0], True)
         self.assertEqual(self.due({"key": record["key"], "first_seen": 1000}, 1060)[0], True)
 
+    def test_a_check_that_fails_as_the_others_finish_is_the_same_burst(self):
+        _, record = self.due(None, 1000, pending=["e2e"])
+        both = pr_state(1, checks={"failed": [UNIT, E2E], "pending": []})
+        self.assertNotEqual(both["wake_key"], record["key"], "which checks failed is in the key")
+        self.assertEqual(prstate.wake_due(both, record, 1060), (True, {"key": both["wake_key"], "first_seen": 1000}))
+
     def test_a_rollup_still_pending_counts_as_pending(self):
         s = pr_state(1, checks={"rollup": "PENDING", "failed": [], "pending": []})
         _, record = prstate.wake_due(s, None, 1000)
@@ -1922,6 +1963,14 @@ class AckRuleTests(unittest.TestCase):
                            ([self.row("aaaaaaa1/ci-failed//")], both),  # a wake that named no comment
                            ([self.row("aaaaaaa1/conflict+pr-comments//" + "b" * 40 + "/r:R1")], [COMMENT]),
                            ([self.row("aaaaaaa1/conflict+pr-comments//r:R1")], both),  # R1 in the base's place
+                           ([self.row("aaaaaaa1/ci-failed+pr-comments//ci:0123456789ab/r:R1")], [COMMENT]),
+                           ([self.row("aaaaaaa1/ci-failed+pr-comments//r:R1")], [COMMENT]),  # as an earlier build wrote it
+                           ([self.row("aaaaaaa1/conflict+ci-failed+pr-comments//" + "b" * 40 + "/ci:0123456789ab/r:R1")],
+                            [COMMENT]),
+                           ([self.row("aaaaaaa1/pr-comments//ci:0123456789ab/r:R1"),  # failed checks with no ci-failed flag
+                             self.row("aaaaaaa1/ci-failed+pr-comments//ci:0123456789AB/r:R1"),  # no digest wake_key writes
+                             self.row("aaaaaaa1/conflict+ci-failed+pr-comments//ci:0123456789ab/" + "b" * 40 + "/r:R1")],
+                            both),  # the failed checks before the base
                            ([self.row("aaaaaaa1/pr-comments//r:R1/x"), self.row("aaaaaaa1/pr-comments//r:R1/c:"),
                              self.row("aaaaaaa1/conflict+pr-comments//c:C1/r:R1"),
                              self.row("aaaaaaa1/pr-comments++//r:R1"), self.row("aaaaaaa1/pr-comments+ci-failed//r:R1"),
