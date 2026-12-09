@@ -762,12 +762,13 @@ HELP = (
             "a lead's every `DONE:`, `FAILED:` and `QUESTION:`, from its own shell: files `ledger ask - "
             "\"$LEDGER_AS: <message>\" --to driver --ring`, which stays open after the lead's task ends",
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
-            "restarted under a new address still gets it, and Reason names the lead as the sender (a retry by "
-            "`cos watchdog --auto` does not come from the lead)",
+            "restarted under a new address still gets it, and Reason names the lead as the sender (a retry that "
+            "`cos serve` runs does not come from the lead)",
             "prints `no live chief reached` when no chief took it, a send Reason only queued for an offline chief "
-            "included, `Reason failed` when Reason could not be read or its send failed, `ledger show #<n> "
-            "failed`, or `rang its chief, but ledger rung <n> failed` when its mark failed after the send, then `so the next cos watchdog --auto pass that reads this ledger rings its chief`: each such "
+            "included, `Reason failed` when Reason could not be read or its send failed, or `ledger show #<n> "
+            "failed`, then `so the next cos watchdog --auto pass that reads this ledger rings its chief`: each such "
             "pass rings the chief with it until one is reached, once; the lead terms then also send it to the human",
+            "`rang its chief, but ledger rung <n> failed` means the chief got it and the next pass may send it again",
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
