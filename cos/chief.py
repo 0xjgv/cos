@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart, same
 from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
@@ -169,8 +169,12 @@ def where_runs(rec, procs):
 
 def own_config(config):
     """config, or None for the default account's ~/.claude: claude run with CLAUDE_CONFIG_DIR=~/.claude keeps its
-    state in ~/.claude/.claude.json, not the default's ~/.claude.json, and loses the user's MCP servers."""
-    return config if config and os.path.realpath(config) != os.path.realpath(Path.home() / ".claude") else None
+    state in ~/.claude/.claude.json, not the default's ~/.claude.json, and loses the user's MCP servers. ~/.claude
+    however config spells it: resolved to its spelling (before the folder exists too), or naming its folder (another
+    case on a disk that folds case)."""
+    default = Path.home() / ".claude"
+    return config if config and os.path.realpath(config) != os.path.realpath(default) and not same(config, default) \
+        else None
 
 
 def reopening(ledger, rec):
@@ -225,7 +229,7 @@ def resumed(ledger, args):
     # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
     config = Path(rec.get("config") or Path.home() / ".claude")
     caller = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
-    if os.path.realpath(config) != os.path.realpath(caller) or not any(config.glob(f"projects/*/{rec['conv']}.jsonl")):
+    if not same(config, caller) or not any(config.glob(f"projects/*/{rec['conv']}.jsonl")):
         return args
     print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) has exited; resuming it. "
           "`cos chief --fresh` starts a new conversation.", file=sys.stderr)

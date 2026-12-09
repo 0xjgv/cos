@@ -251,6 +251,21 @@ class Ledger(unittest.TestCase):
         log.write_text(log.read_text().replace('"seq": 2', '"seq": 5'))
         self.assertIn("sequence gap", self.run_l("board", ok=False).stderr)
 
+    def test_a_line_that_is_json_but_no_object_is_a_malformed_line(self):
+        # json.loads takes each of these, and none is an event: corrupt_log as for a line that is no JSON, no traceback.
+        self.run_l("new", "x", "X")
+        log = self.repo / ".git/ledger/events.jsonl"
+        first = log.read_bytes()
+        for bad in (b"[]", b"3", b"null", b'"x"', b"true", b"{not json"):
+            with self.subTest(bad):
+                log.write_bytes(first + bad + b"\n" + first.replace(b'"seq": 1', b'"seq": 3'))
+                r = self.run_l("board", "--json", ok=False)
+                self.assertEqual((r.returncode, json.loads(r.stderr)["error"]), (1, "corrupt_log"), r.stderr)
+                self.assertIn("malformed line 2", r.stderr)
+                r = self.run_l("say", "x", "more", ok=False)
+                self.assertEqual(r.stderr.strip(), f"ledger: {log}: malformed line 2")
+        self.assertEqual(log.read_bytes().count(b"\n"), 3, "a refused append wrote nothing")
+
     def test_an_event_that_is_not_v3_is_refused(self):
         self.run_l("new", "x", "X")
         log = self.repo / ".git/ledger/events.jsonl"
@@ -294,12 +309,16 @@ class Ledger(unittest.TestCase):
         self.assertEqual(len(self.log()), 12)
 
     def test_post_refuses_control_bidi_and_non_utf8_text(self):
+        # What does not print (str.isprintable), not a list: U+061C, which AGENTS.md's escape-text Check names, the
+        # zero-width characters, a soft hyphen, a tag, a no-break space and a private-use character among them.
         bad = ["\x01", "\t", "\x07", "\x08", "\x1b", "\x1f", "\x7f", "\x85", "\u200e", "\u200f",
-               *map(chr, range(0x202a, 0x202f)), *map(chr, range(0x2066, 0x206a))]
+               *map(chr, range(0x202a, 0x202f)), *map(chr, range(0x2066, 0x206a)),
+               "\u061c", "\u200b", "\u200d", "\u2060", "\ufeff", "\u00ad", "\U000e0001", "\u180e", "\u00a0", "\u3000", "\ue000"]
         for c in bad:
             with self.subTest(codepoint=f"U+{ord(c):04X}"):
                 r = self.run_l("post", f"a{c}b", ok=False)
-                self.assertIn(f"control or bidirectional format characters; it holds U+{ord(c):04X}", r.stderr)
+                self.assertIn(f"no control, format or separator character but the space; it holds U+{ord(c):04X}",
+                              r.stderr)
         r = subprocess.run([*LEDGER, "post", b"a\x85b"], cwd=self.repo, env=self.env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 1)
         self.assertIn("valid UTF-8", r.stderr)
@@ -310,13 +329,13 @@ class Ledger(unittest.TestCase):
     def test_reads_escape_stored_unsafe_posts(self):
         self.run_l("post", "ok", who="ana")
         log = self.log()
-        log[-1]["text"] = "a\x1b[2J\x07\u202eb\udc85"
+        log[-1]["text"] = "a\x1b[2J\x07\u202eb\udc85 x\n\x1b[2J\u061c\u200b\u00a0"  # with AGENTS.md's escape-text value
         (self.repo / ".git/ledger/events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in log))
-        shown = r"ana: a\x1b[2J\x07\u202eb\udc85"
+        shown = r"ana: a\x1b[2J\x07\u202eb\udc85 x\n\x1b[2J\u061c\u200b\xa0"
         r = self.run_l("channel")
         self.assertEqual(r.returncode, 0)
-        self.assertIn(shown, r.stdout)
-        self.assertNotIn("\x1b", r.stdout)
+        self.assertTrue(r.stdout.endswith(shown + "\n"), r.stdout)
+        self.assertEqual([c for c in r.stdout[:-1] if not c.isprintable()], [])
         hook = subprocess.run([*LEDGER, "_hook", "session-start", "--channel-only"], input="{}", capture_output=True,
                               text=True, env=dict(self.env, LEDGER_AS="ana"))
         self.assertEqual(hook.returncode, 0)

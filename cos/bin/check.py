@@ -15,7 +15,7 @@ from shell import Popen, run, text, write
 
 
 def die(line, cause=None):
-    """Exit 1 with line, after the OSError cause when there is one."""
+    """Exit 1 with line, after its cause (an OSError, or what git said) when there is one."""
     if cause is not None:
         write(2, f"{cause}\n")
     write(2, f"cos-check: {line}\n")
@@ -33,7 +33,19 @@ def git(wt, *args, quiet=False):
 
 
 def dirty(wt):
-    return bool(git(wt, "status", "--porcelain", "--untracked-files=all")[0])
+    """(whether wt holds a change or an untracked file, ""), else (None, why git status could not say: its last stderr
+    line, else its exit status). What git warns of beside an answer goes to stderr, as it always did."""
+    try:
+        done = run(["git", "-C", wt, "status", "--porcelain", "--untracked-files=all"], stdout=subprocess.PIPE,
+                   stderr=subprocess.PIPE)
+    except OSError as exc:
+        return None, str(exc)
+    said = os.fsdecode(done.stderr)
+    if done.returncode:
+        return None, (said.strip().splitlines() or [f"git status exited {done.returncode}"])[-1]
+    if said:
+        write(2, said)
+    return bool(done.stdout), ""
 
 
 def remove(tmp):
@@ -87,7 +99,10 @@ def main(argv):
         except OSError as exc:
             die(f"{tid}: cannot write {exclude}", exc)
 
-    if dirty(wt):
+    changed, cause = dirty(wt)
+    if changed is None:  # a tree it could not read is not a clean one
+        die(f"{tid}: git status failed in {wt}, so the check did not run", cause)
+    if changed:
         die(f"{tid}: {wt} has uncommitted changes: commit first")
 
     logs = f"{wt}/.cos/check"
@@ -155,8 +170,8 @@ def main(argv):
 
 
 def finish(tid, wt, sha, tmp, status, wall):
-    """Foot the log at tmp with status, failed when the check moved HEAD or left wt dirty; the status cos check exits
-    with."""
+    """Foot the log at tmp with status, failed when the check moved HEAD, left wt dirty or left it so that git status
+    cannot say; the status cos check exits with."""
     try:
         with open(tmp, "rb") as fh:
             fh.seek(0, os.SEEK_END)
@@ -170,8 +185,12 @@ def finish(tid, wt, sha, tmp, status, wall):
     why = ""
     if now != sha:
         why = f"the check moved HEAD from {sha[:7]} to {now[:7]}"
-    elif dirty(wt):
-        why = f"the check left {wt} dirty, so {sha[:7]} is not what it checked"
+    else:
+        changed, cause = dirty(wt)
+        if changed is None:
+            why = f"git status failed in {wt} after the check ({cause}), so {sha[:7]} may not be what it checked"
+        elif changed:
+            why = f"the check left {wt} dirty, so {sha[:7]} is not what it checked"
     if why:
         write(2, f"cos-check: {tid}: {why}\n")
         append(tmp, f"# failed: {why}\n")

@@ -1,8 +1,12 @@
+import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 BIN = Path(__file__).resolve().parents[1] / "cos" / "bin"
 sys.path.insert(0, str(BIN))
@@ -56,6 +60,56 @@ class Harnesses(unittest.TestCase):
         self.assertEqual(run("env", "bogus").returncode, 2)
         self.assertEqual(run("current").stdout, "")
         self.assertEqual(run("current", env=dict(clean, ANTIGRAVITY_CONVERSATION_ID="g")).stdout, "antigravity:g")
+
+
+class Worker(unittest.TestCase):
+    """task_worker(), the conversation rex-agents records for a task's worker, against a temp record and ledger."""
+
+    OWNER, CONV = "claude-code:chief-1", "claude-code:lead-1"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.ledger, self.wt = self.tmp / "state" / "Proj", self.tmp / "wt"
+        for folder in (self.ledger, self.tmp / "state" / "other", self.wt):
+            folder.mkdir(parents=True)
+        (self.tmp / "link").symlink_to(self.ledger)
+        env = mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "xdg")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.task = {"id": "t1", "lead": "t1", "fields": {"owner": self.OWNER, "worktree": str(self.wt)}}
+
+    def launched(self, ledger, task="t1", cwd=None):
+        """The record of a worker launched for task with LEDGER_DIR spelled ledger."""
+        record = self.tmp / "xdg/rex-agents/workers" / identities.owner_hash(self.OWNER) / "t1.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps({"kind": "claude", "id": "lead-1", "cwd": str(cwd or self.wt),
+                                      "env": [f"LEDGER_DIR={ledger}", f"LEDGER_AS={task}", "COS_PROFILE=fast"]}))
+
+    def one_worker(self, spelled):
+        for at_launch in spelled:
+            for asked in spelled:
+                with self.subTest(at_launch=at_launch, asked=asked):
+                    self.launched(at_launch)
+                    self.assertTrue(identities.same(at_launch, asked))
+                    self.assertEqual(identities.task_worker(str(asked), self.task), (self.CONV, "fast", None))
+
+    def test_a_worker_is_its_tasks_when_its_ledger_was_a_link_at_launch_and_no_other_ledgers_tasks_or_folders(self):
+        # AGENTS.md's path-identity Check: a link and its target are one folder, and two folders are two.
+        self.one_worker([self.ledger, self.tmp / "link"])
+        for at_launch, task, cwd in ((self.tmp / "state" / "other", "t1", None), (self.ledger, "t2", None),
+                                     (self.ledger, "t1", self.tmp), (self.tmp / "state" / "gone", "t1", None)):
+            with self.subTest(at_launch=at_launch, task=task, cwd=cwd):
+                self.launched(at_launch, task, cwd)
+                self.assertEqual(identities.task_worker(str(self.ledger), self.task), (None, None, None))
+        self.assertFalse(identities.same(self.ledger, self.tmp / "state" / "other"))
+        self.assertFalse(identities.same(self.tmp / "state" / "gone", self.tmp / "state" / "gone"))
+
+    def test_a_worker_is_its_tasks_when_its_ledger_was_typed_in_another_case_at_launch(self):
+        # The rest of that Check: on a disk that folds case, one folder in two cases is one.
+        if not (self.tmp / "state" / "PROJ").exists():
+            self.skipTest("this disk keeps case apart")
+        self.one_worker([self.ledger, self.tmp / "state" / "proj", self.tmp / "STATE" / "PROJ"])
 
 
 if __name__ == "__main__":

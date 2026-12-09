@@ -3,6 +3,8 @@ It names `$LEDGER_AS`'s task when given none, and adds `.cos/` to the repo's `in
 It exits with the check's exit (3 for `exit 3`, 1 for a failing pipeline, 143 for a check killed by a signal), each written to the footer.
 The check reads no input: its stdin is `/dev/null`.
 A check that edits a tracked file or moves `HEAD` keeps its log, footed `# exit: 1`, says why and exits 1.
+So does a check that leaves the index unreadable: the log and stderr name `git status`'s failure with git's own last line.
 `cos check` killed mid-run leaves no log at the SHA and no temp file.
 A `.cos/check` that is a file refuses with `cannot create`, after the `OSError` that caused it.
+A worktree whose `git status` fails (a corrupt index) is refused before the check runs, with git's line and then `git status failed in <worktree>, so the check did not run`, and no log.
 It refuses, writing no log, a dirty worktree (a changed or an untracked file, even under `status.showUntrackedFiles=no`), a task with no `check` or `worktree` field, a worktree that is gone, an unknown or done task, and no task or two.

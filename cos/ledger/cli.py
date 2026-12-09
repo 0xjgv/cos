@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 import sys
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
@@ -226,10 +225,10 @@ def cmd_say(store, a):
 
 
 def unsafe(c):
-    """A character that may not reach a terminal or a session's context raw: a control, line or paragraph
-    separator, bidirectional format character, or lone surrogate (bytes argv held that were not UTF-8)."""
-    return (unicodedata.category(c) in ("Cc", "Cs") or c in "\u2028\u2029\u200e\u200f"
-            or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069")
+    """A character that may not reach a terminal or a session's context raw: one that does not print (str.isprintable),
+    so a control, a format character (a bidirectional mark, a zero-width space or joiner), a separator but the space,
+    a lone surrogate (bytes argv held that were not UTF-8) or a code point this Python's Unicode tables do not name."""
+    return not c.isprintable()
 
 
 def escaped(text):
@@ -242,8 +241,8 @@ def cmd_post(store, a):
     except UnicodeEncodeError:
         raise Refuse("bad_post", "A post must be valid UTF-8.") from None
     bad = next((c for c in a.text if unsafe(c)), None)
-    need(bad is None, "bad_post", f"A post must be one line without control or bidirectional format characters; "
-                                  f"it holds U+{ord(bad or ' '):04X}.")
+    need(bad is None, "bad_post", f"A post must be one line of characters that print, with no control, format or "
+                                  f"separator character but the space; it holds U+{ord(bad or ' '):04X}.")
     need(bool(a.text.strip()) and len(a.text) <= 300, "bad_post",
          "A post must be one nonempty line of at most 300 characters.")
     e = write(store, a.actor, lambda s: {"kind": "post", "text": a.text})

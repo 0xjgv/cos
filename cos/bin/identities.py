@@ -110,7 +110,18 @@ def other_model(owner, name, model, effort):
     return f"{ran[0]} at effort {ran[1]}"
 
 
+def same(a, b):
+    """Whether paths a and b name one file, whatever their case or links; False when either names none."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def task_worker(ledger, task):
+    """(the conversation, COS_PROFILE and permission mode) rex-agents records for task's worker when that worker was
+    launched for this task: with LEDGER_AS its id, LEDGER_DIR the folder ledger names, however either spells it, and
+    its cwd the task's worktree; (None, None, None) for any other record, or none."""
     fields = task["fields"]
     name = task.get("lead") or task["id"]
     rec = worker_record(fields.get("owner"), name)
@@ -119,7 +130,7 @@ def task_worker(ledger, task):
         return None, None, None
     values = dict(item.split("=", 1) for item in env if "=" in item)
     cwd = fields.get("worktree")
-    if (not values.get("LEDGER_DIR") or os.path.realpath(values["LEDGER_DIR"]) != os.path.realpath(ledger)
+    if (not values.get("LEDGER_DIR") or not same(values["LEDGER_DIR"], ledger)
             or values.get("LEDGER_AS") != task["id"] or not cwd
             or not isinstance(rec.get("cwd"), str) or os.path.realpath(rec["cwd"]) != os.path.realpath(cwd)):
         return None, None, None

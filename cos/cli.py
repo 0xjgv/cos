@@ -517,6 +517,9 @@ HELP = (
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
             "time, as each teammate whose PROFILE.md names this machine, and replies to each sender; `cos serve` "
             "runs it, and com.0xjgv.cos keeps that running with PATH and REX_SERVER",
+            "`host` asks a teammate only for a sender whose Reason person is on this machine's team "
+            "(`reason-network team`, read at each question); any other, and anyone while the team cannot be read, "
+            "gets the reason as the reply's error and nothing runs",
             "`host` also listens as cos-actions in its own thread and runs one action, deliver, for the "
             "orchestrator's Reason person alone (`cos machine --write --orchestrator <person>`; anyone else is "
             "refused with one log line and no reply): a packet for a session here, {id, conv, pane, cwd, packet, "
@@ -841,12 +844,13 @@ HELP = (
         ("check", "[<task>]", "run a lead's check at its worktree's HEAD and log it", "wL", ("check [<task>]",), (
             "runs the task's `check` field (`cos start --check`) from its worktree root as "
             "`bash -o pipefail -c \"<check>\"`, by default $LEDGER_AS's; "
-            "refuses a done or dropped task, and a dirty worktree: commit first",
+            "refuses a done or dropped task, a dirty worktree (commit first) and one `git status` cannot read",
             "writes .cos/check/<sha>.log: sha, tree, command, host, start time, the output, then the exit and wall "
             "seconds; for development: `cos evidence` reads `cos verify`'s record instead",
             "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
             "and leaves an earlier log at the SHA as it was",
-            "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
+            "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty or so that "
+            "`git status` cannot read it")),
         ("verify", "[<task>]", "run a lead's check on its HEAD merged onto the default branch and record the verdict",
          "wL",
          ("verify [<task>]",), (
