@@ -224,20 +224,17 @@ open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp
   [[ $out == "$want" ]] || fail "$label: hook printed '$out', want '$want'"
 }
 
+ended=$COS_STATE/.sessions/ended/claude-code:s-1
+session "SessionEnd, hung up" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "other"}' ""
+[[ ! -e $ended ]] || fail "a hangup's SessionEnd (reason other) records a clean end"
+unchanged "a hangup's SessionEnd (reason other), on the PR the session owns, hands its wakes on"
 session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
 docs | jq -e --slurpfile was "$tmp/docs" --arg u "$u" '
   .["PR " + $u + "1"] as $one | $one.subscribers[0].offline.why == "session ended"
   and [$one.subscribers[] | .status] == ["offline", "offline"] and ($one | has("owner") | not)
   and del(.["PR " + $u + "1"]) == ($was[0] | del(.["PR " + $u + "1"]))' >/dev/null ||
   fail "SessionEnd takes the session off only the PR where it is active, and gives up owning it: $(docs)"
-ended=$COS_STATE/.sessions/ended/claude-code:s-1
 [[ $(cat "$ended" 2>/dev/null) == prompt_input_exit ]] || fail "SessionEnd records no clean end at $ended"
-rm "$ended"
-snap
-session "SessionEnd, hung up" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "other"}' ""
-[[ ! -e $ended ]] || fail "a hangup's SessionEnd (reason other) records a clean end"
-unchanged "a hangup's SessionEnd (reason other) hands its wakes on"
-session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
 session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume", "cwd": "'"$tmp/resumed-in"'"}' \
   "cos: a WAKE for ${u}2 came while this session was closed:
 WAKE ci-failed · PR #2

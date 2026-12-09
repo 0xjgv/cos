@@ -92,6 +92,30 @@ class Store(unittest.TestCase):
         for url, conv in watched.items():
             self.assertEqual([s["conv"] for s in docs[("PR", url)]["subscribers"]], [conv], url)
 
+    def test_two_hooks_of_one_session_at_once_print_its_missed_wake_once_and_refuse_its_stop_once(self):
+        # As a Claude chief runs each hook twice: its own settings carry cos's hooks beside its --settings.
+        wake = {"key": "aaaaaaa1/ci-failed", "packet": "WAKE ci-failed · PR #1"}
+        self.seed(["PR", URL, {"subscribers": [{"conv": "claude-code:s-1", "status": "offline", "via": "push"}],
+                               "missed": wake, "wake": wake,
+                               "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": wake["key"]}}])
+        (self.state / "machine.json").write_text('{"reason": "m", "person": "m-person", "stop_gate": "block"}')
+
+        def twice(event, **more):
+            body = json.dumps({"hook_event_name": event, "session_id": "s-1", "cwd": str(self.root), **more})
+            return [self.spawn([sys.executable, "-m", "cos.cli", "claim-hook"], body) for _ in range(2)]
+        with self.locked():  # both resumes queue on the write lock, then race for it
+            procs = twice("SessionStart", source="resume")
+            time.sleep(1)
+        first, second = sorted(p.communicate(timeout=60)[0] for p in procs)
+        self.assertEqual(first, "")
+        self.assertTrue(second.startswith(f"cos: a WAKE for {URL} came while this session was closed:\nWAKE ci-failed"),
+                        second)
+        first, second = sorted(p.communicate(timeout=60)[0] for p in twice("Stop", stop_hook_active=False))
+        self.assertEqual((first, json.loads(second)["decision"]), ("", "block"))
+        rows = (self.state / ".sessions" / "stops.jsonl").read_text().splitlines()
+        self.assertEqual([json.loads(r)["key"] for r in rows], [wake["key"]])
+        self.assertFalse((self.state / ".sessions/hook.log").exists(), "a hook logged a failure")
+
     def test_writers_that_make_the_file_at_once_lose_no_row(self):
         go = self.root / "go"
         code = ("import os, sys, time, wakes\nwhile not os.path.exists(sys.argv[1]):\n    time.sleep(0.001)\n"

@@ -59,7 +59,7 @@ One reader per format, in `cos/bin/`:
   then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= LEDGER_DIR= COS_STATE= XDG_STATE_HOME=$tmp/state COS_RESTATE_ADMIN=http://127.0.0.1:9 HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH,
   your Claude Code configs,
   this machine's `wakes.db` and its restate-server alone.
-  Where restate-server ran and its data dir is still found (its job file names it), the trial stops at the cutover with exit 1, since its own `wakes.db` holds no import; the same variables before `COS_DOWNLOAD_BASE=$PWD/dist sh dist/install.sh` install without the cutover.
+  Where restate-server ran and its data dir is still found (its job file names it), the trial stops at the cutover, which exits 1 (`make` exits 2), since its own `wakes.db` holds no import; the same variables before `COS_DOWNLOAD_BASE=$PWD/dist sh dist/install.sh` install without the cutover.
   Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links each skill in `cos/skills/` into the `skills/` of `~/.claude`, `$CLAUDE_CONFIG_DIR`, `$COS_LEAD_CONFIG`, each `~/.claude-<account>` and `~/.agents`.
 
 ## Rules

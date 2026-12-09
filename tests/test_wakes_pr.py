@@ -11,8 +11,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Wakes, conv, footer, pr_facts, pr_state, sub  # noqa: E402
 
 import actions  # noqa: E402
+import board  # noqa: E402
+import effects  # noqa: E402
 import prstate  # noqa: E402
+import review_queue  # noqa: E402
 import wakes  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cos import cli  # noqa: E402
 
 
 class PRWakeTests(Wakes, unittest.TestCase):
@@ -1530,6 +1536,8 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         self.assertEqual(st["last"]["acked"], [dict(REVIEW, reason="nothing to push")])
         self.assertNotIn("flags_since", st["last"])
         self.assertEqual((st["ready"]["sha"], st["ready"]["checks"]), ("aaaaaaa1", "SUCCESS"))
+        [item] = [i for i in review_queue.watch_items(wakes.read()) if i["pr"] == URL.format(230)]
+        self.assertEqual((item["kind"], item["sha"], item["status"]["status"]), ("ready", "aaaaaaa1", "ok"))
         self.assertEqual(len(self.wakes(230)), 1)
         self.assertIn("is ready to merge", self.popups(230)[0])
         self.observe(230, "c3", **NO_FINDINGS)
@@ -1605,6 +1613,22 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         st = self.acked(241, k=2, **NO_FINDINGS)
         self.assertEqual((st["last"]["flags"], st["last"]["acked"], "acks" in st, "ready" in st),
                          (["pr-comments"], [], False, False))
+
+    def test_doctors_stuck_bound_skips_a_pr_whose_comments_were_acked(self):
+        # #280: a bot's review body flagged it, and nothing its lead could push would clear that.
+        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.t - 3600))
+        for n in (242, 243):
+            self.subscribe(n, 1)
+            self.observe(n, "c1", **NO_FINDINGS)
+            self.put(n, lambda st: st["last"].update(flags_since=hour_ago))
+        self.assertTrue(self.ack(242, 1)["acked"])
+        for n in (242, 243):
+            self.observe(n, "c2", **NO_FINDINGS)
+        objects = wakes.read()
+        reads = [("/s/cos-b", {"id": f"t{n}", "fields": {"pr": URL.format(n)}}, board.last(objects, URL.format(n)))
+                 for n in (242, 243)]
+        with mock.patch.object(effects, "live_workers", return_value=[]):
+            self.assertEqual(list(cli._stuck(reads, objects, time.time())), [cli._stuck_key(URL.format(243), "aaaaaaa1")])
 
 
 class AckRuleTests(unittest.TestCase):

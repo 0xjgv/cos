@@ -30,14 +30,18 @@ while `main` writes once `origin/HEAD` names another;
 a `wakes.db` that cannot be opened (a directory there) costs one `.sessions/hook.log` line naming the file and SQLite's cause, and exit 0;
 a payload that is not JSON, the one that makes the hook raise, leaves the traceback in `.sessions/hook.log`, and the other bad payloads leave nothing there;
 the hook prints nothing and never stores the command.
-On rows seeded through `wakes.py`: a clean `SessionEnd` marks the session offline (`session ended`) and gives up owning only the PR where it is active, leaving the rows where it is offline or declined, and another conversation's, as they were;
+On rows seeded through `wakes.py`: a clean `SessionEnd` marks the session offline (`session ended`) where it is active,
+and on each row where it is not declined gives up owning the PR and hands on a wake it holds,
+so the PR it owns changes while its offline rows (owning and holding nothing),
+its declined row and another conversation's stay as they were;
 `SessionStart` with `source: resume` makes it active again with its pane and real cwd on each PR where it is active or offline (not declined, not another conversation's),
 takes the missed wake nobody owns,
 delivered and started,
 and prints it as its WAKE packet,
 its footer naming no next subscriber,
 under one header line;
-`SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even when `wakes.db` cannot be opened, but not for `reason: other` (a hangup: a closed or killed pane), which leaves `wakes.db` as it was too, and `SessionStart` removes it;
+`SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even when `wakes.db` cannot be opened, but not for `reason: other` (a hangup: a closed or killed pane), which leaves `wakes.db` as it was too, though the session owns a PR there;
+`SessionStart` removes the record;
 a session id holding a path stays one file under `.sessions/ended`;
 `startup` and a bad session id change nothing;
 a write lock another process holds on `wakes.db` ends the `SessionEnd` hook within 5 s, a bound a loaded machine keeps (its budget is 0.8 s), with one `database is locked` line and the rows unchanged;
