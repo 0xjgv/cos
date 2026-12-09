@@ -30,6 +30,7 @@ A second run exits 0 with one line, sends no query and changes no row.
 `CaseTests` runs the cutover on one case each.
 A PR and a branch `wakes.db` already holds keep their docs as they are and gain nothing from Restate, while a PR and a branch it lacks import, the branch's pointer to the PR `wakes.db` holds included; the row counts the two as kept, and the output names each with its loss, then the supported path.
 An ended PR keeps its decisions and acks, so a reopen at its head still refuses an approve, and a reject Restate recorded as reaching no one (told null) is stored told "", so no pass sends it.
+A decline that names no machine stays when this machine's branch entry holds its conversation, so the branch's promotion wakes nobody.
 machine.json with no person exits 1 naming it and writes nothing.
 With no admin answering: Restate never ran here exits 0 with one line after asking launchd for the gui and system jobs, and creates no `wakes.db`;
 its launchd job loaded, `launchctl print` exiting neither 0 nor 113, `<state root>/.restate` present, or the data dir a LaunchAgent or LaunchDaemon plist names present exits 1 naming why;

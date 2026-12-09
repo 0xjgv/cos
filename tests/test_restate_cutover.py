@@ -353,6 +353,17 @@ class CaseTests(Cutover, unittest.TestCase):
         self.run_pass({u: pr_facts(25)})
         self.assertEqual(wakes.decide(u, HEAD, "approve", "", self.fx, self.t)["recorded"], False)
 
+    def test_a_decline_naming_no_machine_stays_for_a_conversation_this_machine_pushed_from(self):
+        u = URL.format(28)
+        got = self.imported({
+            ("PR", u): {"subscribers": [dict(entry(28, 1), person="", address="", status="declined")], "last": last(28)},
+            ("Branch", "o/r feat"): {"subscribers": [entry(28, 1, push={"sha": HEAD, "at": int(self.t) - 60})]}})[0]
+        self.assertEqual([(s["conv"], s["status"]) for s in wakes.subscribers(got[("PR", u)])], [(conv(28, 1), "declined")])
+        self.live(28, 1)
+        self.run_pass({"https://github.com/o/r/tree/feat": pr_facts(28)})
+        self.run_pass({u: pr_facts(28)})
+        self.assertEqual(self.deliveries(28), [], "the push its branch carries to the PR wakes no session that declined it")
+
 
 class NoPersonTests(Cutover, unittest.TestCase):
     def test_a_machine_json_with_no_person_writes_nothing(self):
