@@ -312,27 +312,33 @@ class ChiefRuleTests(Fixture):
         super().setUp()
         self.text = terms.chief("claude-code")
 
-    def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):
-        line = next((x for x in self.text.splitlines() if "I merge, on GitHub" in x), "")
-        self.assertTrue(line[line.find("I merge, on GitHub"):].startswith(  # whatever the bullet's label
-            "I merge, on GitHub or by approving it in `cos queue`. You never merge and never ask me to."), line)
-
-    def test_what_needs_the_human_and_everything_else_is_the_chiefs(self):
+    def what_needs_me(self):
+        """What needs me's list items, each whole with its continuation lines, and the paragraph after the list, all
+        with their whitespace collapsed."""
         section = self.text.partition("\n## What needs me\n\n")[2].split("\n\n")[:2]
         self.assertEqual(len(section), 2, "a What needs me section with its list and the line after it")
-        bullets = []  # each list item whole, its continuation lines included
+        items = []
         for line in section[0].splitlines():
-            if line.startswith("- ") or not bullets:
-                bullets.append(line)
+            if line.startswith("- ") or not items:
+                items.append(line)
             else:
-                bullets[-1] += "\n" + line
-        self.assertEqual([bullets[0].split(" ")[:3], *bullets[1:]],
+                items[-1] += " " + line
+        return [" ".join(i.split()) for i in items], " ".join(section[1].split())
+
+    def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):
+        items, _ = self.what_needs_me()
+        self.assertIn("I merge, on GitHub or by approving it in `cos queue`. You never merge and never ask me to.",
+                      items[0] if items else "")
+
+    def test_what_needs_the_human_and_everything_else_is_the_chiefs(self):
+        items, after = self.what_needs_me()
+        self.assertEqual([items[0].split(" ")[:3], *items[1:]],
                          [["-", "A", "merge."], "- Anything destructive or irreversible, and anything that leaves our "
                           "systems: customer messages, prod changes, tickets assigned to other people.",
                           "- Visual or UX approval, user-facing copy, and product or preference calls.",
                           "- A block you cannot clear: access you lack, or a review still missing after you requested "
                           "reviewers."])
-        self.assertEqual(section[1], "Everything else is yours. Never end a turn with \"Should I…?\" about it.")
+        self.assertEqual(after, "Everything else is yours. Never end a turn with \"Should I…?\" about it.")
 
     def test_a_decision_of_the_humans_goes_through_ledger_ask_one_per_item_never_only_in_chat(self):
         self.assertIn("File each question of mine, one per item, with `ledger ask <lead> \"<question>\" --to human "

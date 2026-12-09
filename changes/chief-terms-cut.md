@@ -1,4 +1,4 @@
-The chief's terms (`cos/agents/cos.md`) drop from 5,973 to 3,199 words.
+The chief's terms (`cos/agents/cos.md`) drop from 5,973 to 3,198 words.
 They keep each rule whose miss no command refuses and no output shows, but for a few the chief accepted cutting because a miss costs only tokens or practice quality (such as reading a brief with `cat`).
 The descriptions of what cos does by itself (the poller, auto-close, revive) are shortened, and gone are the steps a refusal or output already prints (a brief's headings, `--why`, a retired model) and rules that no longer apply (the one-time `cos verify` rerun, the brief check's "step 3").
 A live chief launched with the reload hook and `COS_TERMS` gets the new terms at its next restart or compaction, through `cos terms --hook`; an older one, at its next fresh launch.
