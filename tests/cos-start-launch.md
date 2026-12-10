@@ -6,7 +6,7 @@ A start ends with the `ledger set <lead> request=<req>` line that links it to it
 A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), says the failure on the task and leaves it `todo`.
 The start that launches sets the task `active`, so a rerun once its worker is gone points at `cos start --recover`.
 `--dry-run` runs no `rex`, changes nothing, and matches a real start (6 commands: task, worktree, fields, terms, launch, active), the terms file's digest included.
-The task records the cos version as its sha, and the caller as the lead's parent (`owner` its conversation, `parent` its Reason address) with no chief record written;
+The task records the cos version as its sha and `evidence_shape=2`, the evidence shape its lead writes, and the caller as the lead's parent (`owner` its conversation, `parent` its Reason address) with no chief record written;
 a second parent (`sid-b`) records its own address,
 also in its `CHIEF`,
 and a failed launch rerun from `sid-b` rewrites the terms with its address,

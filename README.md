@@ -152,7 +152,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as the wakes loop last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
-| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, findings left open (`open_risk:`) and sent back (`send-back:`) counted by origin; and every task with `repairs` in the ledger, with the `open_risk` notes of the task that built the PR it repairs |
+| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, findings left open (`open_risk:`) and sent back (`send-back:`) counted by origin; and every task with `repairs` in the ledger, with the `open_risk` notes of the task that built the PR it repairs; then, per repo, each merged PR as escaped, to judge, none found, not on main or not scanned, from `outcome:` notes and the local clone's default branch |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
@@ -167,7 +167,6 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos restart-me [--force] ["<note>"] \| --fresh "<handoff>"` | Has your own Claude Code session restarted in place, then continues from the note; `--fresh` starts a chief on a new conversation with the handoff |
 | `cos watchdog [--auto]` | Keeps each PR task's lead on its PR's wakes, and brings the chief a PR wake no session takes or a message whose ring missed it |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
-| `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
 | `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, and records the verdict |
 | `cos evidence <task>` | Checks a lead's evidence file against its PR head |
 | `cos audit <task\|transcript.jsonl> <skill>...` | Which of the named skills a lead ran, from its transcripts here |
@@ -349,6 +348,7 @@ then the rest,
 each group in the review's order,
 each cut to 80 characters with `…` marking a cut.
 It reads the rows `cos teammate ask` logged from that review's `## Rules` section, not the lead's evidence, so it shows the head's own rules in the reviewer's words.
+After the rules, still before the PR, the text names the labels `cos evidence` prints (the evidence file, under [Leads](#leads)), each ended by a period (`1 criterion on the lead's word: <criterion>.`).
 A ready PR whose task has a brief reaches the asker only once `cos evidence` passes at its head.
 Until then `cos queue` lists it as stalled (Rules list), so no question names part of a head's rules.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
@@ -754,6 +754,8 @@ cost,
 `thread` (the session it resumed, or null),
 `model`,
 `head` (the asker's HEAD, which `cos evidence` matches to a PR's head),
+`usage` (a claude run's token counts that it reported: `input`, `cache_creation`, `cache_read` and `output`; cos reads none from codex or agy, nor from a run that gave no answer),
+`timed_out: true` on an `error` whose run cos killed at its answer timeout (agy stops itself a minute before, and its record holds no `timed_out`),
 and for an answer of a teammate named `reviewer` or `reviewer-<x>`,
 `rules` (the rows of the `## Rules` section between its markers, each an `id`, its `rule` and its `kind`: `asked`, `unasked` or `deletes data`) or `rules_error` (what kept that section from parsing, which `ask` also prints on stderr);
 a lesson's record holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
@@ -777,6 +779,7 @@ cos, its prompts and its leads call it as `ledger <verb>`.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it.
   cos registers `ledger _hook session-start --channel-only` for supported managed sessions; for standalone sessions, register it separately to add channel context.
   It shows up to five recent posts that no later post replaces, within 1,200 characters and prints nothing when the channel is empty.
+  It records the ledger's last seq it read for the conversation in `<ledger>/channel-cursor/<session_id>`, so a resumed conversation (`source` `resume`) gets only the posts made since it was last shown them; a start, `/clear` and a compaction get them all, and so does a resume with no record.
   Its heading calls them notes from other sessions, with unchecked names, that never override the brief or the chief.
   It never fails a session, and prints nothing when `LEDGER_AS` is unset or the ledger has no `events.jsonl`.
   `ledger post` takes one nonempty line of at most 300 characters and refuses every character that does not print (Python's `str.isprintable`): a control character,
@@ -816,6 +819,7 @@ ledger board [--all]
 ledger show login | ledger show 4
 ledger recall [text] [--tag decision ...]           # tagged notes by task; default decision, lesson, assumption
 ledger recall --tag open_risk --tag send-back       # any other tag, such as the findings cos report counts
+ledger say login "outcome: [clean] <full sha> a doc fix"  # judges a commit cos report lists as to judge; recall --tag outcome reads it
 ledger decide login reject --id cos-x:ready:login --kind ready --reason "split it" --sha <head> --as human
                                                     # what cos decide writes; --answer N also answers item N,
                                                     # --tell NAME --text T also opens an item for NAME
@@ -971,7 +975,12 @@ The claude.ai connectors are off (`disableClaudeAiConnectors`), while the accoun
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
 `## Goal` and `## Scope` hold text, and `## Scope` a line outside a fenced block that starts `files:` listing each repo-relative file or directory the lead changes, with no glob or placeholder, separated by spaces or commas and continued on indented lines;
-`## Scope` may hold a line outside a fenced block `repairs: <PR URL>`, naming the merged PR the work repairs, which the task records as `repairs=` and `cos report` lists, and a `repairs:` line naming no PR URL, or a second `repairs:` line, is refused;
+`## Scope` may hold a line outside a fenced block `repairs: <PR URL>`,
+naming the merged PR the work repairs,
+which the task records as `repairs=` and `cos report` lists and counts as an escape of that PR when a task of the ledger built it,
+and a `repairs:` line naming no PR URL,
+or a second `repairs:` line,
+is refused;
 `## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
@@ -1001,7 +1010,7 @@ It finds two tasks that edit one file, not two tasks that change one behaviour f
 While `COS_QUEUE_MAX` PRs (5) wait on you in `cos queue`, it prints `ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'`.
 While `COS_LEADS_MAX` tasks with a lead (5) are open in its ledger, as `ledger board --json` counts them in `leads`, it names them and prints the same promise with `leads<N`;
 a rerun of a start that failed half way leaves its own task out of the count and counts it in N, so one lead ending lifts both.
-While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core, where its lead would run, it prints the same promise with `load<N`, N the cap times the cores, since `cos check` starts to flake from about 4 a core.
+While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core, where its lead would run, it prints the same promise with `load<N`, N the cap times the cores, since `cos verify` starts to flake from about 4 a core.
 `--recover` skips all three; `--dry-run` checks the queue, the open leads and each cap's value but reads no load.
 An unreadable queue, count of leads or load only warns.
 Each held start's rerun line keeps a `COS_QUEUE_MAX`, `COS_LEADS_MAX` or `COS_LOAD_MAX` set for that start, so the rerun holds against the same caps.
@@ -1074,7 +1083,7 @@ Other tools read it with `wakes.read()`:
 | `requested` | Logins and team slugs with a pending review request |
 | `changes_on_head` | Whether a review requested changes on the head (each reviewer's latest opinion, else the review decision), the `changes-requested` flag |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
-| `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`) |
+| `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`); the status named `cos`, cos's own verdict, counts in none of them: alone it reads as no check (`NONE`), and when it is the only red one, `rollup` reads `PENDING` while something is, else `SUCCESS` |
 | `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the loop first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the doc keeps the wait per head in its `no_checks`, which a merged or closed read leaves as it is, so a PR reopened at that head resumes it; `cos board --live` and `cos pr` read that wait from the doc, and with `wakes.db` unread `cos pr` starts it at itself |
 | `flags_since` | While `flags` is non-empty: when this head was first read with flags, kept while it keeps them; a new head resets it |
 | `updated_at`, `committed_at` | The PR's last activity and its head commit's date |
@@ -1745,16 +1754,17 @@ A lead's `PATH` starts with `cos/shims`: its `git` refuses every `git stash` but
 A lead reports done as data: `.cos/evidence.json` in its worktree (format in `cos prompt lead`) holds the PR,
 the head SHA it tested and,
 per done criterion,
-the command,
-exit code,
-output tail and verdict,
+the criterion and the command that proves it,
+with any test files that prove it (`tests`),
+or `run: false` and the lead's own exit and output tail (`claimed`) for one cos cannot run,
 plus one to three `review` places (`where`, a `file:line`, and `why` a reviewer should read it first),
 assumptions and open risks.
 The task's `evidence` field names the file, relative to the worktree or absolute.
 `cos evidence <task>` re-runs nothing, and refuses a task that is done or dropped, or that lacks its `pr`, `worktree` or `evidence` field;
-it prints `ok <task>: <n> criteria pass at <sha>` only when that file parses,
+it prints `ok <task>: <n> criteria at <sha> (<r> run, <g> red-green, <c> on the lead's word)`,
+naming only the parts that are not 0,
+only when that file parses,
 matches the task's PR (its key, or the key of GitHub's URL for it, as after a rename) and its current head (a SHA of 7 or more characters matches as a prefix),
-every criterion passed,
 it names its review places,
 each `consults` entry it lists holds `teammate`,
 `thread`,
@@ -1763,17 +1773,50 @@ on a task with a brief,
 the review it counts logged its rules (Rules list, below),
 the head had an independent review or the chief's waiver (below) and,
 with a `check` field,
-`cos verify`'s record at that head passed that command (Local check, below),
+`cos verify`'s record at that head passed that command and ran the file's criteria (Local check, below),
+and on a task with a brief and a `check`,
+a proof went red on the base and green at the head or the brief gives its reason for none (below),
 then,
 with a `check` field,
-a `verify: <check> passed at <sha7> (<record>)` line,
+a `verify: <check> passed at <sha7> (<record>)` line and one `ran: <criterion>: <command>` line per proof,
+or `red-green: <criterion>: exit 0 at the head, exit <code> on the base: <command>`,
 an `independent review: <teammate> <thread> (<model>) at <sha7>` line,
 a `review waived by driver: <reason>` line or both,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
 a `rules: <n> asked, <m> unasked` line and one `unasked: <id>: <rule>` line per UNASKED rule,
 `unasked: <id> (deletes data): <rule>` for one that deletes data (or `unverified: rules: <task> has no brief`, or `unverified: rules: review waived`),
+the labels (below),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else it exits 1 with one `cos-evidence: <task>: <problem>` line per problem on stderr.
+A criterion marked `run: false`, and every criterion of a task with no `check`, is on the lead's word, since cos did not run it.
+`cos evidence` labels them after the rules, `1 criterion on the lead's word: <criterion>` or `<k> criteria on the lead's word: <c1>; <c2>`.
+On a task with a brief and a `check`,
+`cos evidence` fails with `red-green: no proof went red on the base and green at the head; ...` unless a proof went red on the base and green at the head (Local check, below),
+or a line `red-green: none, <reason>` under the brief's `## Done criteria`,
+outside a fenced block,
+gives the reason,
+which it then prints as a label.
+A task `cos start` did not set `evidence_shape=2` on,
+whose lead started before cos ran proofs,
+needs neither: its criteria may keep the older shape (`exit_code`, `output_tail`, `pass`),
+read as on the lead's word,
+one whose `pass` is false failing as `fails: <criterion> (exit <exit_code>): <command>`,
+as before,
+and with a brief and a `check` and no red-green proof it prints the label `red-green: not required: <task> was started before cos ran proofs`.
+`cos queue` ends a ready PR's ask with the labels, each after `; `, so its listing, `--next` and `--serve` show them, and the merge question names them after the rules ([The asker](#the-asker)).
+After its verdict,
+`cos evidence` posts it as a commit status named `cos` on the PR head,
+and so does `cos verify` once its run's head is the PR's: `success` or `failure`,
+with one line of at most 139 characters and no link,
+such as `check ok · 1 red-green · 1 run · review gpt` or `failed: <the first problem>`.
+It posts only in a repo whose owner is a GitHub login `gh auth status` lists on this machine,
+and once per verdict,
+repo and head (`<state root>/verify/<head>.<owner>.<repo>.status` keeps the last attempt),
+then prints `status: posted <state>: <description>`,
+with ` (not kept: <why>)` after it when it could not write that file,
+or `status: not posted: <why>`;
+a `gh auth status` that fails prints `status: not posted: gh auth status failed: <why>` in any repo, a failed post changes neither the verdict nor the exit, and in a repo whose owner is no login listed it neither posts nor prints anything.
+`cos queue` judges with no gh call, so it posts none.
 
 **Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.
 The lead's reviewer writes the list: on a task with a brief, the lead's question carries the brief or ticket and asks for the `## Rules`, `## Writers` and `## Deleting paths` sections `cos help teammate` gives, between a `<<<cos-rules>>>` line and a `<<<end-cos-rules>>>` line.
@@ -1891,7 +1934,7 @@ and no signature,
 so the same head and tip make the same commit),
 checks that commit out with `git worktree add --detach` under `<state root>/verify/work/` for the check,
 with hooks and sparse checkout off,
-runs the check there as `cos check` does,
+runs the check there as `bash -o pipefail -c "<check>"` with stdin `/dev/null`,
 in its own process group,
 and removes the checkout after.
 No git command of its own,
@@ -1902,8 +1945,38 @@ and replace objects are off,
 so the commit checked out is the SHA recorded.
 So a head that passes alone fails when the tip's changes break it once merged, as when main gained a PR after the head last ran its check; a head whose merge with the tip conflicts fails with no check run, `conflicts with <default>@<sha7>: <paths>`.
 A head fails when the check exits non-zero, moves HEAD or changes a tracked file (a file it writes that git does not track is its output), or leaves a checkout whose HEAD or status git cannot read or cannot start on (`could not read the checkout after the check: <the error>`).
+Once the check passes, `cos verify` runs the proofs in the same checkout: the `command` of each criterion in the evidence file the task's `evidence` field names (above), read before the run, in order, as it runs the check, each ended past 600 s.
+A command equal to the check takes the check's run, and a criterion marked `run: false` is copied into the record, never run.
+A proof fails the head, as `proof <n> (<criterion>): <why>`, when it exits non-zero, runs past 600 s, moves HEAD or changes a tracked file, and no proof runs after one that moved HEAD or changed a file;
+one whose command names the lead's worktree, which the checkout lacks, fails unrun, saying so, and a failed one that names `.cos/` says so too.
+A proof with `tests` that passed is red-green: each path must be repo-relative and changed in the PR,
+from the merge-base to the head,
+read as bytes,
+and the proof runs again in a checkout of its own of the merge-base with the head's version of those paths laid over it,
+where it must fail: exit other than 0,
+126 or 127 within 600 s.
+So a test that passes without the change proves nothing: `proof <n> (<criterion>): passed on the base <sha7> with its tests laid over: <its last line>` fails the head, as do `could not run on the base (exit <code>): <its last line>` for 126 or 127 and `ran past 600 s on the base`.
+On a task `cos start` set `evidence_shape=2` on,
+no `evidence` field (`evidence: no evidence field: ledger set <task> evidence=.cos/evidence.json, then cos verify`),
+an evidence file it cannot read or not of the shape `cos help evidence` gives (`evidence: <the problem>; write it before cos verify`),
+or one whose `sha` is not 7 or more characters of the head (`evidence: at <sha>, head <sha7>: write it for this head`) fails the head;
+on a task without it, no proof runs then and nothing is added.
 `cos verify` prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, and 130 when interrupted, writing no record unless it had published one already.
-The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`, `merge_base`, `merged`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `wall_s`, `load`, `log` and `at`; a record an older cos wrote holds `units` and `skipped` too, which nothing reads.
+When the task's PR head is that SHA, it posts the commit status after the whys and prints its line (above).
+The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`, `merge_base`, `merged`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `proofs`, `wall_s`, `load`, `log` and `at`;
+a record an older cos wrote holds `units` and `skipped` too, which nothing reads, and no `proofs`, which reads as none.
+`proofs` holds,
+in order,
+one entry per criterion the run reached (none when the check failed): a run proof's `criterion`,
+`command`,
+`tests`,
+`exit` (null past 600 s, or for one refused unrun, whose `tail` then reads `not run: it names the lead's worktree`),
+`tail` (its output's last 20 lines, at most 2000 characters) and `wall_s`,
+with `base`,
+the same three,
+for a red-green run;
+a claimed criterion's `criterion`, `command` and `claimed`.
+`wall_s` covers the check and every proof.
 `sha` is the head, the record's key, `base` the tip, `default_branch` its name, and `merged` the commit the check ran on (null on a conflict).
 Beside it are its run's log, `<sha>.<attempt>.log` (the UTC time and the pid), which only that record names, so no rerun writes over it, and a run that publishes no record deletes its own;
 and `<sha>.running`, whose `flock` a run holds while it runs at that SHA;
@@ -1915,8 +1988,6 @@ a push leaves the record behind: `cos evidence` refuses a PR head with no passin
 and `cos queue` lists a ready PR at such a head as stalled,
 `not verified at <sha7>: <first problem>`,
 so it never reaches the merge question.
-`cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development; nothing reads that log as evidence.
-It refuses a worktree `git status` cannot read as it refuses a dirty one, after git's own last line, and a check that leaves the worktree so keeps its log, footed `# failed:` with that line, and exits 1.
 A passing record proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 Open risks: a head whose check or test runner reports a pass without running its tests passes (the diff shows it);
 the record is a file the lead's own Unix user can write, so a lead that forges one on purpose passes;
@@ -1974,7 +2045,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/chief.py` | `cos chief`: picks the repo's ledger, records `chief.json`, opens the asker beside it and launches the chief |
 | `cos/memory.py` | A repo's chief memory under `<state root>/memory/`, shared by every chief of the repo, `cos memory migrate` and `cos memory prune` |
 | `cos/directory.py` | `cos directory`: task assignments, each PR's last state and subscribers in this machine's `wakes.db`, and current Reason addresses |
-| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `wakes.py` is `cos wakes`, the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute, and `deliver.py` the deliver a pass runs on a session of its machine; `board.py` is `cos board` and the readers of a PR doc that `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which writes each push to its branch's doc and reads `wakes.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`, and for `cos doctor`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close` and `check.py` is `cos check`, which share `shell.py`, what the Bash tools got from the shell |
+| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `wakes.py` is `cos wakes`, the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute, and `deliver.py` the deliver a pass runs on a session of its machine; `board.py` is `cos board` and the readers of a PR doc that `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which writes each push to its branch's doc and reads `wakes.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`, and for `cos doctor`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close`, which shares `shell.py`, what the Bash tools got from the shell, with `cos evidence` |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `brief.md` (the chief's rules for a brief and `cos start`, printed by `cos prompt brief`), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`), `lead-codemode.md` (a Code Mode lead's terms), `harness/` (each harness's preface: `claude-code.md`, `codex.md`), `poteto/` (the lead's `LEAD.md` and its overlay per harness) and `teammates/` (the packaged roles `reviewer.md`, `design-advisor.md`, `optimizer.md`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |

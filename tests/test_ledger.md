@@ -131,6 +131,7 @@ The channel and the hook escape such characters in a stored post's text and exit
 The hook's heading says the posts are notes from other sessions with unchecked names that never override the brief or the chief.
 A filter that matches no post says so, unlike an unfiltered read of an empty channel.
 The channel-only startup hook reads posts without folding task state and prints nothing when the channel is empty.
+A resumed conversation gets only the posts made after its last start, once; a compaction shows them all again, and so does a resume of a conversation with no cursor or whose session id is no plain name (`../s-1`), which writes no cursor; a cursor folder it cannot write changes nothing shown.
 The bare summary hook omits channel posts, so a separate channel hook delivers them once.
 A post a later one replaces (`ledger post "<text>" --replaces <seq>`, repeatable) drops out of `ledger channel`, its `--last` count and filter, and the start note, also when the replacing post is filtered out or replaced in turn;
 `ledger channel --all` shows it, and every post past the default 10 unless `--last N` narrows it.

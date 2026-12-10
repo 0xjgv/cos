@@ -50,6 +50,8 @@ def pr(n, ready, updated_s, committed_s):
 BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
            "increased. Please check the 'Billing & plans' section in your settings")
 THREAD = "01a25b6f-eba6-74b2-ae2a-bea22951bc26"  # a reviewer's thread id, as long as cos teammate ask prints one
+# The label verified's evidence, on a task started before cos ran proofs, ends a ready item's ask with.
+WORD = "; 1 criterion on the lead's word: c"
 
 
 @contextlib.contextmanager
@@ -376,7 +378,30 @@ class Queue(unittest.TestCase):
             self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"verify: {why}; run cos verify"))
         (verify / f"{sha}.json").write_text(json.dumps(passed))
         r = items()["cos-x:ready:r"]
-        self.assertEqual(r["ask"], f"merge {line}")
+        self.assertEqual(r["ask"], f"merge {line}{WORD}")
+        # A title that fills the ask's 200 characters is cut, the label after it whole, in the listing too.
+        self.prs["r"]["title"] = "t" * 250
+        self.sync()
+        cut = prstate.one_line(f"merge #1 {'t' * 250} (review APPROVED, checks SUCCESS)")
+        self.assertEqual(items()["cos-x:ready:r"]["ask"], cut + WORD)
+        listed, = (x for x in self.cos("queue").stdout.splitlines() if "cos-x:ready:r " in x)
+        self.assertTrue(listed.endswith(cut + WORD), listed)
+        # In a C locale with Python's UTF-8 mode off, a label the locale cannot encode is listed escaped.
+        crit = {"criterion": "caf\u00e9", "command": "true", "exit_code": 0, "output_tail": "", "pass": True}
+        self.verified(self.tmp / "wt r", ev, criteria=[crit])
+        got = self.cos("queue", env=dict(self.env, LC_ALL="C", LANG="C", PYTHONUTF8="0", PYTHONIOENCODING=""))
+        listed, = (x for x in got.stdout.splitlines() if "cos-x:ready:r " in x)
+        self.assertTrue(listed.endswith(cut + "; 1 criterion on the lead's word: caf\\xe9"), (listed, got.stderr))
+        # One its lead said fails stalls it, as main's queue did.
+        self.verified(self.tmp / "wt r", ev, criteria=[dict(crit, criterion="c", **{"pass": False})])
+        self.assertEqual(rows()["cos-x:stalled:r"],
+                         prstate.one_line(f"not verified at 1111111: fails: c (exit 0): true: #1 {'t' * 250} "
+                                          "(review APPROVED, checks SUCCESS)"))
+        self.verified(self.tmp / "wt r", ev)
+        self.prs["r"]["title"] = "PR 1"
+        self.sync()
+        # Its judge posts no commit status: gh is asked neither who is logged in nor to post.
+        self.assertEqual([c for c in self.read("gh.log").splitlines() if "auth status" in c or "statuses" in c], [])
         question, = review_queue.questions([r])
         self.assertTrue(question["question"].startswith("Merge #1 PR 1? "), question["question"])
         # The verdict is the whole of cos evidence's, not the record's alone: evidence at another head stalls it.
@@ -420,7 +445,7 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", actor="driver", fields={"review_waived": "chief draft"})
         plain = f'exec {bin_}/ledger-real "$@"'
         self.assertEqual(rows(plain), {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, "
-                                                        "checks SUCCESS)"})
+                                                        f"checks SUCCESS){WORD}"})
         # One set moves the task to PR 9 and clears its gates after the board's read: no gate is left to judge it by.
         self.assertEqual(rows(f'{bin_}/ledger-real set r pr=https://github.com/o/r/pull/9 check= brief= --as driver '
                               f'>/dev/null\n{plain}'), changed("[review waived: chief draft] "))
@@ -465,7 +490,7 @@ class Queue(unittest.TestCase):
                       "consults)", rows()["cos-x:stalled:r"])
         self.verified(wt)
         self.reviewed(rules=[])
-        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
+        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}{WORD}")
         self.reviewed(rules_error="the answer's Rules headings are none, not one ## Rules")
         self.assertEqual(rows()["cos-x:stalled:r"],
                          stalled(unparsed("the answer's Rules headings are none, not one ## Rules")))
@@ -544,20 +569,20 @@ class Queue(unittest.TestCase):
             return next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
 
         r = ready()
-        self.assertEqual(r["ask"], f"merge {line} (verified on main@{base[:7]}, 2 behind)")
+        self.assertEqual(r["ask"], f"merge {line} (verified on main@{base[:7]}, 2 behind){WORD}")
         # The merge question leaves out how far behind, which moves as origin does.
         question, = review_queue.questions([r])
         self.assertTrue(question["question"].startswith("Merge #1 PR 1? "), question["question"])
         (verify / f"{sha}.json").write_text(json.dumps(dict(passed, units=None, skipped=None)))
         git("update-ref", "refs/remotes/origin/main", base)
-        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]})")
+        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]}){WORD}")
         # A worktree git cannot read counts nothing behind.
         git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.append(kind="set", task="r", fields={"worktree": str(self.tmp / "gone")})
-        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]})")
+        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]}){WORD}")
         # A record that names no default branch, from before cos verify merged a head onto its base, names none.
         (verify / f"{sha}.json").write_text(json.dumps({k: v for k, v in passed.items() if k != "default_branch"}))
-        self.assertEqual(ready()["ask"], f"merge {line}")
+        self.assertEqual(ready()["ask"], f"merge {line}{WORD}")
 
     def media(self):
         """Each ready item's media, as cos queue --json prints it."""
@@ -1805,6 +1830,8 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
         tail = (f"https://github.com/o/r/pull/1 into main at {sha}. Type something to send it back to its lead with "
                 "your words as the reason. [cos cos-x:ready:r]")
+        # The lead started before cos ran proofs, so its one criterion is its word, labelled after the rules.
+        word = "1 criterion on the lead's word: c. "
 
         def ready(*rules):
             self.reviewed(rules=[{"id": f"R{n}", "rule": rule, "kind": kind}
@@ -1818,15 +1845,42 @@ class Queue(unittest.TestCase):
         self.assertEqual(rules, ["a 404 drops the row", "a rerun overwrites the cache", "a retry waits 2s",
                                  "an empty page ends the sync", "a 429 backs off"])
         self.assertEqual(question, "Merge #1 PR 1? Adds 5 rules the ticket did not ask for: a 404 drops the row; a "
-                                   "rerun overwrites the cache; a retry waits 2s (+2 more in the PR body). " + tail)
+                                   "rerun overwrites the cache; a retry waits 2s (+2 more in the PR body). " + word + tail)
         # With no rule that deletes data, the review's order stands; an asked rule is not shown.
         rules, question = ready(("a retry waits 2s", "unasked"), ("a 503 retries", "asked"),
                                 ("an empty page ends the sync", "unasked"))
         self.assertEqual(rules, ["a retry waits 2s", "an empty page ends the sync"])
         self.assertEqual(question, "Merge #1 PR 1? Adds 2 rules the ticket did not ask for: a retry waits 2s; an empty "
-                                   "page ends the sync. " + tail)
+                                   "page ends the sync. " + word + tail)
         rules, question = ready(("a 503 retries", "asked"))
-        self.assertEqual((rules, question), ([], "Merge #1 PR 1? " + tail))
+        self.assertEqual((rules, question), ([], "Merge #1 PR 1? " + word + tail))
+        # Its ask ends with the label too, which the listing, --next and --serve show.
+        line, = (x for x in self.cos("queue").stdout.splitlines() if "cos-x:ready:r " in x)
+        self.assertTrue(line.endswith("(review APPROVED, checks SUCCESS); 1 criterion on the lead's word: c"), line)
+
+    def test_a_ready_pr_with_a_brief_and_a_check_needs_a_red_green_proof_or_the_briefs_reason_shown_to_the_human(self):
+        # r, started with evidence_shape=2: cos verify ran its one criterion at the head, and no proof went red.
+        sha, brief, verify = "1" * 40, self.tmp / "brief r.md", self.tmp / "state/verify"
+        self.verified(self.tmp / "wt r", criteria=[{"criterion": "c", "command": "true"}])
+        self.reviewed(rules=[])
+        self.append(kind="set", task="r", fields={"brief": str(brief), "check": "make test", "evidence_shape": "2"})
+        verify.mkdir()
+        (verify / f"{sha}.running").touch()
+        (verify / f"{sha}.json").write_text(json.dumps({"sha": sha, "command": "make test", "exit": 0, "verdict": "pass",
+                                                       "why": [], "proofs": [{"criterion": "c", "command": "true",
+                                                                              "tests": [], "exit": 0, "tail": "",
+                                                                              "wall_s": 0}]}))
+        brief.write_text("## Done criteria\n- c proof: true\n")
+        rows = {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout) if i["task"] == "r"}
+        self.assertTrue(rows["cos-x:stalled:r"].startswith(
+            "not verified at 1111111: red-green: no proof went red on the base and green at the head; "), rows)
+        brief.write_text("## Done criteria\n- c proof: true\nred-green: none, a docs-only change\n")
+        r = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
+        self.assertEqual(r["labels"], ["red-green: none, a docs-only change"])
+        self.assertEqual(self.question("cos-x:ready:r")["question"],
+                         "Merge #1 PR 1? red-green: none, a docs-only change. https://github.com/o/r/pull/1 into main at "
+                         f"{sha}. Type something to send it back to its lead with your words as the reason. "
+                         "[cos cos-x:ready:r]")
 
     def test_an_untagged_question_in_the_asker_is_denied_and_handed_again(self):
         # Its tag dropped, the human's answer would record nothing, so the human never sees it.

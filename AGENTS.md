@@ -10,13 +10,14 @@ A script finds its siblings and prompts relative to its own path (a Bash script 
 
 One reader per format, in `cos/bin/`:
 - `keys.py`: a change's key, parsed from a PR or compare URL.
-- `spec.py`: a brief's four sections and its `repairs:` line.
+- `spec.py`: a brief's four sections, its `repairs:` line and its `red-green:` line.
 - `verify.py`: `read`, a verify record; `judge`, the verdict on a PR head; `keeps`, whether a later head keeps a review.
 - `change.py`: a change's live state.
 - `terms.py`: the terms.
 - `when.py`: the `when` grammar.
 - `human.py`: the human check.
 - `board.py`: the read side.
+- `report.py`: an `outcome:` note, `[<class>] <key> <text>`.
 - `wakes.py`: `<state root>/wakes.db`, which every other module reads and writes through it.
 - `waiting.py`: `entries`, a teammate's `requests.jsonl`.
 
@@ -36,7 +37,7 @@ One reader per format, in `cos/bin/`:
   and `REASON_NETWORK` to a path that does not exist,
   so a test that forgets its Reason stub sends nothing and never pops up the human.
   A variable a test needs goes in `PASSED` or `JUNK`, never through the runner's environment.
-  Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where every lead meets): a unit starts only while it holds one, so leads running `cos check` at once share the cores instead of each taking all of them.
+  Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where every lead meets): a unit starts only while it holds one, so leads running `cos verify` at once share the cores instead of each taking all of them.
   A unit runs in a process group of its own and may run 900 s (`python3.13 scripts/test.py --timeout <seconds>` sets it): past that the runner kills the group, frees its slot and fails the unit as `timed out after 900 s`, with the output it had printed.
   The default is three times the slowest healthy unit (`test_queue.Queue`, 301 s in a full run on a 10-core Mac while other runners shared its slots, and 203 s on Linux CI), and short enough that CI, whose run takes about 6 minutes, names a hung unit before its job's 30 minutes end.
   A unit that ends leaves no process of its group behind, and an interrupted run (Ctrl-C, SIGTERM, SIGHUP) kills each running unit's group, then prints its name and its output so far under `INTERRUPTED`.

@@ -1,4 +1,4 @@
-"""What the Bash tools got from the shell, for their Python ports (close.py, check.py): a ledger task's JSON values
+"""What the Bash tools got from the shell, for their Python port (close.py): a ledger task's JSON values
 read as `jq -r '<field> // ""'` and `$(...)` read them, lines written as echo wrote them, and commands started as the
 shell started them.
 
@@ -15,7 +15,6 @@ LONE = re.compile("[\ud800-\udfff]")
 
 # Commands start as the shell started them: with the fds it was given and the signals it was told to ignore.
 run = functools.partial(subprocess.run, close_fds=False, restore_signals=False)
-Popen = functools.partial(subprocess.Popen, close_fds=False, restore_signals=False)
 
 
 def raw(value):

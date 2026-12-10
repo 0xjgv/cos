@@ -194,7 +194,7 @@ It lets `kill 1234`,
 `kill $!`,
 `kill -0 1234`,
 `kill -1 1234` (signal 1),
-`pgrep -fl 'cos check'` and `ps -o pgid= -p 1` alone,
+`pgrep -fl 'cos verify'` and `ps -o pgid= -p 1` alone,
 `command -v pkill`,
 `echo hi > /tmp/pkill`,
 `bash script.sh -c 'pkill -f x'` (an argument of a script),
@@ -206,7 +206,7 @@ on one line,
 on several,
 or on the line after a `$'don\'t'`,
 run.
-End to end, a fake session whose command line carries `cos check` and a fake `cos check` in its own process group both match `pgrep -f 'cos check'`; the guard denies `pkill -f 'cos check'`, and `kill -- -<pgid>`, the stop its reason names, ends the check while the session lives.
+End to end, a fake session whose command line carries `cos verify` and a fake `cos verify` in its own process group both match `pgrep -f 'cos verify'`; the guard denies `pkill -f 'cos verify'`, and `kill -- -<pgid>`, the stop its reason names, ends the check while the session lives.
 A Claude Code chief's `PreCompact` (`COS_ROLE=chief`, `LEDGER_DIR` set) prints the compaction instructions, under 10,000 characters, ending with plain `cos board` and `ledger inbox`, and leaves its `<LEDGER_DIR>/board-cursor/<hash>.json` in place;
 a lead's (`COS_ROLE` unset or `lead`), a plain session's and a Codex or agy chief's print nothing;
 none changes `wakes.db`, and no hook in the file runs `reason-network`.

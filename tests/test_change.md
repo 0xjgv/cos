@@ -32,7 +32,14 @@ or with an empty head;
 facts carrying derived fields and other keys (`ready`, `flags`, an old `no_checks_since` on a head with checks, a `flags_since` with no flags, `read_at`, `viewer`) pass as the facts alone, and `derive` makes none of those fields from them;
 the state holds each fact by its name;
 `base_oid` is GitHub's `baseRefOid` and `base_sha` the base branch's head;
-`changes_on_head` is one boolean, from each reviewer's latest opinion on the head, else the review decision, and drives `changes-requested`.
+`changes_on_head` is one boolean, from each reviewer's latest opinion on the head, else the review decision, and drives `changes-requested`;
+the status cos posts (a context named `cos`) counts toward no check nor `totalCount`: failing beside a passing check it leaves the rollup `SUCCESS`,
+no failed check,
+no `ci-failed` flag and the PR ready,
+beside a running one `PENDING`,
+while a failing `lint` status beside it,
+or beside a passing `cos`,
+still fails.
 `prstate.derive(facts, prior, now)`, its prior `prstate.prior(last, no_checks)`, what the PR object keeps: a head with no checks waits `NO_CHECKS_S` from its first read so (no wait), still waits a second before, is ready at it, waits again at a new head, and a head with checks waits not;
 the wait is the object's own whatever its last read (none, an earlier build's with no sha, a closed read of another head, a merged read), resuming at the open head it waited on, while a last read's `no_checks_since` is no wait and a wait on another head starts over;
 a lifecycle-only last read (no sha) carries no `flags_since`;
@@ -67,6 +74,7 @@ None for one that fails,
 and with `check` a `Failed` saying `gh exited <status>: <the last line of its stderr>` (`no output` for none) with the stdout kept,
 `gh timed out after <n> s`,
 and `gh could not start: <the error>`;
+under `LC_ALL=C` with Python's UTF-8 mode off, `prstate.gh` reads a stub `gh`'s UTF-8 `café` as `café`;
 a node with a head but no lifecycle reads None from `prstate.states` and from `change.read`, which stderr names, the other keys kept;
 `change.read` derives from a source's facts alone, so an old flag age or wait the source's facts carry on a clean head derives no `flags_since` or `no_checks_since`;
 a branch's read takes the first of its PRs that reads open at a head, past one with no lifecycle, another state, an empty head or a head that is no string, and None when none does;

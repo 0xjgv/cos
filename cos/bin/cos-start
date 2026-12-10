@@ -587,7 +587,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"})"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "evidence_shape=2" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"})"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -614,7 +614,7 @@ else
   branch=$resolved
 fi
 own_target "$wt"
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${repairs:+"$repairs"} ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"} ${decisions[@]+"${decisions[@]}"})
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" "evidence_shape=2" ${mode:+"mode=$mode"} "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${repairs:+"$repairs"} ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"} ${decisions[@]+"${decisions[@]}"})
 # A rerun clears the mode an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from
 # these fields, and every run records its harness.
 [[ -z $state || -n $mode ]] || fields+=(mode=)

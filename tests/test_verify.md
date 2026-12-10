@@ -6,6 +6,8 @@ the lead's worktree a clone on a branch,
 `ledger` a stub showing task `a` (`check: make test`),
 but none under a `GIT_DIR`,
 where a ledger with no `LEDGER_DIR` is that other repo's,
+`gh` a stub that reads no PR,
+so no run posts a status,
 `COS_STATE` and `HOME` in a temp dir;
 it reads a record with `verify.checked` in this process.
 A good head passes: its record at `<COS_STATE>/verify/<sha>.json` names that SHA, `origin/main`'s tip as the base and the merge-base, `main` as the default branch, the head itself as `merged` (it holds the tip), `0.0.0@` as the verifier, exit 0, no why, and `units` and `skipped` null;
@@ -34,6 +36,7 @@ fails under `LC_ALL=C` with Python's UTF-8 mode off (`PYTHONUTF8=0`),
 whose ASCII cannot decode git's path bytes: its stdout escapes what that locale cannot print (`conflicts with main@<tip7>: caf\xe9.txt`),
 its stderr is empty,
 and its record and `checked` read `conflicts with main@<tip7>: café.txt`.
+In that locale, a lead's worktree whose path git prints in bytes the locale cannot decode (`café` on macOS, `caf` and the byte `\xff` on Linux) passes, `.cos/` added to its own repo's `info/exclude`, and no folder beside it spelled another way appears.
 A head that merged main's tip runs alone, `merged` the head; once main takes the head and moves on with `tests/d.sh`, what lands is main's tip, so the check runs there, `merged` the tip and `d.sh` in its log.
 A check that rewrites a tracked file and then runs every unit fails `the check changed tracked files`; one that checks out `HEAD^` first fails `the check moved HEAD from <sha7> to <parent7>`.
 A head that passed, rerun once its check puts the checkout on an orphan branch and fails, fails `the check exited 2` then `could not read the checkout after the check: git rev-parse --verify failed: fatal: Needed a single revision`, `checked` reading the failure and no worktree left.
@@ -78,6 +81,41 @@ worktree and PR fields that would let it run (the chief's own task, run, would r
 and `cos verify` writes no record;
 `cos evidence` refuses each in the same words, while the task with its lead passes.
 A head main already holds runs on main's tip: main takes the head, then adds a failing unit, and the record names the tip as `merged` and fails on that unit.
+The proof cases run task `a` as `cos start` now makes it (`evidence_shape=2`, check `true`), its `evidence` field naming the lead's `.cos/evidence.json`, which lists the criteria at the head.
+After the check, in the merged checkout (where `tests/c.sh`, new on main, is), each criterion runs and is recorded: its command, `tests` (`[]`), exit and its output's last 20 lines;
+a criterion whose command is the check takes the check's run (`the check's run`, no second run in the log);
+a claimed one (`run: false`) is copied with the lead's exit and output;
+the log holds `### proof 1 at the head: <command>`, the command's newline escaped, and its output.
+A proof that exits non-zero fails `proof 1 (exits): exited 3`;
+one that names the lead's worktree fails unrun,
+though it would pass,
+`proof 2 (reads the lead's worktree): names the lead's worktree <wt>, which the merged checkout lacks: write it to run in a clean checkout, or mark it run: false`,
+recorded with exit null,
+tail `not run: it names the lead's worktree` and `wall_s` 0,
+while one that names a sibling path it begins (`<wt>-old`) runs and passes;
+one that names `.cos/` and fails adds ` (it names .cos/, which the merged checkout lacks: ...)`;
+one that moves HEAD fails `proof 4 (moves) moved HEAD from <sha7> to <parent7>` and no later proof runs;
+one that writes a tracked file fails `proof 1 (writes) changed tracked files`;
+`checked` reads the first.
+With `verify.PROOF_S` set to 1 in cos verify's own process, a proof that sleeps 60 s is ended and fails `proof 1 (slow): ran past 1 s`, its exit null and its tail what it printed, and a test that sleeps 60 s on the base alone fails `proof 1 (slow on the base): ran past 1 s on the base`.
+Red-green: a proof whose test the head adds, which passes once the head's `feature.txt` is there, passes at the head and goes red on the merge-base with the head's test laid over, its record's `base` holding exit 1 and `no feature`, the log `### proof 1 on the base: <command>`;
+a test path the PR leaves unchanged (`tests/test_b.py is unchanged in the PR`),
+`../x` and `/etc/hosts` (`is no repo-relative path`) fail it,
+and a proof that runs every test file fails `proof 3 (every test): passed on the base <fork7> with its tests laid over: a: ok again`,
+its own changed test alone laid over its base,
+not another proof's,
+which fails there;
+a base run that writes a tracked file fails `proof 1 (the feature) on the base changed tracked files`, and a launcher the head adds fails `proof 2 (launched): could not run on the base (exit 127): bash: run.sh: No such file or directory`;
+a test path main added and the head deletes (`tests/café.sh`),
+run with `LC_ALL=C` and Python's UTF-8 mode off,
+where git's message about it cannot be decoded,
+publishes `proof 1 (the feature): its tests could not be laid over the base: git checkout <sha> failed: error: pathspec 'tests/caf\ufffd\ufffd.sh' did not match any file(s) known to git`.
+Of two red-green proofs, the second, run on its own base checkout, sees beside it the merged checkout and that checkout alone: the first's is gone.
+A test path holding a newline, which the head adds, is laid over and goes red; one holding a newline and a byte that is no UTF-8 (`\udcff` in the JSON), which the PR does not change, fails `tests/x\x0a\udcff.sh is unchanged in the PR`.
+With no evidence file a task with `evidence_shape=2` fails `evidence: no evidence file <path>; write it before cos verify` and runs nothing;
+so it does with no `evidence` field, the file there, `evidence: no evidence field: ledger set a evidence=.cos/evidence.json, then cos verify`, and with the file written at the head's parent, `evidence: at <parent>, head <sha7>: write it for this head`;
+a task with no `evidence_shape`, whose lead started before cos ran proofs, passes with `proofs` `[]` in both cases, and copies a criterion in the older shape (`exit_code`, `output_tail`, `pass`) as claimed once its field names the file at the head;
+a check that fails runs no proof.
 `Marker`, `verify.checked` and `verify.claim` in this process: the first `checked` at a SHA with no marker reads `no record`, with no record handed back, and never reads the record, though a run makes the marker and publishes a pass as it would read;
 while `checked` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `checked` reads the failure;
 a reader's shared lock, let go 0.2 s later, does not refuse a run (`claim`) that starts meanwhile.
@@ -86,11 +124,34 @@ A record an earlier cos wrote, with `units` and `skipped`, still judges: a pass 
 `EvidenceRules` and `EvidenceGit` run `cos evidence a` (`COS_INVOKED_AS=cos evidence`) on task `a`: a claude lead's task in review,
 its review waived by the chief (`driver`),
 its worktree `<tmp>/work tree`,
+`evidence_shape=2`,
 its evidence file there at the PR head,
+listing `suite passes`,
+a criterion cos verify runs,
+and `syntax`,
+claimed,
 `ledger` a stub showing it,
-and `gh` a stub that answers `cos-gh`'s token ask for owner `o` and reads PR 1 open at that head on a base commit.
-Each case asserts the exact stdout, stderr and exit: a pass prints `ok a: 2 criteria pass at <sha>`, the review's line, each consult, the rules line, each `review:` place and each `unproven:` risk, exit 0; a refusal prints each problem as `cos-evidence: a: <problem>` on stderr, exit 1.
+and `gh` a stub that answers `cos-gh`'s token ask for owner `o`,
+lists the logins `gh auth status --hostname github.com --json hosts` prints (`someone` alone by default, so no post is made),
+logs each `api -X POST` with its `GH_TOKEN`,
+and reads PR 1 open at that head on a base commit.
+Each case asserts the exact stdout, stderr and exit: a pass with no check prints `ok a: 2 criteria at <sha> (2 on the lead's word)`, the review's line, each consult, the rules line, `2 criteria on the lead's word: suite passes; syntax`, each `review:` place and each `unproven:` risk, exit 0;
+a refusal prints each problem as `cos-evidence: a: <problem>` on stderr, exit 1.
 `Evidence`: a valid file passes, `gh` reading with the owner's token;
+the commit status `cos` (`verify.post`) is posted only in a repo whose owner `gh auth status` lists logged in (`state` `success`),
+in any case,
+either way round (a login `O` for the URL's `o`, and GitHub's URL naming `O` for a login `o`),
+with no call while `o` is listed in state `error`,
+as `gh api -X POST repos/o/r/statuses/<head> -f state=success -f context=cos -f description=no check · 2 claimed · review waived` with the owner's token,
+printing `status: posted success: <description>` after the other lines;
+the same verdict again posts nothing and prints nothing about it;
+a fail posts `state=failure`, described `failed: <the first problem>` cut to 139 characters with `…`, the problem on stderr and exit 1 as before;
+a post `gh` refuses (an HTTP 403) prints `status: not posted: gh exited 1: <gh's last line>`, exit 0, and the next judge posts it, gh's reply a byte that is no UTF-8, read under `LC_ALL=C`;
+one head in two repos the human owns (`o/r`, `o/s`) posts in each;
+a status file that is a directory posts nothing and prints `status: not posted: [Errno 21] ...`, and one gh posted but whose file cannot be written (`RLIMIT_FSIZE` 0 once gh posted, in cos evidence's own process) prints `status: posted success: <description> (not kept: [Errno 27] File too large)`;
+a `gh auth status` that fails prints `status: not posted: gh auth status failed: <its last stderr line>`, a control character in it escaped, and JSON of another shape prints Python's error, with no post;
+a description from outside text (an evidence `pr` holding ESC, a newline and U+061C) is posted and printed escaped on one line of 139 characters;
+two judges run at once post once, the second waiting on the head's status file and reading the first's post;
 each consult prints, one this machine's teammate log never answered for `a` (another outcome, another asker, another teammate, a path as its name) marked `unverified`, a remote asker's `a via <sender>` counted;
 consults of another shape refused.
 With no waiver, a head with no reviewer's answer is refused with the `none at <head7>` line, and so is one by the lead's family, an asker other than `a`, a model of no family (`auto`) or a `design-advisor`;
@@ -100,16 +161,46 @@ the answer behind a UTF-8 BOM, a line `cos teammate` skips too, is no answer.
 A model of no family takes its harness's (`claude:`, `codex:`, `agy:gemini` in each spelling), a `reviewer-claude` reviews a codex lead, and an `agy` harness of another model names no family.
 Only the chief's waiver with a reason stands for the review: one another actor set last, or a blank one, is refused beside the `none` line.
 The evidence file is judged whole from one read: one swapped in while GitHub is read is judged alone (`stale`).
-The evidence SHA is 7 or more characters of the head; a stale one prints `stale: evidence at <sha>, PR head <head>`, beside each failing criterion.
+The evidence SHA is 7 or more characters of the head; a stale one prints `stale: evidence at <sha>, PR head <head>`, beside a review of another shape.
 An absolute evidence path is read as is.
-With a `check` field it needs `cos verify`'s pass at the head: no record, a fail, another command, another head and a run in progress each refuse `verify: <why>; run cos verify`, and a pass prints `verify: make test passed at <head7> (<record>)`.
-It refuses a review of another shape, a failing criterion, a missing file, a file that is not one JSON object (cut short, or two objects), a file lacking a field, and evidence for another PR, and takes any spelling of the task PR's key;
+With a `check` field it needs `cos verify`'s pass at the head: no record,
+a fail,
+another command,
+another head and a run in progress each refuse `verify: <why>; run cos verify`,
+and a pass prints `ok a: 2 criteria at <sha> (1 run, 1 on the lead's word)`,
+`verify: make test passed at <head7> (<record>)`,
+`ran: suite passes: bash test/x.sh` and,
+after the rules,
+`1 criterion on the lead's word: syntax`;
+a record whose run proofs are not the evidence's runnable criteria (another command, other tests, or none, as main's records hold) refuses `verify: the record at <head7> ran other criteria than <file> lists; run cos verify`, while such a record judges a task whose one criterion is claimed.
+It refuses a review of another shape, a missing file, a file that is not one JSON object (cut short, or two objects), a file lacking a field, and evidence for another PR, and takes any spelling of the task PR's key;
 it refuses an old bare PR number (`change: 1 is no change key`),
 a PR it cannot read (`change: no read of <pr>`),
 a task lacking `evidence` or with a `worktree` that is no string,
 a done task (`no open task`),
 an unknown task (`ledger show failed: Unknown task: a`),
 and any argument list but one task (the usage line).
+A claimed criterion whose own exit is 1 never fails: it reads on the lead's word, its text escaped (`syntax\x1b[2J`).
+Each criterion fits one shape: today's (`exit_code`,
+`output_tail`,
+`pass`,
+its exit `0.0` as main read it) is refused on a task with `evidence_shape=2` as `<file> lacks pr, sha, criteria[{criterion, command, optional tests} or {criterion, command, run: false, claimed: {exit, tail}}], assumptions or open_risks` and read as the lead's word on one without;
+a blank criterion,
+no command,
+a blank command,
+`tests` that is no list or holds an empty path,
+`run: true`,
+a claim with no `run: false` or `run: false` with no claim,
+an exit that is a boolean or missing,
+a malformed older entry,
+one lacking `pass`,
+and an entry that is no object are refused on both.
+A lead started before cos ran proofs (no `evidence_shape`), with the older shape, a brief and a check, passes on a record as main wrote it (no `proofs`, and one with `units` and `skipped`): its criteria on the lead's word, then `red-green: not required: a was started before cos ran proofs`;
+one whose `pass` is false fails `fails: syntax (exit 1): bash -n bin/x`, as main failed it;
+the same file with `evidence_shape=2` is refused by the shape.
+On a task with a brief and a check, a pass needs a proof red on the base and green at the head, `red-green: suite passes: exit 0 at the head, exit 1 on the base: bash test/x.sh`, or the brief's `red-green: none, <reason>` line under `## Done criteria`, printed after the lead's-word label;
+with neither it refuses `red-green: no proof went red on the base and green at the head; ...`, and so it does for that line inside a fenced block or with a blank reason, and with `(brief <path>: [Errno 2] ...)` at its end when the brief is gone;
+with no check no proof is required.
 An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
 With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr the one line `[Errno 32] Broken pipe`, no traceback; with its stderr such a pipe, its usage line and a report of two problems each exit 1 with nothing on stdout, where a traceback's exit is 120.
 `EvidenceRules`, for a task with a brief and no waiver: the rules are the rows (`{id, rule, kind}`) the counted review logged in the teammate log, the latest answer of a reviewer of another family that keeps the head.
@@ -133,7 +224,8 @@ A codex lead (`harness` `codex:gpt-6.2-astra`) reviewed by `claude-opus-5-5` fai
 A lead started before the reviewer logged rules, with the evidence's old `rules` decisions and a brief check's file at the head (its folder's name built from parts, so a search for it finds no reader in cos), fails with the one rules line;
 once it asks again on th-9 and the answer logs rows, it passes: its evidence file is read and judged, while that file's `rules` and the brief check's file are not read.
 `EvidenceGit`, the worktree a repo: a fix-delta round's answer at the fixed head, listing R1 again and R2 the fix added, is counted and prints R2, and the full review's answer at the first head alone is no review of the fixed head;
-the record `cos verify` writes at the head passes `cos evidence` end to end.
+the record `cos verify` writes at the head passes `cos evidence` end to end;
+`cos verify` posts its judge's verdict (`status: posted success: check ok · 1 run · 1 claimed · review waived`) only when GitHub reads the PR at the head it ran, nothing printed while it reads another head, and `cos evidence` after it, judging the same verdict, posts nothing more.
 An answer at an earlier head stands while the head's change keeps its patch id against the PR's base commit: a merge since it of the PR's base commit, or of an older one, keeps, and so does an answer at the head itself;
 a base line now inside the change's context (two lines below it, or a resolved conflict beside it),
 an edit in the merge,
