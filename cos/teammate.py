@@ -472,8 +472,11 @@ def claude_argv(home, run_dir, terms, harness, prompt, resume, repos):
 
 def claude_reply(done):
     result = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
+    used = result.get("usage") if isinstance(result.get("usage"), dict) else None
+    usage = used and {k: used.get(f"{field}_tokens") for k, field in (("input", "input"), ("output", "output"),
+        ("cache_creation", "cache_creation_input"), ("cache_read", "cache_read_input"))}
     return (None if result.get("is_error") else result.get("result")), result.get("total_cost_usd"), \
-        result.get("session_id"), done.stderr or str(result)
+        result.get("session_id"), done.stderr or str(result), usage
 
 
 def codex_argv(home, run_dir, terms, harness, prompt, resume, copies):
@@ -533,7 +536,7 @@ def codex_reply(done):
     said = [e["item"].get("text") for e in events
             if e.get("type") == "item.completed" and e.get("item", {}).get("type") == "agent_message"]
     failed = [e.get("error", {}).get("message") or str(e) for e in events if e.get("type") == "turn.failed"]
-    return (None if failed or not said else said[-1]), None, thread, (failed[-1] if failed else done.stderr)
+    return (None if failed or not said else said[-1]), None, thread, (failed[-1] if failed else done.stderr), None
 
 
 def agy_argv(home, run_dir, terms, harness, prompt, resume, repos):
@@ -561,7 +564,7 @@ def agy_argv(home, run_dir, terms, harness, prompt, resume, repos):
 def agy_reply(done):
     result = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
     return (result.get("response") if result.get("status") == "SUCCESS" else None), None, \
-        result.get("conversation_id"), result.get("error") or done.stderr or str(result)
+        result.get("conversation_id"), result.get("error") or done.stderr or str(result), None
 
 
 @contextlib.contextmanager
@@ -708,7 +711,7 @@ def tracked(repo):
 
 
 # Each harness: its name in a failure, argv(home, run_dir, terms, harness, prompt, resume, copies), reply(done) ->
-# (answer, cost, session, why), stdin (claude -p reads what is piped to ask), env it adds, and a context
+# (answer, cost, session, why, usage: claude's token counts, None for a harness that reports none), stdin (claude -p reads what is piped to ask), env it adds, and a context
 # (home, run_dir, repos) of {dir it reads: its repo}.
 RUNNERS = {"claude": ("claude -p", claude_argv, claude_reply, None, {},
                       lambda home, run_dir, repos: contextlib.nullcontext(dict(zip(repos, repos)))),
@@ -962,12 +965,12 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=(), clock=False):
         done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
                               stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S, pass_fds=(lock,),
                               env=env)
-    answer, cost, session, why = reply(done)
+    answer, cost, session, why, usage = reply(done)
     if done.returncode != 0 or not answer:
         raise RuntimeError(f"{label} exit {done.returncode}: {str(why)[-300:]}")  # agy's error may be an object
     for copy, original in [*copies.items(), (run_dir / "memory", home / "memory")]:
         answer = answer.replace(str(copy), str(original))
-    return answer, cost, session
+    return answer, cost, session, usage
 
 
 def answer(home, terms, harness, asker, body, resume=None, asker_dirs=()):
@@ -1127,7 +1130,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     if thread_id and not resume:
         print(f"cos teammate: thread {thread_id} is unknown or older than {THREAD_DAYS} day; answering fresh",
               file=sys.stderr)
-    began, reply, cost, session, err, model = time.monotonic(), None, None, None, "no session returned", None
+    began, reply, cost, session, usage, err, model = time.monotonic(), None, None, None, None, "no session returned", None
     outside = False
     # PROFILE.md is read per question, so an edited role takes effect at the next ask.
     version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
@@ -1147,7 +1150,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
             terms += (f"\n\nThe asker asked from outside a git work tree, so cos gave you no copy of their directory: "
                       f"what you read is your folder, {path.parent}, and your memory directory. Ask them for a file's "
                       f"text when you need it.")
-        reply, cost, session = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness, asker,
+        reply, cost, session, usage = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness, asker,
                                       question, resume, [asker_dir] if asker_dir else [])
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
         err = e
@@ -1155,7 +1158,9 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     found = rule_rows(reply) if session and (name == "reviewer" or name.startswith("reviewer-")) else {}
     record(log, {"from": asker, "question": " ".join(question.split())[:160], "outcome": outcome,
                  "turnaround_s": round(time.monotonic() - began), "cost_usd": cost, "role": version,
-                 "session": session, "thread": resume, "model": model, "head": head, **found})
+                 "session": session, "thread": resume, "model": model, "head": head, **found,
+                 **({"usage": usage} if usage else {}),
+                 **({"timed_out": True} if isinstance(err, subprocess.TimeoutExpired) else {})})
     if not session:
         if outside and str(err).startswith("agy -p exit") and '"read_file" permission' in str(err):  # agy's fix unfences
             err = "agy was denied a file read and gave no answer"
@@ -1314,7 +1319,7 @@ def tidy(name):
             if fresh or long:
                 pending = "".join(json.dumps({"time": e.get("time"), "from": e.get("from"), "text": e.get("lesson"),
                                               **({"dir": e["dir"]} if e.get("dir") else {})}) + "\n" for e, _ in fresh)
-                summary, cost, _ = run(path.parent, f"{contract}\n\n{terms}", harness,
+                summary, cost, _, _ = run(path.parent, f"{contract}\n\n{terms}", harness,
                                        TIDY.read_text() + (pending or "none\n"),
                                        asker_dirs=list(dict.fromkeys(d for _, d in fresh if d)))
                 record(log, {"outcome": "tidy", "cost_usd": cost})
