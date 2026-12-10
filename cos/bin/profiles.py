@@ -4,7 +4,7 @@ human's limits, the state root and a repo's memory.
 The lead's files are in cos/agents/poteto/: one overlay per harness kind, `on-claude.md` and `on-codex.md`, each its
 frontmatter keys then its terms, and LEAD.md, the lead-only terms that follow them (`cos profile` opens the same shape
 without them). `profiles.py resolve [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start
-needs, as JSON, on the harness given, else LEAD_HARNESS; `--task -` reads the task's `ledger show --json` from stdin,
+needs, as JSON, on the harness given, else its repo's (lead_harness); `--task -` reads the task's `ledger show --json` from stdin,
 for the efforts a human allowed it.
 """
 import fnmatch
@@ -118,6 +118,58 @@ def limits():
     return path, caps
 
 
+def lead_harnesses():
+    """The human's leads.json, {pattern: harness spec}, each spec parsed; {} with no file. A file cos cannot read or
+    parse refuses every launch, as the limits do."""
+    path = user_config() / "leads.json"
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        raise Error(f"cannot read the lead harnesses in {path}, so cos launches nothing: {e}")
+    version = data.get("version") if isinstance(data, dict) else None
+    specs = data.get("harness") if type(version) is int and version == 1 else None  # JSON true is no version
+    if not isinstance(specs, dict) or not all(isinstance(spec, str) for spec in specs.values()):
+        raise Error(f"malformed lead harnesses in {path}, so cos launches nothing: want "
+                    '{"version": 1, "harness": {"<owner/repo pattern>": "<harness:model[:effort]>"}}')
+    for pattern, spec in specs.items():
+        try:
+            parse_harness(spec)
+        except Error as e:
+            raise Error(f"malformed lead harness for {pattern} in {path}, so cos launches nothing: {e}")
+    return specs
+
+
+def origin_name(root):
+    """<owner>/<repo> of root's origin remote, lowercased; "" with no root, no origin or an origin on no host (a path,
+    file://). Error when git cannot say."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), "remote", "get-url", "origin"], capture_output=True, text=True,
+                              timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Error(f"cannot read the origin remote of {root}: {e}")
+    if done.returncode == 2:  # no such remote
+        return ""
+    if done.returncode:
+        raise Error(f"cannot read the origin remote of {root}: {done.stderr.strip() or f'git exited {done.returncode}'}")
+    url = done.stdout.strip()
+    hosted = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]+/|[^/:]+:", url) and not url.startswith("file:")
+    return (repo_name(url) or "").lower() if hosted else ""
+
+
+def lead_harness(root):
+    """The harness a lead in root's repo runs on when none is given: the value lead_harnesses gives the first pattern
+    in file order that matches origin_name(root), where a pattern that is exactly `*` matches only a repo no other
+    pattern matches, or one with no hosted origin; LEAD_HARNESS with no file or no match."""
+    specs = lead_harnesses()
+    name = origin_name(root) if root and specs else ""
+    for pattern, spec in specs.items():
+        if name and pattern != "*" and fnmatch.fnmatchcase(name, pattern.lower()):
+            return spec
+    return specs.get("*", LEAD_HARNESS)
+
+
 def approved(task):
     """The (pattern, effort) pairs a human allowed for this task: each `limit_override=<pattern>:<effort>` in an ask to
     the human, with no options, that a human decision (cos decide) approved with no reason. A task field grants
@@ -157,11 +209,17 @@ def state_root():
                 Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
 
 
-def key(url):
-    """<owner>-<repo> from a remote URL (git@host:o/r.git, https://host/o/r, ssh://git@host:22/o/r.git), or None."""
+def repo_name(url):
+    """<owner>/<repo> from a remote URL (git@host:o/r.git, https://host/o/r, ssh://git@host:22/o/r.git), or None."""
     path = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/]*/|^[^/:]+:", "", url.strip()).rstrip("/").removesuffix(".git")
     parts = [re.sub(r"[^A-Za-z0-9_.-]", "", p) for p in path.split("/")[-2:]]
-    return "-".join(parts) if len(parts) == 2 and all(parts) else None
+    return "/".join(parts) if len(parts) == 2 and all(parts) else None
+
+
+def key(url):
+    """<owner>-<repo> from a remote URL, or None."""
+    name = repo_name(url)
+    return name and name.replace("/", "-")
 
 
 def git(root, *args):
@@ -302,9 +360,9 @@ def fit(kind, worktree=None):
 
 
 def resolve(harness=None, worktree=None, task=None, launch=True):
-    """The lead's launch on harness, else LEAD_HARNESS. launch=False resolves only what the terms need (cos terms):
+    """The lead's launch on harness, else on its repo's (lead_harness of worktree). launch=False resolves only what the terms need (cos terms):
     a retired model or one over the limits is no reason to refuse them."""
-    out = parse_harness(harness or LEAD_HARNESS)
+    out = parse_harness(harness or lead_harness(worktree))
     if launch:
         if retired(out["model"]):
             raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))

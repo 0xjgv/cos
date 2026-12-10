@@ -459,7 +459,7 @@ HELP = (
         ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
          ("profile [--harness <spec>]",), (
             "`cos profile` opens claude or codex in this directory, as the poteto lead on its default harness "
-            "(claude:opus:high): its terms for that harness, the files they inline and, on Claude Code, its "
+            "(leads.json's for this repo, else claude:opus:high): its terms for that harness, the files they inline and, on Claude Code, its "
             "settings, but no chief, no ledger and none of the lead-only terms (lead.md, LEAD.md)",
             "`--harness <spec>` runs it on another harness: `cos profile --harness codex:gpt-6.2-sol:high` for "
             "GPT-6.2 Sol at high effort, within the model limits (README's Model limits)",
@@ -1111,7 +1111,8 @@ ENV = """the environment cos reads
                           `cos queue` and `cos board --all` walk, each repo's memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl),
                           and this machine's wakes.db, which a LEDGER_DIR elsewhere does not move
-  XDG_CONFIG_HOME        your model limits live in ${XDG_CONFIG_HOME:-~/.config}/cos/limits.json, global
+  XDG_CONFIG_HOME        your model limits live in ${XDG_CONFIG_HOME:-~/.config}/cos/limits.json, lead
+                          harnesses per repo in leads.json beside it, global
                           teammates in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
@@ -1891,14 +1892,26 @@ def _account_lines(config):
 def _launch_lines():
     """(text, problem) per line on what a lead launch needs: the poteto lead on its default harness and on each other
     harness kind, rex-agents and the claim hooks."""
-    out, seen = [], ""
+    out, seen, want = [], "", profile_config.LEAD_HARNESS
     skills = profile_config.config_dir() / "skills"
     try:
-        spec = profile_config.resolve()
+        specs = profile_config.lead_harnesses()
+    except profile_config.Error as e:
+        specs = {}
+        out.append((f"leads.json: {e}", True))
+    # A repo's entry is resolved as its launch resolves it; the default's line below covers `*`.
+    for pattern, entry in specs.items():
+        try:
+            if pattern != "*":
+                profile_config.resolve(entry)
+        except (profile_config.Error, OSError, ValueError) as e:
+            out.append((f"leads.json {pattern}: {e}; every `cos start` in its repos without --harness refuses", True))
+    try:
+        want = specs.get("*", want)
+        spec = profile_config.resolve(want)
     except (profile_config.Error, OSError, ValueError) as e:
         spec, seen = None, str(e)
-        out.append((f"lead on {profile_config.LEAD_HARNESS}: {e}; every `cos start` without --harness runs it, so "
-                    "each refuses", True))
+        out.append((f"lead on {want}: {e}; every `cos start` that runs it without --harness refuses", True))
     else:
         out.append((f"lead: resolves on {spec['harness']}", False))
         missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()

@@ -1183,7 +1183,7 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (1, [
             "PROBLEM lead on claude:opus:high: the lead needs the Claude Code plugin pstack@cursor-plugins: claude "
-            "plugin install pstack@cursor-plugins; every `cos start` without --harness runs it, so each refuses",
+            "plugin install pstack@cursor-plugins; every `cos start` that runs it without --harness refuses",
             f"PROBLEM account {config}: no pstack@cursor-plugins plugin, so `cos start` refuses a Claude lead there; "
             f"run `CLAUDE_CONFIG_DIR={shlex.quote(str(config))} claude plugin install pstack@cursor-plugins`"]), got.stdout)
         self.assertRegex(got.stdout, r"(?m)^lead on codex: cannot read installed Codex plugins.* \(unavailable here\)$")
@@ -1193,6 +1193,22 @@ class DoctorTests(unittest.TestCase):
         for want in ("lead: resolves on claude:opus:high",
                      f"lead: skills_on names no skill in {config}/skills: blast-radius, benchmark-checklist"):
             self.assertIn(want, got.stdout)
+        # leads.json: `*` is the default the line above resolves; a repo's entry the limits refuse is a problem.
+        leads = self.home / ".config/cos/leads.json"
+        leads.parent.mkdir(parents=True, exist_ok=True)
+        # A repo's entry is resolved as its launch would be: the limits, and its kind's plugins (a Codex one here).
+        leads.write_text('{"version": 1, "harness": {"o/r": "claude:fable:max", "o/s": "codex:gpt-6.2-sol:high", '
+                         '"*": "claude:haiku:low"}}')
+        got = self.doctor()
+        self.assertIn("lead: resolves on claude:haiku:low", got.stdout)
+        problems = self.problems(got)
+        self.assertEqual(len(problems), 2, got.stdout)
+        self.assertRegex(problems[0], r"^PROBLEM leads.json o/r: claude-fable-5-2 at effort max is over the "
+                                      r"limits .*; every `cos start` in its repos without --harness refuses$")
+        self.assertRegex(problems[1], r"^PROBLEM leads.json o/s: cannot read installed Codex plugins.*; every `cos "
+                                      r"start` in its repos without --harness refuses$")
+        leads.write_text("{")
+        self.assertRegex(self.problems(self.doctor())[0], r"^PROBLEM leads.json: cannot read the lead harnesses in ")
 
     def test_a_missing_or_old_rex_agents_is_a_problem(self):
         stub(self.bin, "rex-agents", 'echo "  --model <m>"')
@@ -1218,7 +1234,7 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(self.problems(got), [
             "PROBLEM lead on claude:opus:high: the lead needs the Claude Code plugin pstack@cursor-plugins: claude "
-            "plugin install pstack@cursor-plugins; every `cos start` without --harness runs it, so each refuses",
+            "plugin install pstack@cursor-plugins; every `cos start` that runs it without --harness refuses",
             f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on SessionEnd, Stop, so cos does not see "
             "them from sessions there; README's hooks block lists them"], got.stdout)
         self.assertNotIn(str(self.dir / "none"), got.stdout)

@@ -34,3 +34,6 @@ an unknown or lower effort,
 an approve with a reason (the asker's AskUserQuestion records typed text as one) and an approved ask with options (`cos queue` records picking one as an approve) allow nothing;
 `--task -` reads the task from stdin, and empty stdin, a new task's `{"error": ...}` and a non-object are no task.
 A retired model (`claude-3-*`, `claude-2*`, `claude-instant-*`) raises `Unavailable` with the ask naming the task's `cos start --recover`, `profiles.py resolve` exiting 4.
+A lead with no harness runs on its repo's entry in `leads.json`: the first pattern that matches its `origin` remote's `<owner>/<repo>` in either case, `*` only for a repo no other pattern matches or one with no remote, `claude:opus:high` with no file or no match;
+`--harness` wins over the file, the limits still apply, and a file that does not parse, has another version, or holds a value that is no harness spec refuses the launch.
+An origin on no host (a path) matches only `*`, and a directory git cannot read the origin of refuses the launch, naming git's error.
