@@ -376,8 +376,9 @@ def verdict(t, pr):
     elif waiver:
         rules = ["unverified: rules: review waived"]
     elif independent:
-        problems.append(f"rules: ask {name} --thread {thread} for ## Rules per cos help teammate (new thread: full "
-                        f"review, add to consults); its answer at {at[:7]} parsed none: "
+        problems.append(f"rules: ask {name} --thread {thread} (new thread: full review, add to consults) per cos help "
+                        f"teammate for ## Rules, ## Writers and ## Deleting paths between <<<cos-rules>>> and "
+                        f"<<<end-cos-rules>>>; its answer at {at[:7]} parsed none: "
                         f"{e.get('rules_error') or 'it was logged before cos read one'}")
     if problems:
         return [escaped(p) for p in problems], [], None, rows

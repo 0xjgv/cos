@@ -7,7 +7,7 @@ main checkout), else the global one, and answers with one run of its harness in 
 `codex exec` or an `agy -p`, each fenced to write only its run's copy of `memory/` (RUNNERS). Each reads a scoped
 teammate's repo (codex and agy a snapshot of its tracked files), and a global one asked here reads the asker's
 worktree (none outside one). The run gets the asker's environment without its agent session variables. `ask`
-prints the answer, then `thread: <id>`, and logs a `reviewer` or `reviewer-<x>` teammate's `## Rules` rows (rule_rows);
+prints the answer, then `thread: <id>`, and logs a `reviewer` or `reviewer-<x>` teammate's rule rows (rule_rows);
 `ask --thread <id>` within a day of that thread's last answer resumes its session, and any other question starts
 clean, so only memory carries over. A question that starts `lesson:` is logged, never run (a global teammate's with
 the asker's worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks
@@ -116,7 +116,10 @@ HOST_SESSION = "teammates"
 LISTEN_S = 3600
 MESSAGE = re.compile(r'<reason-message from="([^"]+)"[^>]*\bid="([^"]+)"[^>]*>\n(.*?)\n</reason-message>', re.S)
 RULE_ROW = re.compile(r"- (R[0-9]{1,4}): (.*) \| (?:UNASKED(, deletes data)?|asked by: \"(.*)\")")
-SECTIONS = ["## Rules", "## Writers", "## Deleting paths"]  # the unindented headings a reviewer's answer ends with
+SECTIONS = ["## Rules", "## Writers", "## Deleting paths"]  # the headings a reviewer's answer ends with, in order
+# The lines around those sections, which no Markdown construct makes: rule_rows reads only what sits between them.
+MARKERS = ("<<<cos-rules>>>", "<<<end-cos-rules>>>")
+FORMAT = f"{MARKERS[0]}, then {', '.join(SECTIONS[:2])} and {SECTIONS[2]}, then {MARKERS[1]}"
 RULE_SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
 CONTROL = "[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]"  # a control character but tab, or a lone surrogate
 
@@ -134,14 +137,17 @@ def role(path):
     if not meta.get("description"):
         raise profiles.Error(f"no description in {path}")
     harness = parse_harness(meta.get("harness") or profiles.DEFAULT_HARNESS)
-    try:
-        profiles.check_limits(harness["model"], harness["effort"], None)
-    except profiles.Error as e:
-        # A lead's refusal ends with the `ledger ask` that lifts a rule for its task; no task lifts a teammate's.
-        over, lift, _ = str(e).partition("; only the human ")
-        if not lift:
-            raise
-        raise profiles.Error(f"{over}; a teammate's harness must fit that file, which only the human edits") from None
+    if "thread_effort" in meta:  # a --thread continuation runs the harness's model at this effort (answer)
+        harness["thread"] = parse_harness(":".join([*harness["harness"].split(":")[:2], meta["thread_effort"]]))
+    for each in (harness, harness.get("thread", harness)):
+        try:
+            profiles.check_limits(each["model"], each["effort"], None)
+        except profiles.Error as e:
+            # A lead's refusal ends with the `ledger ask` that lifts a rule for its task; no task lifts a teammate's.
+            over, lift, _ = str(e).partition("; only the human ")
+            if not lift:
+                raise
+            raise profiles.Error(f"{over}; a teammate's harness must fit that file, which only the human edits") from None
     grants = [str(path.parent / g) for g in CLAUDE_GRANTS if (path.parent / g).is_file()]
     if grants and harness["kind"] != "claude":
         raise profiles.Error(f"{' and '.join(grants)}: only Claude Code honors these grants, so a {harness['harness']} "
@@ -319,7 +325,8 @@ def received(text):
 
 def new(name, description, harness, globally=False):
     """Write teammates/<name>/PROFILE.md, in this repo or the global root, and nothing else: the packaged template
-    with description, or without one the packaged role <name> (harness, when given, replacing its own)."""
+    with description, or without one the packaged role <name> (harness, when given, replacing its own and its
+    thread_effort)."""
     try:
         if description is not None and (not description.strip() or len(description.splitlines()) != 1):
             raise profiles.Error("the description must be one non-empty line")
@@ -333,8 +340,8 @@ def new(name, description, harness, globally=False):
         try:
             if description is None:
                 text = (ROLES / f"{name}.md").read_text()
-                path.write_text(re.sub(r"(?m)^harness: .*$", lambda _: f"harness: {harness}", text, count=1)
-                                if harness else text)
+                path.write_text(re.sub(r"(?m)^harness: .*$", lambda _: f"harness: {harness}",
+                                       re.sub(r"(?m)^thread_effort: .*\n", "", text), count=1) if harness else text)
             else:
                 # The description goes in last, so a placeholder inside it stays as typed.
                 path.write_text(TEMPLATE.read_text().replace("<name>", name)
@@ -934,6 +941,10 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         # refuse, and failed (measured on agy 1.5.24).
         told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
                  f"thread named before." if resume else "")
+        # agy's --print-timeout ends its run a minute before the timeout kills any run.
+        due = time.strftime("%H:%M", time.gmtime(time.time() + ANSWER_TIMEOUT_S - 60))
+        told += (f"\n\nYou have {ANSWER_TIMEOUT_S // 60 - 1} minutes, until {due} UTC: a run still going then is cut "
+                 f"off and its answer lost, so answer by then with what you have found.")
         # Again once the slot is held: an account signed out while the run waited is refused, and the merge finds
         # memory/'s copy as it was made.
         on_account(home / "PROFILE.md", harness.get("account"), env)
@@ -953,7 +964,9 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
 def answer(home, terms, harness, asker, body, resume=None, asker_dirs=()):
     prompt = f"Question from {asker}:\n\n{body}\n\nAnswer it as your role says. Your final message is printed to them verbatim."
     try:
-        return run(home, terms, harness, prompt, resume, asker_dirs)
+        # A continuation is a fix-delta round, at the profile's thread_effort; a fresh answer is a full one.
+        return run(home, terms, {**harness, **harness.get("thread", {})} if resume else harness, prompt, resume,
+                   asker_dirs)
     except RuntimeError as err:
         if not resume:
             raise
@@ -1026,19 +1039,23 @@ def visible(s):
 
 
 def rule_rows(answer):
-    """The log fields of a reviewer's answer: {"rules": rows} when no line starts ``` or ~~~ after spaces and list or
-    quote markers, its unindented lines of #s then rules, writers or deleting, in any case, are SECTIONS in order, the
-    section between the first two holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300
-    characters, and no row indented under 4 spaces is outside it: [{"id", "rule", "kind"}], kind "asked", "unasked" or
-    "deletes data"; else {"rules_error": the first problem in up to 300 characters, escaped}."""
-    lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
-    if any(re.match(r"\s*(?:[-*+>]\s*|\d+[.)]\s+)*(?:```|~~~)", line) for line in lines):
-        return {"rules_error": "the answer holds a ``` or ~~~ line; write code indented, not fenced"}
-    if (heads := [line for line in lines if re.match(r"#+\s*(?:rules|writers|deleting)\b", line, re.I)]) != SECTIONS:
-        return {"rules_error": f"the answer's section headings are {heads or 'none'}, not {SECTIONS}"[:300]}
-    start, end = lines.index("## Rules"), lines.index("## Writers")
+    """The log fields of a reviewer's answer: {"rules": rows} when its last line not blank is MARKERS[1], the lines
+    between it and the last MARKERS[0] before it start with SECTIONS in order, and the section between the first two
+    holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters: [{"id", "rule",
+    "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": the first problem in up to 300
+    characters, escaped}. Nothing outside the markers is read."""
+    lines = [line.rstrip(" \t\r\n\v\f") for line in answer.rstrip().split("\n")]
+    if MARKERS[0] not in lines:
+        return {"rules_error": f"the answer holds no {MARKERS[0]} line"}
+    if lines[-1] != MARKERS[1]:
+        return {"rules_error": f"the answer's last line is {shown(lines[-1])}, not {MARKERS[1]}"[:300]}
+    inner = lines[len(lines) - lines[::-1].index(MARKERS[0]):-1]
+    heads = [line for line in inner if line in SECTIONS]
+    if heads != SECTIONS or any(inner[:inner.index(SECTIONS[0])]):
+        return {"rules_error": f"between the markers the headings are {heads or 'none'}, not {SECTIONS} with "
+                               f"nothing before them"}
     rows, none = [], False
-    for line in filter(None, lines[start + 1:end]):
+    for line in filter(None, inner[inner.index(SECTIONS[0]) + 1:inner.index(SECTIONS[1])]):
         m = RULE_ROW.fullmatch(line)
         if line == "(none)":
             none = True
@@ -1055,8 +1072,6 @@ def rule_rows(answer):
         return {"rules_error": "the Rules hold (none) beside rows" if none else "the Rules hold neither (none) nor a row"}
     if len(rows) > 200:
         return {"rules_error": "the Rules hold more than 200 rows"}
-    if stray := [m[1] for line in lines[:start] + lines[end:] if (m := re.fullmatch(" {0,3}" + RULE_ROW.pattern, line))]:
-        return {"rules_error": f"{stray[0]} is a rule row outside the ## Rules section"}
     return {"rules": rows}
 
 
@@ -1131,8 +1146,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
         return 1
     print(f"{reply}\n\nthread: {session}")
     if "rules_error" in found:
-        print(f"cos teammate: logged {name}'s answer with no ## Rules section that parses ({found['rules_error']}); "
-              "cos evidence needs one on a task with a brief and no review waiver", file=sys.stderr)
+        print(f"cos teammate: logged {name}'s answer with no rules that parse ({found['rules_error']}); cos evidence "
+              f"needs it to end with {FORMAT} on a task with a brief and no review waiver", file=sys.stderr)
     return 0
 
 

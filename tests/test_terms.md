@@ -49,6 +49,7 @@ unless the chief waived it, a `reviewer` of another model family answers on the 
 the lead writes `.cos/evidence.json`, whose example parses as JSON with its nested keys (no `rules`) and a Boolean `pass`, `pass` meaning the output meets the criterion;
 its PR body carries its decision on each `UNASKED` rule in the `## Rules` of the review `cos evidence` counts, and no Brief check gate is left;
 the reviewer's question holds no credential file, generated file or lockfile;
+a line the harness cannot parse stalls the lead on a permission prompt only on a harness that prompts;
 and review runs one full-diff round before the PR opens,
 then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head with a review or verify subagent resumed,
 and stops at "no worse than main" without asking anyone,

@@ -294,6 +294,11 @@ class LeadRuleTests(Fixture):
     def test_the_reviewers_question_holds_no_credential_file(self):
         self.assertIn("with the diff (no credential file, generated file or lockfile)", self.text)
 
+    def test_a_line_the_harness_cannot_parse_stalls_only_a_harness_that_prompts(self):
+        # A Claude lead runs with bypassPermissions (cos start), so no prompt stalls it.
+        self.assertIn("Put multi-step shell in a script file and run it with `bash <file>`: on a harness that prompts, a "
+                      "line it cannot parse stalls you on a permission prompt.", self.text)
+
     def test_review_runs_in_rounds_and_stops_at_no_worse_than_main_asking_no_one(self):
         for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head",
                        "a review or verify subagent of yours gets the fix delta too, resumed rather than started anew",

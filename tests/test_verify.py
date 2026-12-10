@@ -607,8 +607,9 @@ def none(family, head7):
 
 def unparsed(why):
     """cos evidence's refusal when the counted review, reviewer's on th-9 at the head, logged no rules."""
-    return ("cos-evidence: a: rules: ask reviewer --thread th-9 for ## Rules per cos help teammate (new thread: full "
-            f"review, add to consults); its answer at 1111111 parsed none: {why}")
+    return ("cos-evidence: a: rules: ask reviewer --thread th-9 (new thread: full review, add to consults) per cos help "
+            "teammate for ## Rules, ## Writers and ## Deleting paths between <<<cos-rules>>> and <<<end-cos-rules>>>; "
+            f"its answer at 1111111 parsed none: {why}")
 
 
 class Fixture:
@@ -1085,6 +1086,14 @@ class EvidenceRules(Fixture, unittest.TestCase):
         self.refuses(unparsed("the answer's Rules headings are none, not one ## Rules"))
         self.answers({"rules_error": "R2 is on more than one Rules line\x1b[2J"})
         self.refuses(unparsed("R2 is on more than one Rules line\\x1b[2J"))
+        # One logged before the marker, as the shape rules of the day refused it.
+        self.answers({"rules_error": "the answer holds a ``` or ~~~ line; write code indented, not fenced"})
+        self.refuses(unparsed("the answer holds a ``` or ~~~ line; write code indented, not fenced"))
+        # The step names every part of the format cos teammate ask reads.
+        sys.path.insert(0, str(ROOT))
+        from cos import teammate
+        for part in (*teammate.MARKERS, *teammate.SECTIONS):
+            self.assertIn(part, unparsed("x"))
         # No counted review and no waiver: the review is missing, and that alone is the problem.
         (self.teammates / "reviewer/requests.jsonl").unlink()
         self.refuses(none("claude", "1111111"))

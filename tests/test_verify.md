@@ -124,8 +124,10 @@ the earlier answer at the head counts past a later one the PR's missing base com
 as before cos read rules,
 while the same answers on a task with a brief fail `could not judge the answer at 2222222: the PR names no base commit`.
 A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
-`rules: ask reviewer --thread th-9 for ## Rules per cos help teammate (new thread: full review, add to consults); its answer at <head7> parsed none: <why>`,
-its error escaped;
+`rules: ask reviewer --thread th-9 (new thread: full review, add to consults) per cos help teammate for ## Rules, ## Writers and ## Deleting paths between <<<cos-rules>>> and <<<end-cos-rules>>>; its answer at <head7> parsed none: <why>`,
+its error escaped,
+a `rules_error` logged before the marker (the fence refusal) among them;
+that line names each marker and section `cos teammate ask` reads;
 with no answer at all, the `none` line alone.
 With the chief's waiver and no answer it prints `unverified: rules: review waived`, and so it does for an answer that logged no rules, while one that logged rules prints them.
 A task with no brief, a brief stored as a number or an empty one, prints `unverified: rules: a has no brief` whatever the review logged, while a brief of one newline holds it.
