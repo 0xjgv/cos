@@ -1796,7 +1796,7 @@ repo and head (`<state root>/verify/<head>.<owner>.<repo>.status` keeps the last
 then prints `status: posted <state>: <description>`,
 with ` (not kept: <why>)` after it when it could not write that file,
 or `status: not posted: <why>`;
-a `gh auth status` that fails prints `status: not posted: gh auth status failed: <why>` in any repo, a failed post changes neither the verdict nor the exit, and only in a repo whose owner is no login listed does it post and print nothing.
+a `gh auth status` that fails prints `status: not posted: gh auth status failed: <why>` in any repo, a failed post changes neither the verdict nor the exit, and in a repo whose owner is no login listed it neither posts nor prints anything.
 `cos queue` judges with no gh call, so it posts none.
 
 **Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.

@@ -6,7 +6,7 @@ Each is `{criterion, command, tests}`, a proof cos runs, with `tests` optional, 
 `exit_code`, `output_tail` and `pass` are gone.
 A proof with `tests` is red-green: each path must change in the PR, and cos runs the proof again in a checkout of its own of the merge-base with the head's version of those paths laid over, where it must exit other than 0, 126 or 127 within 600 s.
 On a task with a brief and a check, `cos evidence` fails unless a proof went red on the base and green at the head, or the brief states `red-green: none, <reason>` under `## Done criteria`, a line `cos start` does not require, whose reason `cos evidence` and the merge question show.
-`cos evidence` prints `ok <task>: <n> criteria at <sha> (<r> run, <g> red-green, <c> on the lead's word)` in place of `ok <task>: <n> criteria pass at <sha>`, then one `ran:` or `red-green:` line per proof.
+`cos evidence` prints `ok <task>: <n> criteria at <sha> (<r> run, <g> red-green, <c> on the lead's word)`, naming only the counts that are not 0, in place of `ok <task>: <n> criteria pass at <sha>`, then one `ran:` or `red-green:` line per proof.
 After the rules it prints labels, such as `1 criterion on the lead's word: <criterion>` for a criterion cos did not run, which also end the PR's ask in `cos queue` and follow the rules in the merge question.
 `cos evidence`, and `cos verify` when its head is the PR's, post the verdict as a commit status named `cos` on the PR head, once per verdict and repo, only in a repo whose owner is a GitHub login `gh auth status` lists on the machine.
 In any other repo they post nothing, a failed post, or a failed `gh auth status` in any repo, prints `status: not posted: <why>` and changes no verdict, and `cos queue` posts none.
