@@ -305,8 +305,9 @@ HELP = (
             "every chief of the repo on any Claude Code account, as its autoMemoryDirectory",
             "chiefs alone write it: a lead reads it at the end of its terms and sends a lesson as a `lesson:` line, "
             "which its chief promotes into it")),
-        ("memory", "migrate [--config <dir>]...", "fold each Claude Code account's memory of this repo into the chiefs' "
-         "shared folder", "w", ("memory migrate [--config <dir>]...",), (
+        ("memory", "migrate [--config <dir>]... | prune <file>... --why <reason>", "fold each Claude Code account's "
+         "memory of this repo into the chiefs' shared folder, or remove notes from it", "w",
+         ("memory migrate [--config <dir>]...", "memory prune <file>... --why <reason>"), (
             "every chief of a repo shares ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>); run this once in the repo, by hand: nothing migrates on its own",
             "it copies each config dir's projects/<main checkout's path, each character but a letter or digit a "
@@ -315,7 +316,11 @@ HELP = (
             "memory.pre-cos and links its path to the folder",
             "a file that differs from one already there is kept beside it as <name>.<config dir><ext>, said in the "
             "output, and MEMORY.md gains the lines it lacks, pointing at that copy; nothing is deleted",
-            "a second run prints `nothing to migrate`; exits 1 when a copy fails, leaving that folder as it was")),
+            "a second run prints `nothing to migrate`; exits 1 when a copy fails, leaving that folder as it was",
+            "prune removes each named fact file of the folder and every MEMORY.md line that links it, under a lock "
+            "every prune takes, then posts `memory pruned <files>: <reason>` with `ledger post`; it refuses, "
+            "changing nothing, a name that is no plain file in the folder, and while another chief of the repo is "
+            "live, since a chief appends to MEMORY.md with its own file tools, which take no lock")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
@@ -1151,10 +1156,13 @@ def prompt(args):
 
 def memory(args):
     given = args[2::2]
-    if args[:1] != ["migrate"] or args[1::2] != ["--config"] * len(given):
-        print(usage("memory"), file=sys.stderr)
-        return 2
-    return chief_memory.migrate(repo()[0], given or chief_memory.configs())
+    if args[:1] == ["migrate"] and args[1::2] == ["--config"] * len(given):
+        return chief_memory.migrate(repo()[0], given or chief_memory.configs())
+    if args[:1] == ["prune"] and len(args) >= 4 and args[-2] == "--why" and args[-1].strip() \
+            and "--why" not in args[1:-2]:
+        return chief_memory.prune(repo()[0], args[1:-2], args[-1])
+    print(usage("memory"), file=sys.stderr)
+    return 2
 
 
 def launch_profile(args):
