@@ -69,4 +69,4 @@ named with the ledger as the state root lists it;
 an ended task, another branch and another repo hold nothing, and a board that cannot be read is `READ_FAILED` with its ledger.
 `RexStatusWait`: against a stub `rex-agents` that answers in 2 s, with `effects.REX_STATUS_S` at 1 s and `effects.SUPERVISOR_S` at 15 s, `cos watchdog` and `cos restart-stale`, each with `--auto`, wait for it and exit 0, while `cos board` gives up after 1 s with why, then its own line.
 `MakeTestEnv`, under `make test`'s environment only: `REASON_NETWORK` names nothing that runs, so `deliver.popup` with a notify person sends nothing.
-`COS_INVOKED_AS` is empty there, so `cos check`'s own invocation never shows in a script's rerun line.
+`COS_INVOKED_AS` is empty there, so `cos verify`'s own invocation never shows in a script's rerun line.

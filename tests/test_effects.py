@@ -695,9 +695,9 @@ class MakeTestEnv(unittest.TestCase):
             self.assertFalse(deliver.popup("cos: a test that forgot its stub"))
 
     @unittest.skipUnless(UNDER_MAKE_TEST, "runs under make test's environment")
-    def test_cos_check_s_invocation_does_not_reach_the_tests(self):
-        """`cos check` runs make test with COS_INVOKED_AS="cos check": a script's rerun line would name it."""
-        self.assertFalse(os.environ.get("COS_INVOKED_AS"), "cos-start would name `cos check` as itself")
+    def test_cos_verify_s_invocation_does_not_reach_the_tests(self):
+        """`cos verify` runs make test with COS_INVOKED_AS="cos verify": a script's rerun line would name it."""
+        self.assertFalse(os.environ.get("COS_INVOKED_AS"), "cos-start would name `cos verify` as itself")
 
 
 if __name__ == "__main__":
