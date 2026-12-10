@@ -646,5 +646,45 @@ class Read(unittest.TestCase):
             self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", why + "\n"))
 
 
+class LogTail(unittest.TestCase):
+    JOB = "https://github.com/o/r.js/actions/runs/7/job/8"
+    READ = "gh run view 7 --job 8 --log-failed -R o/r.js"
+
+    def tail(self, out, budget=3):
+        calls = []
+
+        def gh(url, *args, check=False, **kwargs):
+            calls.append((args, check))
+            if out is None:
+                raise prstate.Failed("gh exited 1: HTTP 404\x1b[2J")
+            return out
+        with mock.patch.object(prstate, "gh", gh):
+            got = prstate.log_tail(PR, self.JOB, budget)
+        self.assertEqual(calls, [(tuple(self.READ.split()[1:]), True)])
+        return got
+
+    def test_a_cut_log_says_how_many_lines_it_cut_and_how_to_read_them(self):
+        log = "".join(f"unit\tstep\t2026-12-10T00:00:0{n}Z line {n}\n" for n in range(1, 7))
+        self.assertEqual(self.tail(log), [f"(4 earlier lines cut; {self.READ} prints them)", "line 5", "line 6"])
+        self.assertEqual(self.tail(log, 1), ["line 6"], "a budget of one keeps the last line, not the marker")
+
+    def test_a_log_gh_could_not_read_says_why(self):
+        self.assertEqual(self.tail(None), [f"(log not read: gh exited 1: HTTP 404; run {self.READ})"])
+
+    def test_a_short_log_is_whole(self):
+        self.assertEqual(self.tail("a\n\nb\nc\n"), ["a", "b", "c"])
+        self.assertEqual(self.tail(""), [])
+
+    def test_the_packet_spends_one_budget_across_failed_checks(self):
+        s = {"number": 12, "sha": "s" * 40, "url": PR, "flags": ["ci-failed"], "branch": "b",
+             "checks": {"failed": [{"name": n, "url": self.JOB} for n in ("one", "two")]}}
+        log = "".join(f"line {n}\n" for n in range(20))
+        with mock.patch.object(prstate, "gh", lambda *a, **k: log):
+            lines = prstate.packet(s).splitlines()
+        self.assertEqual(lines[2], f"  (6 earlier lines cut; {self.READ} prints them)")
+        self.assertEqual(lines[16:], ["  line 19", "failed: two " + self.JOB,
+                                      "do: fix the failed checks; push once, then end your turn."],
+                         "the first check's tail spends the budget: the second gets no log")
+
 if __name__ == "__main__":
     unittest.main()

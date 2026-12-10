@@ -509,13 +509,24 @@ def find_pr(snaps, repo, branch, sha):
 
 
 def log_tail(url, check_url, budget):
+    """The last nonblank lines of a failed Actions job's failed steps, at most budget of them: with two or more to
+    spend, a cut log's first line says how many lines were cut, and a log gh could not read is one line that says why;
+    each names the command that prints the log."""
     m = re.search(r"/actions/runs/([0-9]+)/job/([0-9]+)", check_url or "")
     ref = keys.change_ref(url)
     if not m or not ref or ref[0] != "pr" or budget <= 0:
         return []
-    out = gh(url, "run", "view", m[1], "--job", m[2], "--log-failed", "-R", "{}/{}".format(*ref[1][:2])) or ""
+    args = ("run", "view", m[1], "--job", m[2], "--log-failed", "-R", "{}/{}".format(*ref[1][:2]))
+    try:
+        out = gh(url, *args, check=True)
+    except Failed as exc:
+        return [f"(log not read: {one_line(exc)}; run gh {' '.join(args)})"]
     lines = [re.sub(r"^\S+Z ", "", line.split("\t")[-1]).rstrip() for line in out.splitlines()]
-    return [line for line in lines if line.strip()][-budget:]
+    lines = [line for line in lines if line.strip()]
+    if len(lines) <= budget or budget < 2:
+        return lines[-budget:]
+    kept = lines[len(lines) - budget + 1:]
+    return [f"({len(lines) - len(kept)} earlier lines cut; gh {' '.join(args)} prints them)", *kept]
 
 
 def wake_header(s):
