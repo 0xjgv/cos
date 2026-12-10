@@ -11,6 +11,7 @@ not renamed or linked;
 once the file reads, a rerun copies it, with nothing else in the shared folder, and links the old path.
 Run in a worktree of the repo, it finds the old folder under the main checkout's path, as Claude Code keys every worktree's memory by it.
 Anything but `migrate` with `--config <dir>` pairs exits 2 with the usage.
+A lock migrate cannot take (`.MEMORY.md.lock` a folder) exits 1 with one stderr line naming the cause.
 `cos memory prune` removes each named fact file,
 by its bare name or a path to it through a link to the folder,
 a name given twice once,

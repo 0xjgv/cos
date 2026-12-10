@@ -135,6 +135,13 @@ class MigrateTests(RepoTest):
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertNotIn("skipped", done.stdout)
 
+    def test_a_lock_migrate_cannot_take_exits_1_with_the_cause(self):
+        self.folder.mkdir(parents=True)
+        (self.folder / ".MEMORY.md.lock").mkdir()  # open() of a folder fails
+        done = self.migrate()
+        self.assertEqual(done.returncode, 1)
+        self.assertTrue(done.stderr.startswith("cos memory migrate: [Errno 21]"), done.stderr)
+
     def test_anything_but_migrate_with_config_dirs_prints_the_usage(self):
         for args in ([], ["bogus"], ["migrate", "--config"], ["migrate", "x"]):
             done = subprocess.run([*CLI, "memory", *args], cwd=self.repo, env=self.env, capture_output=True,

@@ -58,9 +58,13 @@ def place(src, to, label):
 def migrate(root, dirs):
     """Fold each config dir's own memory folder for root (fold) under locked, which prune holds too. Returns the exit
     code."""
-    to = folder(root)
-    with locked(to):
-        return fold(root, to, dirs)
+    try:
+        to = folder(root)
+        with locked(to):
+            return fold(root, to, dirs)
+    except OSError as exc:  # the folder or its lock; fold reports its own
+        print(f"cos memory migrate: {exc}", file=sys.stderr)
+        return 1
 
 
 def fold(root, to, dirs):
