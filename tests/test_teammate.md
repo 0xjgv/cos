@@ -46,15 +46,12 @@ log the marked section's `R7` alone when it comes after them,
 a marked real `(none)` as `[]` beside a deleting `R9`,
 and nothing when they come after it,
 since the last line is then not the end marker.
-A quoted sample with both markers, or a begin marker alone, before the real marked section is never read: the last begin marker before the end starts the section.
-A closed sample inside the marked section refuses it, since its end marker then sits inside, and a heading list past 300 characters is cut there.
-A marked section is refused,
-naming what it found,
-when the answer goes on after the end marker (a line holding an escape, shown escaped),
-has no end marker,
-ends with an indented one,
-or its headings between the markers are not exactly `## Rules`,
-`## Writers` and `## Deleting paths` in order with nothing before them (`## Rules:`, no `## Deleting paths`, `## Deleting paths` before `## Writers`, a second `## Rules`, a line before `## Rules`, no heading).
+A closed sample before the real marked section is never read.
+A begin marker left open refuses the answer naming its line: a sample's before the real section, one inside the real `## Writers` closed by its own end marker, and one in a fence under the real `## Deleting paths` left open.
+A marked section is refused, naming what it found, when the answer goes on after the end marker (a line holding an escape, shown escaped), has no end marker, ends with an indented one, or closes early on an end marker inside it;
+when `## Rules`, a `## Writers` after it and a `## Deleting paths` after that do not each start a line (`## Rules:`, no `## Deleting paths`, `## Deleting paths` before `## Writers`, no heading);
+and a second `## Rules` inside the Rules section is no row.
+A line before `## Rules`, and a fenced `## Rules` quoted under `## Writers` or `## Deleting paths`, leave the rows read.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong;
 the stderr line says the answer was logged and that `cos evidence` needs it to end with `<<<cos-rules>>>`, then the three sections, then `<<<end-cos-rules>>>` on a task with a brief and no review waiver, and asks for no new run.
 That line names each marker and section `rule_rows` reads, and an answer built from `FORMAT`'s parts in its order parses.
@@ -177,12 +174,17 @@ It reads none for lessons logged without a `dir`.
 It refuses an `account` that is no `default` or `[a-z0-9][a-z0-9_-]*` name, and any `account` on codex or agy, and resolves a claude teammate whose account this machine does not hold.
 It refuses a harness over the human's limits, naming the limits file and no `ledger ask`.
 Astra at max passes the packaged caps and fails a human's `*:xhigh` file, astra at ultra and fable at xhigh fail, an agy model ID's trailing level counts, and a spec that names an effort beside that level is refused.
-A `thread_effort` under the limits passes, and one over them, one beside an agy model ID's level, a misspelt one and a blank one are refused.
+A `thread_effort` under the harness's effort passes, one above it runs at that effort, and one beside an agy model ID's level, a misspelt one, a blank one and one holding a zero-width space (shown escaped) are refused.
 It resolves codex and agy teammates, a worktree to the main checkout's teammate, the nearest `teammates/<name>` at or above the repo or dir over a global one, and a nested repo to its parent dir's teammate.
 `cos teammate new` from a worktree writes only `PROFILE.md` in the main checkout, its description read back as given and its harness, and accepts a codex harness.
 `--global` from outside a repo writes only the global `PROFILE.md`, and without it the cwd's `teammates/`.
 With no `--description` and no limits file it writes each packaged role as packaged, and a human's `*:xhigh` file refuses `reviewer` with nothing written.
-`--harness` replaces the role's harness line and drops its `thread_effort` line for another kind or model, so `reviewer` takes an agy model ID that carries its level, and keeps it for astra at xhigh, and `--description` writes the template as before.
+`--harness` replaces the role's harness line and drops its `thread_effort` line for another kind or model,
+so `reviewer` takes an agy model ID that carries its level,
+and keeps it for astra at xhigh,
+and for astra at low under a `*:low` cap,
+where it runs at low,
+and `--description` writes the template as before.
 Each refusal is one stderr line with nothing written: a bad or taken name, an empty, multi-line or padded description, a bad harness, one over the limits or of an unknown kind, and bad usage exits 2.
 A global profile is global under any spelling of its path (a link, or another case on a disk that ignores case), and a `teammates/` elsewhere serves its dir.
 `cos teammates` lists what `ask` reaches from each cwd: nested repos at any depth and an outside worktree, but not a sibling, a prefix sibling or a dir above.

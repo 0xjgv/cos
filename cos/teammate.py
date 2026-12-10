@@ -121,6 +121,7 @@ SECTIONS = ["## Rules", "## Writers", "## Deleting paths"]  # the headings a rev
 MARKERS = ("<<<cos-rules>>>", "<<<end-cos-rules>>>")
 FORMAT = f"{MARKERS[0]}, then {', '.join(SECTIONS[:2])} and {SECTIONS[2]}, then {MARKERS[1]}"
 RULE_SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
+EMPTY = '""'  # how a refusal shows a blank value
 CONTROL = "[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]"  # a control character but tab, or a lone surrogate
 
 
@@ -137,17 +138,21 @@ def role(path):
     if not meta.get("description"):
         raise profiles.Error(f"no description in {path}")
     harness = parse_harness(meta.get("harness") or profiles.DEFAULT_HARNESS)
+    try:
+        profiles.check_limits(harness["model"], harness["effort"], None)
+    except profiles.Error as e:
+        # A lead's refusal ends with the `ledger ask` that lifts a rule for its task; no task lifts a teammate's.
+        over, lift, _ = str(e).partition("; only the human ")
+        if not lift:
+            raise
+        raise profiles.Error(f"{over}; a teammate's harness must fit that file, which only the human edits") from None
     if "thread_effort" in meta:  # a --thread continuation runs the harness's model at this effort (answer)
-        harness["thread"] = parse_harness(":".join([*model_of(harness["harness"]), meta["thread_effort"]]))
-    for each in (harness, harness.get("thread", harness)):
-        try:
-            profiles.check_limits(each["model"], each["effort"], None)
-        except profiles.Error as e:
-            # A lead's refusal ends with the `ledger ask` that lifts a rule for its task; no task lifts a teammate's.
-            over, lift, _ = str(e).partition("; only the human ")
-            if not lift:
-                raise
-            raise profiles.Error(f"{over}; a teammate's harness must fit that file, which only the human edits") from None
+        if meta["thread_effort"] not in profiles.EFFORTS:
+            raise profiles.Error(f"thread_effort: {shown(meta['thread_effort']) or EMPTY} in {shown(path)} is none "
+                                 f"of {', '.join(profiles.EFFORTS)}")
+        # Never above the harness's own effort, which the limits passed.
+        effort = min(meta["thread_effort"], harness["effort"], key=profiles.EFFORTS.index)
+        harness["thread"] = parse_harness(":".join([*model_of(harness["harness"]), effort]))
     grants = [str(path.parent / g) for g in CLAUDE_GRANTS if (path.parent / g).is_file()]
     if grants and harness["kind"] != "claude":
         raise profiles.Error(f"{' and '.join(grants)}: only Claude Code honors these grants, so a {harness['harness']} "
@@ -164,7 +169,7 @@ def role(path):
 def account_error(profile, account, why):
     """The refusal of profile's `account: <account>` for why, naming this machine's accounts; a blank account
     reads `account: ""`."""
-    value = shown(account) or '""'
+    value = shown(account) or EMPTY
     return profiles.Error(f"account: {value} in {shown(profile)} {why}; accounts here: "
                           f"{', '.join(account_names())}")
 
@@ -952,8 +957,8 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=(), clock=False):
                  f"thread named before." if resume else "")
         # agy's --print-timeout ends its run a minute before the timeout kills any run.
         due = time.strftime("%H:%M:%S", time.gmtime(time.time() + ANSWER_TIMEOUT_S - 60))
-        told += (f"\n\nYou have {ANSWER_TIMEOUT_S // 60 - 1} minutes, until {due} UTC: answer by then with what you "
-                 f"have found, since a run still going is cut off and its answer lost." if clock else "")
+        told += (f"\n\nYou have {ANSWER_TIMEOUT_S // 60 - 1} minutes: answer by {due} UTC with what you have found, "
+                 f"since within a minute after that a run still going is cut off and its answer lost." if clock else "")
         # Again once the slot is held: an account signed out while the run waited is refused, and the merge finds
         # memory/'s copy as it was made.
         on_account(home / "PROFILE.md", harness.get("account"), env)
@@ -979,7 +984,8 @@ def answer(home, terms, harness, asker, body, resume=None, asker_dirs=()):
     except RuntimeError as err:
         if not resume:
             raise
-        print(f"cos teammate: resuming {resume} failed, answering fresh: {err}", file=sys.stderr, flush=True)
+        print(f"cos teammate: resuming {resume} failed, answering fresh at the full effort: {err}; ask a full review "
+              f"again without --thread", file=sys.stderr, flush=True)
         return run(home, terms, harness, prompt, asker_dirs=asker_dirs, clock=True)
 
 
@@ -1048,25 +1054,33 @@ def visible(s):
 
 
 def rule_rows(answer):
-    """The log fields of a reviewer's answer: {"rules": rows} when its last line not blank is MARKERS[1], the lines
-    between it and the last MARKERS[0] before it start with SECTIONS in order, and the section between the first two
+    """The log fields of a reviewer's answer: {"rules": rows} when its last line not blank is MARKERS[1], closing a
+    MARKERS[0] with no MARKERS[0] between them or open before it, the lines between them hold SECTIONS in order (the
+    first of each), and the section between the first two
     holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters: [{"id", "rule",
     "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": the first problem in up to 300
     characters, escaped}. Nothing outside the markers is read."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.rstrip().split("\n")]
     if MARKERS[0] not in lines:
         return {"rules_error": f"the answer holds no {MARKERS[0]} line"}
-    if lines[-1] != MARKERS[1]:
-        return {"rules_error": f"the answer's last line is {shown(lines[-1])}, not {MARKERS[1]}"[:300]}
-    inner = lines[len(lines) - lines[::-1].index(MARKERS[0]):-1]
-    if MARKERS[1] in inner:  # a quoted sample's closed pair inside the section: no pairing reads one rule list
-        return {"rules_error": f"a {MARKERS[1]} line sits between the last {MARKERS[0]} line and the end"}
-    heads = [line for line in inner if line in SECTIONS]
-    if heads != SECTIONS or any(inner[:inner.index(SECTIONS[0])]):
-        return {"rules_error": f"between the markers the headings are {heads or 'none'}, not {SECTIONS} with "
-                               f"nothing before them"[:300]}
+    begin = None  # each begin marker must close before the next, so no quoted sample pairs with the real end
+    for n, line in enumerate(lines):
+        if line == MARKERS[0] and begin is not None:
+            return {"rules_error": f"line {n + 1} is a second {MARKERS[0]} before an {MARKERS[1]}"}
+        begin = n if line == MARKERS[0] else None if line == MARKERS[1] and n < len(lines) - 1 else begin
+    if lines[-1] != MARKERS[1] or begin is None:
+        return {"rules_error": f"the answer's last line is {shown(lines[-1])}, not the {MARKERS[1]} of its last "
+                               f"{MARKERS[0]}"[:300]}
+    inner = lines[begin + 1:-1]
+    try:
+        start = inner.index(SECTIONS[0])
+        end = inner.index(SECTIONS[1], start)
+        inner.index(SECTIONS[2], end)
+    except ValueError:
+        return {"rules_error": f"between the markers {', '.join(SECTIONS[:2])} and {SECTIONS[2]} do not each start a "
+                               f"line, in that order"}
     rows, none = [], False
-    for line in filter(None, inner[inner.index(SECTIONS[0]) + 1:inner.index(SECTIONS[1])]):
+    for line in filter(None, inner[start + 1:end]):
         m = RULE_ROW.fullmatch(line)
         if line == "(none)":
             none = True
@@ -1119,7 +1133,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
         return 0
     resume = thread(log, thread_id)
     if thread_id and not resume:
-        print(f"cos teammate: thread {thread_id} is unknown or older than {THREAD_DAYS} day; answering fresh",
+        print(f"cos teammate: thread {thread_id} is unknown or older than {THREAD_DAYS} day; answering fresh; ask a "
+              f"full review again without --thread",
               file=sys.stderr)
     began, reply, cost, session, err, model = time.monotonic(), None, None, None, "no session returned", None
     outside = False

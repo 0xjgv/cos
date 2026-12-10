@@ -410,8 +410,9 @@ class OtherHarnessTest(RepoTest):
 
     def test_every_harness_is_told_its_time_limit_in_its_prompt(self):
         # codex and claude get no flag of their own for it, and a run cut off at the timeout returns nothing.
-        limit = re.compile(rf"You have {teammate.ANSWER_TIMEOUT_S // 60 - 1} minutes, until \d\d:\d\d:\d\d UTC: answer "
-                           r"by then with what you have found, since a run still going is cut off and its answer lost\.$")
+        limit = re.compile(rf"You have {teammate.ANSWER_TIMEOUT_S // 60 - 1} minutes: answer by \d\d:\d\d:\d\d UTC with what "
+                           r"you have found, since within a minute after that a run still going is cut off and its "
+                           r"answer lost\.$")
         for spec, result, prompt in (("codex:gpt-6.2-astra:high", CODEX_RUN, lambda args: args[-1]),
                                      ("agy:gemini-4-neon-xhigh", AGY_RUN, lambda args: args[args.index("-p") + 1]),
                                      ("claude:sonnet:high", OK_RUN, lambda args: args[args.index("-p") + 1])):
@@ -423,7 +424,7 @@ class OtherHarnessTest(RepoTest):
         # The time is the second agy's --print-timeout ends it, a minute before the timeout kills any run.
         with mock.patch.object(teammate.time, "time", return_value=45.0):  # 00:00:45 UTC
             _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
-        self.assertIn("You have 29 minutes, until 00:29:45 UTC:", args[-1])
+        self.assertIn("You have 29 minutes: answer by 00:29:45 UTC", args[-1])
 
     def test_a_continuation_runs_at_the_profiles_thread_effort_and_a_new_thread_at_its_harness_effort(self):
         profile = write_profile(self.home / "PROFILE.md", "description: d\nharness: codex:gpt-6.2-astra:max\n"
@@ -1725,12 +1726,15 @@ class LocateTest(RepoTest):
         # An effort named beside a level would slip that level past the limits.
         self.assertIn("invalid harness spec 'agy:gemini-4-neon-max:low'", verdict("agy:gemini-4-neon-max:low"))
         # A thread_effort is the continuation's effort for the harness's model, held to the limits and the grammar.
+        # It never runs above the harness's own effort, so it never passes the limits that one passed.
         self.assertEqual(verdict("agy:gemini-4-neon:high\nthread_effort: medium"), "ok")
-        self.assertIn("gemini-4-neon at effort max is over the limits", verdict("agy:gemini-4-neon\nthread_effort: max"))
-        self.assertIn("invalid harness spec 'agy:gemini-4-neon-xhigh:low'",
-                      verdict("agy:gemini-4-neon-xhigh\nthread_effort: low"))
-        self.assertIn("effort must be one of", verdict("codex:gpt-6.2-astra:high\nthread_effort: hgih"))
-        self.assertIn("empty segment", verdict("codex:gpt-6.2-astra:high\nthread_effort:"))
+        self.assertEqual(verdict("agy:gemini-4-neon\nthread_effort: max"), "ok")
+        self.assertEqual(teammate.role(path)[2]["thread"]["effort"], "medium")
+        self.assertIn("invalid harness spec 'agy:gemini-4-neon-high:low'",
+                      verdict("agy:gemini-4-neon-high\nthread_effort: low"))
+        for value, named in (("hgih", "hgih"), ("", '""'), ("high\u200b", '"high\\u200b"')):
+            self.assertEqual(verdict(f"codex:gpt-6.2-astra:high\nthread_effort: {value}"),
+                             f"thread_effort: {named} in {path} is none of {', '.join(profiles.EFFORTS)}", value)
 
     def test_a_worktree_resolves_to_the_main_checkouts_teammate(self):
         path = write_profile(self.repo / "teammates/echo/PROFILE.md", "description: d\n")
@@ -1859,6 +1863,13 @@ class GlobalTest(StateTest):
         self.assertEqual((made.returncode, made.stderr), (0, ""))
         harness = teammate.role(self.tmp / "same/teammates/reviewer/PROFILE.md")[2]
         self.assertEqual((harness["effort"], harness["thread"]["effort"]), ("xhigh", "high"))
+        # Below its thread_effort, a continuation runs at the harness's effort, so a low cap still takes it.
+        limits.write_text(json.dumps({"version": 1, "max_effort": {"*": "low"}}))
+        (self.tmp / "low").mkdir()
+        made = cos("teammate", "new", "reviewer", "--harness", "codex:gpt-6.2-astra:low", cwd=self.tmp / "low")
+        self.assertEqual((made.returncode, made.stderr), (0, ""))
+        self.assertEqual(teammate.role(self.tmp / "low/teammates/reviewer/PROFILE.md")[2]["thread"]["effort"], "low")
+        limits.unlink()
         (self.tmp / "agy").mkdir()
         made = cos("teammate", "new", "reviewer", "--harness", "agy:gemini-4-neon-xhigh", cwd=self.tmp / "agy")
         self.assertEqual((made.returncode, made.stderr), (0, ""))
@@ -1985,7 +1996,8 @@ class AskTest(RepoTest):
         for stale in ("s-old", "s-nope"):
             rc, out, err, claude = self.ask("and last week?", stale)
             self.assertEqual((rc, out), (0, "ANSWER: 7\n\nthread: s-1\n"))
-            self.assertEqual(err, f"cos teammate: thread {stale} is unknown or older than 1 day; answering fresh\n")
+            self.assertEqual(err, f"cos teammate: thread {stale} is unknown or older than 1 day; answering fresh; ask "
+                                  "a full review again without --thread\n")
             self.assertNotIn("--resume", claude[0])
             self.assertIsNone(self.entries()[-1]["thread"])
 
@@ -2231,50 +2243,52 @@ class AskTest(RepoTest):
                 self.assertEqual((entry.get("rules"), entry.get("rules_error")), ([], None), sample)
                 entry = self.review(f"Finding 1.\n\n{real}{slip}{sample}")[4]
                 self.assertIsNone(entry.get("rules"), sample)
-                self.assertRegex(entry["rules_error"], r"^the answer's last line is .*, not <<<end-cos-rules>>>$")
+                self.assertRegex(entry["rules_error"], r"^the answer's last line is .*, not the <<<end-cos-rules>>> "
+                                                       r"of its last <<<cos-rules>>>$")
 
-    def test_a_marked_section_must_end_the_answer_and_start_with_the_three_headings(self):
+    def test_a_marked_section_must_end_the_answer_and_hold_the_three_headings_in_order(self):
         r7 = "- R7: saving replaces a stored draft | UNASKED, deletes data\n"
+        last = "not the <<<end-cos-rules>>> of its last <<<cos-rules>>>"
+        heads = ("between the markers ## Rules, ## Writers and ## Deleting paths do not each start a line, in that "
+                 "order")
         for answer, wrong in (
-                (marked(f"## Rules\n{r7}{TAIL}") + "thanks\x1b[2J\n",
-                 'the answer\'s last line is "thanks\\u001b[2J", not <<<end-cos-rules>>>'),
-                (f"<<<cos-rules>>>\n## Rules\n{r7}{TAIL}", "the answer's last line is (none), not <<<end-cos-rules>>>"),
+                (marked(f"## Rules\n{r7}{TAIL}") + "thanks\x1b[2J\n", f'the answer\'s last line is "thanks\\u001b[2J", {last}'),
+                (f"<<<cos-rules>>>\n## Rules\n{r7}{TAIL}", f"the answer's last line is (none), {last}"),
                 (marked(f"## Rules\n{r7}{TAIL}") + "    <<<end-cos-rules>>>\n",
-                 "the answer's last line is     <<<end-cos-rules>>>, not <<<end-cos-rules>>>"),
-                (marked(f"## Rules:\n{r7}{TAIL}"), "['## Writers', '## Deleting paths']"),
-                (marked(f"## Rules\n{r7}## Writers\n(none)\n"), "['## Rules', '## Writers']"),
-                (marked(f"## Rules\n{r7}## Deleting paths\n(none)\n## Writers\n(none)\n"),
-                 "['## Rules', '## Deleting paths', '## Writers']"),
-                (marked(f"## Rules\n{r7}## Rules\n(none)\n{TAIL}"),
-                 "['## Rules', '## Rules', '## Writers', '## Deleting paths']"),
-                (marked(f"Rules follow.\n## Rules\n{r7}{TAIL}"), "['## Rules', '## Writers', '## Deleting paths']"),
-                (marked("(none)\n"), "none")):
-            if not wrong.startswith("the answer"):
-                wrong = (f"between the markers the headings are {wrong}, not ['## Rules', '## Writers', "
-                         "'## Deleting paths'] with nothing before them")
+                 f"the answer's last line is     <<<end-cos-rules>>>, {last}"),
+                # An end marker inside the section closes it early, so the real one closes nothing.
+                (marked(f"## Rules\n{r7}<<<end-cos-rules>>>\n{TAIL}"), f"the answer's last line is <<<end-cos-rules>>>, {last}"),
+                (marked(f"## Rules:\n{r7}{TAIL}"), heads),
+                (marked(f"## Rules\n{r7}## Writers\n(none)\n"), heads),
+                (marked(f"## Rules\n{r7}## Deleting paths\n(none)\n## Writers\n(none)\n"), heads),
+                (marked("(none)\n"), heads),
+                (marked(f"## Rules\n{r7}## Rules\n(none)\n{TAIL}"), f"a Rules line is neither {SHAPE}: ## Rules")):
             rc, out, err, _, entry = self.review(f"Looks fine.\n{answer}")
             self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
                              ("answered", None, wrong), answer)
             self.assertEqual(err, refused(wrong), answer)
             self.assertTrue(err[:-1].isprintable(), err)
+        # A line before ## Rules, and a heading quoted under Writers or Deleting paths, leave the rows read.
+        fence = "```\n## Rules\n(none)\n```\n"
+        for answer in (marked(f"The rules follow.\n## Rules\n{r7}{TAIL}"),
+                       marked(f"## Rules\n{r7}## Writers\n{fence}## Deleting paths\n{fence}")):
+            self.assertEqual(self.review(answer)[4].get("rules"), R7, answer)
 
-    def test_the_last_begin_marker_before_the_end_starts_the_section(self):
-        # A quoted sample with both markers before the real section, or a begin marker alone, is never read.
+    def test_a_begin_marker_must_close_before_the_next_so_no_sample_pairs_with_the_real_end(self):
+        # A closed sample before the real section is never read.
         real = marked(f"## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n{TAIL}")
-        for sample in (marked(f"## Rules\n(none)\n{TAIL}"), "<<<cos-rules>>>\n## Rules\n(none)\n"):
-            self.assertEqual(self.review(f"A report reads:\n{sample}Finding 1.\n\n{real}")[4].get("rules"), R7, sample)
-
-    def test_a_closed_sample_inside_the_marked_section_refuses_it(self):
-        # The last begin marker is the sample's, so its end marker sits inside: no pairing is read as the rules.
-        sample = marked(f"## Rules\n(none)\n{TAIL}")
-        answer = marked(f"## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n"
-                        f"A report reads:\n{sample}## Deleting paths\n(none)\n")
-        entry = self.review(answer)[4]
-        self.assertEqual((entry.get("rules"), entry.get("rules_error")),
-                         (None, "a <<<end-cos-rules>>> line sits between the last <<<cos-rules>>> line and the end"))
-        # A heading list too long for 300 characters is cut there.
-        entry = self.review(marked(f"## Rules\n(none)\n{'## Writers' + chr(10) * 1}" * 20 + TAIL))[4]
-        self.assertEqual(len(entry["rules_error"]), 300)
+        self.assertEqual(self.review(f"A report reads:\n{marked(f'## Rules{chr(10)}(none){chr(10)}{TAIL}')}Finding 1.\n\n"
+                                     f"{real}")[4].get("rules"), R7)
+        # A sample's begin marker left open, before the real section or inside it, closed or not, refuses the answer.
+        r7 = "## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n"
+        sample = f"<<<cos-rules>>>\n## Rules\n(none)\n{TAIL}"
+        for answer, n in ((f"A report reads:\n{sample}Finding 1.\n\n{real}", 11),
+                          (marked(f"{r7}## Writers\nA report reads:\n{sample}<<<end-cos-rules>>>\n## Deleting paths\n"
+                                  "(none)\n"), 6),
+                          (marked(f"{r7}## Writers\n(none)\n## Deleting paths\n```\n{sample}```\n"), 8)):
+            entry = self.review(answer)[4]
+            self.assertEqual((entry.get("rules"), entry.get("rules_error")),
+                             (None, f"line {n} is a second <<<cos-rules>>> before an <<<end-cos-rules>>>"), answer)
 
     def test_the_refusal_names_the_marker_and_the_three_sections_the_parser_needs(self):
         err = self.review("Looks fine.\n")[2]

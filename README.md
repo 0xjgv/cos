@@ -576,9 +576,15 @@ The asker decides whether a question continues an earlier answer's thread; any o
   within the human's limits (`${XDG_CONFIG_HOME:-~/.config}/cos/limits.json`, else the packaged caps, as for a lead): a harness over them is refused wherever the profile is read,
   and no task can lift a limit for a teammate.
   An agy model ID carries its level (`gemini-4-neon-xhigh`), so the limits read that level; only a spec whose model ID has none names an effort, which agy then gets as `--effort`, and one that names both is refused.
-  `thread_effort: <effort>` sets the effort of a `--thread` continuation that resumes, the harness's model kept: the spec with that effort in place of its own must parse and fit the limits as `harness` must, so an agy model ID that carries its level takes none.
+  `thread_effort: <effort>` sets the effort of a `--thread` continuation that resumes,
+  the harness's model kept,
+  and never above the harness's own effort,
+  so it fits the limits that one fits: a value that is no effort is refused,
+  shown escaped,
+  and so is any on an agy model ID that carries its level,
+  since that spec takes no effort.
   A new thread, and a continuation whose resume fails and answers fresh, runs at the harness's own effort.
-  So a full review restarted after a thread's resume failed is asked without `--thread`, else it runs at `thread_effort`.
+  So a full review restarted after a thread's resume failed is asked without `--thread`, else it runs at `thread_effort`; the stderr note of that fresh answer says so (`ask a full review again without --thread`).
   `account: <name>|default` runs a claude teammate on that Claude Code account of the machine that answers,
   as `cos start --account` names one (Lead accounts): `<name>` is the `~/.claude-<name>` that holds `.claude.json`,
   as typed (the disk resolves its case, so on macOS's default disk any case does),
@@ -646,7 +652,9 @@ The asker decides whether a question continues an earlier answer's thread; any o
   When agy, asked so, ends with no answer because headless mode denied a `read_file`, the why is `agy was denied a file read and gave no answer`, not agy's own fix, which would lift the fence.
   `PROFILE.md` is read for each question.
   An answer takes minutes, 30 at most: an agent runs it in the background.
-  Each answer's prompt ends by telling its run its limit and the UTC second it ends (`You have 29 minutes, until <HH:MM:SS> UTC: answer by then with what you have found, since a run still going is cut off and its answer lost.`), a minute short of the timeout, as agy's own `--print-timeout` is;
+  Each answer's prompt ends by telling its run its limit and the UTC second it ends (`You have 29 minutes: answer by <HH:MM:SS> UTC with what you have found, since within a minute after that a run still going is cut off and its answer lost.`),
+  the second agy's own `--print-timeout` ends it,
+  a minute short of the timeout that ends any run;
   a `tidy` is not told, since a partial one would still move its cursor past every lesson.
   An ask from a lead (`LEDGER_AS` and `LEDGER_DIR` set) records its wait in its own ledger while it runs, wherever the teammate answers: `$LEDGER_DIR/teammate-waits/<name>/<id>.json`, holding the lead (`LEDGER_AS`) and when it started, and nothing in the teammate's own state.
   An ask with either unset records nothing.
@@ -1708,9 +1716,10 @@ An `asked by` quotes the brief or ticket, or a decision the question marks as th
 It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
 `cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
 It reads nothing outside the markers, so a finding may fence or quote code, a sample report with its own `## Rules` included.
-The answer's last line that is not blank must be `<<<end-cos-rules>>>` (else `the answer's last line is <line>, not <<<end-cos-rules>>>`), and the section starts after the last `<<<cos-rules>>>` line before it;
-each marker is a whole line, not indented or quoted, and an answer with none is refused as `the answer holds no <<<cos-rules>>> line`.
-Between them, `## Rules`, `## Writers` and `## Deleting paths` must be the only lines that are one of those headings, in that order, with nothing before `## Rules` (else `between the markers the headings are [...], not ['## Rules', '## Writers', '## Deleting paths'] with nothing before them`).
+Each marker is a whole line, not indented or quoted, and an answer with none is refused as `the answer holds no <<<cos-rules>>> line`.
+Each `<<<cos-rules>>>` must close with an `<<<end-cos-rules>>>` before the next one opens (else `line <n> is a second <<<cos-rules>>> before an <<<end-cos-rules>>>`), so a quoted sample's open marker never pairs with the real end;
+the answer's last line that is not blank must close the last one (else `the answer's last line is <line>, not the <<<end-cos-rules>>> of its last <<<cos-rules>>>`), and the section is what they hold.
+Between them, the first `## Rules`, the first `## Writers` after it and a `## Deleting paths` after that must each start a line (else `between the markers ## Rules, ## Writers and ## Deleting paths do not each start a line, in that order`).
 The section runs from `## Rules` to `## Writers`.
 `cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.
 Of answers logged in one second, the later line of its log counts, then the teammate whose name sorts last, so the order of the evidence's consults never decides.
@@ -1718,7 +1727,7 @@ On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>
 When the counted answer logged no rows (one logged before cos read the section,
 or one whose section did not parse) it fails with `rules: ask <teammate> --thread <thread> (new thread: full review, add to consults) per cos help teammate for ## Rules, ## Writers and ## Deleting paths between <<<cos-rules>>> and <<<end-cos-rules>>>; its answer at <sha7> parsed none: <why>`.
 The step, the whole thread id, what a new thread needs and where the format is come first, so `cos queue`'s row, cut at 200 characters, keeps them for a reviewer's name of up to 32 characters.
-`ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review there and adds the new thread to the evidence's consults.
+`ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review again without `--thread`, so it runs at the harness's own effort, and adds the new thread to the evidence's consults.
 With the chief's waiver, an answer with no rows passes as no answer does, with `unverified: rules: review waived`.
 A task with a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
 The lead's decision on each UNASKED rule goes in its PR body, which nothing checks; the `rules` list older lead terms put in the evidence file is not read.
