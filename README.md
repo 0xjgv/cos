@@ -749,6 +749,8 @@ cost,
 `thread` (the session it resumed, or null),
 `model`,
 `head` (the asker's HEAD, which `cos evidence` matches to a PR's head),
+`usage` (a claude run's token counts that it reported: `input`, `cache_creation`, `cache_read` and `output`; cos reads none from codex or agy, nor from a run that gave no answer),
+`timed_out: true` on an `error` whose run cos killed at its answer timeout (agy stops itself a minute before, and its record holds no `timed_out`),
 and for an answer of a teammate named `reviewer` or `reviewer-<x>`,
 `rules` (the rows of the `## Rules` section between its markers, each an `id`, its `rule` and its `kind`: `asked`, `unasked` or `deletes data`) or `rules_error` (what kept that section from parsing, which `ask` also prints on stderr);
 a lesson's record holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).

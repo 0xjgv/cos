@@ -147,7 +147,7 @@ class AnswerTest(StateTest):
     def run_answer(self, home):
         with mock.patch.object(teammate.subprocess, "run", return_value=OK_RUN) as run:
             got = teammate.answer(home, "CONTRACT\n\nROLE", SONNET, "me/cos", "how many?")
-        self.assertEqual(got, ("ANSWER: 7", 0.5, "s-1"))
+        self.assertEqual(got, ("ANSWER: 7", 0.5, "s-1", None))
         return run.call_args.args[0], run.call_args.kwargs
 
     def test_run_loads_only_the_teammates_mcp_servers(self):
@@ -217,7 +217,7 @@ class AnswerTest(StateTest):
                       args[args.index("-p") + 1])
         bad = mock.Mock(returncode=1, stdout="", stderr="no conversation found")
         with mock.patch.object(teammate.subprocess, "run", side_effect=[bad, OK_RUN]) as run, mock.patch("sys.stderr"):
-            self.assertEqual(teammate.answer(home, "T", SONNET, "me/cos", "and then?", "s-0"), ("ANSWER: 7", 0.5, "s-1"))
+            self.assertEqual(teammate.answer(home, "T", SONNET, "me/cos", "and then?", "s-0"), ("ANSWER: 7", 0.5, "s-1", None))
         self.assertEqual([("--resume" in c.args[0], "memory directory is now" in c.args[0][c.args[0].index("-p") + 1])
                           for c in run.call_args_list], [(True, True), (False, False)])
         with mock.patch.object(teammate.subprocess, "run", side_effect=[bad, bad]), mock.patch("sys.stderr"), \
@@ -410,7 +410,7 @@ class OtherHarnessTest(RepoTest):
 
     def test_a_codex_teammate_runs_codex_exec_that_writes_only_memory_and_reads_no_secret(self):
         got, args, kwargs = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
-        self.assertEqual(got, ("ANSWER: 7", None, "t-1"))
+        self.assertEqual(got, ("ANSWER: 7", None, "t-1", None))
         self.assertEqual(args[:4], ["codex", "exec", "-m", "gpt-6.2-astra"])
         config = codex_config(args)
         self.assertEqual({k: config.get(k) for k in ("model_reasoning_effort", "approval_policy", "default_permissions",
@@ -801,7 +801,7 @@ class OtherHarnessTest(RepoTest):
 
     def test_a_codex_thread_resumes_after_the_options_and_a_failed_turn_raises(self):
         got, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN, "t-0")
-        self.assertEqual((got, args[-3:-1]), (("ANSWER: 7", None, "t-1"), ["resume", "t-0"]))
+        self.assertEqual((got, args[-3:-1]), (("ANSWER: 7", None, "t-1", None), ["resume", "t-0"]))
         self.assertLess(args.index("-C"), args.index("resume"))
         for rc in (0, 1):
             failed = codex_stream({"type": "thread.started", "thread_id": "t-2"},
@@ -877,7 +877,7 @@ class OtherHarnessTest(RepoTest):
         seen = {}
         got, args, kwargs = self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN,
                                             during=lambda args: seen.update(agent=agent(args).read_text()))
-        self.assertEqual(got, ("ANSWER: 7", None, "c-1"))
+        self.assertEqual(got, ("ANSWER: 7", None, "c-1", None))
         folder = Path(flag("--add-dir"))
         memory = folder.with_name("memory")
         self.assertEqual((folder.name, folder.parent.parent), ("agy", self.tmp / "state/teammates/rv/runs"))
@@ -944,7 +944,7 @@ class OtherHarnessTest(RepoTest):
             got, args, kwargs = self.run_answer("agy:gemini-4-neon-xhigh", result, during=during)
         self.assertEqual(seen["held"], {"FACT.txt": "changed\n", "staged.txt": "s\n"})
         self.assertEqual(got, (f"Line 1 of {self.repo}/FACT.txt; see {self.repo}; noted in {self.home}/memory/x.md.",
-                               None, "c-1"))
+                               None, "c-1", None))
         self.assertIn(f"{seen['snapshot']} is a copy of {self.repo} at its HEAD", args[args.index("-p") + 1])
         self.assertNotIn(f"read_file({self.repo})", args[args.index("--settings") + 1])
         # agy's shell cannot read ~/.gitconfig, whose include git dies on (measured).
@@ -1202,7 +1202,7 @@ class ParallelTest(StateTest):
                 thread.start()
             for thread in threads:
                 thread.join(30)
-        self.assertEqual(got, [("ANSWER: 7", 0.5, "s-1")] * len(steps))
+        self.assertEqual(got, [("ANSWER: 7", 0.5, "s-1", None)] * len(steps))
 
     def test_asks_to_one_teammate_run_at_once_each_on_its_own_copy_of_memory(self):
         spans = {}
@@ -1979,6 +1979,30 @@ class AskTest(RepoTest):
                           "cost_usd": 0.5, "session": "s-1", "thread": None})
         self.assertEqual(entry["role"], hashlib.sha256(self.profile.read_bytes()).hexdigest()[:12])
         self.assertEqual(teammate.profile_of("echo"), self.profile)
+
+    def test_ask_logs_claudes_token_usage_and_a_run_that_timed_out(self):
+        used = mock.Mock(returncode=0, stderr="", stdout=json.dumps({
+            "result": "ANSWER: 7", "total_cost_usd": 0.5, "session_id": "s-1",
+            "usage": {"input_tokens": 11, "cache_creation_input_tokens": 22, "cache_read_input_tokens": 33,
+                      "output_tokens": 44, "server_tool_use": {}}}))
+        self.assertEqual(self.ask("q", result=used)[0], 0)
+        self.assertEqual(self.entries()[-1]["usage"], {"input": 11, "cache_creation": 22, "cache_read": 33, "output": 44})
+        for none in ({}, {"server_tool_use": {}}, {"input_tokens": "11"}):
+            empty = mock.Mock(returncode=0, stderr="", stdout=json.dumps({"result": "ANSWER: 7", "session_id": "s-1",
+                                                                          "usage": none}))
+            self.assertEqual(self.ask("q", result=empty)[0], 0)
+            self.assertNotIn("usage", self.entries()[-1], f"a reply with no token count logs no usage: {none}")
+        self.assertEqual(self.ask("q")[0], 0)
+        self.assertNotIn("usage", self.entries()[-1], "a reply with no usage logs none")
+        self.assertNotIn("timed_out", self.entries()[-1])
+        timeout = lambda args: (_ for _ in ()).throw(subprocess.TimeoutExpired(args, teammate.ANSWER_TIMEOUT_S))
+        self.assertEqual(self.ask("q", during=timeout)[0], 1)
+        self.assertEqual((self.entries()[-1]["outcome"], self.entries()[-1].get("timed_out")), ("error", True))
+        self.assertNotIn("usage", self.entries()[-1])
+        failed = mock.Mock(returncode=1, stderr="boom", stdout="")
+        self.assertEqual(self.ask("q", result=failed)[0], 1)
+        self.assertEqual((self.entries()[-1]["outcome"], "timed_out" in self.entries()[-1]), ("error", False),
+                         "a run that failed fast did not time out")
 
     def test_ask_runs_the_teammate_on_its_profiles_account(self):
         write_profile(self.profile, "description: d\naccount: work\n")
