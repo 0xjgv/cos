@@ -14,11 +14,21 @@ No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a 
 Once the test repo has an origin, the terms' repo memory is its `<owner>-<repo>` folder.
 `--recover` keeps the task's code mode (its terms after the lead's), harness and account, turns the task's `requires=` skills on in its settings, and records no `profile`;
 a task recorded under any profile (`humanlayer`, `tester`, `poteto`, `poteto-auto`, `lead`) recovers as the poteto lead, its dry run the same as a task's with none, and a real recover of a `humanlayer` task launches with the lead's harness, `bypassPermissions`, settings and terms;
-and refuses `--code-mode`, `--requires`, `--check`, `--harness`, `--why` and `--account`.
+and refuses `--code-mode`, `--requires`, `--check`, `--harness` and `--why`, with `--account` or without.
 `cos terms --hook` renders the same terms for a recovered lead in Code Mode.
 `COS_LEADS_MAX` holds no `--recover`: not with the ledger's open leads at the cap counting the task's own, nor with 5 others beside it.
 It relaunches on the recorded model ID and effort over the harness's alias, a task with none recorded (one started before cos recorded them) relaunching on its harness, and records them again.
 It relaunches on the task's `account` whatever `COS_LEAD_CONFIG` its caller has (`default` with no `CLAUDE_CONFIG_DIR` in its flags or rex-agents' environment), and on the caller's for a task with none.
+`--account <name>|default` naming another folder than the task's moves the lead: it relaunches on that account,
+saying why,
+with no `rex-agents resume` though the conversation is resumable,
+a clean exit no refusal,
+and records `account=` after the launch,
+so a failed launch keeps the old account and a rerun moves it;
+`--dry-run` prints that launch and changes neither the task nor the ledger.
+The task's own account, by its name or through a link to its folder, is a plain `--recover`: it resumes, and a clean exit refuses it.
+With no pstack on the account the profile fails: the task's own account still resumes, and a move to it stops before any launch.
+An unknown account (naming the accounts that exist, before rex-agents is read), a Codex lead, every other flag (each alone with its operand) and a live worker (naming `rex-agents cleanup --name r` once the account is known) are refused before any change.
 A conversation the worker's record holds (under the task's owner, else the caller) is refreshed and resumed.
 A task last launched on `gpt-6.2-sol` relaunches on Codex with the lead's terms on Codex, `cos terms` named with `--harness codex:gpt-6.2-sol:high`; a `poteto-sol` task that recorded no harness, model or effort relaunches on `claude:opus:medium`, since its profile field names nothing.
 `--recover` reruns `wt-impl <branch>` from the root first: a stale include copy refreshed, a newer copy, a tracked file and an uncommitted edit kept, the line in `--dry-run`, a failed run one warning.
