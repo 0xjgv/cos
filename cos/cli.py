@@ -489,7 +489,7 @@ HELP = (
             "(outside a repo, in this dir), from the packaged template (cos/agents/teammate-profile.md) and nothing "
             "else; a commit keeps it",
             "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer or "
-            "reviewer, `--harness` replacing its own and dropping its `thread_effort`",
+            "reviewer, `--harness` replacing its own, and dropping its `thread_effort` for another kind or model",
             "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
             "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
@@ -499,7 +499,7 @@ HELP = (
             "the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
             "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or `reviewer-<x>` "
             "teammate's answer logs its `## Rules` rows, or what kept them from parsing, which it prints on stderr too; "
-            "a run is told its time limit, 29 minutes, in its prompt",
+            "an answer's run is told its time limit, 29 minutes, in its prompt",
             "a question to a reviewer that carries a brief or ticket asks it to end with a line `<<<cos-rules>>>`, "
             "then three sections, in order, then a line `<<<end-cos-rules>>>`, the answer's last; only what sits "
             "between those two lines is read: "

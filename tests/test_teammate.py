@@ -410,16 +410,20 @@ class OtherHarnessTest(RepoTest):
 
     def test_every_harness_is_told_its_time_limit_in_its_prompt(self):
         # codex and claude get no flag of their own for it, and a run cut off at the timeout returns nothing.
-        limit = re.compile(rf"You have {teammate.ANSWER_TIMEOUT_S // 60 - 1} minutes, until \d\d:\d\d UTC: a run "
-                           r"still going then is cut off and its answer lost, so answer by then with what you have found\.$")
+        limit = re.compile(rf"You have {teammate.ANSWER_TIMEOUT_S // 60 - 1} minutes, until \d\d:\d\d:\d\d UTC: answer "
+                           r"by then with what you have found, since a run still going is cut off and its answer lost\.$")
         for spec, result, prompt in (("codex:gpt-6.2-astra:high", CODEX_RUN, lambda args: args[-1]),
                                      ("agy:gemini-4-neon-xhigh", AGY_RUN, lambda args: args[args.index("-p") + 1]),
                                      ("claude:sonnet:high", OK_RUN, lambda args: args[args.index("-p") + 1])):
             _, args, kwargs = self.run_answer(spec, result)
             self.assertRegex(prompt(args), limit, spec)
             self.assertLess(teammate.ANSWER_TIMEOUT_S - 60, kwargs["timeout"])
-        self.assertIn(f"a run is told its time limit, {teammate.ANSWER_TIMEOUT_S // 60 - 1} minutes, in its prompt",
-                      " ".join(cli.COMMANDS["teammate"][5]))
+        self.assertIn(f"an answer's run is told its time limit, {teammate.ANSWER_TIMEOUT_S // 60 - 1} minutes, in its "
+                      "prompt", " ".join(cli.COMMANDS["teammate"][5]))
+        # The time is the second agy's --print-timeout ends it, a minute before the timeout kills any run.
+        with mock.patch.object(teammate.time, "time", return_value=45.0):  # 00:00:45 UTC
+            _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
+        self.assertIn("You have 29 minutes, until 00:29:45 UTC:", args[-1])
 
     def test_a_continuation_runs_at_the_profiles_thread_effort_and_a_new_thread_at_its_harness_effort(self):
         profile = write_profile(self.home / "PROFILE.md", "description: d\nharness: codex:gpt-6.2-astra:max\n"
@@ -1849,6 +1853,12 @@ class GlobalTest(StateTest):
                          .replace("harness: codex:gpt-6.2-astra:max\nthread_effort: high\n",
                                   "harness: claude:sonnet:high\n"))
         self.assertEqual(teammate.role(path)[2]["model"], "claude-sonnet-5-5")
+        # One of the role's own kind and model keeps it.
+        (self.tmp / "same").mkdir()
+        made = cos("teammate", "new", "reviewer", "--harness", "codex:gpt-6.2-astra:xhigh", cwd=self.tmp / "same")
+        self.assertEqual((made.returncode, made.stderr), (0, ""))
+        harness = teammate.role(self.tmp / "same/teammates/reviewer/PROFILE.md")[2]
+        self.assertEqual((harness["effort"], harness["thread"]["effort"]), ("xhigh", "high"))
         (self.tmp / "agy").mkdir()
         made = cos("teammate", "new", "reviewer", "--harness", "agy:gemini-4-neon-xhigh", cwd=self.tmp / "agy")
         self.assertEqual((made.returncode, made.stderr), (0, ""))
@@ -2216,6 +2226,9 @@ class AskTest(RepoTest):
                 real = marked(f"## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n{full}")
                 entry = self.review(f"Finding 1.\n\n{slip}{sample}\n{real}")[4]
                 self.assertEqual((entry.get("rules"), entry.get("rules_error")), (R7, None), sample)
+                # The other way round: a marked real (none) beside a sample's deleting R9.
+                entry = self.review(f"Finding 1.\n\n{slip}{sample}\n" + marked(f"## Rules\n(none)\n{full}"))[4]
+                self.assertEqual((entry.get("rules"), entry.get("rules_error")), ([], None), sample)
                 entry = self.review(f"Finding 1.\n\n{real}{slip}{sample}")[4]
                 self.assertIsNone(entry.get("rules"), sample)
                 self.assertRegex(entry["rules_error"], r"^the answer's last line is .*, not <<<end-cos-rules>>>$")
@@ -2250,6 +2263,18 @@ class AskTest(RepoTest):
         real = marked(f"## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n{TAIL}")
         for sample in (marked(f"## Rules\n(none)\n{TAIL}"), "<<<cos-rules>>>\n## Rules\n(none)\n"):
             self.assertEqual(self.review(f"A report reads:\n{sample}Finding 1.\n\n{real}")[4].get("rules"), R7, sample)
+
+    def test_a_closed_sample_inside_the_marked_section_refuses_it(self):
+        # The last begin marker is the sample's, so its end marker sits inside: no pairing is read as the rules.
+        sample = marked(f"## Rules\n(none)\n{TAIL}")
+        answer = marked(f"## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n## Writers\n"
+                        f"A report reads:\n{sample}## Deleting paths\n(none)\n")
+        entry = self.review(answer)[4]
+        self.assertEqual((entry.get("rules"), entry.get("rules_error")),
+                         (None, "a <<<end-cos-rules>>> line sits between the last <<<cos-rules>>> line and the end"))
+        # A heading list too long for 300 characters is cut there.
+        entry = self.review(marked(f"## Rules\n(none)\n{'## Writers' + chr(10) * 1}" * 20 + TAIL))[4]
+        self.assertEqual(len(entry["rules_error"]), 300)
 
     def test_the_refusal_names_the_marker_and_the_three_sections_the_parser_needs(self):
         err = self.review("Looks fine.\n")[2]
@@ -2493,8 +2518,9 @@ class GlobalAskTest(RepoTest):
         shutil.rmtree(gone)
         args = self.tidy("claude:sonnet:high")
         self.assertEqual(add_dirs(args), [str(self.wt), str(other), str(memory_of(args))])
-        # The run's own lines (its clock) follow the lessons after a blank line.
-        pending = args[args.index("-p") + 1].removeprefix(teammate.TIDY.read_text()).partition("\n\n")[0].splitlines()
+        # A tidy is not told the clock: a partial one would still move its cursor past every lesson.
+        self.assertNotIn("You have", args[args.index("-p") + 1])
+        pending = args[args.index("-p") + 1].removeprefix(teammate.TIDY.read_text()).splitlines()
         self.assertEqual([json.loads(line).get("dir") for line in pending],
                          [str(self.wt), None, str(other), str(gone), str(self.wt)])
         args = self.tidy("codex:gpt-6.1-sol:high")

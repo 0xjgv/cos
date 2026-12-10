@@ -43,9 +43,11 @@ some or all of the three sections,
 indented as code,
 or fenced,
 log the marked section's `R7` alone when it comes after them,
+a marked real `(none)` as `[]` beside a deleting `R9`,
 and nothing when they come after it,
 since the last line is then not the end marker.
 A quoted sample with both markers, or a begin marker alone, before the real marked section is never read: the last begin marker before the end starts the section.
+A closed sample inside the marked section refuses it, since its end marker then sits inside, and a heading list past 300 characters is cut there.
 A marked section is refused,
 naming what it found,
 when the answer goes on after the end marker (a line holding an escape, shown escaped),
@@ -110,7 +112,7 @@ A global codex teammate is denied each other entry under `~/.config` but not its
 The `agy -p` run writes the `cos-teammate` agent into its run's dir, its frontmatter then the contract, role and memory as its body, and runs it with `--sandbox` and `GIT_CONFIG_GLOBAL=/dev/null` in its environment.
 Its settings allow reading the snapshot, nothing else of the repo, and reading and writing its run's copy of `memory/`, and deny MCP tools, `PROFILE.md`, that folder and the credential paths, with no deny glob, no `command(...)` allow and no `--dangerously-skip-permissions`.
 It gets `--effort` only for a three-part spec, `--print-timeout` a minute or more under the run's timeout and `--conversation` for a thread.
-The codex, agy and claude runs' prompts each end by telling the run it has 29 minutes, until a UTC time, as `cos help teammate` says.
+The codex, agy and claude answers' prompts each end by telling the run it has 29 minutes, until a UTC second (00:29:45 for a run started at 00:00:45), as `cos help teammate` says; a tidy's prompt does not.
 A `--thread` continuation of a codex teammate whose profile names `thread_effort: high` beside `codex:gpt-6.2-astra:max` runs at high, and a new thread at max; without `thread_effort` a continuation keeps max, and the packaged reviewer names max and high.
 It parses the response and conversation with no cost, and a status other than `SUCCESS` raises with an error string or object.
 `git_dirs` finds each borrowed object store whole in a repo set to `core.quotePath=false`, one whose name holds a line separator (U+2028) or a quote and an accent included.
@@ -180,7 +182,7 @@ It resolves codex and agy teammates, a worktree to the main checkout's teammate,
 `cos teammate new` from a worktree writes only `PROFILE.md` in the main checkout, its description read back as given and its harness, and accepts a codex harness.
 `--global` from outside a repo writes only the global `PROFILE.md`, and without it the cwd's `teammates/`.
 With no `--description` and no limits file it writes each packaged role as packaged, and a human's `*:xhigh` file refuses `reviewer` with nothing written.
-`--harness` replaces the role's harness line and drops its `thread_effort` line, so `reviewer` takes an agy model ID that carries its level, and `--description` writes the template as before.
+`--harness` replaces the role's harness line and drops its `thread_effort` line for another kind or model, so `reviewer` takes an agy model ID that carries its level, and keeps it for astra at xhigh, and `--description` writes the template as before.
 Each refusal is one stderr line with nothing written: a bad or taken name, an empty, multi-line or padded description, a bad harness, one over the limits or of an unknown kind, and bad usage exits 2.
 A global profile is global under any spelling of its path (a link, or another case on a disk that ignores case), and a `teammates/` elsewhere serves its dir.
 `cos teammates` lists what `ask` reaches from each cwd: nested repos at any depth and an outside worktree, but not a sibling, a prefix sibling or a dir above.

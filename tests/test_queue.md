@@ -22,7 +22,8 @@ the step,
 the thread's whole 36-character id,
 where the format is (`cos help teammate`) and what a new thread needs (the full review, added to consults) kept in the row cut to 200 characters for a reviewer named in 32 characters (`reviewer-claude-opus-code-review`),
 and ready once the answer logs its rows,
-as it does for a real marked section after a bold `**Rules**` slip and that sample;
+as it does for a real marked section after a bold `**Rules**` slip and that sample,
+its item's `rules` the real row alone;
 with the `check` field set too, the record's problem first;
 the chief's own task (made by the real `ledger new` with no `--lead`) with a `check` and a ready PR stalled as `not verified at <sha7>: not a lead's task`,
 which `cos evidence` and `cos verify` refuse alike (`cos verify` writing no record),

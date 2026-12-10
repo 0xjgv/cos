@@ -558,7 +558,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   The folder starts untracked: commit it to keep it.
   A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`; on claude, anything more comes from its `.claude/settings.json`, which is the human's to add.
   `--global` writes `${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>/PROFILE.md` instead, from any directory: a teammate for every session, which reads the repo of whoever asks it (see Ask).
-- Roles: `cos teammate new <role>` with no `--description` writes a packaged role from `cos/agents/teammates/`, in the repo or with `--global` for every session, `--harness` replacing its own harness line and dropping its `thread_effort` line.
+- Roles: `cos teammate new <role>` with no `--description` writes a packaged role from `cos/agents/teammates/`, in the repo or with `--global` for every session, `--harness` replacing its own harness line, and dropping its `thread_effort` line when it names another kind or model.
   `design-advisor` answers an open design question with options, trade-offs and a pick (`claude:fable:high`).
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured), and answers a `--thread` continuation, a fix-delta round, at high (`thread_effort: high`, the human's pick).
@@ -578,6 +578,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   An agy model ID carries its level (`gemini-4-neon-xhigh`), so the limits read that level; only a spec whose model ID has none names an effort, which agy then gets as `--effort`, and one that names both is refused.
   `thread_effort: <effort>` sets the effort of a `--thread` continuation that resumes, the harness's model kept: the spec with that effort in place of its own must parse and fit the limits as `harness` must, so an agy model ID that carries its level takes none.
   A new thread, and a continuation whose resume fails and answers fresh, runs at the harness's own effort.
+  So a full review restarted after a thread's resume failed is asked without `--thread`, else it runs at `thread_effort`.
   `account: <name>|default` runs a claude teammate on that Claude Code account of the machine that answers,
   as `cos start --account` names one (Lead accounts): `<name>` is the `~/.claude-<name>` that holds `.claude.json`,
   as typed (the disk resolves its case, so on macOS's default disk any case does),
@@ -645,7 +646,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
   When agy, asked so, ends with no answer because headless mode denied a `read_file`, the why is `agy was denied a file read and gave no answer`, not agy's own fix, which would lift the fence.
   `PROFILE.md` is read for each question.
   An answer takes minutes, 30 at most: an agent runs it in the background.
-  Each run's prompt ends by telling it its limit and the UTC time it ends (`You have 29 minutes, until <HH:MM> UTC: a run still going then is cut off and its answer lost, so answer by then with what you have found.`), a minute short of the timeout, as agy's own `--print-timeout` is.
+  Each answer's prompt ends by telling its run its limit and the UTC second it ends (`You have 29 minutes, until <HH:MM:SS> UTC: answer by then with what you have found, since a run still going is cut off and its answer lost.`), a minute short of the timeout, as agy's own `--print-timeout` is;
+  a `tidy` is not told, since a partial one would still move its cursor past every lesson.
   An ask from a lead (`LEDGER_AS` and `LEDGER_DIR` set) records its wait in its own ledger while it runs, wherever the teammate answers: `$LEDGER_DIR/teammate-waits/<name>/<id>.json`, holding the lead (`LEDGER_AS`) and when it started, and nothing in the teammate's own state.
   An ask with either unset records nothing.
   The ask holds that file's lock for its whole life, so one that dies, `SIGKILL` included, leaves no live wait; the next ask on that teammate from that ledger removes such a file, and a staging file (`<id>.tmp`) no one holds that is over a minute old.

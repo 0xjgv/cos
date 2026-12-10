@@ -449,7 +449,8 @@ class Queue(unittest.TestCase):
         real = ("<<<cos-rules>>>\n## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n"
                 "## Writers\n- cos/x.py:1\n## Deleting paths\n(none)\n<<<end-cos-rules>>>\n")
         self.reviewed(**teammate.rule_rows(f"**Rules**\n(none)\n{sample}Finding 1.\n\n{real}"))
-        self.assertIn("cos-x:ready:r", rows())
+        self.assertEqual(next(i for i in json.loads(self.cos("queue", "--json").stdout)
+                              if i["id"] == "cos-x:ready:r").get("rules"), ["saving replaces a stored draft"])
         # Its first problem names it: with a check field and no record, the record's.
         self.append(kind="set", task="r", fields={"check": "make test"})
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled("verify: no record; run cos verify"),

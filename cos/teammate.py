@@ -138,7 +138,7 @@ def role(path):
         raise profiles.Error(f"no description in {path}")
     harness = parse_harness(meta.get("harness") or profiles.DEFAULT_HARNESS)
     if "thread_effort" in meta:  # a --thread continuation runs the harness's model at this effort (answer)
-        harness["thread"] = parse_harness(":".join([*harness["harness"].split(":")[:2], meta["thread_effort"]]))
+        harness["thread"] = parse_harness(":".join([*model_of(harness["harness"]), meta["thread_effort"]]))
     for each in (harness, harness.get("thread", harness)):
         try:
             profiles.check_limits(each["model"], each["effort"], None)
@@ -181,6 +181,11 @@ def on_account(profile, account, env):
             raise account_error(profile, account, "is no account on this machine")
         env["CLAUDE_CONFIG_DIR"] = found
     return env
+
+
+def model_of(spec):
+    """A harness spec's kind and model, as parse_harness reads them."""
+    return parse_harness(spec)["harness"].split(":")[:2]
 
 
 def parse_harness(spec):
@@ -325,8 +330,8 @@ def received(text):
 
 def new(name, description, harness, globally=False):
     """Write teammates/<name>/PROFILE.md, in this repo or the global root, and nothing else: the packaged template
-    with description, or without one the packaged role <name> (harness, when given, replacing its own and its
-    thread_effort)."""
+    with description, or without one the packaged role <name> (harness, when given, replacing its own, and its
+    thread_effort when it names another kind or model)."""
     try:
         if description is not None and (not description.strip() or len(description.splitlines()) != 1):
             raise profiles.Error("the description must be one non-empty line")
@@ -340,8 +345,10 @@ def new(name, description, harness, globally=False):
         try:
             if description is None:
                 text = (ROLES / f"{name}.md").read_text()
-                path.write_text(re.sub(r"(?m)^harness: .*$", lambda _: f"harness: {harness}",
-                                       re.sub(r"(?m)^thread_effort: .*\n", "", text), count=1) if harness else text)
+                if harness and model_of(harness) != model_of(re.search(r"(?m)^harness: (.*)$", text)[1]):
+                    text = re.sub(r"(?m)^thread_effort: .*\n", "", text)  # it was set for the role's own model
+                path.write_text(re.sub(r"(?m)^harness: .*$", lambda _: f"harness: {harness}", text, count=1)
+                                if harness else text)
             else:
                 # The description goes in last, so a placeholder inside it stays as typed.
                 path.write_text(TEMPLATE.read_text().replace("<name>", name)
@@ -917,13 +924,15 @@ def scratch(name, memory):
             clear(own)
 
 
-def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
+def run(home, terms, harness, prompt, resume=None, asker_dirs=(), clock=False):
     """One run of the teammate's harness in its directory, on its own copy of memory/ (scratch), so runs of one
     teammate overlap, reading its repo; a global teammate, which has none, reads asker_dirs. A harness that reads a
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
     teammate's fence denies (git would exit 126), on the account PROFILE.md names (on_account), which is resolved
-    before the run takes a slot and checked again once it holds one."""
+    before the run takes a slot and checked again once it holds one. With clock, an answer's, the prompt ends with the
+    time left, so it answers with what it has before the cut; a tidy is not told, since a partial one would still
+    move its cursor past every lesson."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
@@ -942,9 +951,9 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
                  f"thread named before." if resume else "")
         # agy's --print-timeout ends its run a minute before the timeout kills any run.
-        due = time.strftime("%H:%M", time.gmtime(time.time() + ANSWER_TIMEOUT_S - 60))
-        told += (f"\n\nYou have {ANSWER_TIMEOUT_S // 60 - 1} minutes, until {due} UTC: a run still going then is cut "
-                 f"off and its answer lost, so answer by then with what you have found.")
+        due = time.strftime("%H:%M:%S", time.gmtime(time.time() + ANSWER_TIMEOUT_S - 60))
+        told += (f"\n\nYou have {ANSWER_TIMEOUT_S // 60 - 1} minutes, until {due} UTC: answer by then with what you "
+                 f"have found, since a run still going is cut off and its answer lost." if clock else "")
         # Again once the slot is held: an account signed out while the run waited is refused, and the merge finds
         # memory/'s copy as it was made.
         on_account(home / "PROFILE.md", harness.get("account"), env)
@@ -966,12 +975,12 @@ def answer(home, terms, harness, asker, body, resume=None, asker_dirs=()):
     try:
         # A continuation is a fix-delta round, at the profile's thread_effort; a fresh answer is a full one.
         return run(home, terms, {**harness, **harness.get("thread", {})} if resume else harness, prompt, resume,
-                   asker_dirs)
+                   asker_dirs, True)
     except RuntimeError as err:
         if not resume:
             raise
         print(f"cos teammate: resuming {resume} failed, answering fresh: {err}", file=sys.stderr, flush=True)
-        return run(home, terms, harness, prompt, asker_dirs=asker_dirs)
+        return run(home, terms, harness, prompt, asker_dirs=asker_dirs, clock=True)
 
 
 def ask(name, question, thread_id=None):
@@ -1050,10 +1059,12 @@ def rule_rows(answer):
     if lines[-1] != MARKERS[1]:
         return {"rules_error": f"the answer's last line is {shown(lines[-1])}, not {MARKERS[1]}"[:300]}
     inner = lines[len(lines) - lines[::-1].index(MARKERS[0]):-1]
+    if MARKERS[1] in inner:  # a quoted sample's closed pair inside the section: no pairing reads one rule list
+        return {"rules_error": f"a {MARKERS[1]} line sits between the last {MARKERS[0]} line and the end"}
     heads = [line for line in inner if line in SECTIONS]
     if heads != SECTIONS or any(inner[:inner.index(SECTIONS[0])]):
         return {"rules_error": f"between the markers the headings are {heads or 'none'}, not {SECTIONS} with "
-                               f"nothing before them"}
+                               f"nothing before them"[:300]}
     rows, none = [], False
     for line in filter(None, inner[inner.index(SECTIONS[0]) + 1:inner.index(SECTIONS[1])]):
         m = RULE_ROW.fullmatch(line)
