@@ -1,1 +1,0 @@
-A WAKE that cuts a failed job's log now says how many lines it cut and names the `gh run view` command that prints the failed steps' log, and a log `gh` could not read says why instead of showing nothing.

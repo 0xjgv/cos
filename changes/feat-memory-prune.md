@@ -1,1 +1,0 @@
-`cos memory prune <file>... --why "<reason>"` removes notes from the chiefs' shared memory and their `MEMORY.md` lines under a lock, posts the reason to the ledger, and refuses while another chief of the repo is live; the chief's terms now name it.
