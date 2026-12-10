@@ -635,8 +635,8 @@ HELP = (
             "while `cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its "
             "task's stored pr changed or it ended between the board's read and ledger show, or its fields changed "
             "while either read gives it a check or brief; a ready PR carries the UNASKED rules of the review "
-            "`cos evidence` counts, `deletes data` first, and its labels (`cos help evidence`), which end its line, "
-            "each after `; `, and follow the rules in the merge question",
+            "`cos evidence` counts, `deletes data` first, and its labels (`cos help evidence`), which end its ask, "
+            "each after `; `, past the cut that keeps an ask short, and follow the rules in the merge question",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "

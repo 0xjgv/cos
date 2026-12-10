@@ -349,6 +349,15 @@ class Queue(unittest.TestCase):
         (verify / f"{sha}.json").write_text(json.dumps(passed))
         r = items()["cos-x:ready:r"]
         self.assertEqual(r["ask"], f"merge {line}{WORD}")
+        # A title that fills the ask's 200 characters is cut, the label after it whole, in the listing too.
+        self.prs["r"]["title"] = "t" * 250
+        self.sync()
+        cut = prstate.one_line(f"merge #1 {'t' * 250} (review APPROVED, checks SUCCESS)")
+        self.assertEqual(items()["cos-x:ready:r"]["ask"], cut + WORD)
+        listed, = (x for x in self.cos("queue").stdout.splitlines() if "cos-x:ready:r " in x)
+        self.assertTrue(listed.endswith(cut + WORD), listed)
+        self.prs["r"]["title"] = "PR 1"
+        self.sync()
         # Its judge posts no commit status: gh is asked neither who is logged in nor to post.
         self.assertEqual([c for c in self.read("gh.log").splitlines() if "auth status" in c or "statuses" in c], [])
         question, = review_queue.questions([r])

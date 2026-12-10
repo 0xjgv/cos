@@ -517,14 +517,14 @@ def verified_on(r, wt):
 
 
 def git(*args, extra=None, raw=False):
-    """git's stdout, stripped, a byte the locale cannot decode replaced, its environment env() and extra; its bytes
-    unstripped when raw; Refused naming its stderr's last line when it fails."""
-    done = subprocess.run([*GIT, *args], capture_output=True, text=not raw, errors=None if raw else "replace",
-                          stdin=subprocess.DEVNULL, env={**env(), **(extra or {})})
+    """git's stdout, stripped and decoded as a path (os.fsdecode), its environment env() and extra; its bytes
+    unstripped when raw; Refused naming its stderr's last line, a byte the locale cannot decode replaced, when it
+    fails."""
+    done = subprocess.run([*GIT, *args], capture_output=True, stdin=subprocess.DEVNULL, env={**env(), **(extra or {})})
     if done.returncode:
-        err = done.stderr.decode(locale.getpreferredencoding(False), "replace") if raw else done.stderr
+        err = done.stderr.decode(locale.getpreferredencoding(False), "replace")
         raise Refused(f"git {' '.join(args[2:4])} failed: {(err.strip().splitlines() or ['no output'])[-1]}")
-    return done.stdout if raw else done.stdout.strip()
+    return done.stdout if raw else os.fsdecode(done.stdout).strip()
 
 
 def task(name):
@@ -684,6 +684,7 @@ def prove(found, check, wt, sha, fork, work, merged, log, added):
             continue
         who = f"proof {n} ({c['criterion']})"
         if wt in c["command"]:
+            c.update(exit=None, tail="not run: it names the lead's worktree", wall_s=0)
             why.append(escaped(f"{who}: names the lead's worktree {wt}, {lacks}"))
             continue
         c.update(execute(c["command"], work, log, f"### proof {n} at the head: {escaped(c['command'])}", PROOF_S)
@@ -714,21 +715,27 @@ def prove(found, check, wt, sha, fork, work, merged, log, added):
         git("-C", wt, "worktree", "add", "-q", "--detach", str(base), fork)
         added.append(base)
         try:
-            git("-C", base, "checkout", sha, "--", *(t.encode(errors="surrogateescape") for t in c["tests"]),
-                extra={"GIT_LITERAL_PATHSPECS": "1"})
-        except Refused as e:
-            why.append(escaped(f"{who}: its tests could not be laid over the base: {e}"))
-            continue
-        over = git("-C", wt, "commit-tree", "--no-gpg-sign", "-p", fork, "-m",
-                   "cos verify: the base with the head's tests", git("-C", base, "write-tree"), extra=MERGER)
-        git("-C", base, "reset", "-q", "--soft", over)
-        c["base"] = execute(c["command"], base, log, f"### proof {n} on the base: {escaped(c['command'])}", PROOF_S)
-        code, last = c["base"]["exit"], (c["base"]["tail"].splitlines() or [""])[-1]
-        if code in (0, None, 126, 127):  # red is a test that ran and failed
-            why.append(escaped(f"{who}: " + (f"passed on the base {fork[:7]} with its tests laid over: {last}"
-                                             if code == 0 else f"ran past {PROOF_S} s on the base" if code is None
-                                             else f"could not run on the base (exit {code}): {last}")))
-        why += map(escaped, left(base, over, f"{who} on the base"))
+            try:
+                git("-C", base, "checkout", sha, "--", *(t.encode(errors="surrogateescape") for t in c["tests"]),
+                    extra={"GIT_LITERAL_PATHSPECS": "1"})
+            except Refused as e:
+                why.append(escaped(f"{who}: its tests could not be laid over the base: {e}"))
+                continue
+            over = git("-C", wt, "commit-tree", "--no-gpg-sign", "-p", fork, "-m",
+                       "cos verify: the base with the head's tests", git("-C", base, "write-tree"), extra=MERGER)
+            git("-C", base, "reset", "-q", "--soft", over)
+            c["base"] = execute(c["command"], base, log, f"### proof {n} on the base: {escaped(c['command'])}",
+                                PROOF_S)
+            code, last = c["base"]["exit"], (c["base"]["tail"].splitlines() or [""])[-1]
+            if code in (0, None, 126, 127):  # red is a test that ran and failed
+                why.append(escaped(f"{who}: " + (f"passed on the base {fork[:7]} with its tests laid over: {last}"
+                                                 if code == 0 else f"ran past {PROOF_S} s on the base" if code is None
+                                                 else f"could not run on the base (exit {code}): {last}")))
+            why += map(escaped, left(base, over, f"{who} on the base"))
+        finally:  # one base checkout at a time on disk; run removes one this could not
+            if not subprocess.run([*GIT, "-C", wt, "worktree", "remove", "--force", str(base)], capture_output=True,
+                                  env=env()).returncode:
+                added.remove(base)
     return proofs, why
 
 

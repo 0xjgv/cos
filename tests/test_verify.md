@@ -36,6 +36,7 @@ fails under `LC_ALL=C` with Python's UTF-8 mode off (`PYTHONUTF8=0`),
 whose ASCII cannot decode git's path bytes: its stdout escapes what that locale cannot print (`conflicts with main@<tip7>: caf\xe9.txt`),
 its stderr is empty,
 and its record and `checked` read `conflicts with main@<tip7>: café.txt`.
+In that locale, a lead's worktree whose path git prints in bytes the locale cannot decode (`café` on macOS, `caf` and the byte `\xff` on Linux) passes, `.cos/` added to its own repo's `info/exclude`, and no folder beside it spelled another way appears.
 A head that merged main's tip runs alone, `merged` the head; once main takes the head and moves on with `tests/d.sh`, what lands is main's tip, so the check runs there, `merged` the tip and `d.sh` in its log.
 A check that rewrites a tracked file and then runs every unit fails `the check changed tracked files`; one that checks out `HEAD^` first fails `the check moved HEAD from <sha7> to <parent7>`.
 A head that passed, rerun once its check puts the checkout on an orphan branch and fails, fails `the check exited 2` then `could not read the checkout after the check: git rev-parse --verify failed: fatal: Needed a single revision`, `checked` reading the failure and no worktree left.
@@ -86,7 +87,11 @@ a criterion whose command is the check takes the check's run (`the check's run`,
 a claimed one (`run: false`) is copied with the lead's exit and output;
 the log holds `### proof 1 at the head: <command>`, the command's newline escaped, and its output.
 A proof that exits non-zero fails `proof 1 (exits): exited 3`;
-one that names the lead's worktree fails unrun, though it would pass, `proof 2 (reads the lead's worktree): names the lead's worktree <wt>, which the merged checkout lacks: write it to run in a clean checkout, or mark it run: false`;
+one that names the lead's worktree fails unrun,
+though it would pass,
+`proof 2 (reads the lead's worktree): names the lead's worktree <wt>, which the merged checkout lacks: write it to run in a clean checkout, or mark it run: false`,
+recorded with exit null,
+tail `not run: it names the lead's worktree` and `wall_s` 0;
 one that names `.cos/` and fails adds ` (it names .cos/, which the merged checkout lacks: ...)`;
 one that moves HEAD fails `proof 4 (moves) moved HEAD from <sha7> to <parent7>` and no later proof runs;
 one that writes a tracked file fails `proof 1 (writes) changed tracked files`;
@@ -104,6 +109,7 @@ a test path main added and the head deletes (`tests/café.sh`),
 run with `LC_ALL=C` and Python's UTF-8 mode off,
 where git's message about it cannot be decoded,
 publishes `proof 1 (the feature): its tests could not be laid over the base: git checkout <sha> failed: error: pathspec 'tests/caf\ufffd\ufffd.sh' did not match any file(s) known to git`.
+Of two red-green proofs, the second, run on its own base checkout, sees beside it the merged checkout and that checkout alone: the first's is gone.
 A test path holding a newline, which the head adds, is laid over and goes red; one holding a newline and a byte that is no UTF-8 (`\udcff` in the JSON), which the PR does not change, fails `tests/x\x0a\udcff.sh is unchanged in the PR`.
 With no evidence file a task with `evidence_shape=2` fails `evidence: no evidence file <path>; write it before cos verify` and runs nothing;
 so it does with no `evidence` field, the file there, `evidence: no evidence field: ledger set a evidence=.cos/evidence.json, then cos verify`, and with the file written at the head's parent, `evidence: at <parent>, head <sha7>: write it for this head`;

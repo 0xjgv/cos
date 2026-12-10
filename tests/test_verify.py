@@ -568,6 +568,8 @@ class Verify(unittest.TestCase):
         # A moved HEAD runs no later proof in that checkout.
         self.assertEqual(([p["criterion"] for p in proofs], (self.tmp / "ran").exists()),
                          (["exits", "reads the lead's worktree", "reads .cos", "moves"], False))
+        self.assertEqual({k: proofs[1][k] for k in ("exit", "tail", "wall_s")},
+                         {"exit": None, "tail": "not run: it names the lead's worktree", "wall_s": 0})
         self.assertEqual(self.judge(sha, "true"), "proof 1 (exits): exited 3")
         self.proofs({"criterion": "writes", "command": "echo x >tests/a.sh"})
         self.assertEqual(self.verdict(sha)[0], (1, ["proof 1 (writes) changed tracked files"]))
@@ -627,6 +629,32 @@ class Verify(unittest.TestCase):
         self.assertEqual((r.returncode, self.record(sha)["why"]), (1, [
             f"proof 1 (the feature): its tests could not be laid over the base: git checkout {sha} failed: error: "
             "pathspec 'tests/caf��.sh' did not match any file(s) known to git"]), r.stderr)
+
+    def test_each_proofs_base_checkout_is_gone_before_the_next_runs(self):
+        test = "test -e feature.txt || { echo no feature; exit 1; }\n"
+        sha = self.commit({"feature.txt": "on\n", "tests/r.sh": test})
+        red = {"criterion": "the feature", "command": "bash tests/r.sh", "tests": ["tests/r.sh"]}
+        # The second lists the folders beside its checkout, its run on the base last.
+        self.proofs(red, dict(red, criterion="again", command=f"ls .. >{self.tmp}/seen; bash tests/r.sh"))
+        got, proofs = self.verdict(sha)
+        self.assertEqual((got, [p["base"]["exit"] for p in proofs]), ((0, []), [1, 1]))
+        seen = (self.tmp / "seen").read_text().split()
+        work = min(seen, key=len)
+        self.assertEqual((work[:7], sorted(seen)), (sha[:7], [work, f"{work}-base2"]))
+
+    def test_cos_goes_in_the_exclude_of_a_worktree_whose_path_the_locale_cannot_decode(self):
+        # ASCII is this locale's encoding, with Python's UTF-8 mode off. macOS names a file in UTF-8 whatever the
+        # locale; Linux in the locale's encoding, where a byte that is no UTF-8 is the path no decode keeps.
+        name = "café" if sys.platform == "darwin" else os.fsdecode(b"caf\xff")
+        self.wt = self.wt.rename(self.tmp / name)
+        self.task()
+        sha = self.commit()
+        self.proofs({"criterion": "runs", "command": "true"})
+        r = self.verify("a", env=dict(self.env, LC_ALL="C", PYTHONUTF8="0"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.record(sha)["verdict"], "pass")
+        self.assertIn(".cos/", (self.wt / ".git/info/exclude").read_text().splitlines())
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if p.name.startswith("caf")), [name])
 
     def test_a_test_path_is_its_bytes(self):
         test = "test -e feature.txt || { echo no feature; exit 1; }\n"
@@ -971,7 +999,7 @@ class Evidence(Fixture, unittest.TestCase):
         # Once gh posted, no file may grow: its write fails (EFBIG, as Python ignores SIGXFSZ).
         posted = (f"import resource, runpy, sys\nsys.path.insert(0, {str(VERIFY.parent)!r})\nimport prstate\n"
                   "gh = prstate.gh\nprstate.gh = lambda *a, **k: (gh(*a, **k), 'POST' in a and resource.setrlimit("
-                  f"resource.RLIMIT_FSIZE, (0, resource.RLIM_INFINITY)))[0]\nsys.argv = [{str(VERIFY)!r}, 'a']\n"
+                  f"resource.RLIMIT_FSIZE, (0, resource.getrlimit(resource.RLIMIT_FSIZE)[1])))[0]\nsys.argv = [{str(VERIFY)!r}, 'a']\n"
                   "runpy.run_path(sys.argv[0], run_name='__main__')\n")
         r = subprocess.run(["python3", "-c", posted], env=self.env, cwd=self.tmp, capture_output=True, text=True,
                            timeout=120)

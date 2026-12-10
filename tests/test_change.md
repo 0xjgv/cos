@@ -74,6 +74,7 @@ None for one that fails,
 and with `check` a `Failed` saying `gh exited <status>: <the last line of its stderr>` (`no output` for none) with the stdout kept,
 `gh timed out after <n> s`,
 and `gh could not start: <the error>`;
+under `LC_ALL=C` with Python's UTF-8 mode off, `prstate.gh` reads a stub `gh`'s UTF-8 `café` as `café`;
 a node with a head but no lifecycle reads None from `prstate.states` and from `change.read`, which stderr names, the other keys kept;
 `change.read` derives from a source's facts alone, so an old flag age or wait the source's facts carry on a clean head derives no `flags_since` or `no_checks_since`;
 a branch's read takes the first of its PRs that reads open at a head, past one with no lifecycle, another state, an empty head or a head that is no string, and None when none does;

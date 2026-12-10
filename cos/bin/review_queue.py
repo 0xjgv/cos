@@ -21,7 +21,8 @@ No gh call and no write. Ranked:
               `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
               origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
               with a brief, carrying as rules the UNASKED rules of the review cos evidence counts, those
-              that delete data first, and the labels cos evidence prints after them, which end its ask
+              that delete data first, and the labels cos evidence prints after them, which end its ask,
+              after the ask is cut to its length,
               and follow the rules in its merge question; one held
               by its after field (an open task whose PR has not merged, or a name no task has) names it
               as after and takes no approve until that PR merges; one whose
@@ -349,7 +350,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
         s = matched(prs.get(t.get("id")), url)
         items.append({"id": f"{name}:{kind}:{ref}", "ledger": name, "dir": ledger, "kind": kind,
                       "task": t.get("id"), "lead": t.get("lead") or t.get("id"), "at": at or "",
-                      "pr": url, "ask": prstate.one_line(ask), "sha": "", "diff": s.get("diff"),
+                      "pr": url, "ask": prstate.one_line(ask) + "".join(f"; {x}" for x in extra.get("labels") or []), "sha": "", "diff": s.get("diff"),
                       "status": pr_status(s), "t": t, **extra})
 
     for t, after, _, _ in effects.open_rows(found, prs):
@@ -403,8 +404,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 ref = keys.change_ref(url, strict=True)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
-                    f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else "")
-                    + "".join(f"; {x}" for x in labels),
+                    f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else ""),
                     sha=s["sha"], held=held(f, s["sha"]), title=title, after=after, base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
                     rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")

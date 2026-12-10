@@ -534,6 +534,19 @@ class Read(unittest.TestCase):
         with mock.patch.object(prstate, "HERE", tmp / "nowhere"):
             self.assertIsNone(prstate.gh(PR, "api", "ok"))
 
+    def test_gh_reads_utf8_in_any_locale(self):
+        # ASCII is this locale's encoding, with Python's UTF-8 mode off: GitHub's JSON is UTF-8 all the same.
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(tmp)])
+        stub = tmp / "gh"
+        stub.write_text("#!/bin/sh\n[ \"$1\" = api ] && printf 'caf\\303\\251\\n'\n")
+        stub.chmod(0o755)
+        code = f"import sys; sys.path.insert(0, {str(Path(prstate.__file__).parent)!r}); import prstate; " \
+               f"print(ascii(prstate.gh({PR!r}, 'api', 'x')))"
+        got = subprocess.run(["python3", "-c", code], capture_output=True, text=True, timeout=60,
+                             env=dict(os.environ, COS_GH_BIN=str(stub), LC_ALL="C", PYTHONUTF8="0"))
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "'caf\\xe9\\n'\n", ""))
+
     def test_a_key_with_no_source_and_a_failed_read_are_none(self):
         embedded = COMPARE.replace("feat/direct-land", "x/github.com/a/b/pull/3")
         with self.gh([]):
