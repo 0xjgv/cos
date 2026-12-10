@@ -27,15 +27,13 @@ worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:
     worktree remove --force when it ends, interrupted or not; no git command, nor ledger show, nor the check, sees
     the caller's repository-local git variables (git rev-parse --local-env-vars: GIT_DIR, GIT_INDEX_FILE,
     GIT_SHALLOW_FILE, ...) or GIT_NAMESPACE, and replace objects are off;
-  - runs the check in its checkout (bash -o pipefail -c, stdin /dev/null), in its own process
-    group, its output to H.<attempt>.log (attempt: the UTC time and the pid), which only this run's record names: a
-    run that publishes no record deletes it, so an interrupted run leaves an earlier record and its log as they were;
+  - runs the check in its checkout (bash -o pipefail -c, stdin /dev/null), in its own process group, its output to
+    H.<attempt>.log (attempt: the UTC time and the pid), which only this run's record names: a run that publishes
+    no record deletes it, so an interrupted run leaves an earlier record and its log as they were;
   - fails when the check exits non-zero, moves HEAD from C or changes tracked files, or leaves a checkout whose HEAD
     or status git cannot read or cannot start on (could not read the checkout after the check: <the error>);
-  - then runs the proofs (prove) of the lead's evidence file (read_evidence: the task's evidence field, under the
-    worktree unless absolute, else .cos/evidence.json), each in the same way, ended past PROOF_S seconds and failing
-    H as the check does, `proof <n> (<criterion>)`; on a task cos start set evidence_shape=2 on, a file it cannot
-    read fails H (evidence: <the problem>; write it before cos verify);
+  - then runs the evidence file's proofs (read_evidence, prove), each failing H as the check does or past PROOF_S
+    seconds; on a task cos start set evidence_shape=2 on, a file it cannot read fails H too;
   - writes H.json through a temp file: sha (H), base (B), default_branch (its name), merge_base (M), merged (C),
     verifier (<cos version>@<commit>), command, exit, verdict (pass or fail), why (each failure), proofs, wall_s (the
     check and every proof), load (the 1-minute load average before and after the check), log (its path) and at
@@ -48,7 +46,7 @@ read is the one reader of a record file, for checked, which judge asks, and cos/
 
 cos evidence <task> prints judge's lines on the open task's PR head, read from GitHub (change.read), exit 0, else
 each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a refused task or no PR read;
-after a judge, pass or fail, it posts the verdict (post). A post changes neither command's exit.
+after a judge it posts the verdict too, which changes neither command's exit.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -248,36 +246,11 @@ def needs(t):
     return pr, wt, ev if ev.startswith("/") else f"{wt}/{ev}"
 
 
-def criteria(doc, legacy):
-    """Evidence doc's criteria: {criterion, command, tests ([] when absent)} for one cos verify runs, {criterion,
-    command, claimed: {exit, tail}} for one marked run: false, as a legacy task's older shape ({criterion, command,
-    exit_code, output_tail, pass}) reads too; None when there is none or one fits no shape."""
-    found = []
-    for c in doc.get("criteria") if isinstance(doc.get("criteria"), list) else [None]:
-        if isinstance(c, dict) and {"exit_code", "output_tail", "pass"} & c.keys():
-            if not legacy:
-                return None
-            c = dict(c, run=False, claimed={"exit": c.get("exit_code"), "tail": c.get("output_tail")})
-        if not (isinstance(c, dict) and isinstance(c.get("criterion"), str) and c["criterion"].strip()
-                and isinstance(c.get("command"), str)):
-            return None
-        said, tests = c.get("claimed"), c.get("tests", [])
-        if "run" in c or "claimed" in c:
-            if not (c.get("run") is False and isinstance(said, dict) and type(said.get("exit")) is int
-                    and isinstance(said.get("tail"), str)):
-                return None
-            found.append({"criterion": c["criterion"], "command": c["command"],
-                          "claimed": {"exit": said["exit"], "tail": said["tail"]}})
-        elif c["command"].strip() and isinstance(tests, list) and all(isinstance(t, str) and t for t in tests):
-            found.append({"criterion": c["criterion"], "command": c["command"], "tests": tests})
-        else:
-            return None
-    return found or None
-
-
 def read_evidence(ev, legacy):
-    """(the evidence file ev, from one read (read_regular), its criteria normalized (criteria), None), else (None, the
-    problem): not there, unreadable, not one JSON object, or not of the shape cos evidence's help names."""
+    """(evidence file ev's JSON, from one read (read_regular), None), else (None, the problem): not there, unreadable,
+    not one JSON object, or of no shape cos evidence's help names. Its criteria come back as {criterion, command,
+    tests ([] when absent)} for one cos verify runs and {criterion, command, claimed: {exit, tail}} for one marked
+    run: false, as a legacy task's older {criterion, command, exit_code, output_tail, pass} reads too."""
     try:
         doc = json.loads(read_regular(ev, EVIDENCE_MAX, follow=True))
     except FileNotFoundError:
@@ -288,20 +261,38 @@ def read_evidence(ev, legacy):
         doc = None
     if not isinstance(doc, dict):
         return None, f"{ev} is not one JSON object"
-    found = criteria(doc, legacy)
-    if found is None or not (isinstance(doc.get("pr"), str) and isinstance(doc.get("sha"), str)
-                             and isinstance(doc.get("assumptions"), list) and isinstance(doc.get("open_risks"), list)):
-        return None, (f"{ev} lacks pr, sha, criteria[{{criterion, command, optional tests}} or {{criterion, command, "
-                      "run: false, claimed: {exit, tail}}], assumptions or open_risks")
-    return dict(doc, criteria=found), None
+    lacks = None, (f"{ev} lacks pr, sha, criteria[{{criterion, command, optional tests}} or {{criterion, command, "
+                   "run: false, claimed: {exit, tail}}], assumptions or open_risks")
+    if not (isinstance(doc.get("pr"), str) and isinstance(doc.get("sha"), str)
+            and isinstance(doc.get("assumptions"), list) and isinstance(doc.get("open_risks"), list)):
+        return lacks
+    found = []
+    for c in doc["criteria"] if isinstance(doc.get("criteria"), list) else [None]:
+        if isinstance(c, dict) and {"exit_code", "output_tail", "pass"} & c.keys():
+            if not legacy:
+                return lacks
+            c = dict(c, run=False, claimed={"exit": c.get("exit_code"), "tail": c.get("output_tail")})
+        if not (isinstance(c, dict) and isinstance(c.get("criterion"), str) and c["criterion"].strip()
+                and isinstance(c.get("command"), str)):
+            return lacks
+        said, tests, kept = c.get("claimed"), c.get("tests", []), {"criterion": c["criterion"], "command": c["command"]}
+        if "run" in c or "claimed" in c:
+            if not (c.get("run") is False and isinstance(said, dict) and type(said.get("exit")) is int
+                    and isinstance(said.get("tail"), str)):
+                return lacks
+            found.append(dict(kept, claimed={"exit": said["exit"], "tail": said["tail"]}))
+        elif c["command"].strip() and isinstance(tests, list) and all(isinstance(t, str) and t for t in tests):
+            found.append(dict(kept, tests=tests))
+        else:
+            return lacks
+    return (dict(doc, criteria=found), None) if found else lacks
 
 
 def judge(t, pr):
-    """(problems, lines, record, rules, labels, status) on task t's PR head: t as ledger show --json gives it, pr as change.read
-    does. No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None,
-    rules the rows ({id, rule, kind}) the counted review logged on a task with a brief, else [], and labels the lines
-    the human reads after the rules: the criteria on the lead's word and why no proof went red-green, else [], and
-    the description post gives a pass, else "". It never raises and posts nothing."""
+    """(problems, lines, record, rules, labels, status) on task t's PR head: t as ledger show --json gives it, pr as
+    change.read does. No problem: verified, lines what cos evidence prints, record the passing cos verify record
+    (checked) or None, rules the rows ({id, rule, kind}) of the counted review on a task with a brief, labels the
+    lines among them cos queue shows, and status the description post gives. It never raises and posts nothing."""
     try:
         return verdict(t, pr)
     except Exception as e:  # a judge that cannot finish verifies nothing
@@ -310,9 +301,8 @@ def judge(t, pr):
 
 def verdict(t, pr):
     """judge's verdict: the evidence file (read_evidence) must be read, for the task's PR, or that alone is the
-    problem; then each check below adds its own, in the order cos evidence prints them. A task cos start began before
-    it set evidence_shape=2 is legacy: read_evidence takes its criteria in the older shape, and it needs no red-green
-    proof."""
+    problem; then each check below adds its own, in the order cos evidence prints them. A legacy task, which cos start
+    began before it set evidence_shape=2, needs no red-green proof."""
     tid, f = t["id"], t.get("fields") or {}
     if not prstate.has_lead(t):
         return ["not a lead's task"], [], None, [], [], ""
@@ -447,8 +437,7 @@ def verdict(t, pr):
         base = f"past {PROOF_S} s" if p["base"]["exit"] is None else f"exit {p['base']['exit']}"
         return f"red-green: {p['criterion']}: exit 0 at the head, {base} on the base: {p['command']}"
 
-    # With no check nothing ran, so each criterion is on the lead's word.
-    word = [c["criterion"] for c in doc["criteria"] if "claimed" in c or not f.get("check")]
+    word = [c["criterion"] for c in doc["criteria"] if "claimed" in c or not f.get("check")]  # no check: none ran
     parts = ((len(proven) - len(red), "run"), (len(red), "red-green"), (len(word), "on the lead's word"))
     labels = [f"{count(len(word))} on the lead's word: {'; '.join(word)}"] if word else []
     if reason:
@@ -499,7 +488,7 @@ def post(pr, problems, status):
             fh.truncate(0)  # the file opened to append: the write lands at its start
             fh.write(json.dumps(kept).encode())  # shortcut: no fsync, as a lost file only posts the same status again
     except OSError as e:  # a status file it cannot keep: posted or not, the verdict stands
-        kept.update(error=escaped(f"{e}"))
+        kept.update(error=escaped(str(e)))
     shell.write(1, f"status: not posted: {kept['error']}\n" if kept["error"] else
                 f"status: posted {state}: {desc}\n")
 
@@ -636,9 +625,9 @@ def merge(wt, sha, base, fork):
 
 
 def execute(command, tree, log, header=None, limit=None):
-    """{exit, tail, wall_s} of command run in tree in its own process group, its output appended to log, after the
-    line header when one is given: exit None once it ran past limit seconds, tail the last 20 lines of its output, at
-    most 2000 characters. An interrupt, or the limit, ends the group."""
+    """{exit, tail, wall_s} of command run in tree in its own process group, its output appended to log after the line
+    header, if any: exit None past limit seconds, tail its last 20 lines, at most 2000 characters. An interrupt, or
+    the limit, ends the group."""
     start = time.monotonic()
     with open(log, "a+b") as out:  # appended, so a process the command leaves running never writes over the tail
         if header:
@@ -677,23 +666,19 @@ def left(tree, commit, who):
 
 
 def prove(found, check, wt, sha, fork, work, merged, log, added):
-    """(proofs, why) of criteria found (criteria) once the check passed in work, the checkout of merged: a claimed one
-    copied, any other run there (execute, after `### proof <n> at the head: <command>` in log; a command equal to the
-    check takes the check's run) and failing as the check fails (left), saying so when it names wt, the lead's
-    worktree, or .cos/; a moved HEAD or changed file runs no later one. One with tests that passed must change each,
-    as bytes, from fork to sha, then runs again as its base (`### proof <n> on the base: <command>`) in a checkout of
-    fork with sha's version of every such test laid over, committed by MERGER so left holds, and fails if it passes
-    there. added, the checkouts run removes."""
+    """(proofs, why) of criteria found, once the check passed in work, the checkout of merged: a claimed one is copied,
+    any other runs there (one equal to the check takes the check's run) and fails as the check does (left), naming wt
+    or .cos/ when its command does; a moved HEAD or changed file runs no later one. One with tests, each changed from
+    fork to sha, that passed runs again in a checkout of fork with sha's tests laid over, committed by MERGER so left
+    holds, and fails if it passes there. added: the checkouts run removes."""
     proofs, why, laid = [], [], []
     for n, c in enumerate(found, 1):
         proofs.append(c)
         if "claimed" in c:
             continue
         who = f"proof {n} ({c['criterion']})"
-        if c["command"] != check:
-            c.update(execute(c["command"], work, log, f"### proof {n} at the head: {c['command']}", PROOF_S))
-        else:
-            c.update(exit=0, tail="the check's run", wall_s=0)
+        c.update(execute(c["command"], work, log, f"### proof {n} at the head: {c['command']}", PROOF_S)
+                 if c["command"] != check else {"exit": 0, "tail": "the check's run", "wall_s": 0})
         dirt = left(work, merged, who)
         named = wt if wt in c["command"] else ".cos/" if ".cos/" in c["command"] else ""
         fails = ([f"{who}: ran past {PROOF_S} s"] if c["exit"] is None else

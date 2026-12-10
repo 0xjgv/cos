@@ -632,8 +632,8 @@ HELP = (
             "while `cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its "
             "task's stored pr changed or it ended between the board's read and ledger show, or its fields changed "
             "while either read gives it a check or brief; a ready PR carries the UNASKED rules of the review "
-            "`cos evidence` counts, `deletes data` first, and the labels `cos evidence` prints after them (`cos help "
-            "evidence`), which end its line, each after `; `, and follow the rules in the merge question",
+            "`cos evidence` counts, `deletes data` first, and its labels (`cos help evidence`), which end its line, "
+            "each after `; `, and follow the rules in the merge question",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
@@ -882,47 +882,40 @@ HELP = (
             "<state root>/verify/work/; a merge that conflicts fails with no check run; refuses a done or dropped "
             "task, a request or the chief's own task, one with no check field, and a dirty worktree: commit first",
             "a check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails",
-            "once the check passes it runs the proofs in the same checkout: the `command` of each criterion in the "
-            "lead's evidence file (its `evidence` field, read before the run), in order, the same way, each ended "
-            "past 600 s; a command equal to the check takes the check's run, and one marked `run: false` is copied, "
-            "never run; a proof that exits non-zero, runs past 600 s, moves HEAD or changes tracked files fails as "
-            "`proof <n> (<criterion>): <why>`, and one that moved HEAD or changed files runs no later proof",
-            "a proof with `tests` that passed is red-green: each path must be repo-relative and changed in the PR, "
-            "and it runs again on the merge-base with the head's version of those paths laid over, where it fails "
-            "when it passes",
-            "on a task `cos start` set `evidence_shape=2` on, an evidence file it cannot read, or not of the shape "
-            "`cos help evidence` gives, fails as `evidence: <the problem>; write it before cos verify`; on one without "
-            "it runs no proof and adds nothing, and criteria in the older shape (`exit_code`, `output_tail`, `pass`) "
-            "read as claimed",
-            "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence` and "
-            "`cos queue` read at the PR head, with `proofs`, each one's command, exit, output tail and wall seconds "
-            "(`base`, the same, for a red-green run), and `wall_s` for the check and every proof (README's Local "
-            "check)",
-            "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason; when the task's PR head is that "
-            "sha, it then posts `cos evidence`'s verdict as the commit status and prints its `status:` line (`cos "
-            "help evidence`); exits 0 on a pass, 1 on a fail, 2 when it refuses")),
+            "once the check passes, each criterion's `command` in the lead's evidence file (its `evidence` field) runs "
+            "there in order, the same way, ended past 600 s, but one equal to the check, which takes its run, and one "
+            "marked `run: false`; a proof fails as `proof <n> (<criterion>): <why>` as the check would or past 600 s, "
+            "and none runs after one that moved HEAD or changed tracked files",
+            "a passing proof with `tests`, each a repo-relative path the PR changes, runs again on the merge-base with "
+            "the head's version of them laid over, and fails if it passes there",
+            "on a task `cos start` set `evidence_shape=2` on, an evidence file it cannot read or of a shape `cos "
+            "evidence` refuses fails as `evidence: <the problem>; write it before cos verify`",
+            "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log), the verdict `cos evidence` and "
+            "`cos queue` read at the PR head, with each proof's exit, output tail and wall seconds, at the head and on "
+            "the base, and `wall_s` for the whole run (README's Local check)",
+            "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason, then, when the task's PR head is "
+            "that sha, posts the verdict as `cos evidence` does; exits 0 on a pass, 1 on a fail, 2 when it refuses")),
         ("evidence", "<task>",
          "check a lead's evidence file against its PR head",
          "wL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a check with no passing `cos verify` record at the "
             "PR head, no red-green proof or no review place",
-            "each criterion is `{criterion, command, tests}`, a proof `cos verify` runs, `tests` optional, or "
-            "`{criterion, command, run: false, claimed: {exit, tail}}`, one cos cannot run, with the lead's own exit "
-            "and output; else it fails as `<file> lacks pr, sha, criteria[...], assumptions or open_risks`; a task "
-            "`cos start` did not set `evidence_shape=2` on may keep the older "
-            "`{criterion, command, exit_code, output_tail, pass}`, read as claimed",
+            "each criterion is `{criterion, command, tests}` (`tests` optional), a proof `cos verify` runs, or "
+            "`{criterion, command, run: false, claimed: {exit, tail}}`, one it cannot run, with the lead's exit and "
+            "output; else it fails as `<file> lacks pr, sha, criteria[...], assumptions or open_risks`; on a task `cos "
+            "start` did not set `evidence_shape=2` on, the older `{criterion, command, exit_code, output_tail, pass}` "
+            "reads as claimed",
             "on a pass it prints `ok <task>: <n> criteria at <sha> (<r> run, <g> red-green, <c> on the lead's word)`, "
-            "naming only the parts not 0, then after the verify line `ran: <criterion>: <command>` per proof, or "
+            "naming only the parts not 0, and after the verify line `ran: <criterion>: <command>` per proof, or "
             "`red-green: <criterion>: exit 0 at the head, exit <code>|past 600 s on the base: <command>`",
-            "after the rules it prints the labels `cos queue` and the merge question show: `1 criterion on the lead's "
-            "word: <criterion>` (`<k> criteria on the lead's word: <c1>; <c2>`) for each criterion marked "
-            "`run: false`, and for every one on a task with no check; `red-green: none, <reason>` when the brief's "
-            "reason stands in for a proof; and on a task without `evidence_shape=2` that has a brief and a check and "
-            "no red-green proof, `red-green: not required: <task> was started before cos ran proofs`",
-            "on a task with a brief and a check, it fails unless a proof went red on the base and green at the head, "
-            "or a line `red-green: none, <reason>` under the brief's `## Done criteria` gives the reason: "
-            "`red-green: no proof went red on the base and green at the head; ...`; a task without "
-            "`evidence_shape=2` needs neither",
+            "after the rules it prints the labels `cos queue` shows: `1 criterion on the lead's word: <criterion>` or "
+            "`<k> criteria on the lead's word: <c1>; <c2>` for each criterion marked `run: false`, or each on a task "
+            "with no check; `red-green: none, <reason>` when the brief's reason stands in for a proof; and `red-green: "
+            "not required: <task> was started before cos ran proofs` on an older task with a brief and a check and no "
+            "red-green proof",
+            "on a task with a brief and a check it fails as `red-green: no proof went red on the base and green at the "
+            "head; ...` unless one did or a line `red-green: none, <reason>` under the brief's `## Done criteria` "
+            "gives the reason; an older task needs neither",
             "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section (the "
             "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
             "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
@@ -954,11 +947,11 @@ HELP = (
             "it refuses the chief's own task (`not a lead's task`) and a request, and needs the fields pr, worktree "
             "and evidence; it reads the evidence file once, judging every field from that read; `cos queue` stalls a "
             "ready PR on the same verdict (verify.judge)",
-            "it posts its verdict as a commit status named `cos` on the PR head, `success` or `failure`, with one line "
-            "(as `check ok · 1 red-green · 1 run · review gpt`, or `failed: <the first problem>`), only in a repo "
-            "whose owner is a login `gh auth status` lists here, once per verdict and head; it prints `status: posted "
-            "<state>: <description>` or `status: not posted: <why>`, which changes neither the verdict nor the exit; "
-            "in another repo it posts and prints nothing, and `cos queue` posts none")),
+            "it posts its verdict as the PR head's commit status `cos`, `success` or `failure`, described in one line "
+            "(as `check ok · 1 red-green · 1 run · review gpt`, or `failed: <the first problem>`), once per verdict "
+            "and head, in a repo whose owner is a login `gh auth status` lists here; it prints `status: posted "
+            "<state>: <description>` or `status: not posted: <why>`, changing neither the verdict nor the exit; in "
+            "another repo, and from `cos queue`, nothing posts or prints")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...",), (
             "reads the task's lead conversation and its subagents' "

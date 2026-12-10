@@ -21,9 +21,8 @@ No gh call and no write. Ranked:
               `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
               origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
               with a brief, carrying as rules the UNASKED rules of the review cos evidence counts, those
-              that delete data first, and as labels what cos evidence prints after them (the criteria on
-              the lead's word, a brief's reason for no red-green proof), which end its line and follow the
-              rules in its merge question; one held
+              that delete data first, and the labels cos evidence prints after them, which end its line
+              and follow the rules in its merge question; one held
               by its after field (an open task whose PR has not merged, or a name no task has) names it
               as after and takes no approve until that PR merges; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
