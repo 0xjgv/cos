@@ -515,6 +515,135 @@ class Verify(unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", f"cos verify: a: {why}\n"), t)
         self.assertFalse((self.tmp / "state/verify").exists())
 
+    def proofs(self, *criteria, **fields):
+        """Task a as cos start now makes it (evidence_shape=2), its check `true` unless fields name another, and its
+        lead's evidence file listing criteria."""
+        self.task(evidence_shape="2", **{"check": "true", **fields})
+        (self.wt / ".cos").mkdir(exist_ok=True)
+        (self.wt / ".cos/evidence.json").write_text(json.dumps({
+            "pr": "https://github.com/o/r/pull/1", "sha": "", "criteria": list(criteria), "assumptions": [],
+            "open_risks": []}))
+
+    def verdict(self, sha):
+        """(exit, the lines after cos verify's first) of a run, and the proofs its record at sha holds."""
+        r = self.verify("a")
+        return (r.returncode, r.stdout.splitlines()[1:]), self.record(sha)["proofs"]
+
+    def test_each_proof_runs_after_the_check_in_the_merged_checkout_and_is_recorded(self):
+        # main's c.sh is in the merged checkout alone, not at the head.
+        self.main_moves_on({"tests/c.sh": "echo c: ok\n"})
+        sha = self.commit()
+        claimed = {"criterion": "seen live", "command": "", "run": False, "claimed": {"exit": 0, "tail": "it showed"}}
+        self.proofs({"criterion": "main's c.sh is there", "command": "cat tests/c.sh; seq 30"},
+                    {"criterion": "the check passes", "command": "true"}, claimed)
+        got, proofs = self.verdict(sha)
+        self.assertEqual(got, (0, []))
+        self.assertEqual((type(proofs[0].pop("wall_s")), proofs[1].pop("wall_s")), (int, 0))
+        # Its last 20 lines; a command that is the check takes the check's run; a claimed one is copied.
+        self.assertEqual(proofs, [
+            {"criterion": "main's c.sh is there", "command": "cat tests/c.sh; seq 30", "tests": [], "exit": 0,
+             "tail": "\n".join(str(n) for n in range(11, 31))},
+            {"criterion": "the check passes", "command": "true", "tests": [], "exit": 0, "tail": "the check's run"},
+            {"criterion": "seen live", "command": "", "claimed": {"exit": 0, "tail": "it showed"}}])
+        log = Path(self.record(sha)["log"]).read_text()
+        self.assertIn("### proof 1 at the head: cat tests/c.sh; seq 30\necho c: ok\n1\n2\n", log)
+        self.assertNotIn("### proof 2", log)
+
+    def test_a_proof_that_exits_non_zero_moves_head_or_changes_a_tracked_file_fails_naming_its_criterion(self):
+        sha = self.commit()
+        parent = self.git(self.wt, "rev-parse", "HEAD^")
+        hint = (" (it names {}, which the merged checkout lacks: write it to run in a clean checkout, or mark it run: "
+                "false)")
+        self.proofs({"criterion": "exits", "command": "exit 3"},
+                    {"criterion": "reads the lead's worktree", "command": f"cat {self.wt}/.cos/gone"},
+                    {"criterion": "reads .cos", "command": "cat .cos/evidence.json"},
+                    {"criterion": "moves", "command": "git checkout -q --detach HEAD^"},
+                    {"criterion": "after it", "command": f"touch {self.tmp}/ran"})
+        got, proofs = self.verdict(sha)
+        self.assertEqual(got, (1, ["proof 1 (exits): exited 3",
+                                   "proof 2 (reads the lead's worktree): exited 1" + hint.format(self.wt),
+                                   "proof 3 (reads .cos): exited 1" + hint.format(".cos/"),
+                                   f"proof 4 (moves) moved HEAD from {sha[:7]} to {parent[:7]}"]))
+        # A moved HEAD runs no later proof in that checkout.
+        self.assertEqual(([p["criterion"] for p in proofs], (self.tmp / "ran").exists()),
+                         (["exits", "reads the lead's worktree", "reads .cos", "moves"], False))
+        self.assertEqual(self.judge(sha, "true"), "proof 1 (exits): exited 3")
+        self.proofs({"criterion": "writes", "command": "echo x >tests/a.sh"})
+        self.assertEqual(self.verdict(sha)[0], (1, ["proof 1 (writes) changed tracked files"]))
+
+    def test_a_proof_past_its_limit_is_ended_and_fails(self):
+        sha = self.commit()
+        self.proofs({"criterion": "slow", "command": "echo started; sleep 60"})
+        start = time.monotonic()
+        r = self.injected(f"sys.path.insert(0, {str(VERIFY.parent)!r})\nimport verify\nverify.PROOF_S = 1\n"
+                          "sys.exit(verify.main(['a']))")
+        self.assertLess(time.monotonic() - start, 30)
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (1, ["proof 1 (slow): ran past 1 s"]), r.stderr)
+        self.assertEqual({k: self.record(sha)["proofs"][0][k] for k in ("exit", "tail")}, {"exit": None,
+                                                                                           "tail": "started"})
+
+    def test_a_proof_with_tests_goes_red_on_the_base_with_its_tests_laid_over(self):
+        # tests/r.sh, which the head adds, passes once the head's feature.txt is there.
+        test = "test -e feature.txt || { echo no feature; exit 1; }\n"
+        sha = self.commit({"feature.txt": "on\n", "tests/r.sh": test, "tests/a.sh": "echo a: ok again\n"})
+        fork = self.git(self.wt, "rev-parse", "HEAD^")
+        red = {"criterion": "the feature", "command": "bash tests/r.sh", "tests": ["tests/r.sh"]}
+        self.proofs(red)
+        got, proofs = self.verdict(sha)
+        self.assertEqual(got, (0, []))
+        self.assertEqual((proofs[0]["exit"], proofs[0]["base"]["exit"], proofs[0]["base"]["tail"]), (0, 1, "no feature"))
+        self.assertIn("### proof 1 on the base: bash tests/r.sh\nno feature\n", Path(self.record(sha)["log"]).read_text())
+        # A path the PR leaves as it was, or one outside the repo, is no test of it; a test that passes on the base
+        # proves nothing.
+        self.proofs(dict(red, tests=["tests/r.sh", "tests/test_b.py", "../x", "/etc/hosts"]),
+                    {"criterion": "a.sh", "command": "bash tests/a.sh", "tests": ["tests/a.sh"]})
+        self.assertEqual(self.verdict(sha)[0], (1, [
+            "proof 1 (the feature): tests/test_b.py is unchanged in the PR",
+            "proof 1 (the feature): ../x is no repo-relative path", "proof 1 (the feature): /etc/hosts is no "
+            "repo-relative path", f"proof 2 (a.sh): passed on the base {fork[:7]} with its tests laid over: a: ok again"]))
+        # A run on the base that changes a tracked file fails, and runs no later proof there.
+        sha = self.commit({"tests/r.sh": test.replace("echo no feature", "echo dirt >tests/a.sh")})
+        self.proofs(red, dict(red, criterion="again"))
+        got, proofs = self.verdict(sha)
+        self.assertEqual(got, (1, ["proof 1 (the feature) on the base changed tracked files"]))
+        self.assertEqual(("base" in proofs[0], "base" in proofs[1]), (True, False))
+        # A path the head deletes cannot be laid over the base.
+        sha = self.commit(delete=["tests/a.sh"])
+        self.proofs(dict(red, tests=["tests/r.sh", "tests/a.sh"]))
+        (code, why), _ = self.verdict(sha)
+        self.assertEqual((code, len(why)), (1, 1), why)
+        self.assertRegex(why[0], rf"^proofs: the tests could not be laid over the base: git checkout {sha} failed: "
+                                 r"error: pathspec 'tests/a\.sh' did not match")
+
+    def test_a_test_path_is_its_bytes(self):
+        test = "test -e feature.txt || { echo no feature; exit 1; }\n"
+        sha = self.commit({"feature.txt": "on\n", "tests/new\nline.sh": test})
+        self.proofs({"criterion": "newline", "command": "bash \"$(printf 'tests/new\\nline.sh')\"",
+                     "tests": ["tests/new\nline.sh"]})
+        got, proofs = self.verdict(sha)
+        self.assertEqual((got, proofs[0]["base"]["exit"]), ((0, []), 1))
+        # One holding a newline and a byte that is no UTF-8, which the PR does not change, prints escaped.
+        self.proofs({"criterion": "bytes", "command": "true", "tests": ["tests/x\n\udcff.sh"]})
+        self.assertEqual(self.verdict(sha)[0], (1, ["proof 1 (bytes): tests/x\\x0a\\udcff.sh is unchanged in the PR"]))
+
+    def test_an_evidence_file_it_cannot_read_fails_only_a_task_that_asks_for_proofs(self):
+        sha = self.commit()
+        self.proofs({"criterion": "ran", "command": f"touch {self.tmp}/ran"})
+        ev = self.wt / ".cos/evidence.json"
+        ev.unlink()
+        self.assertEqual(self.verdict(sha), ((1, [f"evidence: no evidence file {ev}; write it before cos verify"]), []))
+        # A lead started before cos ran proofs writes its evidence later, in the shape it knows: copied as claimed.
+        self.task(check="true")
+        self.assertEqual(self.verdict(sha), ((0, []), []))
+        ev.write_text(json.dumps({"pr": "x", "sha": "", "assumptions": [], "open_risks": [], "criteria": [
+            {"criterion": "c", "command": "make test", "exit_code": 0, "output_tail": "ok", "pass": True}]}))
+        self.assertEqual(self.verdict(sha), ((0, []), [{"criterion": "c", "command": "make test",
+                                                       "claimed": {"exit": 0, "tail": "ok"}}]))
+        # A check that fails runs no proof.
+        self.proofs({"criterion": "ran", "command": f"touch {self.tmp}/ran"}, check="exit 1")
+        self.assertEqual(self.verdict(sha), ((1, ["the check exited 1"]), []))
+        self.assertFalse((self.tmp / "ran").exists())
+
 
 class Marker(unittest.TestCase):
     """verify.checked and verify.claim in this process, on a marker and record in a temp COS_STATE."""
@@ -588,6 +717,25 @@ CITES = [{"teammate": "reviewer", "thread": "th-9", "question": "review the diff
 R1 = {"id": "R1", "rule": "a retry waits 2s", "kind": "asked"}
 R2 = {"id": "R2", "rule": "a 404 drops the row", "kind": "unasked"}
 R3 = {"id": "R3", "rule": "a rerun overwrites the cache", "kind": "deletes data"}
+# The evidence's criteria: one cos verify runs, one on the lead's word.
+CRITERIA = [{"criterion": "suite passes", "command": "bash test/x.sh"},
+            {"criterion": "syntax", "command": "bash -n bin/x", "run": False, "claimed": {"exit": 0, "tail": ""}}]
+# The first criterion as cos verify records it, run at the head.
+PROVEN = dict(CRITERIA[0], tests=[], exit=0, tail="x: ok", wall_s=1)
+# cos evidence's first line and its label for them on a task with no check, where nothing ran.
+OK, WORD = f"ok a: 2 criteria at {HEAD} (2 on the lead's word)", "2 criteria on the lead's word: suite passes; syntax"
+LACKS = ("cos-evidence: a: {} lacks pr, sha, criteria[{{criterion, command, optional tests}} or {{criterion, command, "
+         "run: false, claimed: {{exit, tail}}}}], assumptions or open_risks")
+# The criteria a lead wrote before cos ran proofs, the second failing by its own word.
+OLD = [{"criterion": "suite passes", "command": "bash test/x.sh", "exit_code": 0, "output_tail": "x: ok", "pass": True},
+       {"criterion": "syntax", "command": "bash -n bin/x", "exit_code": 1, "output_tail": "", "pass": False}]
+# A pass as main's cos verify wrote it, before it ran proofs.
+MAIN_RECORD = {"sha": HEAD, "base": BASE, "default_branch": "main", "merge_base": BASE, "merged": HEAD,
+               "verifier": "0.4.0@abc", "command": "make test", "exit": 0, "verdict": "pass", "why": [], "units": None,
+               "skipped": None, "wall_s": 9, "load": [1.0, 1.5], "log": "/x.log", "at": "2026-12-01T12:00:00Z"}
+BRIEF = "## Goal\nx\n## Done criteria\n- it works proof: make test\n"
+RED_GREEN = ("red-green: no proof went red on the base and green at the head; give a criterion that proves the change "
+             "its tests (cos help evidence), or the brief states red-green: none, <reason> under ## Done criteria")
 REVIEW = ("review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read "
           "first")
 
@@ -651,7 +799,7 @@ class Fixture:
 
     def task(self, evidence=".cos/evidence.json", pr=PR, state="review", **fields):
         f = {"pr": pr, "worktree": str(self.wt), "model": "claude-opus-5-5", "review_waived": "doc-only",
-             "evidence": evidence, **fields}
+             "evidence": evidence, "evidence_shape": "2", **fields}
         self.t = {"id": "a", "state": state, "lead": "a", "fields": {k: v for k, v in f.items() if v is not DROP},
                   "history": [{"actor": "driver", "kind": "set", "task": "a", "fields": {"review_waived": "doc-only"}}]}
         self.save()
@@ -677,19 +825,18 @@ class Fixture:
 
     def evidence(self, **over):
         doc = {"pr": PR, "sha": self.sha,
-               "criteria": [{"criterion": "suite passes", "command": "bash test/x.sh", "exit_code": 0,
-                             "output_tail": "x: ok", "pass": True},
-                            {"criterion": "syntax", "command": "bash -n bin/x", "exit_code": 0, "output_tail": "",
-                             "pass": True}],
+               "criteria": CRITERIA,
                "review": [{"where": "bin/x:12", "why": "the retry loop\nends on the first error"}],
                "assumptions": ["none"], "open_risks": ["not run on Linux"], **over}
         self.ev.write_text(json.dumps({k: v for k, v in doc.items() if v is not DROP}))
 
-    def failing(self):
-        """The default criteria, the second failing with exit 1."""
-        return [{"criterion": "suite passes", "command": "bash test/x.sh", "exit_code": 0, "output_tail": "x: ok",
-                 "pass": True},
-                {"criterion": "syntax", "command": "bash -n bin/x", "exit_code": 1, "output_tail": "", "pass": False}]
+    def passed(self, **fields):
+        """cos verify's pass of make test at the PR head, with fields, beside the marker a run makes first."""
+        rec = self.tmp / "state/verify" / f"{HEAD}.json"
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec.with_suffix(".running").touch()
+        rec.write_text(json.dumps({"sha": HEAD, "command": "make test", "verdict": "pass", "exit": 0, "why": [],
+                                   **fields}))
 
     def reviewed(self, teammate="reviewer", **fields):
         """teammate's log holds one answer to a on thread th-9, with fields."""
@@ -725,9 +872,8 @@ class Fixture:
 class Evidence(Fixture, unittest.TestCase):
     def test_a_valid_file_at_the_head_passes_and_gh_reads_as_the_owner(self):
         self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", "review waived by driver: doc-only",
-            "unverified: rules: a has no brief", "review: bin/x:12: the retry loop ends on the first error",
-            "unproven: not run on Linux"])
+            OK, "review waived by driver: doc-only", "unverified: rules: a has no brief", WORD,
+            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         self.assertEqual((self.tmp / "token").read_text(), "tok-o\n")
 
     def test_each_consult_prints_and_one_this_machines_log_never_answered_for_the_task_is_unverified(self):
@@ -748,13 +894,12 @@ class Evidence(Fixture, unittest.TestCase):
             {"teammate": "../teammates/reviewer", "thread": "th-1", "question": "q", "outcome": "x"}])
         unanswered = "(no answer to a on that thread in this machine's teammate log)"
         self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", "review waived by driver: doc-only",
-            "consult: reviewer th-1: fixed the retry",
+            OK, "review waived by driver: doc-only", "consult: reviewer th-1: fixed the retry",
             f"unverified: consult: reviewer th-2: declined {unanswered}",
             f"unverified: consult: reviewer th-3: copied {unanswered}", "consult: reviewer th-4: hosted",
             f"unverified: consult: design-advisor th-1: kept {unanswered}",
             f"unverified: consult: ../teammates/reviewer th-1: x {unanswered}", "unverified: rules: a has no brief",
-            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+            WORD, "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         self.evidence(consults=[])
         self.assertNotIn("consult", "\n".join(self.passes()))
         for bad in ({}, [1], [{"teammate": "reviewer", "thread": "th-1", "question": "q"}],
@@ -781,9 +926,8 @@ class Evidence(Fixture, unittest.TestCase):
         self.evidence(consults=CITES)
         self.reviewed(model="gpt-6.2-astra", head=HEAD)
         self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111",
-            "consult: reviewer th-9: fixed one", "unverified: rules: a has no brief",
-            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+            OK, "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111", "consult: reviewer th-9: fixed one",
+            "unverified: rules: a has no brief", WORD, "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         # A record another ask is still writing (no newline, cut short) leaves the earlier answers readable.
         with (self.teammates / "reviewer/requests.jsonl").open("a") as log:
             log.write('{"time": "t", "from": "b", "outco')
@@ -835,51 +979,64 @@ class Evidence(Fixture, unittest.TestCase):
         self.reviewed(model="gpt-6.2-astra", head=HEAD)
         self.evidence(consults=CITES, sha=OTHER)
         os.replace(self.ev, self.tmp / "other.json")
-        self.evidence(consults=CITES, criteria=self.failing())
+        self.evidence(consults=CITES, review=[])
         (self.tmp / "on-view").write_text(f"cp '{self.tmp}/other.json' '{self.ev}'\n")
         self.refuses(f"cos-evidence: a: stale: evidence at {OTHER}, PR head {HEAD}")
         self.assertFalse((self.tmp / "on-view").exists())
 
     def test_the_evidence_sha_is_7_or_more_characters_of_the_head(self):
         self.evidence(consults=CITES, sha=HEAD[:7])
-        self.assertEqual(self.passes()[0], "ok a: 2 criteria pass at 1111111")
+        self.assertEqual(self.passes()[0], "ok a: 2 criteria at 1111111 (2 on the lead's word)")
         self.evidence(sha="111111")
         self.refuses(f"cos-evidence: a: stale: evidence at 111111, PR head {HEAD}")
         self.on(OTHER, BASE)
         self.evidence()
         self.refuses(f"cos-evidence: a: stale: evidence at {HEAD}, PR head {OTHER}")
-        self.evidence(criteria=self.failing())
-        self.refuses(f"cos-evidence: a: stale: evidence at {HEAD}, PR head {OTHER}",
-                     "cos-evidence: a: fails: syntax (exit 1): bash -n bin/x")
+        self.evidence(review=[])
+        self.refuses(f"cos-evidence: a: stale: evidence at {HEAD}, PR head {OTHER}", f"cos-evidence: a: {REVIEW}")
 
     def test_an_absolute_evidence_path_is_read_as_is(self):
         self.task(evidence=str(self.ev))
-        self.assertEqual(self.passes()[0], f"ok a: 2 criteria pass at {HEAD}")
+        self.assertEqual(self.passes()[0], OK)
 
     def test_with_a_check_field_it_needs_cos_verifys_pass_at_the_head(self):
         self.retask(check="make test")
         rec = self.tmp / "state/verify" / f"{HEAD}.json"
 
-        def record(command, verdict, sha=HEAD):
+        def record(command, verdict, sha=HEAD, **more):
             rec.parent.mkdir(parents=True, exist_ok=True)
             rec.with_suffix(".running").touch()  # the marker a run makes before its record
             rec.write_text(json.dumps({"sha": sha, "command": command, "verdict": verdict,
                                        "exit": 0 if verdict == "pass" else 2,
-                                       "why": [] if verdict == "pass" else ["not run or failed: a.sh"], "units": None}))
+                                       "why": [] if verdict == "pass" else ["not run or failed: a.sh"], "units": None,
+                                       **more}))
 
         self.refuses("cos-evidence: a: verify: no record; run cos verify")
         for args, why in ((("make test", "fail"), "not run or failed: a.sh"),
                           (("make ci", "pass"), "for another command"), (("make test", "pass", OTHER), "for another head")):
             record(*args)
             self.refuses(f"cos-evidence: a: verify: {why}; run cos verify")
-        record("make test", "pass")
+        record("make test", "pass", proofs=[PROVEN, CRITERIA[1]])
         with rec.with_suffix(".running").open() as held:  # a run at the head holds its marker's lock
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.refuses("cos-evidence: a: verify: running; run cos verify")
         self.assertEqual(self.passes(), [
-            f"ok a: 2 criteria pass at {HEAD}", f"verify: make test passed at 1111111 ({rec})",
-            "review waived by driver: doc-only", "unverified: rules: a has no brief",
-            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+            f"ok a: 2 criteria at {HEAD} (1 run, 1 on the lead's word)", f"verify: make test passed at 1111111 ({rec})",
+            "ran: suite passes: bash test/x.sh", "review waived by driver: doc-only", "unverified: rules: a has no brief",
+            "1 criterion on the lead's word: syntax", "review: bin/x:12: the retry loop ends on the first error",
+            "unproven: not run on Linux"])
+        # The record's run proofs must be the evidence's runnable criteria: another command, other tests, or none, as
+        # a record cos wrote before it ran proofs holds.
+        other = f"cos-evidence: a: verify: the record at 1111111 ran other criteria than {self.ev} lists; run cos verify"
+        for proofs in ([dict(PROVEN, command="bash test/y.sh")], [dict(PROVEN, tests=["t.sh"])], DROP):
+            record("make test", "pass", **({} if proofs is DROP else {"proofs": proofs}))
+            self.refuses(other)
+        # Such a record still judges a task whose criteria are all on the lead's word.
+        self.evidence(criteria=[CRITERIA[1]])
+        self.assertEqual(self.passes()[:3], [f"ok a: 1 criterion at {HEAD} (1 on the lead's word)",
+                                             f"verify: make test passed at 1111111 ({rec})",
+                                             "review waived by driver: doc-only"])
+        self.evidence()
         self.on(OTHER, BASE)
         self.refuses(f"cos-evidence: a: stale: evidence at {HEAD}, PR head {OTHER}",
                      "cos-evidence: a: verify: no record; run cos verify")
@@ -889,8 +1046,6 @@ class Evidence(Fixture, unittest.TestCase):
                      {"review": [{"where": "bin/x:12", "why": ""}]}):
             self.evidence(**over)
             self.refuses(f"cos-evidence: a: {REVIEW}")
-        self.evidence(criteria=self.failing())
-        self.refuses("cos-evidence: a: fails: syntax (exit 1): bash -n bin/x")
         self.ev.unlink()
         self.refuses(f"cos-evidence: a: no evidence file {self.ev}")
         self.ev.write_text('{"pr": ')
@@ -898,12 +1053,9 @@ class Evidence(Fixture, unittest.TestCase):
         self.evidence()
         self.ev.write_text(self.ev.read_text() * 2)
         self.refuses(f"cos-evidence: a: {self.ev} is not one JSON object")
-        lacks = (f"cos-evidence: a: {self.ev} lacks pr, sha, criteria[{{criterion, command, exit_code, output_tail, "
-                 "pass}], assumptions or open_risks")
-        criterion = {"criterion": "suite passes", "command": "bash test/x.sh", "exit_code": 0, "pass": True}
-        for over in ({"criteria": [criterion]}, {"criteria": []}):
+        for over in ({"criteria": []}, {"criteria": DROP}, {"assumptions": DROP}, {"sha": 1}):
             self.evidence(**over)
-            self.refuses(lacks)
+            self.refuses(LACKS.format(self.ev))
         self.evidence(pr="https://github.com/o/r/pull/2")
         self.refuses(f"cos-evidence: a: evidence is for https://github.com/o/r/pull/2, task PR is {PR}")
         # Any spelling of the task PR's key names it, as the exact URL does.
@@ -937,7 +1089,7 @@ class Evidence(Fixture, unittest.TestCase):
         done = closed("a", out=1)
         self.assertEqual((done.returncode, done.stderr), (1, "[Errno 32] Broken pipe\n"))
         # The usage line, and a report of two problems, to a reader gone (cos evidence a 2>&1 | head -n 1).
-        self.evidence(sha=OTHER, criteria=self.failing())
+        self.evidence(sha=OTHER, review=[])
         for args in ((), ("a",)):
             done = closed(*args, out=2)
             self.assertEqual((done.returncode, done.stdout), (1, ""), args)
@@ -973,6 +1125,82 @@ class Evidence(Fixture, unittest.TestCase):
             self.save()
             self.refuses(f"cos-evidence: a: {why}")
 
+    def test_a_claimed_criterion_is_on_the_leads_word_and_never_fails(self):
+        # The lead's own exit 1 stands as its word; a criterion's text is shown escaped.
+        self.evidence(criteria=[CRITERIA[0], dict(CRITERIA[1], criterion="syntax\x1b[2J", claimed={"exit": 1,
+                                                                                                  "tail": "boom"})])
+        self.assertEqual(self.passes(), [
+            OK, "review waived by driver: doc-only", "unverified: rules: a has no brief",
+            "2 criteria on the lead's word: suite passes; syntax\\x1b[2J",
+            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+
+    def test_each_criterion_fits_one_shape_and_todays_only_on_a_task_started_before_proofs(self):
+        self.evidence(criteria=OLD)
+        self.refuses(LACKS.format(self.ev))
+        self.retask(drop=["evidence_shape"])
+        self.assertEqual(self.passes()[3], WORD)
+        claimed = CRITERIA[1]
+        for bad in ({"criterion": " ", "command": "x"}, {"criterion": "c"}, {"criterion": "c", "command": " "},
+                    {"criterion": "c", "command": "x", "tests": "t.sh"}, {"criterion": "c", "command": "x", "tests": [""]},
+                    dict(claimed, run=True), {k: v for k, v in claimed.items() if k != "run"},
+                    {k: v for k, v in claimed.items() if k != "claimed"}, dict(claimed, claimed={"exit": True, "tail": ""}),
+                    dict(claimed, claimed={"exit": 0}), dict(OLD[0], output_tail=None), "c"):
+            for shape in ("2", DROP):
+                self.task(evidence_shape=shape)
+                self.evidence(criteria=[CRITERIA[0], bad])
+                self.refuses(LACKS.format(self.ev))
+
+    def test_a_lead_started_before_cos_ran_proofs_is_judged_on_its_word_and_needs_no_red_green_proof(self):
+        brief = self.tmp / "brief a.md"
+        brief.write_text(BRIEF)
+        self.task(evidence_shape=DROP, check="make test", brief=str(brief))
+        self.evidence(criteria=OLD)
+        rec = self.tmp / "state/verify" / f"{HEAD}.json"
+        # Records as main's cos verify wrote them: no proofs, and before that units and skipped.
+        for record in (MAIN_RECORD, dict(MAIN_RECORD, units={"required": 3, "listed": 3, "ok": 3}, skipped=2)):
+            self.passed(**record)
+            self.assertEqual(self.passes(), [
+                OK, f"verify: make test passed at 1111111 ({rec})", "review waived by driver: doc-only",
+                "unverified: rules: review waived", WORD, "red-green: not required: a was started before cos ran proofs",
+                "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+        self.retask(evidence_shape="2")
+        self.refuses(LACKS.format(self.ev))
+
+    def test_on_a_task_with_a_brief_and_a_check_a_proof_goes_red_green_or_the_brief_says_why_none(self):
+        brief = self.tmp / "brief a.md"
+        brief.write_text(BRIEF)
+        self.retask(check="make test", brief=str(brief))
+        self.evidence(criteria=[dict(CRITERIA[0], tests=["test/x.sh"]), CRITERIA[1]])
+        green = dict(PROVEN, tests=["test/x.sh"])
+        self.passed(proofs=[green, CRITERIA[1]])
+        self.refuses(f"cos-evidence: a: {RED_GREEN}")
+        rec = self.tmp / "state/verify" / f"{HEAD}.json"
+        for base, shown in ((1, "exit 1"), (None, "past 600 s")):
+            self.passed(proofs=[dict(green, base={"exit": base, "tail": "x: missing", "wall_s": 0}), CRITERIA[1]])
+            self.assertEqual(self.passes(), [
+                f"ok a: 2 criteria at {HEAD} (1 red-green, 1 on the lead's word)",
+                f"verify: make test passed at 1111111 ({rec})",
+                f"red-green: suite passes: exit 0 at the head, {shown} on the base: bash test/x.sh",
+                "review waived by driver: doc-only", "unverified: rules: review waived",
+                "1 criterion on the lead's word: syntax", "review: bin/x:12: the retry loop ends on the first error",
+                "unproven: not run on Linux"])
+        self.passed(proofs=[green, CRITERIA[1]])
+        brief.write_text(BRIEF + "red-green: none, a docs-only change\n")
+        self.assertEqual(self.passes(), [
+            f"ok a: 2 criteria at {HEAD} (1 run, 1 on the lead's word)", f"verify: make test passed at 1111111 ({rec})",
+            "ran: suite passes: bash test/x.sh", "review waived by driver: doc-only", "unverified: rules: review waived",
+            "1 criterion on the lead's word: syntax", "red-green: none, a docs-only change",
+            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+        # A reason inside a fenced block, or a blank one, is none.
+        for text in ("```\nred-green: none, a docs-only change\n```\n", "red-green: none,  \n"):
+            brief.write_text(BRIEF + text)
+            self.refuses(f"cos-evidence: a: {RED_GREEN}")
+        brief.unlink()
+        self.refuses(f"cos-evidence: a: {RED_GREEN} (brief {brief}: [Errno 2] No such file or directory: '{brief}')")
+        # With no check nothing ran, so no proof is required.
+        self.retask(drop=["check"])
+        self.assertEqual(self.passes()[0], OK)
+
 
 class EvidenceRules(Fixture, unittest.TestCase):
     """The rules: for a task with a brief, the rows the counted review logged (the rules field of its answer in the
@@ -996,7 +1224,7 @@ class EvidenceRules(Fixture, unittest.TestCase):
     def judged(self, *rules, first=("independent review: reviewer th-9 (gpt-6.2-astra) at 1111111",),
                consults=("consult: reviewer th-9: fixed one",)):
         """cos evidence's whole result on a pass that prints these rules lines."""
-        return 0, "".join(f"{x}\n" for x in (f"ok a: 2 criteria pass at {HEAD}", *first, *consults, *rules,
+        return 0, "".join(f"{x}\n" for x in (OK, *first, *consults, *rules, WORD,
                                              "review: bin/x:12: the retry loop ends on the first error",
                                              "unproven: not run on Linux")), ""
 
@@ -1178,17 +1406,19 @@ class EvidenceGit(Fixture, unittest.TestCase):
                                for at, head, rules in (("2026-12-09T10:00:00Z", heads[0], [R1]),
                                                        ("2026-12-09T11:00:00Z", heads[1], [R1, R2]))))
         self.assertEqual(self.cos(), (0, "".join(f"{x}\n" for x in (
-            f"ok a: 2 criteria pass at {heads[1]}",
+            f"ok a: 2 criteria at {heads[1]} (2 on the lead's word)",
             f"independent review: reviewer th-9 (gpt-6.2-astra) at {heads[1][:7]}",
-            "consult: reviewer th-9: fixed one", "rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row",
+            "consult: reviewer th-9: fixed one", "rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row", WORD,
             "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux")), ""))
         # The first answer alone is no review of the fixed head, so its rules never stand for the fix's.
         log.write_text(log.read_text().split("\n")[0] + "\n")
         self.refuses(none("claude", heads[1][:7]))
 
     def test_the_record_cos_verify_writes_at_the_head_passes(self):
-        # It fetches the base from origin, here for this alone.
+        # It fetches the base from origin, here for this alone. The criterion it runs is the check, so the check's
+        # run proves it.
         self.retask(check="echo checked")
+        self.evidence(criteria=[dict(CRITERIA[0], command="echo checked"), CRITERIA[1]])
         subprocess.run(["git", "init", "-q", "--bare", str(self.tmp / "origin.git")], check=True, env=self.env)
         self.git("push", "-q", str(self.tmp / "origin.git"), "HEAD:refs/heads/main")
         self.git("remote", "add", "origin", str(self.tmp / "origin.git"))

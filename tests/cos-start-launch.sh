@@ -22,7 +22,7 @@ out=$(start a) || fail "rerun: exited $?"
 wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt; link it to the request it serves: ledger set a request=<req>" ]] || fail "rerun: got '$out'"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
-ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home mode=
+ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha evidence_shape=2 harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home mode=
 rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env COS_TERMS=$(digest "$tmp/brief a.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback
 ledger set a state=active" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
@@ -195,7 +195,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
-grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c account=default brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c account=default brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha evidence_shape=2 mode=codemode harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
 [[ $(grep -cF -- "--append-system-prompt-file $tmp/brief c.terms.md --env COS_TERMS=$(digest "$tmp/brief c.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
@@ -219,7 +219,7 @@ done
 spec 'Run the skills.' >"$tmp/brief s.md"
 rm -f "$tmp/log"
 start s --requires no-comments,blast-radius >/dev/null || fail "requires: exited $?"
-grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha evidence_shape=2 harness=claude:opus:medium model=claude-opus-5-5 effort=medium requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "requires: no requires field: $(cat "$tmp/log")"
 
 grep -q 'check=' "$tmp/log" && fail "a start with no --check set check: $(cat "$tmp/log")"
@@ -230,7 +230,7 @@ done
 spec 'Prove it locally.' >"$tmp/brief k.md"
 rm -f "$tmp/log"
 start k --check "make test" >/dev/null || fail "check: exited $?"
-grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha evidence_shape=2 harness=claude:opus:medium model=claude-opus-5-5 effort=medium check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "check: no check field: $(cat "$tmp/log")"
 
 # A brief's repairs: line goes on the task as repairs=; brief k, with none, set none above.
@@ -238,7 +238,7 @@ grep -q 'repairs=' "$tmp/log" && fail "a brief with no repairs: line set repairs
 { spec 'Fix what #3 broke.'; printf 'repairs: https://github.com/o/r/pull/3\n'; } >"$tmp/brief f.md"
 rm -f "$tmp/log"
 start f >/dev/null || fail "repairs: exited $?"
-grep -qxF "ledger set f repo=$repo branch=feat-f worktree=$repo/.worktrees/feat-f account=default brief=$tmp/brief f.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium repairs=https://github.com/o/r/pull/3 owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set f repo=$repo branch=feat-f worktree=$repo/.worktrees/feat-f account=default brief=$tmp/brief f.md done=PR green, 0 threads sha=$sha evidence_shape=2 harness=claude:opus:medium model=claude-opus-5-5 effort=medium repairs=https://github.com/o/r/pull/3 owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "repairs: no repairs field: $(cat "$tmp/log")"
 
 needs_plugin="cos-start: the lead needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
@@ -258,7 +258,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start p >/dev/null || fail "lead rerun: exited $?"
-grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p account=default brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p account=default brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha evidence_shape=2 harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "lead: fields $(cat "$tmp/log")"
 [[ $(grep -cxF -- "$lead_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "lead: terms not once: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -cxF -- '## Lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "lead: lead-only terms not once"

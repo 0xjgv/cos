@@ -6,7 +6,9 @@
 A brief is markdown holding these four `## ` headings, spelled so, in any order, among any others:
   ## Goal            text
   ## Done criteria   list items (`- ` or `<n>. `, continued on indented lines and through fenced code blocks, whose
-                     lines are no items), each holding the criterion, then `proof:` and text
+                     lines are no items), each holding the criterion, then `proof:` and text; and optionally a line
+                     outside a fenced code block that starts `red-green: none,` and gives the reason no proof goes red
+                     on the base and green at the head (red_green), which cos start does not require
   ## Open choices    `(none)` alone, or list items each holding the choice, then `default:` and text, and
                      `decides:` and one of lead, chief or human, ending the item or followed by a blank or one of
                      .,;:!?
@@ -156,6 +158,18 @@ def repairs(text):
     if len(urls) > 1:
         bad.append(f'"## Scope" holds {len(urls)} "repairs:" lines: keep the one PR the work repairs')
     return (urls[0] if urls and not bad else None), bad
+
+
+def red_green(text):
+    """The reason after `red-green: none,` on the first line outside a fenced code block in `## Done criteria` that
+    starts so, stripped; None without one or when it is blank."""
+    fenced = False
+    for line in sections(text).get("Done criteria") or []:
+        if FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and line.startswith("red-green: none,"):
+            return line[len("red-green: none,"):].strip() or None
+    return None
 
 
 def problems(text):

@@ -197,6 +197,13 @@ and its question naming them before the PR it shows,
 compared as literal text,
 for 5 the first 3 joined by `; ` then `(+2 more in the PR body)`;
 with none that deletes data the review's order kept, an asked rule left out, and a review of asked rules alone adding nothing to the question;
+the task's lead started before cos ran proofs (no `evidence_shape`), so its question names `1 criterion on the lead's word: c.` after the rules, and its line in the listing ends `; 1 criterion on the lead's word: c`;
+a ready PR whose task has a brief,
+a check and `evidence_shape=2`,
+and whose record ran its one criterion with no proof red on the base,
+listed stalled as `not verified at <sha7>: red-green: no proof went red on the base and green at the head; ...`,
+then ready once the brief holds `red-green: none, a docs-only change`,
+its item carrying that line as `labels` and its question naming it before the PR;
 and a `ledger board` read that fails once (`board-fails`) while Restate is up keeping every question asked, so the next wait hands the next decision, not the first again.
 The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,

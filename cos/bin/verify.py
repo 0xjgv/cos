@@ -32,10 +32,14 @@ worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:
     run that publishes no record deletes it, so an interrupted run leaves an earlier record and its log as they were;
   - fails when the check exits non-zero, moves HEAD from C or changes tracked files, or leaves a checkout whose HEAD
     or status git cannot read or cannot start on (could not read the checkout after the check: <the error>);
+  - then runs the proofs (prove) of the lead's evidence file (read_evidence: the task's evidence field, under the
+    worktree unless absolute, else .cos/evidence.json), each in the same way, ended past PROOF_S seconds and failing
+    H as the check does, `proof <n> (<criterion>)`; on a task cos start set evidence_shape=2 on, a file it cannot
+    read fails H (evidence: <the problem>; write it before cos verify);
   - writes H.json through a temp file: sha (H), base (B), default_branch (its name), merge_base (M), merged (C),
-    verifier (<cos version>@<commit>), command, exit, verdict (pass or fail), why (each failure), wall_s, load (the
-    1-minute load average before and after the check), log (its path) and at (UTC). A record an older cos wrote
-    held units and skipped, which stay null.
+    verifier (<cos version>@<commit>), command, exit, verdict (pass or fail), why (each failure), proofs, wall_s (the
+    check and every proof), load (the 1-minute load average before and after the check), log (its path) and at
+    (UTC). A record an older cos wrote held units and skipped, which stay null, and no proofs.
 It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a line, and exits 0 on a pass, 1 on a
 fail, 2 when it refuses or cannot run, 130 when interrupted (no record, unless one was published right before the
 interrupt).
@@ -65,6 +69,7 @@ from stat import S_ISREG
 import keys
 import profiles
 import prstate
+import spec
 import waiting
 
 HERE = Path(__file__).resolve().parent
@@ -72,6 +77,7 @@ USAGE = "usage: cos verify [<task>]"
 NO_RECORD, RUNNING = "no record", "running"
 NEEDS = "needs fields pr, worktree and evidence"
 EVIDENCE_MAX = 1 << 20  # bytes: the most of a lead's evidence file read
+PROOF_S = 600  # seconds a proof runs before cos verify ends it
 SHA = re.compile(r"[0-9a-f]{40,64}")
 TEAMMATE = re.compile(r"[a-z0-9][a-z0-9-]*")  # a teammate's name, its log's directory under <state root>/teammates
 # The diff whose patch id names a change on the PR's base, in a repo with no config or attributes, its options pinned.
@@ -239,55 +245,89 @@ def needs(t):
     return pr, wt, ev if ev.startswith("/") else f"{wt}/{ev}"
 
 
-def judge(t, pr):
-    """(problems, lines, record, rules) on task t's PR head: t as ledger show --json gives it, pr as change.read does.
-    No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None, rules
-    the rows ({id, rule, kind}) the counted review logged on a task with a brief, else []. It never raises."""
-    try:
-        return verdict(t, pr)
-    except Exception as e:  # a judge that cannot finish verifies nothing
-        return [escaped(f"could not judge: {type(e).__name__}: {e}")], [], None, []
+def criteria(doc, legacy):
+    """Evidence doc's criteria: {criterion, command, tests ([] when absent)} for one cos verify runs, {criterion,
+    command, claimed: {exit, tail}} for one marked run: false, as a legacy task's older shape ({criterion, command,
+    exit_code, output_tail, pass}) reads too; None when there is none or one fits no shape."""
+    found = []
+    for c in doc.get("criteria") if isinstance(doc.get("criteria"), list) else [None]:
+        if isinstance(c, dict) and {"exit_code", "output_tail", "pass"} & c.keys():
+            if not legacy:
+                return None
+            c = dict(c, run=False, claimed={"exit": c.get("exit_code"), "tail": c.get("output_tail")})
+        if not (isinstance(c, dict) and isinstance(c.get("criterion"), str) and c["criterion"].strip()
+                and isinstance(c.get("command"), str)):
+            return None
+        said, tests = c.get("claimed"), c.get("tests", [])
+        if "run" in c or "claimed" in c:
+            if not (c.get("run") is False and isinstance(said, dict) and type(said.get("exit")) is int
+                    and isinstance(said.get("tail"), str)):
+                return None
+            found.append({"criterion": c["criterion"], "command": c["command"],
+                          "claimed": {"exit": said["exit"], "tail": said["tail"]}})
+        elif c["command"].strip() and isinstance(tests, list) and all(isinstance(t, str) and t for t in tests):
+            found.append({"criterion": c["criterion"], "command": c["command"], "tests": tests})
+        else:
+            return None
+    return found or None
 
 
-def verdict(t, pr):
-    """judge's verdict: the evidence file, read once (read_regular), must be one JSON object of the shape cos
-    evidence's help names, for the task's PR, or that alone is the problem; then each check below adds its own, in the
-    order cos evidence prints them."""
-    tid, f = t["id"], t.get("fields") or {}
-    if not prstate.has_lead(t):
-        return ["not a lead's task"], [], None, []
-    got = needs(t)
-    if got is None:
-        return [NEEDS], [], None, []
-    task_pr, wt, ev = got
-    head, url = pr["sha"], pr["url"]
+def read_evidence(ev, legacy):
+    """(the evidence file ev, from one read (read_regular), its criteria normalized (criteria), None), else (None, the
+    problem): not there, unreadable, not one JSON object, or not of the shape cos evidence's help names."""
     try:
         doc = json.loads(read_regular(ev, EVIDENCE_MAX, follow=True))
     except FileNotFoundError:
-        return [escaped(f"no evidence file {ev}")], [], None, []
+        return None, f"no evidence file {ev}"
     except OSError as e:
-        return [escaped(str(e))], [], None, []
+        return None, str(e)
     except (ValueError, RecursionError):
         doc = None
     if not isinstance(doc, dict):
-        return [escaped(f"{ev} is not one JSON object")], [], None, []
-    criteria = doc.get("criteria")
-    if not (isinstance(doc.get("pr"), str) and isinstance(doc.get("sha"), str)
-            and isinstance(doc.get("assumptions"), list) and isinstance(doc.get("open_risks"), list)
-            and isinstance(criteria, list) and criteria
-            and all(isinstance(c, dict) and isinstance(c.get("criterion"), str) and isinstance(c.get("command"), str)
-                    and isinstance(c.get("exit_code"), (int, float)) and not isinstance(c.get("exit_code"), bool)
-                    and isinstance(c.get("output_tail"), str) and isinstance(c.get("pass"), bool) for c in criteria)):
-        return [escaped(f"{ev} lacks pr, sha, criteria[{{criterion, command, exit_code, output_tail, pass}}], "
-                        "assumptions or open_risks")], [], None, []
+        return None, f"{ev} is not one JSON object"
+    found = criteria(doc, legacy)
+    if found is None or not (isinstance(doc.get("pr"), str) and isinstance(doc.get("sha"), str)
+                             and isinstance(doc.get("assumptions"), list) and isinstance(doc.get("open_risks"), list)):
+        return None, (f"{ev} lacks pr, sha, criteria[{{criterion, command, optional tests}} or {{criterion, command, "
+                      "run: false, claimed: {exit, tail}}], assumptions or open_risks")
+    return dict(doc, criteria=found), None
+
+
+def judge(t, pr):
+    """(problems, lines, record, rules, labels) on task t's PR head: t as ledger show --json gives it, pr as change.read
+    does. No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None,
+    rules the rows ({id, rule, kind}) the counted review logged on a task with a brief, else [], and labels the lines
+    the human reads after the rules: the criteria on the lead's word and why no proof went red-green, else []. It never
+    raises."""
+    try:
+        return verdict(t, pr)
+    except Exception as e:  # a judge that cannot finish verifies nothing
+        return [escaped(f"could not judge: {type(e).__name__}: {e}")], [], None, [], []
+
+
+def verdict(t, pr):
+    """judge's verdict: the evidence file (read_evidence) must be read, for the task's PR, or that alone is the
+    problem; then each check below adds its own, in the order cos evidence prints them. A task cos start began before
+    it set evidence_shape=2 is legacy: read_evidence takes its criteria in the older shape, and it needs no red-green
+    proof."""
+    tid, f = t["id"], t.get("fields") or {}
+    if not prstate.has_lead(t):
+        return ["not a lead's task"], [], None, [], []
+    got = needs(t)
+    if got is None:
+        return [NEEDS], [], None, [], []
+    task_pr, wt, ev = got
+    head, url, legacy = pr["sha"], pr["url"], f.get("evidence_shape") != "2"
+    doc, problem = read_evidence(ev, legacy)
+    if problem:
+        return [escaped(problem)], [], None, [], []
     sha, key = doc["sha"], keys.change_key(doc["pr"])
     if doc["pr"] != url and not (key and key in (keys.change_key(task_pr), keys.change_key(url))):
-        return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, []
+        return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, [], []
 
     problems = []
     if len(sha) < 7 or not head.startswith(sha):
         problems.append(f"stale: evidence at {sha}, PR head {head}")
-    problems += [f"fails: {c['criterion']} (exit {c['exit_code']}): {c['command']}" for c in criteria if not c["pass"]]
     review = doc.get("review")
     if not (isinstance(review, list) and 1 <= len(review) <= 3 and all(
             isinstance(p, dict) and all(isinstance(p.get(k), str) and re.search(r"\S", p[k]) for k in ("where", "why"))
@@ -301,13 +341,27 @@ def verdict(t, pr):
         problems.append("consults: needs a list of {teammate, thread, question, outcome}, each a string: the teammates "
                         "the lead asked")
         consults = []
-    ran, record = None, None
+    ran, record, proven, reason, briefed = None, None, [], None, isinstance(f.get("brief"), str) and f["brief"]
     if f.get("check"):
         why, record = checked(head, f["check"])
         if why is None:
             ran = f"verify: {f['check']} passed at {head[:7]} ({records() / f'{head}.json'})"
+            proven = [p for p in record.get("proofs") or [] if "claimed" not in p]  # an older cos wrote no proofs
+            if [(p.get("criterion"), p.get("command"), p.get("tests")) for p in proven] != [
+                    (c["criterion"], c["command"], c["tests"]) for c in doc["criteria"] if "tests" in c]:
+                problems.append(f"verify: the record at {head[:7]} ran other criteria than {ev} lists; run cos verify")
         else:
             problems.append(f"verify: {why}; run cos verify")
+    red = [p for p in proven if "base" in p]  # in a passing record, red on the base
+    if record and briefed and not legacy and not red:
+        try:
+            reason, unread = spec.red_green(Path(f["brief"]).read_text(encoding="utf-8", errors="replace")), ""
+        except OSError as e:
+            unread = f" (brief {f['brief']}: {e})"
+        if not reason:
+            problems.append("red-green: no proof went red on the base and green at the head; give a criterion that "
+                            "proves the change its tests (cos help evidence), or the brief states red-green: none, "
+                            f"<reason> under ## Done criteria{unread}")
 
     waiver = None
     if "review_waived" in f:
@@ -327,7 +381,6 @@ def verdict(t, pr):
     mine = family(f.get("model")) or ("claude" if harness.startswith("claude:") else "gpt" if harness.startswith(
         "codex:") else "gemini" if re.fullmatch(r"agy:gemini(?:[-:].*)?", harness, re.S) else "")
     teammates, consulted, reviews, independent, unjudged = profiles.state_root() / "teammates", [], [], None, None
-    briefed = isinstance(f.get("brief"), str) and f["brief"]
     for c in consults:
         name, thread, outcome = line(c["teammate"]), line(c["thread"]), line(c["outcome"])
         log = teammates / name / "requests.jsonl"
@@ -380,11 +433,30 @@ def verdict(t, pr):
                         f"review, add to consults); its answer at {at[:7]} parsed none: "
                         f"{e.get('rules_error') or 'it was logged before cos read one'}")
     if problems:
-        return [escaped(p) for p in problems], [], None, rows
-    lines = [f"ok {tid}: {len(criteria)} criteria pass at {sha}", *filter(None, (ran, independent, waiver)),
-             *consulted, *rules, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
+        return [escaped(p) for p in problems], [], None, rows, []
+
+    def count(n):
+        return f"{n} criterion" if n == 1 else f"{n} criteria"
+
+    def shown(p):
+        if p not in red:
+            return f"ran: {p['criterion']}: {p['command']}"
+        base = f"past {PROOF_S} s" if p["base"]["exit"] is None else f"exit {p['base']['exit']}"
+        return f"red-green: {p['criterion']}: exit 0 at the head, {base} on the base: {p['command']}"
+
+    # With no check nothing ran, so each criterion is on the lead's word.
+    word = [c["criterion"] for c in doc["criteria"] if "claimed" in c or not f.get("check")]
+    parts = ((len(proven) - len(red), "run"), (len(red), "red-green"), (len(word), "on the lead's word"))
+    labels = [f"{count(len(word))} on the lead's word: {'; '.join(word)}"] if word else []
+    if reason:
+        labels.append(f"red-green: none, {reason}")
+    if legacy and briefed and f.get("check") and not red:
+        labels.append(f"red-green: not required: {tid} was started before cos ran proofs")
+    lines = [f"ok {tid}: {count(len(doc['criteria']))} at {sha} ({', '.join(f'{n} {w}' for n, w in parts if n)})",
+             *filter(None, (ran,)), *map(shown, proven), *filter(None, (independent, waiver)), *consulted, *rules,
+             *labels, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
              *(f"unproven: {line(risk)}" for risk in doc["open_risks"])]
-    return [], [escaped(x) for x in lines], record, rows
+    return [], [escaped(x) for x in lines], record, rows, [escaped(x) for x in labels]
 
 
 def verified_on(r, wt):
@@ -518,13 +590,22 @@ def merge(wt, sha, base, fork):
                tree, extra=dict(MERGER, GIT_AUTHOR_DATE=f"@{when} +0000", GIT_COMMITTER_DATE=f"@{when} +0000")), []
 
 
-def execute(check, tree, log):
-    """The check's exit, run in tree in its own process group, its output to log; an interrupt ends the group."""
-    with open(log, "wb") as out:
-        proc = subprocess.Popen(["bash", "-o", "pipefail", "-c", check], cwd=tree, stdin=subprocess.DEVNULL,
+def execute(command, tree, log, header=None, limit=None):
+    """{exit, tail, wall_s} of command run in tree in its own process group, its output appended to log, after the
+    line header when one is given: exit None once it ran past limit seconds, tail the last 20 lines of its output, at
+    most 2000 characters. An interrupt, or the limit, ends the group."""
+    start = time.monotonic()
+    with open(log, "a+b") as out:  # appended, so a process the command leaves running never writes over the tail
+        if header:
+            out.write(header.encode(errors="backslashreplace") + b"\n")
+            out.flush()
+        mine = out.tell()
+        proc = subprocess.Popen(["bash", "-o", "pipefail", "-c", command], cwd=tree, stdin=subprocess.DEVNULL,
                                 stdout=out, stderr=subprocess.STDOUT, start_new_session=True, env=env())
         try:
-            return proc.wait()
+            code = proc.wait(limit)
+        except subprocess.TimeoutExpired:
+            code = None
         finally:
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGTERM)
@@ -533,6 +614,87 @@ def execute(check, tree, log):
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
+        out.seek(max(mine, out.seek(0, os.SEEK_END) - 8000))  # 2000 characters are at most 8000 bytes
+        lines = out.read().decode(errors="backslashreplace").splitlines()
+    return {"exit": code, "tail": "\n".join(lines[-20:])[-2000:], "wall_s": round(time.monotonic() - start)}
+
+
+def left(tree, commit, who):
+    """Why checkout tree of commit is not as who, the check or a proof, found it: HEAD moved, tracked files changed,
+    or git cannot read it; [] when it is. A file git does not track (a build, a cache) is who's output."""
+    try:
+        now = git("-C", tree, "rev-parse", "--verify", "HEAD")
+        return ([f"{who} moved HEAD from {commit[:7]} to {now[:7]}"] if now != commit else []) \
+            + ([f"{who} changed tracked files"]
+               if git("-C", tree, "status", "--porcelain", "-z", "--untracked-files=no", raw=True) else [])
+    except (Refused, OSError) as e:
+        return [f"could not read the checkout after {who}: {e}"]
+
+
+def prove(found, check, wt, sha, fork, work, merged, log, added):
+    """(proofs, why) of criteria found (criteria) once the check passed in work, the checkout of merged: a claimed one
+    copied, any other run there (execute, after `### proof <n> at the head: <command>` in log; a command equal to the
+    check takes the check's run) and failing as the check fails (left), saying so when it names wt, the lead's
+    worktree, or .cos/; a moved HEAD or changed file runs no later one. One with tests that passed must change each,
+    as bytes, from fork to sha, then runs again as its base (`### proof <n> on the base: <command>`) in a checkout of
+    fork with sha's version of every such test laid over, committed by MERGER so left holds, and fails if it passes
+    there. added, the checkouts run removes."""
+    proofs, why, laid = [], [], []
+    for n, c in enumerate(found, 1):
+        proofs.append(c)
+        if "claimed" in c:
+            continue
+        who = f"proof {n} ({c['criterion']})"
+        if c["command"] != check:
+            c.update(execute(c["command"], work, log, f"### proof {n} at the head: {c['command']}", PROOF_S))
+        else:
+            c.update(exit=0, tail="the check's run", wall_s=0)
+        dirt = left(work, merged, who)
+        named = wt if wt in c["command"] else ".cos/" if ".cos/" in c["command"] else ""
+        fails = ([f"{who}: ran past {PROOF_S} s"] if c["exit"] is None else
+                 [f"{who}: exited {c['exit']}"] if c["exit"] else []) + dirt
+        why += [escaped(x + (named and f" (it names {named}, which the merged checkout lacks: write it to run in a "
+                                       "clean checkout, or mark it run: false)")) for x in fails]
+        if dirt:
+            break
+        if fails or not c["tests"]:
+            continue
+        bad = []
+        for t in c["tests"]:
+            try:
+                if t.startswith("/") or ".." in t.split("/"):
+                    bad.append(f"{who}: {t} is no repo-relative path")
+                elif not git("-C", wt, "diff-tree", "-r", "-z", "--name-only", fork, sha, "--", os.fsencode(t),
+                             extra={"GIT_LITERAL_PATHSPECS": "1"}, raw=True):
+                    bad.append(f"{who}: {t} is unchanged in the PR")
+            except Refused as e:
+                bad.append(f"{who}: {e}")
+        why += map(escaped, bad)
+        if not bad:
+            laid.append((who, n, c))
+    if not laid:
+        return proofs, why
+    base = work.with_name(f"{work.name}-base")
+    git("-C", wt, "worktree", "add", "-q", "--detach", str(base), fork)
+    added.append(base)
+    try:
+        git("-C", base, "checkout", sha, "--", *(os.fsencode(t) for _, _, c in laid for t in c["tests"]),
+            extra={"GIT_LITERAL_PATHSPECS": "1"})
+    except Refused as e:
+        return proofs, why + [escaped(f"proofs: the tests could not be laid over the base: {e}")]
+    over = git("-C", wt, "commit-tree", "--no-gpg-sign", "-p", fork, "-m", "cos verify: the base with the head's tests",
+               git("-C", base, "write-tree"), extra=MERGER)
+    git("-C", base, "reset", "-q", "--soft", over)
+    for who, n, c in laid:
+        c["base"] = execute(c["command"], base, log, f"### proof {n} on the base: {c['command']}", PROOF_S)
+        if c["base"]["exit"] == 0:
+            why.append(escaped(f"{who}: passed on the base {fork[:7]} with its tests laid over: "
+                               f"{(c['base']['tail'].splitlines() or [''])[-1]}"))
+        dirt = left(base, over, f"{who} on the base")
+        why += map(escaped, dirt)
+        if dirt:
+            break
+    return proofs, why
 
 
 def verifier():
@@ -553,6 +715,8 @@ def run(name):
     if not wt:
         raise Refused(f"{name}: no worktree field")
     sha = clean(name, wt)
+    ev, legacy = f.get("evidence") or ".cos/evidence.json", f.get("evidence_shape") != "2"
+    doc, problem = read_evidence(ev if ev.startswith("/") else f"{wt}/{ev}", legacy)
     root = records()
     root.mkdir(parents=True, exist_ok=True)
     path = root / f"{sha}.json"
@@ -567,7 +731,7 @@ def run(name):
         fork = git("-C", wt, "merge-base", base, sha)
         merged, conflicts = merge(wt, sha, base, fork)
         record = {"sha": sha, "base": base, "default_branch": default, "merge_base": fork, "merged": merged,
-                  "verifier": verifier(), "command": check, "units": None, "skipped": None}
+                  "verifier": verifier(), "command": check, "units": None, "skipped": None, "proofs": []}
         if merged is None:  # nothing lands to run the check on
             return publish(path, dict(record, exit=None, verdict="fail",
                                       why=[f"conflicts with {default}@{base[:7]}: {', '.join(conflicts)}"],
@@ -578,22 +742,19 @@ def run(name):
         added.append(work)
         load = [os.getloadavg()[0]]
         start = time.monotonic()
-        code = execute(check, work, log)
-        wall = round(time.monotonic() - start)
+        code = execute(check, work, log)["exit"]
         load.append(os.getloadavg()[0])
-        # The check ran the merged commit only if it left it as it found it. A file it writes that git does not track
-        # (a build, a cache) is its output, not the commit's. Once it ran, a checkout git cannot read, or a git that
-        # cannot start, fails the record too: raising here would leave an earlier record standing.
-        try:
-            now = git("-C", work, "rev-parse", "--verify", "HEAD")
-            left = ([f"the check moved HEAD from {merged[:7]} to {now[:7]}"] if now != merged else []) \
-                + (["the check changed tracked files"]
-                   if git("-C", work, "status", "--porcelain", "-z", "--untracked-files=no", raw=True) else [])
-        except (Refused, OSError) as e:
-            left = [f"could not read the checkout after the check: {e}"]
-        why = ([f"the check exited {code}"] if code else []) + left
-        return publish(path, dict(record, exit=code, verdict="fail" if why else "pass", why=why, wall_s=wall,
-                                  load=[round(x, 2) for x in load], log=str(log)))
+        # The check ran the merged commit only if it left it as it found it. Once it ran, a checkout git cannot read,
+        # or a git that cannot start, fails the record too: raising here would leave an earlier record standing.
+        why = ([f"the check exited {code}"] if code else []) + left(work, merged, "the check")
+        proofs, failed = ([], []) if why or doc is None else \
+            prove(doc["criteria"], check, wt, sha, fork, work, merged, log, added)
+        if problem and not legacy:  # a lead started before cos ran proofs may write its evidence after cos verify
+            why.append(escaped(f"evidence: {problem}; write it before cos verify"))
+        why += failed
+        return publish(path, dict(record, exit=code, verdict="fail" if why else "pass", why=why, proofs=proofs,
+                                  wall_s=round(time.monotonic() - start), load=[round(x, 2) for x in load],
+                                  log=str(log)))
     except BaseException:
         # The log goes unless the record names it: an interrupt can land right after this run published it.
         if (read(sha) or {}).get("log") != str(log):
@@ -663,7 +824,7 @@ def evidence(argv):
     s, why = change.live(got[0])
     if why:
         return refused(escaped(why))
-    problems, lines, _, _ = judge(t, s)
+    problems, lines, _, _, _ = judge(t, s)
     if problems:
         all(shell.write(2, f"cos-evidence: {tid}: {p}\n") for p in problems)
         return 1

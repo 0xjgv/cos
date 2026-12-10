@@ -1747,6 +1747,8 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
         tail = (f"https://github.com/o/r/pull/1 into main at {sha}. Type something to send it back to its lead with "
                 "your words as the reason. [cos cos-x:ready:r]")
+        # The lead started before cos ran proofs, so its one criterion is its word, labelled after the rules.
+        word = "1 criterion on the lead's word: c. "
 
         def ready(*rules):
             self.reviewed(rules=[{"id": f"R{n}", "rule": rule, "kind": kind}
@@ -1760,15 +1762,42 @@ class Queue(unittest.TestCase):
         self.assertEqual(rules, ["a 404 drops the row", "a rerun overwrites the cache", "a retry waits 2s",
                                  "an empty page ends the sync", "a 429 backs off"])
         self.assertEqual(question, "Merge #1 PR 1? Adds 5 rules the ticket did not ask for: a 404 drops the row; a "
-                                   "rerun overwrites the cache; a retry waits 2s (+2 more in the PR body). " + tail)
+                                   "rerun overwrites the cache; a retry waits 2s (+2 more in the PR body). " + word + tail)
         # With no rule that deletes data, the review's order stands; an asked rule is not shown.
         rules, question = ready(("a retry waits 2s", "unasked"), ("a 503 retries", "asked"),
                                 ("an empty page ends the sync", "unasked"))
         self.assertEqual(rules, ["a retry waits 2s", "an empty page ends the sync"])
         self.assertEqual(question, "Merge #1 PR 1? Adds 2 rules the ticket did not ask for: a retry waits 2s; an empty "
-                                   "page ends the sync. " + tail)
+                                   "page ends the sync. " + word + tail)
         rules, question = ready(("a 503 retries", "asked"))
-        self.assertEqual((rules, question), ([], "Merge #1 PR 1? " + tail))
+        self.assertEqual((rules, question), ([], "Merge #1 PR 1? " + word + tail))
+        # The listing's line ends with the label too.
+        line, = (x for x in self.cos("queue").stdout.splitlines() if "cos-x:ready:r " in x)
+        self.assertTrue(line.endswith("(review APPROVED, checks SUCCESS); 1 criterion on the lead's word: c"), line)
+
+    def test_a_ready_pr_with_a_brief_and_a_check_needs_a_red_green_proof_or_the_briefs_reason_shown_to_the_human(self):
+        # r, started with evidence_shape=2: cos verify ran its one criterion at the head, and no proof went red.
+        sha, brief, verify = "1" * 40, self.tmp / "brief r.md", self.tmp / "state/verify"
+        self.verified(self.tmp / "wt r", criteria=[{"criterion": "c", "command": "true"}])
+        self.reviewed(rules=[])
+        self.append(kind="set", task="r", fields={"brief": str(brief), "check": "make test", "evidence_shape": "2"})
+        verify.mkdir()
+        (verify / f"{sha}.running").touch()
+        (verify / f"{sha}.json").write_text(json.dumps({"sha": sha, "command": "make test", "exit": 0, "verdict": "pass",
+                                                       "why": [], "proofs": [{"criterion": "c", "command": "true",
+                                                                              "tests": [], "exit": 0, "tail": "",
+                                                                              "wall_s": 0}]}))
+        brief.write_text("## Done criteria\n- c proof: true\n")
+        rows = {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout) if i["task"] == "r"}
+        self.assertTrue(rows["cos-x:stalled:r"].startswith(
+            "not verified at 1111111: red-green: no proof went red on the base and green at the head; "), rows)
+        brief.write_text("## Done criteria\n- c proof: true\nred-green: none, a docs-only change\n")
+        r = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
+        self.assertEqual(r["labels"], ["red-green: none, a docs-only change"])
+        self.assertEqual(self.question("cos-x:ready:r")["question"],
+                         "Merge #1 PR 1? red-green: none, a docs-only change. https://github.com/o/r/pull/1 into main at "
+                         f"{sha}. Type something to send it back to its lead with your words as the reason. "
+                         "[cos cos-x:ready:r]")
 
     def test_an_untagged_question_in_the_asker_is_denied_and_handed_again(self):
         # Its tag dropped, the human's answer would record nothing, so the human never sees it.
