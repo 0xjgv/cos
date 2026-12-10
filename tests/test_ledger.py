@@ -440,6 +440,18 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("running the suite", text)
         self.assertIn("nothing recalled", self.run_l("recall", "nope").stdout)
 
+    def test_recall_reads_a_tag_that_holds_an_underscore_or_a_hyphen(self):
+        self.run_l("new", "x", "X")
+        for text in ("open_risk: [design] x", "send-back: [brief-gap] y", "lesson: z"):
+            self.run_l("say", "x", text)
+        notes = {tags: [(n["tag"], n["text"]) for n in self.json("recall", *tags)["notes"]] for tags in (
+            ("--tag", "open_risk"), ("--tag", "send-back"), ("--tag", "open_risk", "--tag", "send-back"), ())}
+        self.assertEqual(notes, {
+            ("--tag", "open_risk"): [("open_risk", "[design] x")],
+            ("--tag", "send-back"): [("send-back", "[brief-gap] y")],
+            ("--tag", "open_risk", "--tag", "send-back"): [("open_risk", "[design] x"), ("send-back", "[brief-gap] y")],
+            (): [("lesson", "z")]})
+
     def test_ask_key_dedupes_open_items(self):
         self.run_l("new", "x", "X")
         first = self.json("ask", "x", "alert", "--key", "hb:x:1")

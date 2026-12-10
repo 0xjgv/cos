@@ -268,9 +268,9 @@ class PromptTests(unittest.TestCase):
         lines = out.splitlines()
         self.assertEqual([lines[0], *(line.split(".**")[0] for line in lines[1:])],
                          ["# Writing a brief", "- **Brief", "- **Sharpen", "- **Start", "- **Overlap"])
-        # The four bullets word for word as cos.md held them at 075a2c40, lines 42-45.
+        # The four bullets word for word: cos.md's lines 42-45 at 075a2c40, with the Brief bullet's files: sentence since.
         self.assertEqual(hashlib.sha256(out.partition("\n")[2].encode()).hexdigest(),
-                         "ba413cdfd6f4b4471dbed006fd37ff7402493c4b50972f3d756a00a630596417")
+                         "61a8f2d84160e12c7c5f15fed7e51b4eb28d9099f8fde830e66e939d418e19b6")
         chief = (ROOT / "cos/agents/cos.md").read_text().splitlines()
         self.assertEqual([line for line in lines[1:] if line in chief], [])
         self.assertIn("- **Brief.** Run `cos prompt brief` and follow it before you draft a brief, run `cos start` or "

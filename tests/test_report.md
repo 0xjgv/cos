@@ -26,7 +26,10 @@ the ones with no class counted (a bracket inside a lesson, or a Markdown link at
 a class on two tasks printed with its lessons,
 and a class on one task left out even when that task records it twice,
 as is a `decision:` note.
-A task whose `repairs` names, in another case, the PR another task built prints `built by` that task;
+Findings recorded in the window (not one recorded before it) counted as left open (`open_risk:`) and sent back (`send-back:`),
+each origin seen printed with its two counts in the order of `ORIGINS` (one with none sent back, one with none left open),
+and a finding with no origin or an unknown one (`[typo]`) counted apart and in the totals.
+A task whose `repairs` names, in another case, the PR another task built prints `built by` that task, then that task's `open_risk` notes oldest first, the one recorded before the window included, while its `send-back:` note and another task's `open_risk` notes are left out;
 one set before the window whose repaired PR no task on the ledger built prints `built by no task on this ledger`;
 and one whose `repairs` is a compare key another task's `pr` holds prints `no PR URL`.
 Two runs on the same inputs print the same output.
@@ -38,7 +41,7 @@ but `HOME/Library`,
 where macOS's `python3` caches its own startup modules,
 the ledger child run with no `-B` and its bytecode cache sent under the state root,
 so a write of its own would show.
-A title and a lesson holding a newline, an escape sequence and U+061C, a bidirectional format character, print on one line, quoted and escaped, with no raw control or format character in stdout.
+A title, a lesson and an `open_risk` note holding a newline, an escape sequence and U+061C, a bidirectional format character, print on one line, quoted and escaped, with no raw control or format character in stdout.
 `--since 30` widens the window to take the task merged 10 days ago.
 Failures exit 1 with the cause on stderr: a `LEDGER_DIR` with no `events.jsonl`,
 a ledger `ledger` refuses as malformed,

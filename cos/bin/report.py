@@ -8,8 +8,10 @@ For the ledger LEDGER_DIR names and the last <days> days (7 by default) it print
 `done` with a `pr`, by the time its state was set to done); reviewer asks per merged task, an ask being a line of a
 `reviewer` or `reviewer-<x>` teammate's log here whose `from` is the task (or `<task> via <machine>`) and whose outcome is not `lesson`; tokens
 per merged task, from its `lead_conversation`'s transcript and its subagents', one call per message id; the lessons
-recorded, and each class (the slug a lesson opens with, `lesson: [<class>] ...`) seen on two or more tasks; and each
-task with `repairs`, in the whole ledger whatever the window, the PR it repairs and the task whose `pr` is that PR.
+recorded, and each class (the slug a lesson opens with, `lesson: [<class>] ...`) seen on two or more tasks; the
+findings a lead left open (`open_risk: [<origin>] ...`) and the chief sent back (`send-back: [<origin>] ...`), counted
+per origin of ORIGINS, a missing or unknown origin counted apart; and each task with `repairs`, in the whole ledger
+whatever the window, the PR it repairs, the task whose `pr` is that PR and that task's `open_risk` notes.
 It calls no model and no network and writes nothing. A source it cannot read is named with its cause on stderr, and
 the run exits 1; a usage error exits 2.
 
@@ -24,6 +26,7 @@ import re
 import statistics
 import subprocess
 import time
+from collections import Counter
 from pathlib import Path
 
 import actions
@@ -33,6 +36,7 @@ from waiting import entries
 
 USAGE = "usage: cos report [--since <days>]"
 CLASS = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9-]*)\](?:\s|$)")
+ORIGINS = ("brief-gap", "design", "fix-induced", "inherited", "constructed", "reviewer-wrong")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 
 
@@ -202,6 +206,16 @@ def report(days):
         if len(on) >= 2:
             out.append(f"  [{name}] on {len(on)} tasks: {', '.join(map(shown, on))}")
             out += [f"    {shown(n['task'])}: {shown(n['text'])}" for n in found]
+    findings = ledger("recall", "--tag", "open_risk", "--tag", "send-back")["notes"]
+    by = {"open_risk": Counter(), "send-back": Counter()}  # {tag: {origin, None when none or unknown: findings}}
+    for n in findings:
+        if n["at"] >= since:
+            m = CLASS.match(n["text"])
+            by[n["tag"]][m.group(1) if m and m.group(1) in ORIGINS else None] += 1
+    left, sent = by["open_risk"], by["send-back"]
+    out.append(f"findings by origin: {sum(left.values())} left open, {sum(sent.values())} sent back, "
+               f"{left[None] + sent[None]} with no or an unknown origin")
+    out += [f"  {o}: {left[o]} open, {sent[o]} sent back" for o in ORIGINS if left[o] or sent[o]]
     fixes = [t for t in tasks if t["fields"].get("repairs")]
     out.append(f"repairs: {len(fixes)} tasks")
     for t in sorted(fixes, key=lambda t: t["id"]):
@@ -210,6 +224,8 @@ def report(days):
                        and keys.change_key(o["fields"]["pr"]) == key)
         out.append(f"  {shown(t['id'])} repairs {shown(t['fields']['repairs'])}, "
                    + ("no PR URL" if not key else "built by " + (", ".join(map(shown, built)) or "no task on this ledger")))
+        out += [f"    {shown(b)} left open: {shown(n['text'])}" for b in built for n in findings
+                if n["task"] == b and n["tag"] == "open_risk"]
     return out, errors
 
 
