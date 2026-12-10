@@ -204,20 +204,26 @@ class ResolveTests(unittest.TestCase):
             if remote:
                 subprocess.run(["git", "-C", str(root), "remote", "add", "origin", remote], check=True)
             return str(root)
-        cos, corgea, other, bare = (repo("cos", "git@github.com:0xjgv/cos.git"),
-                                    repo("fusion", "https://github.com/Corgea/Fusion"),
-                                    repo("other", "https://github.com/someone/else.git"), repo("bare", None))
+        cos, corgea, other, bare, local = (repo("cos", "git@github.com:0xjgv/cos.git"),
+                                           repo("fusion", "https://github.com/Corgea/Fusion"),
+                                           repo("other", "https://github.com/someone/else.git"), repo("bare", None),
+                                           repo("local", "/srv/mirrors/0xjgv/cos"))
         self.assertEqual(profiles.resolve(worktree=cos)["harness"], "claude:opus:high", "no file: the built-in default")
         (self.config / "cos").mkdir(parents=True, exist_ok=True)
         leads = self.config / "cos/leads.json"
         # `*` first in the file still yields to every other pattern; a pattern matches either case.
         leads.write_text(json.dumps({"version": 1, "harness": {"*": "claude:sonnet:low", "0xjgv/cos": "claude:haiku:low",
                                                                 "CORGEA/f*": "claude:opus:medium"}}))
+        # An origin on no host (a path) names no repo, so only `*` matches it.
         for root, want in ((cos, "claude:haiku:low"), (corgea, "claude:opus:medium"), (other, "claude:sonnet:low"),
-                           (bare, "claude:sonnet:low"), (None, "claude:sonnet:low")):
+                           (bare, "claude:sonnet:low"), (None, "claude:sonnet:low"), (local, "claude:sonnet:low")):
             self.assertEqual(profiles.resolve(worktree=root)["harness"], want, root)
         self.assertEqual(profiles.resolve(harness="claude:fable:low", worktree=cos)["harness"], "claude:fable:low",
                          "--harness wins over the file")
+        # git failing to say is a refusal, never the fallback.
+        (self.tmp / "not a repo").mkdir()
+        with self.assertRaisesRegex(profiles.Error, "cannot read the origin remote of .*not a git repository"):
+            profiles.resolve(worktree=str(self.tmp / "not a repo"))
         leads.write_text(json.dumps({"version": 1, "harness": {"0xjgv/cos": "claude:haiku:low"}}))
         self.assertEqual(profiles.resolve(worktree=other)["harness"], "claude:opus:high", "no match: the default")
         self.limits('{"version": 1, "max_effort": {"claude-haiku-*": "none"}}')

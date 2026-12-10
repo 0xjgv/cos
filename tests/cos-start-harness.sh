@@ -166,6 +166,17 @@ start tc >/dev/null || fail "terms on Claude Code: exited $?"
   fail "terms on Claude Code: fields $(jq -c .fields "$tmp/tasks/tc.json")"
 grep -qF -- "--env COS_TERMS=$(digest "$tmp/brief tc.terms.md") " "$tmp/log" || fail "terms on Claude Code: launched without its digest"
 same_terms tc "$tmp/brief tc.terms.md" || fail "terms on Claude Code: cos terms renders other terms: $(hook tc 0123456789abcdef)"
+# With no --harness, the lead runs on its repo's entry in leads.json, by the repo's origin, and records it.
+spec 'Per repo.' >"$tmp/brief tl.md"
+jq -n '{id: "tl", state: "todo", fields: {}, history: []}' >"$tmp/tasks/tl.json"
+mkdir -p "$HOME/.config/cos"
+printf '{"version": 1, "harness": {"o/r": "claude:sonnet:low", "*": "claude:haiku:low"}}' >"$HOME/.config/cos/leads.json"
+git -C "$repo" remote add origin git@github.com:o/r.git
+start tl >/dev/null || fail "leads.json: exited $?"
+git -C "$repo" remote remove origin
+rm "$HOME/.config/cos/leads.json"
+[[ $(jq -r '"\(.fields.harness) \(.fields.model) \(.fields.effort)"' "$tmp/tasks/tl.json") == "claude:sonnet:low claude-sonnet-5-5 low" ]] ||
+  fail "leads.json: fields $(jq -c .fields "$tmp/tasks/tl.json")"
 spec 'State root.' >"$tmp/brief ts.md"
 COS_STATE="$tmp/state root" start ts >/dev/null || fail "state root: exited $?"
 grep -qF -- "--env COS_STATE=$tmp/state root " "$tmp/log" || fail "state root: the lead lost the caller's COS_STATE: $(cat "$tmp/log")"

@@ -1193,6 +1193,17 @@ class DoctorTests(unittest.TestCase):
         for want in ("lead: resolves on claude:opus:high",
                      f"lead: skills_on names no skill in {config}/skills: blast-radius, benchmark-checklist"):
             self.assertIn(want, got.stdout)
+        # leads.json: `*` is the default the line above resolves; a repo's entry the limits refuse is a problem.
+        leads = self.home / ".config/cos/leads.json"
+        leads.parent.mkdir(parents=True, exist_ok=True)
+        leads.write_text('{"version": 1, "harness": {"o/r": "claude:fable:max", "*": "claude:haiku:low"}}')
+        got = self.doctor()
+        self.assertIn("lead: resolves on claude:haiku:low", got.stdout)
+        self.assertEqual(len(self.problems(got)), 1, got.stdout)
+        self.assertRegex(self.problems(got)[0], r"^PROBLEM leads.json o/r: claude-fable-5-2 at effort max is over the "
+                                                r"limits .*; every `cos start` in its repos without --harness refuses$")
+        leads.write_text("{")
+        self.assertRegex(self.problems(self.doctor())[0], r"^PROBLEM leads.json: cannot read the lead harnesses in ")
 
     def test_a_missing_or_old_rex_agents_is_a_problem(self):
         stub(self.bin, "rex-agents", 'echo "  --model <m>"')

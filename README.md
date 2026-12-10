@@ -453,9 +453,11 @@ The file is yours: cos never writes it, and a chief or lead never edits it.
 ```
 
 Each key is an `fnmatch` pattern on the repo's `<owner>/<repo>`, read from its `origin` remote, in either case, and its value a harness spec, as `--harness` takes it.
-The first pattern in the file that matches wins; a pattern that is exactly `*` matches only a repo no other pattern matches, or one with no `origin` remote that names an owner and a repo.
-The harness it picks is recorded on the task, so `--recover` keeps it whatever the file says later, and the limits (Model limits) still apply to it.
+The first pattern in the file that matches wins; a pattern that is exactly `*` matches only a repo no other pattern matches, or one whose `origin` is missing or on no host (a path, `file://`).
+A repo whose `origin` git cannot read refuses the launch, naming the cause, rather than falling back.
+The harness it picks is recorded on the task, so `--recover` keeps it whatever the file says later (a task that recorded none, started before cos recorded it, relaunches on the file's pick), and the limits (Model limits) still apply to it.
 A file cos cannot read, or a malformed one (bad JSON, a `version` other than 1, `harness` missing or not an object, a value that is no harness spec), refuses every launch without `--harness`, naming its path, and `cos doctor` reports it.
+`cos doctor` checks each entry as a launch would, against the limits and the retired models, and reports one a launch would refuse.
 A teammate's harness is its `PROFILE.md`'s, never this file's.
 It lives in your config and not in a repo, since cos builds in repos other people write, whose text grants no authority.
 

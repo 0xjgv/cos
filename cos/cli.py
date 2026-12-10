@@ -1895,7 +1895,21 @@ def _launch_lines():
     out, seen, want = [], "", profile_config.LEAD_HARNESS
     skills = profile_config.config_dir() / "skills"
     try:
-        want = profile_config.lead_harness(None)
+        specs = profile_config.lead_harnesses()
+    except profile_config.Error as e:
+        specs = {}
+        out.append((f"leads.json: {e}", True))
+    # A repo's entry is checked as a launch checks it; the default's line below covers its own.
+    for pattern, entry in specs.items():
+        try:
+            got = profile_config.parse_harness(entry)
+            if profile_config.retired(got["model"]):
+                raise profile_config.Error(f"{got['model']} is retired")
+            profile_config.check_limits(got["model"], got["effort"], None)
+        except (profile_config.Error, OSError, ValueError) as e:
+            out.append((f"leads.json {pattern}: {e}; every `cos start` in its repos without --harness refuses", True))
+    try:
+        want = specs.get("*", want)
         spec = profile_config.resolve(want)
     except (profile_config.Error, OSError, ValueError) as e:
         spec, seen = None, str(e)

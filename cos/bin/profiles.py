@@ -118,16 +118,14 @@ def limits():
     return path, caps
 
 
-def lead_harness(root):
-    """The harness a lead in root's repo runs on when none is given: from the human's leads.json, the value of the
-    first pattern in file order that matches root's <owner>/<repo> (its origin remote, either case), where a pattern
-    that is exactly `*` matches only a repo no other pattern matches, or one with no remote; LEAD_HARNESS with no file
-    or no match. A file cos cannot read or parse refuses every launch, as the limits do."""
+def lead_harnesses():
+    """The human's leads.json, {pattern: harness spec}, each spec parsed; {} with no file. A file cos cannot read or
+    parse refuses every launch, as the limits do."""
     path = user_config() / "leads.json"
     try:
         data = json.loads(path.read_text())
     except FileNotFoundError:
-        return LEAD_HARNESS
+        return {}
     except (OSError, ValueError) as e:
         raise Error(f"cannot read the lead harnesses in {path}, so cos launches nothing: {e}")
     version = data.get("version") if isinstance(data, dict) else None
@@ -140,7 +138,32 @@ def lead_harness(root):
             parse_harness(spec)
         except Error as e:
             raise Error(f"malformed lead harness for {pattern} in {path}, so cos launches nothing: {e}")
-    name = (repo_name(git(root, "remote", "get-url", "origin")) or "").lower() if root else ""
+    return specs
+
+
+def origin_name(root):
+    """<owner>/<repo> of root's origin remote, lowercased; "" with no root, no origin or an origin on no host (a path,
+    file://). Error when git cannot say."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), "remote", "get-url", "origin"], capture_output=True, text=True,
+                              timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Error(f"cannot read the origin remote of {root}: {e}")
+    if done.returncode == 2:  # no such remote
+        return ""
+    if done.returncode:
+        raise Error(f"cannot read the origin remote of {root}: {done.stderr.strip() or f'git exited {done.returncode}'}")
+    url = done.stdout.strip()
+    hosted = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]+/|[^/:]+:", url) and not url.startswith("file:")
+    return (repo_name(url) or "").lower() if hosted else ""
+
+
+def lead_harness(root):
+    """The harness a lead in root's repo runs on when none is given: the value lead_harnesses gives the first pattern
+    in file order that matches origin_name(root), where a pattern that is exactly `*` matches only a repo no other
+    pattern matches, or one with no hosted origin; LEAD_HARNESS with no file or no match."""
+    specs = lead_harnesses()
+    name = origin_name(root) if root and specs else ""
     for pattern, spec in specs.items():
         if name and pattern != "*" and fnmatch.fnmatchcase(name, pattern.lower()):
             return spec
