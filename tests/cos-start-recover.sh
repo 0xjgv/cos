@@ -258,9 +258,8 @@ jq '.fields.harness = "claude:opus:medium" | .fields.model = "claude-sonnet-5-5"
 rm -f "$tmp/log"
 recover >/dev/null || fail "recorded model recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "recorded model recover: $(cat "$tmp/log")"
-# --recover keeps the task's account, whatever COS_LEAD_CONFIG its caller has, and refuses --account; a task with
-# none recorded (one started before accounts) takes the caller's.
-refuses "recover --account" "cos-start: $usage" --recover r --account work
+# --recover keeps the task's account, whatever COS_LEAD_CONFIG its caller has; a task with none recorded (one started
+# before accounts) takes the caller's.
 jq --arg a "$HOME/.claude-work" '.fields.account = $a' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 for caller in "" "$tmp/other config"; do
   : >"$tmp/workers"
@@ -413,4 +412,85 @@ grep -qxF "rm $(printf %q "$rwt/target") && mkdir $(printf %q "$rwt/target")" <<
 : >"$tmp/workers"
 recover >/dev/null || fail "cargo recover: exited $?"
 [[ -d $rwt/target && ! -L $rwt/target ]] || fail "cargo recover: the lead's target: $(ls -ld "$rwt/target")"
+# --recover --account <name> moves a lead to another account: a new conversation, never a resume of the old one, which
+# Claude Code stamps with the account that started it. r has a resumable conversation with a transcript, so each case
+# that relaunches would resume without --account.
+work=$HOME/.claude-work
+mkdir -p "$recs/workers/$oh" "$HOME/.claude/projects/-r" "$tmp/state/.sessions/ended"
+echo '{"kind": "claude", "id": "conv-r"}' >"$recs/workers/$oh/r.json"
+: >"$HOME/.claude/projects/-r/conv-r.jsonl"
+touch "$tmp/resumable"
+on_account() { jq --arg a "$1" --arg o "$owner" '.fields += {account: $a, owner: $o}' "$tmp/r.before" >"$tmp/tasks/r.json"; cp "$tmp/tasks/r.json" "$tmp/r.acct"; }
+moves() { # moves <label> <task's account> <--account> <its dir>: relaunched on the dir, recorded once launched
+  on_account "$2"
+  : >"$tmp/workers"
+  rm -f "$tmp/log" "$tmp/launch.jsonl"
+  out=$(recover --account "$3") || fail "$1: exited $?: $out"
+  grep -qxF "cos-start: r's conversation ran on $2, not $4: relaunching it, not resuming it" <<<"$out" || fail "$1: no reason: $out"
+  ! grep -q '^rex-agents resume' "$tmp/log" && [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "$1: $(cat "$tmp/log")"
+  [[ $(jq -r .fields.account "$tmp/tasks/r.json") == "$4" ]] || fail "$1: account $(jq -r .fields.account "$tmp/tasks/r.json")"
+  grep -qxF "ledger set r account=$(printf %q "$4")" "$tmp/log" || fail "$1: account not set after the launch: $(cat "$tmp/log")"
+}
+moves "work to default" "$work" default default
+jq -e 'any(.[]; startswith("CLAUDE_CONFIG_DIR="))' "$tmp/launch.jsonl" >/dev/null && fail "work to default: launched with a config dir: $(cat "$tmp/launch.jsonl")"
+[[ $(tail -n 1 "$tmp/config") == none ]] || fail "work to default: rex-agents ran with $(tail -n 1 "$tmp/config")"
+moves "default to work" default work "$work"
+jq -e --arg d "CLAUDE_CONFIG_DIR=$work" 'index($d)' "$tmp/launch.jsonl" >/dev/null || fail "default to work: $(cat "$tmp/launch.jsonl")"
+# A clean exit refuses a resume of the recorded conversation, never a move, which starts a new one.
+echo logout >"$tmp/state/.sessions/ended/claude-code:conv-r"
+on_account default
+for args in "" "--account default"; do
+  : >"$tmp/workers"
+  rm -f "$tmp/log"; status=0
+  err=$(recover $args 2>&1 >/dev/null) || status=$?
+  [[ $status -eq 1 && $err == "cos-start: r's lead exited cleanly, so cos never resumes it" ]] &&
+    ! grep -qE '^rex-agents|launch' "$tmp/log" || fail "recover $args, clean exit: exited $status with '$err': $(cat "$tmp/log")"
+done
+moves "clean exit, default to work" default work "$work"
+rm "$tmp/state/.sessions/ended/claude-code:conv-r"
+# The task's own account, however spelled (its name, or a link to its folder), is a plain --recover: a resume.
+ln -s "$work" "$tmp/work link"
+for a in "$work" "$tmp/work link"; do
+  on_account "$a"
+  : >"$tmp/workers"
+  rm -f "$tmp/log"
+  [[ $(recover --account work 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] &&
+    grep -q '^rex-agents resume' "$tmp/log" && cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "recover --account work on $a: $(cat "$tmp/log")"
+done
+# Refused before any change: an unknown account, a Codex lead, any other flag, a live worker (naming its cleanup).
+on_account default
+for args in "--account nope" "--account work --code-mode" "--account work --harness claude:fable --why x" "--account work --check x"; do
+  read -ra args <<<"$args"
+  : >"$tmp/workers"
+  want="cos-start: $usage"
+  [[ ${args[1]} != nope ]] || want="cos-start: no account 'nope': no $HOME/.claude-nope/.claude.json; accounts: default, work"
+  refuses "recover ${args[*]}" "$want" --recover r "${args[@]}"
+  cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "recover ${args[*]}: changed the task"
+done
+jq '.fields += {model: "gpt-6.2-sol", effort: "high"}' "$tmp/r.acct" >"$tmp/tasks/r.json"
+cp "$tmp/tasks/r.json" "$tmp/r.acct"
+: >"$tmp/workers"
+CODEX_HOME="$tmp/codex settings" refuses "recover a Codex lead --account work" \
+  "cos-start: --account picks a Claude Code account: a codex lead takes none" --recover r --account work
+cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "recover a Codex lead --account work: changed the task"
+on_account "$work"
+echo r >"$tmp/workers"
+refuses "recover live --account" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run cos revive --dry-run, then the husk: line it prints for r alone, then cos start --recover r; to move it to another account, the conversation that owns its worker runs rex-agents cleanup --name r first" --recover r --account default
+cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "recover live --account: changed the task"
+# --dry-run previews the move and changes nothing; a failed launch keeps the task's account, and a rerun moves it.
+: >"$tmp/workers"
+ledger_log=$(cat "$tmp/state/cos-chief/events.jsonl")
+dry=$(recover --account default --dry-run) || fail "dry run move: exited $?"
+grep -qF "rex-agents launch --name r " <<<"$dry" && ! grep -qF CLAUDE_CONFIG_DIR <<<"$dry" && grep -qxF "ledger set r account=default" <<<"$dry" ||
+  fail "dry run move: $dry"
+[[ ! -e $tmp/log && $(cat "$tmp/state/cos-chief/events.jsonl") == "$ledger_log" ]] && cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" ||
+  fail "dry run move: changed state: $(cat "$tmp/log" 2>/dev/null)"
+touch "$tmp/launch-down"
+recover --account default >/dev/null 2>&1 && fail "move, launch down: exited 0"
+[[ $(jq -r .fields.account "$tmp/tasks/r.json") == "$work" ]] || fail "move, launch down: account $(jq -r .fields.account "$tmp/tasks/r.json")"
+rm "$tmp/launch-down"
+: >"$tmp/workers"
+recover --account default >/dev/null || fail "move rerun: exited $?"
+[[ $(jq -r .fields.account "$tmp/tasks/r.json") == default ]] || fail "move rerun: account $(jq -r .fields.account "$tmp/tasks/r.json")"
+rm -r "$tmp/resumable" "$recs" "$tmp/work link"
 echo "cos-start-recover: ok"
