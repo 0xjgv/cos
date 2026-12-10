@@ -33,6 +33,7 @@ class State:
         # (task, its trigger): the seq of the event that set the field since the task's last FIRED item (fired).
         # Each set arms it anew, to the same value too, so ledger fire names the setting it judged.
         self.armed = {}
+        self.posts = set()  # each channel post's seq
         self.head = 0
 
     def inbox(self, name=None):
@@ -68,6 +69,8 @@ def _apply(s, e):
     elif k == "seen":
         for n in e["items"]:
             s.items[n]["seen"] = True
+    elif k == "post":
+        s.posts.add(e["seq"])
 
 
 def _new(s, e, lead):

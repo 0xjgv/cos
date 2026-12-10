@@ -46,8 +46,8 @@ def user_config():
 
 
 def parse(path):
-    """Read the frontmatter and terms. Split the skills_on, plugins and inline lists on commas. A PROFILE.md (a
-    teammate's) needs terms."""
+    """Read the frontmatter and terms. Split the skills_on, skills_keep, skills_off, plugins and inline lists on
+    commas. A PROFILE.md (a teammate's) needs terms."""
     text = path.read_text()
     head, sep, body = text.partition("\n---\n")
     if not text.startswith("---\n") or not sep:
@@ -58,7 +58,7 @@ def parse(path):
         if not sep:
             raise Error(f"frontmatter line is not 'key: value' in {path}: {line}")
         meta[key.strip()] = value.strip()
-    for key in ("skills_on", "plugins", "inline"):
+    for key in ("skills_on", "skills_keep", "skills_off", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
     if path.name == "PROFILE.md" and not body.strip():
@@ -213,17 +213,23 @@ def installed_plugins():
 
 def settings(meta):
     """Claude Code settings to layer over the user's settings for a Claude session of the lead, a lead's or `cos
-    profile`'s: its skills_on and plugins, no memory of Claude Code's own, and no edit to the chiefs' memory or a
-    profile's old one, since only chiefs write memory."""
+    profile`'s: its skills_on on and every other skill off, its plugins, no claude.ai connectors, no memory of Claude
+    Code's own, and no edit to the chiefs' memory or a profile's old one, since only chiefs write memory."""
     out = {}
-    if "skills_on" in meta:
-        # On here beats an off in the user's settings.
-        out["skillOverrides"] = {s: "on" for s in meta["skills_on"]}
+    if "skills_on" in meta or "skills_off" in meta:
+        # Every skill but skills_on and skills_keep is off, the user's by folder; on beats the user's off.
+        # shortcut: skills_off names the bundled and claude.ai skills by hand (Claude Code ignores a wildcard, and
+        # disableBundledSkills drops code-review too), so one a new Claude Code adds stays on until listed there.
+        on = meta.get("skills_on", [])
+        off = {p.parent.name for p in (config_dir() / "skills").glob("*/SKILL.md")} | set(meta.get("skills_off", []))
+        off -= set(on) | set(meta.get("skills_keep", []))
+        out["skillOverrides"] = {**{s: "off" for s in sorted(off)}, **{s: "on" for s in on}}
     if "plugins" in meta:
         out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
-    # A deny rule matches the resolved path; `//` starts an absolute one.
     root = state_root().resolve()
-    out.update(autoMemoryEnabled=False,
+    # The account's own MCP servers, reason-network among them, stay. A deny rule matches the resolved path; `//`
+    # starts an absolute one.
+    out.update(disableClaudeAiConnectors=True, autoMemoryEnabled=False,
                permissions={"deny": [f"Edit(/{root}/memory/**)", f"Edit(/{root}/profiles/*/memory/**)"]})
     return out
 

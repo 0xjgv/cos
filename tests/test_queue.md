@@ -16,12 +16,12 @@ evidence at another head,
 or a run in progress there though the record there passed;
 ready once its evidence, a reviewer's answer and a passing record are there, its merge question's title plain;
 with a `brief` field: the counted review's answer logged before cos read its `## Rules` section,
-or with a `rules_error` (those `cos teammate ask` logs for a real `(none)` headed `## Rules:` beside a sample's `## Rules`, deleting row, `## Writers` and `(none)`, and for a real deleting row under a bold `**Rules**` beside a sample's three headings and `(none)`, each in either order, among them),
+or with a `rules_error` (the one `cos teammate ask` logs for a sample's three sections and deleting row with no `<<<cos-rules>>>` line among them, or after the real section's end marker),
 each naming the one step that gets it through (ask the reviewer again on its thread),
 the step,
 the thread's whole 36-character id,
 where the format is (`cos help teammate`) and what a new thread needs (the full review, added to consults) kept in the row cut to 200 characters for a reviewer named in 32 characters (`reviewer-claude-opus-code-review`),
-and ready once the answer logs its rows;
+and ready once the answer logs its rows (a real section between the markers after that sample, as `cos teammate ask` logs it, with the real deleting row alone and never the sample's);
 with the `check` field set too, the record's problem first;
 the chief's own task (made by the real `ledger new` with no `--lead`) with a `check` and a ready PR stalled as `not verified at <sha7>: not a lead's task`,
 which `cos evidence` and `cos verify` refuse alike (`cos verify` writing no record),

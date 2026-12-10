@@ -303,7 +303,7 @@ class LeadRuleTests(Fixture):
 
     def test_review_stops_after_two_fix_delta_rounds_and_a_fix_after_done_gets_one_more(self):
         for phrase in ("and at most two fix-delta rounds before `DONE:`",
-                       "restart the full review there, which keeps the count)",
+                       "ask the full review again without `--thread`, which keeps the count)",
                        "or the second fix-delta round has answered at your head, then fix nothing more, whatever its "
                        "severity or which reviewer named it, list every open finding under `open_risks`, each "
                        "regression against main first and marked so,",
@@ -356,6 +356,10 @@ class ChiefRuleTests(Fixture):
         self.assertIn("Record each send-back with `ledger say <lead> \"send-back: [<origin>] <finding>\"`, `<origin>` "
                       "one of the six the lead's terms name for `open_risk:` notes (`brief-gap`, `design`, "
                       "`fix-induced`, `inherited`, `constructed`, `reviewer-wrong`).", self.text)
+
+    def test_a_post_replaces_each_post_it_overtakes(self):
+        self.assertIn("with `--replaces <seq>` for each earlier post it overtakes, so reads hide what no longer holds: a "
+                      "\"main is X\" post replaces the last one. A lasting rule goes in a post of its own.", self.text)
 
     def test_a_brief_says_its_files_line_is_no_fence(self):
         self.assertIn("every path the lead changes under `files:`, which is overlap data, not a fence: the lead also "
