@@ -1,26 +1,30 @@
+import contextlib
 import errno
 import fcntl
 import hashlib
 import http.client
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 import reaper
 from cos import teammate
 from cos.bin import prstate
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "cos/bin"))
+import wakes  # noqa: E402
+from wake_harness import seed  # noqa: E402
+
 ME = "claude-code:me"
 
 
@@ -50,48 +54,50 @@ THREAD = "01a25b6f-eba6-74b2-ae2a-bea22951bc26"  # a reviewer's thread id, as lo
 WORD = "; 1 criterion on the lead's word: c"
 
 
-class Restate(BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        self.server.seen.append((self.path, self.headers.get("idempotency-key"), body))
-        self.server.arrived(self.path)
-        reply = {"rows": self.server.rows} if self.path == "/query" else self.server.answer
-        data = json.dumps(reply).encode()
-        self.send_response(200)
-        self.send_header("content-length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, *args):
-        pass
-
-
-def state_rows(kind, key, **values):
-    return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)} for k, v in values.items()]
+@contextlib.contextmanager
+def at(root):
+    """wakes, in this process, on root's wakes.db, the one the test's cos runs (COS_STATE) read."""
+    with mock.patch.dict(os.environ, {"COS_STATE": str(root)}):
+        yield
 
 
 def watched(n, ready=True, subs=("active",), decisions=(), via="watch", last=None):
-    """A cos watch PR's object rows; last, its last read, by default at the ready head into main."""
+    """A cos watch PR's doc, keyed by its URL; last, its last read, by default at the ready head into main."""
     url, sha = f"https://github.com/o/r/pull/{n}", f"{n}" * 40
-    state = {"owner": "claude-code:w", "decisions": list(decisions),
-             "last": last or {"number": n, "sha": sha, "base": "main"},
-             "subscribers": [{"conv": f"claude-code:w{i}", "status": s, "via": via} for i, s in enumerate(subs)]}
+    doc = {"owner": "claude-code:w", "decisions": list(decisions),
+           "last": last or {"number": n, "sha": sha, "base": "main"},
+           "subscribers": [dict(wakes.DEFAULTS, conv=f"claude-code:w{i}", status=s, via=via) for i, s in enumerate(subs)]}
     if ready:
-        state["ready"] = {"sha": sha, "number": n, "title": f"PR {n}", "review": "APPROVED", "checks": "SUCCESS",
-                          "at": iso(4.5 * 3600 + n), "diff": None}
-    return [{"service_name": "PR", "service_key": url, "key": k, "value_utf8": json.dumps(v)} for k, v in state.items()]
+        doc["ready"] = {"sha": sha, "number": n, "title": f"PR {n}", "review": "APPROVED", "checks": "SUCCESS",
+                        "at": iso(4.5 * 3600 + n), "diff": None}
+    return {url: doc}
+
+
+# cos decide, run by python3 as cos runs it, but with wakes.hurry noting in a file, as it is called, what a read the
+# loop made then would find done: the items the ledger's decisions name, the lines sent, the refused records and the PR
+# doc's verdicts.
+NOTING = """
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import review_queue, wakes
+noted, log, sent, refused, *args = sys.argv[2:]
+hurry = wakes.hurry
+def lines(path):
+    return open(path).read().splitlines() if os.path.exists(path) else []
+def noting(doc, now):
+    with open(noted, "a") as f:
+        f.write(json.dumps({"items": [e.get("item") for e in map(json.loads, lines(log)) if e["kind"] == "decision"],
+                            "sent": lines(sent), "refused": len(lines(refused)),
+                            "verdicts": [d["verdict"] for d in doc.get("decisions") or []]}) + "\\n")
+    hurry(doc, now)
+wakes.hurry = noting
+sys.exit(review_queue.main(["decide", *args]))
+"""
 
 
 class Queue(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
-        self.restate.rows, self.restate.seen, self.restate.answer = [], [], {"recorded": True, "told": None}
-        self.restate.arrived = lambda path: None  # a test's look at what cos decide did before each request came
-        threading.Thread(target=self.restate.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-        self.addCleanup(self.restate.server_close)
-        self.addCleanup(self.restate.shutdown)
-        restate = f"http://127.0.0.1:{self.restate.server_port}"
         bin_, t = self.tmp / "bin", self.tmp
         bin_.mkdir()
         # ledger show fails while show-fails exists; ledger board fails once, taking board-fails; ledger decide --json,
@@ -105,12 +111,13 @@ class Queue(unittest.TestCase):
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
-        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
+        # and head on GitHub (github-<n>.json, which sync writes as the loop's read of the PR shows them), else null.
         # A PR's state read (prstate.states, alias p0 for PR <o0>/<r0>#<n0>, named <o0>+<r0>+<n0> below) fails once while
         # read-fails-<name> exists, taking it; else, once a merge of that PR succeeded here (merged-<name>, owner and repo
         # lowercase as the read names them, which only a merge that exits 0 writes), it is the read right after the merge,
-        # as the poller reads the PR:
-        # read-<name>.json, else nothing; before, MERGED once pr-merged exists, else OPEN.
+        # as the loop reads the PR:
+        # read-<name>.json, else nothing; before, MERGED once pr-merged exists, else OPEN. A merge that succeeds runs
+        # on-merge, when it exists: what lands while the merge runs.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
@@ -122,7 +129,8 @@ class Queue(unittest.TestCase):
                          f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
                          f'u=${{3#https://github.com/}}; r=${{u#*/}}; '
-                         f'touch "{t}/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}" ;; esac')
+                         f'touch "{t}/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}"; '
+                         f'[ ! -e {t}/on-merge ] || . {t}/on-merge ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-${{CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}}}; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
@@ -132,8 +140,7 @@ class Queue(unittest.TestCase):
             "ANTIGRAVITY_CONVERSATION_ID")}
         # The fixture's ps shows a human's terminal to the human check (human.py).
         self.env.update(PATH=f"{bin_}:{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"),
-                        XDG_STATE_HOME=str(t / "xdg"), REASON_NETWORK=str(bin_ / "reason-network"),
-                        COS_RESTATE_ADMIN=restate, COS_RESTATE_INGRESS=restate)
+                        XDG_STATE_HOME=str(t / "xdg"), REASON_NETWORK=str(bin_ / "reason-network"))
         h = hashlib.sha256(ME.encode()).hexdigest()[:16]
         (t / "workers.json").write_text(json.dumps({"workers": [
             {"name": n, "owner": h, "session": "s1", "block": f"b-{n}"} for n in ("p", "q", "r", "s")]}))
@@ -178,32 +185,55 @@ class Queue(unittest.TestCase):
         prs["g"]["diff"] = {"additions": 30, "deletions": 4, "files": 3,
                             "top": [{"path": "a.py", "additions": 20, "deletions": 1}]}
         prs["z"] = dict(pr(5, False, 3600, 3600), state="MERGED", checked_at=iso(60))
-        self.prs, self.watching = prs, []
+        self.prs, self.watching = prs, {}
         self.sync()
         (t / "state/cos-y").mkdir()
         (t / "state/cos-y/events.jsonl").write_text("")
 
     def sync(self):
-        """Restate reads self.prs and the cos watch PRs, and GitHub reads each one's base and head as Restate does."""
-        rows = []
+        """wakes.db holds a doc per PR of self.prs, its last read, and the cos watch PRs' docs, each due its next poll as
+        the loop leaves a PR it read; GitHub reads each one's base and head as that read does."""
+        docs = {}
         for s in self.prs.values():
-            rows += state_rows("PR", s["url"], last=dict(s, read_at=s.get("checked_at") or iso(30)))
+            docs[s["url"]] = {"last": dict(s, read_at=s.get("checked_at") or iso(30))}
             self.on_github(s["number"], s["base"], s["sha"])
-        claimed = {s["url"] for s in self.prs.values()}
-        for r in self.watching:
-            if r["key"] == "last" and r["service_key"] not in claimed:
-                last = json.loads(r["value_utf8"])
-                self.on_github(last["number"], last["base"], last["sha"])
-        # A PR a ledger task holds has one last read, its task's.
-        self.restate.rows = rows + [r for r in self.watching if r["key"] != "last" or r["service_key"] not in claimed]
+        for url, doc in self.watching.items():
+            if url in docs:  # A PR a ledger task holds has one last read, its task's.
+                docs[url] = dict(doc, last=docs[url]["last"])
+            else:
+                docs[url] = doc
+                self.on_github(doc["last"]["number"], doc["last"]["base"], doc["last"]["sha"])
+        due = time.time() + prstate.POLL_S
+        for name in ("wakes.db", "wakes.db-wal", "wakes.db-shm"):  # these docs alone
+            (self.tmp / "state" / name).unlink(missing_ok=True)
+        seed(self.tmp / "state", {("PR", url): dict(doc, due=due) for url, doc in docs.items()})
 
     def on_github(self, n, base, sha):
         """PR n's base and head as GitHub reads them right before a merge."""
         (self.tmp / f"github-{n}.json").write_text(json.dumps({"baseRefName": base, "headRefOid": sha}))
 
-    def watch(self, *rows):
-        self.watching = [r for group in rows for r in group]
+    def watch(self, *docs):
+        self.watching = {url: doc for group in docs for url, doc in group.items()}
         self.sync()
+
+    def docs(self):
+        """wakes.db's docs, as the test's cos runs read them."""
+        with at(self.tmp / "state"):
+            return wakes.read()
+
+    def doc(self, n):
+        """PR n's doc in wakes.db, {} for none."""
+        return self.docs().get(("PR", f"https://github.com/o/r/pull/{n}"), {})
+
+    def decided(self, n):
+        """(head, verdict, reason, who was told) of each decision PR n's doc holds."""
+        return [(d["sha"], d["verdict"], d["reason"], d["told"]) for d in self.doc(n).get("decisions") or []]
+
+    def corrupt(self):
+        """Bytes that are no SQLite in wakes.db's place, so each read of it fails; sync() writes it anew."""
+        for name in ("wakes.db-wal", "wakes.db-shm"):
+            (self.tmp / "state" / name).unlink(missing_ok=True)
+        (self.tmp / "state/wakes.db").write_bytes(b"not a database\n" * 100)
 
     def cos(self, *args, input=None, env=None, timeout=None):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
@@ -278,7 +308,7 @@ class Queue(unittest.TestCase):
                 "baseRefName": "main", "mergeable": "MERGEABLE", "reviewDecision": "APPROVED", "updatedAt": iso(3600),
                 "commits": {"nodes": [{"commit": {"committedDate": iso(3 * 3600), "statusCheckRollup": {
                     "state": "FAILURE", "contexts": {"nodes": [scan]}}}}]}}
-        # As PR.observe derives it from a wait that found the head with no checks 10 minutes ago: past its grace.
+        # As the loop's read derives it from a wait that found the head with no checks 10 minutes ago: past its grace.
         s = dict(prstate.derive(prstate.github_facts(node),
                                 prstate.prior(None, {"sha": "3" * 40, "no_checks_since": iso(600)}), time.time()),
                  task_url=url)
@@ -657,10 +687,10 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", fields={"check": "make test"})
         self.watch(watched(1), watched(7))
         self.assertIn("cos-x:stalled:r", [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)])
-        self.restate.seen.clear()
+        before = self.docs()
         self.assertIn("cos decide: watch:ready:o/r#1 is not in the queue",
                       self.decide("watch:ready:o/r#1", "approve", code=1))
-        self.assertEqual((self.merges(), [path for path, _, _ in self.restate.seen if path != "/query"]), ([], []))
+        self.assertEqual((self.merges(), self.docs()), ([], before))
         # PR 7, which no task holds, still decides through its watch id.
         self.assertIn("merged https://github.com/o/r/pull/7", self.decide("watch:ready:o/r#7", "approve"))
 
@@ -668,12 +698,12 @@ class Queue(unittest.TestCase):
         # cos-y may hold PR 7, so its decision waits until cos-y reads again.
         self.watch(watched(7))
         (self.tmp / "state/cos-y/events.jsonl").write_text("not json\n")
-        self.restate.seen.clear()
+        before = self.docs()
         out = self.decide("watch:ready:o/r#7", "approve", code=1)
         self.assertIn("cos decide: watch:ready:o/r#7: a ledger that may hold its PR could not be read; nothing recorded",
                       out)
         self.assertIn(f"{self.tmp / 'state/cos-y'}: ledger read failed", out)
-        self.assertEqual((self.merges(), [path for path, _, _ in self.restate.seen if path != "/query"]), ([], []))
+        self.assertEqual((self.merges(), self.docs()), ([], before))
 
     def test_the_asker_of_a_ledger_named_watch_asks_while_another_ledger_cannot_be_read(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
@@ -684,7 +714,7 @@ class Queue(unittest.TestCase):
         (self.tmp / "state/watch/events.jsonl").write_text(json.dumps(ask) + "\n")
         (self.tmp / "state/cos-y/events.jsonl").write_text("not json\n")
         with mock.patch.dict(os.environ, self.env, clear=True):
-            objects = review_queue.restate()
+            objects = review_queue.wake_docs()
             self.assertIsNotNone(objects)  # with none, a ledger named watch reads no other ledger
             self.assertEqual([i["id"] for i in review_queue.waiting(str(self.tmp / "state/watch"), objects)],
                              ["watch:ask:#1"])
@@ -699,11 +729,12 @@ class Queue(unittest.TestCase):
             self.assertEqual({i["ledger"] for i in review_queue.queue(only="cos-x")[0]}, {"cos-x"})
             self.assertEqual([i["id"] for i in review_queue.queue(only="watch")[0]], ["watch:ready:o/r#7"])
 
-    def test_a_cos_watch_pr_is_ready_while_restate_reads_it_ready_and_undecided(self):
+    def test_a_cos_watch_pr_is_ready_while_its_doc_reads_it_ready_and_undecided(self):
         self.watch(watched(7), watched(8, ready=False), watched(9, subs=("declined",)),
                    watched(10, decisions=[{"sha": "1" * 40, "verdict": "approve"}, {"sha": "10" * 40, "verdict": "note"}]),
                    watched(11, decisions=[{"sha": "11" * 40, "verdict": "reject"}]),
                    watched(12, subs=("declined", "offline")), watched(13, via="push"))
+        before = self.docs()
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         ready = [i for i in json.loads(r.stdout) if i["kind"] == "ready"]
@@ -716,15 +747,16 @@ class Queue(unittest.TestCase):
                           {"status": "ok", "detail": "checks SUCCESS · review APPROVED"}))
         self.assertEqual([i.get("media") for i in ready], [[]] * 6)  # every ready item's, a cos watch PR's included
         self.assertIn(" watch:ready:o/r#7  4h  -  https://github.com/o/r/pull/7  merge #7 PR 7", self.cos("queue").stdout)
-        self.assertEqual({path for path, _, _ in self.restate.seen}, {"/query"})
+        self.assertEqual(self.docs(), before)  # cos queue writes nothing
 
-    def test_an_unreachable_restate_lists_the_prompts_and_asks_and_says_so(self):
-        self.env["COS_RESTATE_ADMIN"] = "http://127.0.0.1:9"
+    def test_an_unreadable_wakes_db_lists_the_prompts_and_asks_and_says_so(self):
+        self.corrupt()
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 1)
         self.assertEqual([i["id"] for i in json.loads(r.stdout)],
                          ["cos-x:prompt:p", "cos-x:ask:#13", "cos-x:ask:#15"])
-        self.assertIn("cos queue: restate unreachable: ready, stalled and cos watch PRs are not listed", r.stderr)
+        self.assertEqual(r.stderr, "cos queue: wakes.db not read: ready, stalled and cos watch PRs are not listed: "
+                                   f"{self.tmp / 'state/wakes.db'}: file is not a database\n")
 
     def test_a_ledger_named_watch_decides_in_its_ledger(self):
         (self.tmp / "state/watch").mkdir()
@@ -732,67 +764,88 @@ class Queue(unittest.TestCase):
                "text": "Ship it?", "options": []}
         (self.tmp / "state/watch/events.jsonl").write_text(json.dumps(ask) + "\n")
         self.chief(self.tmp / "state/watch")
+        before = self.docs()
         self.assertIn("answered inbox item #1: approve", self.decide("watch:ask:#1", "approve"))
-        self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
+        self.assertEqual(self.docs(), before)
 
-    def test_decide_on_a_cos_watch_pr_goes_to_its_pr_object_once_per_head(self):
+    def test_decide_on_a_cos_watch_pr_is_recorded_in_its_pr_doc_once_per_head(self):
+        url, sha = "https://github.com/o/r/pull/7", "7" * 40
         self.watch(watched(7))
         before = len(self.log())
         out = self.decide("watch:ready:o/r#7", "approve")
-        self.assertEqual(out, "recorded in https://github.com/o/r/pull/7's PR object: approve watch:ready:o/r#7\n"
-                              "merged https://github.com/o/r/pull/7 at 7777777 (squash)\n")
-        merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
-        self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/7 --squash --match-head-commit {'7' * 40}"])
-        calls = [(path, key, body) for path, key, body in self.restate.seen if path != "/query"]
-        self.assertEqual(calls, [("/restate/call/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F7/decide",
-                                  f"decide:https://github.com/o/r/pull/7:{'7' * 40}:approve",
-                                  {"sha": "7" * 40, "verdict": "approve", "reason": ""})])
+        self.assertEqual(out, f"recorded in {url}'s PR doc: approve watch:ready:o/r#7\n"
+                              f"merged {url} at 7777777 (squash)\n")
+        self.assertEqual(self.merges(), [f"pr merge {url} --squash --match-head-commit {sha}"])
+        self.assertEqual(self.decided(7), [(sha, "approve", "", None)])
         self.assertEqual(len(self.log()), before)
-        self.restate.seen.clear()
-        self.decide("watch:ready:o/r#7", "note", "--reason", "nice")
-        self.assertEqual([key for path, key, _ in self.restate.seen if path != "/query"],
-                         [f"decide:https://github.com/o/r/pull/7:{'7' * 40}:note:"
-                          + hashlib.sha256(b"nice").hexdigest()[:16]])
-        self.restate.answer = {"recorded": True, "told": "me/w@m"}
-        self.assertIn("told me/w@m", self.decide("watch:ready:o/r#7", "reject", "--reason", "split it"))
-        self.restate.answer = {"recorded": True, "told": None}
-        self.assertIn("cos decide: no subscriber of https://github.com/o/r/pull/7 was reached; tell it yourself: split it",
-                      self.decide("watch:ready:o/r#7", "reject", "--reason", "split it", code=1))
-        self.restate.answer = {"recorded": False, "decided": {"sha": "7" * 40, "verdict": "reject"}}
-        self.assertIn("watch:ready:o/r#7 was decided at 7777777 already; nothing recorded",
-                      self.decide("watch:ready:o/r#7", "reject", "--reason", "again", code=1))
-        self.watch(watched(7, decisions=[{"sha": "7" * 40, "verdict": "approve"}]))
         self.assertIn("is not in the queue", self.decide("watch:ready:o/r#7", "approve", code=1))
+        # Undecided again: a note is recorded once per reason, and leaves the item in the queue.
+        self.watch(watched(7))
+        self.assertEqual(self.decide("watch:ready:o/r#7", "note", "--reason", "nice"),
+                         f"recorded in {url}'s PR doc: note watch:ready:o/r#7\n")
+        self.assertIn("cos decide: watch:ready:o/r#7 was decided at 7777777 already; nothing recorded",
+                      self.decide("watch:ready:o/r#7", "note", "--reason", "nice", code=1))
+        self.decide("watch:ready:o/r#7", "note", "--reason", "nicer")
+        # A reject whose reason reaches no subscriber (none has an address): recorded, and the human tells it.
+        self.assertIn(f"cos decide: no subscriber of {url} was reached; tell it yourself: split it",
+                      self.decide("watch:ready:o/r#7", "reject", "--reason", "split it", code=1))
+        self.assertEqual(self.decided(7), [(sha, "note", "nice", None), (sha, "note", "nicer", None),
+                                           (sha, "reject", "split it", "")])
+        self.assertEqual((self.sends(), self.merges()), ([], [f"pr merge {url} --squash --match-head-commit {sha}"]))
         (self.tmp / "merge-fails").write_text("")
         self.watch(watched(7))
-        self.restate.seen.clear()
+        before = self.docs()
         self.assertIn("was not merged, nothing recorded", self.decide("watch:ready:o/r#7", "approve", code=1))
-        self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
+        self.assertEqual(self.docs(), before)
 
-    def test_a_cos_watch_pr_merges_only_into_the_base_restate_read_at_its_ready_head(self):
+    def test_a_watch_reject_reaches_the_first_active_subscriber_reason_reaches_the_owner_first(self):
+        # PR 7's owner, second in line, at the address Reason gives its conversation over the one it stored; PR 8's
+        # owner, offline, is passed over for the next active subscriber, which Reason knows no address for, at the
+        # address it stored.
+        (self.tmp / "who-w1").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "me/w1@m", "since": 1}]}))
+        sub = lambda conv, address, status="active": dict(wakes.DEFAULTS, conv=f"claude-code:{conv}", via="watch",
+                                                          address=address, status=status)
+        seven, eight = watched(7), watched(8)
+        seven["https://github.com/o/r/pull/7"].update(
+            owner="claude-code:w1", subscribers=[sub("w0", "me/w0@m"), sub("w1", "me/w1-stored@m")])
+        eight["https://github.com/o/r/pull/8"].update(
+            owner="claude-code:w3", subscribers=[sub("w2", "me/w2@m"), sub("w3", "me/w3@m", "offline")])
+        self.watch(seven, eight)
+        for n, told in ((7, "me/w1@m"), (8, "me/w2@m")):
+            self.assertEqual(self.decide(f"watch:ready:o/r#{n}", "reject", "--reason", "split it"),
+                             f"recorded in https://github.com/o/r/pull/{n}'s PR doc: reject watch:ready:o/r#{n}\n"
+                             f"told {told}\n")
+            self.assertEqual(self.decided(n), [(f"{n}" * 40, "reject", "split it", told)])
+        self.assertEqual(self.read("sent"), "".join(
+            f"{told} cos decide: the human rejected your PR https://github.com/o/r/pull/{n} @ {f'{n}' * 7}: split it\n"
+            "Treat it as a review that requested changes: fix what it names, push once, then end your turn.\n"
+            for n, told in ((7, "me/w1@m"), (8, "me/w2@m"))))
+
+    def test_a_cos_watch_pr_merges_only_into_the_base_its_doc_read_at_its_ready_head(self):
         pr, sha = "https://github.com/o/r/pull/7", "7" * 40
         for read, github, why in (
-                # Retargeted on GitHub at the same head before Restate read it again.
+                # Retargeted on GitHub at the same head before the loop read it again.
                 ({"number": 7, "sha": sha, "base": "main"}, "release",
                  "its base is release on GitHub, not main as shown"),
-                # Restate's last read is at another head than its ready one, so no base was read at the ready head.
+                # Its doc's last read is at another head than its ready one, so no base was read at the ready head.
                 ({"number": 7, "sha": "9" * 40, "base": "main"}, "main", "cannot check its base: none was read")):
             with self.subTest(why=why):
                 self.watch(watched(7, last=read))
                 self.on_github(7, github, sha)
-                self.restate.seen.clear()
+                before = self.docs()
                 self.assertIn(f"cos decide: {pr} was not merged, nothing recorded: {why}",
                               self.decide("watch:ready:o/r#7", "approve", code=1))
-                self.assertEqual((self.merges(), [path for path, _, _ in self.restate.seen]), ([], ["/query"]))
+                self.assertEqual((self.merges(), self.docs()), ([], before))
         self.watch(watched(7))
         self.assertIn(f"merged {pr} at 7777777 (squash)", self.decide("watch:ready:o/r#7", "approve"))
         self.assertEqual(self.merges(), [f"pr merge {pr} --squash --match-head-commit {sha}"])
 
     def test_only_a_pr_url_exactly_as_github_writes_one_reaches_gh_pr_merge(self):
-        # A compare key names no PR: a watched object keyed by one lists no item. merge refuses one, and a PR URL with
+        # A compare key names no PR: a watched doc keyed by one lists no item. merge refuses one, and a PR URL with
         # more to it than GitHub writes, before gh.
         compare = "https://github.com/o/r/compare/main...feat#cos-x/r"
-        self.watch([dict(r, service_key=compare) for r in watched(7)])
+        self.watch({compare: doc for doc in watched(7).values()})
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn(compare, r.stdout)
@@ -917,93 +970,102 @@ class Queue(unittest.TestCase):
                                                                       "p0": {"pullRequest": node}}}))
         return url, f"{n}" * 40
 
-    def test_a_merge_cos_queue_makes_is_read_at_once_once_its_decision_is_recorded_and_told(self):
-        observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
-        # The decisions recorded and the lines sent as each read arrives: the end notice it brings may close the lead.
-        before = []
-        self.restate.arrived = lambda path: path.endswith("/observe") and before.append(
-            (path, [e.get("item") for e in self.log() if e["kind"] == "decision"], self.sends()))
-        url, sha = self.read_after_merge(2)
-        self.assertIn(f"merged {url} at 2222222 (squash)", self.decide("cos-x:ready:g", "approve"))
-        [(idem, body)] = [(idem, body) for path, idem, body in self.restate.seen if path == observe(url)]
-        self.assertEqual((idem, body["cycle"]), (f"observe:{url}:queue:{sha}", f"queue:{sha}"))
-        self.assertEqual({k: body["facts"][k] for k in ("state", "number", "sha", "url")},
-                         {"state": "MERGED", "number": 2, "sha": sha, "url": url})
-        self.assertEqual(before, [(observe(url), ["cos-x:ready:g"], [])])
+    def decide_noted(self, *args, code=0):
+        """cos decide, noting at its wakes.hurry what a read the loop made then would find done (noted())."""
+        r = subprocess.run(["python3", "-c", NOTING, str(ROOT / "cos/bin"), str(self.tmp / "noted"),
+                            str(self.ledger / "events.jsonl"), str(self.tmp / "sent"), str(self.tmp / "refused"), *args],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def noted(self):
+        return [json.loads(line) for line in self.read("noted").splitlines()]
+
+    def test_a_merge_cos_queue_makes_is_due_a_read_at_once_once_its_decision_is_recorded_and_told(self):
+        # The merged PR's doc due at once, so the loop's next pass reads it and sends its end notice, which may close
+        # the lead: by the time of wakes.hurry the decision is recorded and the lead's line sent.
+        url, _ = self.read_after_merge(2)
+        before, key = self.docs(), ("PR", url)
+        self.assertIn(f"merged {url} at 2222222 (squash)", self.decide_noted("cos-x:ready:g", "approve"))
+        after = self.docs()
+        self.assertEqual((after[key]["due"], after[key]["hurried"] - before[key].get("hurried", 0)), (0, 1))
+        rest = lambda doc: {k: v for k, v in doc.items() if k not in ("due", "hurried")}
+        self.assertEqual({**after, key: rest(after[key])}, {**before, key: rest(before[key])})  # nothing else moved
+        self.assertEqual(self.noted(), [{"items": ["cos-x:ready:g"], "sent": [], "refused": 0, "verdicts": []}])
         # An approve with a reason: the lead has the reason first.
-        url, _ = self.read_after_merge(1)
-        self.assertIn("told r: sent to its session", self.decide("cos-x:ready:r", "approve", "--reason", "nice tests"))
-        self.assertEqual(before[1:], [(observe(url), ["cos-x:ready:g", "cos-x:ready:r"], [
+        self.read_after_merge(1)
+        self.assertIn("told r: sent to its session",
+                      self.decide_noted("cos-x:ready:r", "approve", "--reason", "nice tests"))
+        self.assertEqual(self.doc(1)["due"], 0)
+        self.assertEqual(self.noted()[1:], [{"items": ["cos-x:ready:g", "cos-x:ready:r"], "sent": [
             "me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 @ 1111111): "
-            "approve, merged it (squash), reason: nice tests"])])
-        # A cos watch PR: once its PR object recorded the decision.
+            "approve, merged it (squash), reason: nice tests"], "refused": 0, "verdicts": []}])
+        # A cos watch PR: once its PR doc holds the decision.
         self.watch(watched(7))
         self.read_after_merge(7)
-        self.restate.seen.clear()
         self.assertIn("merged https://github.com/o/r/pull/7 at 7777777 (squash)",
-                      self.decide("watch:ready:o/r#7", "approve"))
-        self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
-                         ["decide", "observe"])
+                      self.decide_noted("watch:ready:o/r#7", "approve"))
+        self.assertEqual(self.doc(7)["due"], 0)
+        self.assertEqual(self.noted()[2]["verdicts"], ["approve"])
         # Another repo's PR 7 was not merged here: it reads open, not as o/r#7's merge.
         self.assertIn(" · open · ", self.cos("pr", "https://github.com/x/y/pull/7").stdout)
         # A merge of a mixed-case URL marks the PR under the lowercase name the read asks for.
         subprocess.run(["gh", "pr", "merge", "https://github.com/MiXeD/RePo/pull/9"], env=self.env, check=True)
         self.assertIn("merged-mixed+repo+9", os.listdir(self.tmp))
 
-    def test_every_exit_after_a_merge_reads_the_pr_once_its_decision_was_tried(self):
-        observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
-        # The records refused and the decisions recorded as each read arrives.
-        before = []
-        self.restate.arrived = lambda path: path.endswith("/observe") and before.append(
-            (path, len(self.read("refused").splitlines()), [e.get("item") for e in self.log() if e["kind"] == "decision"]))
-        # The ledger refuses the record after the merge: exit 1, the read after that refusal.
+    def test_every_exit_after_a_merge_leaves_the_pr_due_a_read_once_its_decision_was_tried(self):
+        # The ledger refuses the record after the merge: exit 1, the hurry after that refusal.
         url, _ = self.read_after_merge(2)
         (self.tmp / "decide-fails").touch()
         self.assertIn(f"cos decide: merged {url}, but ledger decide failed, nothing recorded: decide refused",
-                      self.decide("cos-x:ready:g", "approve", code=1))
-        self.assertEqual(before, [(observe(url), 1, [])])
+                      self.decide_noted("cos-x:ready:g", "approve", code=1))
+        self.assertEqual(self.doc(2)["due"], 0)
+        self.assertEqual(self.noted(), [{"items": [], "sent": [], "refused": 1, "verdicts": []}])
         # The same item again with a reason for g, which no session of its reaches: recorded, its line left waiting as
-        # an inbox item, exit 1, and the read after the record. Read, its PR is merged by now and the line moot, so the
-        # read that would say so fails.
+        # an inbox item, exit 1, and the hurry after the record. Read, its PR is merged by now and the line moot, so
+        # the read that would say so fails.
         (self.tmp / "decide-fails").unlink()
         (self.tmp / "read-fails-o+r+2").touch()
         self.assertIn("cos decide: g was not reached (left as inbox item",
-                      self.decide("cos-x:ready:g", "approve", "--reason", "thanks", code=1))
+                      self.decide_noted("cos-x:ready:g", "approve", "--reason", "thanks", code=1))
         self.assertFalse((self.tmp / "read-fails-o+r+2").exists())
-        self.assertEqual(before[1:], [(observe(url), 1, ["cos-x:ready:g"])])
-        # A cos watch PR whose PR object had that decision already: exit 1, the read after PR.decide.
+        self.assertEqual(self.noted()[1:], [{"items": ["cos-x:ready:g"], "sent": [], "refused": 1, "verdicts": []}])
+        # A cos watch PR another decision at its head reached while it merged: exit 1, the hurry after wakes.decide.
         self.watch(watched(7))
         self.read_after_merge(7)
-        self.restate.seen.clear()
-        self.restate.answer = {"recorded": False}
-        self.assertIn("was decided at 7777777 already; nothing recorded", self.decide("watch:ready:o/r#7", "approve",
-                                                                                      code=1))
-        self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
-                         ["decide", "observe"])
+        (self.tmp / "on-merge").write_text(
+            f'{sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT / "cos/bin")!r}); import wakes; '
+            f"wakes.decide('https://github.com/o/r/pull/7', '{'7' * 40}', 'reject', 'split it')\"\n")
+        self.assertIn("cos decide: merged https://github.com/o/r/pull/7, but watch:ready:o/r#7 was decided at 7777777 "
+                      "already; nothing recorded", self.decide_noted("watch:ready:o/r#7", "approve", code=1))
+        self.assertEqual(self.decided(7), [("7" * 40, "reject", "split it", "")])
+        self.assertEqual(self.doc(7)["due"], 0)
+        self.assertEqual(self.noted()[2:], [{"items": ["cos-x:ready:g"], "sent": [], "refused": 1,
+                                             "verdicts": ["reject"]}])
 
-    def test_a_merge_whose_read_fails_is_recorded_and_left_to_the_poller(self):
-        # GitHub's answer does not parse (prstate.state raises on a list for data): no read is sent.
-        (self.tmp / "read-o+r+1.json").write_text(json.dumps({"data": ["not an object"]}))
-        self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", self.decide("cos-x:ready:r", "approve"))
+    def test_a_merge_is_recorded_while_wakes_db_cannot_mark_its_pr_due(self):
+        # Another writer holds wakes.db's write lock past the 5 s wakes waits for it: the merge waits for the loop's
+        # next poll, recorded with exit 0.
+        before = self.docs()
+        db = sqlite3.connect(self.tmp / "state/wakes.db", isolation_level=None)
+        self.addCleanup(db.close)
+        db.execute("BEGIN IMMEDIATE")
+        out = self.decide("cos-x:ready:r", "approve")
+        db.execute("ROLLBACK")
+        self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", out)
         self.assertEqual((self.decision()["item"], self.decision()["verdict"]), ("cos-x:ready:r", "approve"))
-        self.assertEqual([path for path, _, _ in self.restate.seen if path.endswith("/observe")], [])
-        # No Restate to send the read to.
-        url, _ = self.read_after_merge(2)
-        r = self.cos("decide", "cos-x:ready:g", "approve", env=dict(self.env, COS_RESTATE_INGRESS="http://127.0.0.1:9"))
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn(f"merged {url} at 2222222 (squash)", r.stdout)
-        self.assertEqual((self.decision()["item"], self.decision()["verdict"]), ("cos-x:ready:g", "approve"))
+        self.assertEqual(self.docs(), before)
 
     def test_a_failed_merge_records_nothing_and_keeps_the_item(self):
         (self.tmp / "merge-fails").write_text("")
         url, _ = self.read_after_merge(1)
-        before = len(self.log())
+        before, docs = len(self.log()), self.docs()
         out = self.decide("cos-x:ready:r", "approve", code=1)
         self.assertIn("https://github.com/o/r/pull/1 was not merged, nothing recorded: head commit does not match", out)
         self.assertEqual(len(self.log()), before)
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
-        # The merge GitHub refused leaves the PR open there: a read of it now is no read after a merge.
-        self.assertEqual([path for path, _, _ in self.restate.seen if path.endswith("/observe")], [])
+        # The merge GitHub refused leaves the PR open there: no read is hurried, and a read of it now finds it open.
+        self.assertEqual(self.docs(), docs)
         self.assertIn(" · open · ", self.cos("pr", url).stdout)
 
     def test_approve_a_stalled_pr_prints_it_and_tells_its_lead(self):
@@ -1535,7 +1597,7 @@ class Queue(unittest.TestCase):
         call, *_, good = self.serve()
         before = len(self.log())
         moved = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": "", "sha": "9" * 40})
-        status, reply = call("POST", "/decide", good, moved)  # Restate read a new head after the page loaded
+        status, reply = call("POST", "/decide", good, moved)  # the loop read a new head after the page loaded
         self.assertEqual(status, 409)
         self.assertIn("head is 1111111 now, not 9999999 as shown; nothing recorded", json.loads(reply)["message"])
         self.assertEqual(len(self.log()), before)
@@ -1630,13 +1692,13 @@ class Queue(unittest.TestCase):
         q, = json.loads(r.stdout)
         return q
 
-    def live(self, env=None):
+    def live(self):
         """Every question of the decisions waiting now, in queue order, as `cos asker --wait` prints them one at a
         time."""
         code = (f"import json, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
-                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}, review_queue.restate()) "
+                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}, review_queue.wake_docs()) "
                 "for q in review_queue.questions([i])]))")
-        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env or self.asker_env())
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
@@ -1869,7 +1931,7 @@ class Queue(unittest.TestCase):
         self.assertEqual((self.decisions(), self.merges()), ([], []))
 
     def test_the_askers_merge_records_nothing_once_github_reads_another_base_or_head(self):
-        # Retargeted, or pushed, on GitHub before Restate read it: GitHub, read right before the merge, refuses it.
+        # Retargeted, or pushed, on GitHub before the loop read it: GitHub, read right before the merge, refuses it.
         g = self.question("cos-x:ready:g")
         for tid, base, sha, why in (
                 ("t1", "release", "2" * 40, "its base is release on GitHub, not main as shown"),
@@ -2100,7 +2162,7 @@ class Queue(unittest.TestCase):
 
     def test_past_100_asked_each_waiting_question_is_handed_before_any_again(self):
         # asked keeps each question that still waits, however many, and drops one that no longer does; a pass with
-        # Restate down, which reads no ready PR, drops none.
+        # wakes.db unread, which reads no ready PR, drops none.
         for n in range(100):
             self.append(kind="ask", task=None, to="human", text=f"Question {n}?", options=[])
         live = self.live()
@@ -2114,10 +2176,11 @@ class Queue(unittest.TestCase):
         self.assertIsNone(self.ask("PreToolUse", [ask15], "t1"))
         self.assertNotIn(gone, json.loads(state.read_text())["asked"])
         self.assertEqual(self.waited(), last)
-        down = dict(self.asker_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
-        self.assertIsNone(self.ask("PreToolUse", [last], "t2", env=down))
+        self.corrupt()
+        self.assertIsNone(self.ask("PreToolUse", [last], "t2"))
+        self.sync()
         code = (f"import json, os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, review_queue; "
-                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.restate())))")
+                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.wake_docs())))")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
         self.assertEqual((r.returncode, r.stdout), (0, "[]\n"), r.stderr)
 
@@ -2240,21 +2303,21 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.decisions(), [("cos-x:ready:r", "reject", "Please split the change")])
 
     def test_a_failed_ledger_read_keeps_what_the_asker_asked(self):
-        # One `ledger board` read fails while Restate is up: the wait keeps every question asked, so once the ledger
+        # One `ledger board` read fails while wakes.db reads: the wait keeps every question asked, so once the ledger
         # reads again it hands the next decision, not the first again.
         first = self.waited()
         self.assertIsNone(self.ask("PreToolUse", [first], "t1"))
         (self.tmp / "board-fails").touch()
         code = (f"import json, os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, review_queue; "
-                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.restate())))")
+                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.wake_docs())))")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
         self.assertEqual((r.returncode, r.stdout), (0, "[]\n"), r.stderr)
         self.assertFalse((self.tmp / "board-fails").exists(), "the read failed")
         self.assertNotEqual(self.waited(), first)
 
-    def test_with_restate_down_the_asker_is_handed_the_asks_alone(self):
-        env = dict(self.asker_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live(env)],
+    def test_with_wakes_db_unread_the_asker_is_handed_the_asks_alone(self):
+        self.corrupt()
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live()],
                          ["cos-x:ask:#13]", "cos-x:ask:#15]"])
 
 

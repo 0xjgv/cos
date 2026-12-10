@@ -1,4 +1,3 @@
-import http.server
 import json
 import os
 import shlex
@@ -6,7 +5,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
@@ -31,7 +29,7 @@ class ChiefTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         PYTHONPATH=str(ROOT), LEDGER_DIR=str(self.root / "ledger"),
                         REX_SESSION="session:chief-tests", REX_BLOCK="block:first",
-                        COS_RESTATE_INGRESS="http://127.0.0.1:9", CLAUDE_CONFIG_DIR=str(self.root / "config"),
+                        CLAUDE_CONFIG_DIR=str(self.root / "config"),
                         HOME=str(self.root / "home"))
         # A chief makes its repo's memory folder under the state root: this test's HOME holds it.
         for key in ("LEDGER_AS", "COS_CHIEF_FORCE", "COS_STATE", "XDG_STATE_HOME"):
@@ -303,27 +301,6 @@ sys.stdin.readline()
 
     def chief_ready(self):
         return (self.root / "ledger" / "ready").is_file()
-
-    def test_chief_sends_nothing_to_restate(self):
-        got = []
-
-        class Ingress(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = self.rfile.read(int(self.headers.get("content-length") or 0))
-                got.append((self.path, self.headers.get("idempotency-key"), json.loads(body)))
-                self.send_response(202)
-                self.end_headers()
-                self.wfile.write(b'{"status": "Accepted"}')
-
-            def log_message(self, *args):
-                pass
-
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
-        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        result = self.cli("chief", "--report", env=dict(self.env, COS_RESTATE_INGRESS=f"http://127.0.0.1:{server.server_port}"))
-        self.assertEqual((result.returncode, result.stderr, got), (0, "", []))
 
     def test_default_name_ledger_and_claude_args(self):
         repo = self.root / ".my repo"

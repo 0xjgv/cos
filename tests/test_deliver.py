@@ -1,8 +1,8 @@
-"""`cos teammate host`'s deliver action (cos/bin/deliver.py) through the cos-actions listener, against stub rex,
-rex-agents, ledger, claude and reason-network that read one world file and log every call."""
+"""cos/bin/deliver.py's act, as the wakes pass calls it, and the cos-actions listener of `cos teammate host`, against
+stub rex, rex-agents, ledger, claude and reason-network that read one world file and log every call."""
 import fcntl
 import hashlib
-import http.server
+import io
 import json
 import os
 import shutil
@@ -12,11 +12,12 @@ import threading
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
-from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import deliver  # noqa: E402
 import effects  # noqa: E402
 
 from cos import teammate  # noqa: E402
@@ -140,27 +141,10 @@ class Deliver(unittest.TestCase):
         for key in ("LEDGER_DIR", "LEDGER_AS", "CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG", "CLAUDE_CODE_SESSION_ID",
                     "CODEX_THREAD_ID", "CLAUDECODE"):
             os.environ.pop(key, None)
-        self.resolved, self.ingress_code = [], 202
-        test = self
-
-        class Ingress(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = self.rfile.read(int(self.headers["content-length"]))
-                test.resolved.append((self.path, json.loads(body)))
-                self.send_response(test.ingress_code)
-                self.end_headers()
-
-            def log_message(self, *_):
-                pass
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
-        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        os.environ["COS_RESTATE_INGRESS"] = f"http://127.0.0.1:{server.server_port}"
         reason = mock.patch.object(effects, "REASON", str(self.box / "reason-network"))
         reason.start()
         self.addCleanup(reason.stop)
-        (self.state / "machine.json").write_text(json.dumps({"reason": "laptop", "rex": None, "orchestrator": ME}))
+        (self.state / "machine.json").write_text(json.dumps({"reason": "laptop", "rex": None}))
         self.world({})
 
     def world(self, world):
@@ -171,22 +155,21 @@ class Deliver(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text("{}\n")
 
-    def deliver(self, sender=f"{ME}/terminal", raw=None, **fields):
+    def calls(self):
+        log = self.box / "calls.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def act(self, request):
+        """(act's reply to request, (result, why[, more]), as {"result", "why", **more}; the stubs' calls)."""
         (self.box / "calls.jsonl").unlink(missing_ok=True)
-        self.resolved.clear()
-        body = {"id": "d-1", "conv": CONV, "pane": PANE, "cwd": str(self.cwd), "packet": "WAKE ci-failed · PR #7",
-                "resume": True, "reply": "sign_1a/b", **fields}
-        (self.box / "inbox-cos-actions").write_text(
-            f'<reason-message from="{sender}" agent="cli" repo="r" id="M1">\n{raw or json.dumps(body)}\n</reason-message>\n')
-        with mock.patch("sys.stderr") as err:
-            self.assertEqual(teammate.actions(once=True), 0)
-        calls = [json.loads(line) for line in (self.box / "calls.jsonl").read_text().splitlines()]
-        self.assertEqual([c for c in calls if "--reply-to" in c["argv"]], [], "no reply goes back over Reason")
-        self.assertLessEqual(len(self.resolved), 1)
-        for path, _ in self.resolved:
-            self.assertEqual(path, f"/restate/awakeables/{quote(body['reply'], safe='')}/resolve")
-        return (self.resolved[0][1] if self.resolved else None, [c for c in calls if c["argv"][:1] != ["listen"]],
-                "".join(c.args[0] for c in err.write.call_args_list))
+        result, why, *more = deliver.act(request)
+        self.assertLessEqual(len(more), 1)
+        return {"result": result, "why": why, **(more[0] if more else {})}, self.calls()
+
+    def deliver(self, **fields):
+        """act on a WAKE for CONV in PANE, resumed when gone, as the wakes pass offers one, with fields over it."""
+        return self.act({"conv": CONV, "pane": PANE, "cwd": str(self.cwd), "packet": "WAKE ci-failed · PR #7",
+                         "resume": True, **fields})
 
     def acts(self, calls):
         """The calls that change something: a send to the session, a Rex tab or a pane closed, a rex-agents run (not
@@ -197,8 +180,8 @@ class Deliver(unittest.TestCase):
 
     def test_a_live_session_gets_the_packet_over_reason(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        reply, calls, _ = self.deliver()
-        self.assertEqual(reply, {"id": "d-1", "result": "delivered", "why": f"sent to lp/s-{NATIVE}"})
+        reply, calls = self.deliver()
+        self.assertEqual(reply, {"result": "delivered", "why": f"sent to lp/s-{NATIVE}"})
         self.assertEqual([c["argv"] for c in self.acts(calls)], [["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]])
         who = next(c for c in calls if c["argv"][:1] == ["who"])
         self.assertEqual(who["conv"], NATIVE, "the address is looked up as the session's own conversation")
@@ -216,8 +199,8 @@ class Deliver(unittest.TestCase):
         os.environ["LEDGER_AS"] = "a-chief"
         task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "lead_conversation": CONV}}
         self.world({"panes": {PANE: AGENT}, "boards": self.ledgers(L1=[task]), "who": self.WHO})
-        reply, calls, _ = self.deliver()
-        self.assertEqual(reply, {"id": "d-1", "result": "failed",
+        reply, calls = self.deliver()
+        self.assertEqual(reply, {"result": "failed",
                                  "why": f"{self.OFF}; inbox item #5 for lead-a, human popped up"})
         asks, pops = self.off_reason(calls)
         self.assertEqual([(c["argv"], c["dir"], c["as"]) for c in asks], [(
@@ -230,11 +213,17 @@ class Deliver(unittest.TestCase):
             f"cos: {CONV} (L1/a) runs in pane {PANE} here but has no Reason session, so its WAKE went to its ledger "
             "inbox as #5; in that pane run /mcp and reconnect reason-network"]])
         self.assertEqual([c for c in self.acts(calls) if c not in pops], [], "nothing is sent to the session")
-        # A retry of the same WAKE (a new id): the same item's key, and no second pop-up.
-        reply, calls, _ = self.deliver(id="d-2")
+        # The pass's next offer of the same WAKE: the same item's key, and no second pop-up.
+        reply, calls = self.deliver()
         asks, pops = self.off_reason(calls)
         self.assertEqual(([c["argv"][-1] for c in asks], pops), ([f"wake:{CONV}:{self.PACKET_KEY}"], []))
         self.assertEqual(reply["why"], f"{self.OFF}; inbox item #5 for lead-a, human already popped up")
+        # A week on, still off Reason: the human is popped up again.
+        log = self.state / "deliveries.json"
+        log.write_text(json.dumps({k: dict(v, at=v["at"] - 8 * 86400) for k, v in json.loads(log.read_text()).items()}))
+        reply, calls = self.deliver()
+        self.assertEqual((reply["why"], len(self.off_reason(calls)[1])), (f"{self.OFF}; inbox item #5 for lead-a, "
+                                                                          "human popped up", 1))
 
     def test_a_session_off_reason_that_leads_no_open_task_pops_the_human_up_only(self):
         ended = {"id": "a", "lead": "lead-a", "state": "done", "fields": {"owner": OWNER, "lead_conversation": CONV}}
@@ -242,7 +231,7 @@ class Deliver(unittest.TestCase):
             (self.state / "deliveries.json").unlink(missing_ok=True)
             boards = self.ledgers(L1=[ended]) if i else {}
             self.world({"panes": {PANE: AGENT}, "boards": boards, "who": self.WHO})
-            reply, calls, _ = self.deliver(id=f"d-{i}")
+            reply, calls = self.deliver()
             asks, pops = self.off_reason(calls)
             self.assertEqual((reply["result"], reply["why"], asks), ("failed", f"{self.OFF}; human popped up", []))
             self.assertEqual([c["argv"][2:] for c in pops], [[
@@ -254,7 +243,7 @@ class Deliver(unittest.TestCase):
         for i, (rc, said) in enumerate(((1, "the pop-up failed"), (0, "human popped up"),
                                         (0, "human already popped up"))):
             self.world({"panes": {PANE: AGENT}, "boards": {}, "who": self.WHO, "send_rc": rc})
-            reply, calls, _ = self.deliver(id=f"d-{i}")
+            reply, calls = self.deliver()
             asks, pops = self.off_reason(calls)
             self.assertEqual(reply["why"], f"{self.OFF}; a ledger board could not be read, so no inbox item, {said}")
             self.assertEqual((asks, len(pops)), ([], int(i < 2)), said)
@@ -267,7 +256,7 @@ class Deliver(unittest.TestCase):
         self.transcript()
         for pane in ({}, {PANE: HUSK}):  # no pane in Rex, and a bare shell left where it ran
             self.world({"panes": pane})
-            reply, calls, _ = self.deliver(id=f"d-{len(pane)}")
+            reply, calls = self.deliver()
             self.assertEqual(reply["result"], "resumed", pane)
             claude = str(self.box / "claude")
             self.assertEqual([c["argv"] for c in self.acts(calls)],
@@ -275,7 +264,7 @@ class Deliver(unittest.TestCase):
                                claude, "--resume", NATIVE, "--", "WAKE ci-failed · PR #7"]], pane)
         # A cos-sessions session already there takes a new tab.
         self.world({"sessions": [{"session_id": "session:s", "label": "cos-sessions"}]})
-        reply, calls, _ = self.deliver(id="d-2", pane=None)
+        reply, calls = self.deliver(pane=None)
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][:9],
                          ["run", "-s", "session:s", "-c", str(self.cwd), "--focus=false", "--label", CONV, "--json"])
@@ -284,7 +273,7 @@ class Deliver(unittest.TestCase):
         lead = self.tmp / "lead-config"
         self.transcript(lead)
         with mock.patch.dict(os.environ, COS_LEAD_CONFIG=str(lead)):
-            reply, calls, _ = self.deliver(pane=None)
+            reply, calls = self.deliver(pane=None)
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10],
                          ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={lead}"])
@@ -293,7 +282,7 @@ class Deliver(unittest.TestCase):
         work = self.home / ".claude-work"
         self.transcript(work)
         (work / ".claude.json").write_text("{}")
-        reply, calls, _ = self.deliver(pane=None)
+        reply, calls = self.deliver(pane=None)
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
 
@@ -304,10 +293,10 @@ class Deliver(unittest.TestCase):
         (work / ".claude.json").write_text("{}")
         left = self.home / ".claude" / "projects" / "-tmp-wt" / f"{NATIVE}.jsonl"
         os.utime(left, (1, 1))
-        reply, calls, _ = self.deliver(pane=None)
+        reply, calls = self.deliver(pane=None)
         self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
         os.utime(work / "projects" / "-tmp-wt" / f"{NATIVE}.jsonl", (0, 0))
-        reply, calls, _ = self.deliver(id="d-2", pane=None)
+        reply, calls = self.deliver(pane=None)
         self.assertEqual(self.acts(calls)[0]["argv"][7:9], ["--", str(self.box / "claude")], "moved back to default")
 
     def test_a_copy_of_a_claude_dash_dir_or_one_without_a_login_is_no_config_home(self):
@@ -317,13 +306,13 @@ class Deliver(unittest.TestCase):
             self.transcript(self.home / name)
             (self.home / name / ".claude.json").write_text("{}")
         self.transcript(self.home / ".claude-spare")
-        reply, calls, _ = self.deliver(pane=None)
+        reply, calls = self.deliver(pane=None)
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertIn("no transcript", reply["why"])
         # A capital letter is no copy: APFS folds case, so cos start --account lead runs ~/.claude-Lead.
         self.transcript(self.home / ".claude-Lead")
         (self.home / ".claude-Lead" / ".claude.json").write_text("{}")
-        reply, calls, _ = self.deliver(id="d-2", pane=None)
+        reply, calls = self.deliver(pane=None)
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10],
                          ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={self.home / '.claude-Lead'}"])
@@ -332,29 +321,30 @@ class Deliver(unittest.TestCase):
         # CLAUDE_CONFIG_DIR=~/.claude/ names ~/.claude: setting it on the resume would read ~/.claude/.claude.json.
         self.transcript(self.home / ".claude")
         with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=f"{self.home / '.claude'}/"):
-            reply, calls, _ = self.deliver(pane=None)
+            reply, calls = self.deliver(pane=None)
         self.assertEqual(reply["result"], "resumed")
         self.assertNotIn("/usr/bin/env", self.acts(calls)[0]["argv"])
 
     def test_a_gone_session_with_no_transcript_or_no_resume_asked_is_failed(self):
-        reply, calls, _ = self.deliver()
+        reply, calls = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertIn("no transcript", reply["why"])
         self.transcript()
-        reply, calls, _ = self.deliver(id="d-2", resume=False)
-        self.assertEqual((reply["result"], reply.get("gone"), self.acts(calls)), ("failed", True, []))
+        reply, calls = self.deliver(resume=False)
+        self.assertEqual((reply, self.acts(calls)), ({"result": "failed", "why": f"{CONV} is gone here and the request "
+                                                      "does not resume it", "gone": True}, []))
 
     def test_a_live_session_with_no_pane_here_is_elsewhere(self):
         self.transcript()
         self.world({"live": [NATIVE]})
-        reply, calls, _ = self.deliver()
+        reply, calls = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertIn("not in pane", reply["why"])
 
     def test_a_live_session_with_no_pane_recorded_is_sent_the_packet(self):
         self.transcript()
         self.world({"live": [NATIVE]})
-        reply, calls, _ = self.deliver(pane=None)
+        reply, calls = self.deliver(pane=None)
         self.assertEqual(reply["result"], "delivered", reply)
         self.assertEqual([c["argv"] for c in self.acts(calls)], [["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]])
 
@@ -363,7 +353,7 @@ class Deliver(unittest.TestCase):
         for world in ({"rex_down": True, "live": [NATIVE]}, {"panes": {PANE: AGENT}, "who_fails": True},
                       {"who_fails": True}):
             self.world(world)
-            reply, calls, _ = self.deliver(id=json.dumps(world))
+            reply, calls = self.deliver()
             self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []), world)
 
     def record(self, **fields):
@@ -378,7 +368,7 @@ class Deliver(unittest.TestCase):
         (self.state / "L1" / "events.jsonl").write_text("")
         task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER}}
         self.world({"boards": {"L1": {"tasks": [task]}}})
-        reply, calls, _ = self.deliver()
+        reply, calls = self.deliver()
         self.assertEqual(reply["result"], "resumed")
         runs = [c for c in self.acts(calls) if c["cmd"] == "rex-agents"]
         self.assertEqual(len(runs), 1)
@@ -387,10 +377,10 @@ class Deliver(unittest.TestCase):
         self.assertEqual(runs[0]["conv"], OWNER.split(":")[1])
         # Its record without an open task to name its owner: no resume at all, not a plain one.
         self.world({"boards": {"L1": {"tasks": [dict(task, state="done")]}}})
-        reply, calls, _ = self.deliver(id="d-2")
+        reply, calls = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.world({})
-        reply, calls, _ = self.deliver(id="d-3")
+        reply, calls = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []))
 
     def test_a_lead_rex_restored_as_a_husk_has_it_closed_then_resumes_with_its_wake(self):
@@ -401,7 +391,7 @@ class Deliver(unittest.TestCase):
         h = hashlib.sha256(OWNER.encode()).hexdigest()[:16]
         husk = {"name": "lead-a", "owner": h, "session": "session:p", "block": PANE}
         self.world({"boards": boards, "panes": {PANE: HUSK}, "workers": [husk]})
-        reply, calls, _ = self.deliver()
+        reply, calls = self.deliver()
         self.assertEqual(reply["result"], "resumed", reply["why"])
         self.assertEqual([c["argv"][:5] for c in self.acts(calls)],
                          [["block", "close", "-s", "session:p", PANE], ["resume", "--new-session", "L1-leads", "--name",
@@ -409,25 +399,24 @@ class Deliver(unittest.TestCase):
         # Its worker runs in a pane again: another resume reopened it, so the wake is offered again, no resume run.
         moved = dict(husk, block="block:moved")
         self.world({"boards": boards, "panes": {"block:moved": AGENT}, "workers": [moved]})
-        reply, calls, _ = self.deliver(id="d-2")
+        reply, calls = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []), reply["why"])
         # Reopened between deliver's look and its resume: rex-agents refuses, the pane runs, so unknown too.
         self.world({"boards": boards, "panes": {PANE: HUSK}, "workers": [husk], "reopened": moved,
                     "reopened_pane": AGENT})
-        reply, calls, _ = self.deliver(id="d-3")
+        reply, calls = self.deliver()
         self.assertEqual(reply["result"], "unknown", reply["why"])
         # Refused while no pane of it runs: failed, never unknown, so the wake goes on to the next.
         self.world({"boards": boards, "panes": {}, "workers": [], "reopened": dict(husk, block="block:shell"),
                     "reopened_pane": HUSK})
-        reply, calls, _ = self.deliver(id="d-4")
+        reply, calls = self.deliver()
         self.assertEqual(reply["result"], "failed", reply["why"])
         self.assertIn("already has a Rex pane", reply["why"])
 
-    def close(self, close=PR, id="c-1", conv=CONV, idle=False, **more):
-        """A close request (with idle, a close_idle request) for CONV on close, through the listener, with cos close a
-        stub that logs its task and LEDGER_DIR and exits as world's close_rc, its stdout world's close_out, its stderr
-        world's close_err."""
-        import deliver
+    def close(self, close=PR, end="e-1", conv=CONV, idle=False, **more):
+        """act on a close request (with idle, a close_idle request) for conv on close, told at end, as the wakes pass
+        reaps, with cos close a stub that logs its task and LEDGER_DIR and exits as world's close_rc, its stdout
+        world's close_out, its stderr world's close_err."""
         stub = self.box / "cos-close"
         stub.write_text(
             "#!/usr/bin/env python3\nimport json, os, pathlib, sys\n"
@@ -441,11 +430,10 @@ class Deliver(unittest.TestCase):
             "print(world.get('close_err', ''), file=sys.stderr)\n"
             "sys.exit(world.get('close_rc', 0))\n")
         stub.chmod(0o755)
-        body = json.dumps({"id": id, "conv": conv, "close_idle" if idle else "close": close, "notice": "delivered",
-                           "reply": "sign_1a/b", **more})
         with mock.patch.object(deliver, "CLOSE", stub):
-            reply, calls, err = self.deliver(raw=body)
-        return reply, [c for c in calls if c["cmd"] == "cos-close" or c["argv"][:1] == ["ask"]], err
+            reply, calls = self.act({"conv": conv, "close_idle" if idle else "close": close, "notice": "delivered",
+                                     "pane": None, "end": end, **more})
+        return reply, [c for c in calls if c["cmd"] == "cos-close" or c["argv"][:1] == ["ask"]]
 
     def ledgers(self, **boards):
         for name in boards:
@@ -461,11 +449,10 @@ class Deliver(unittest.TestCase):
         boards = self.ledgers(L0=[], L1=[other], L2=[lead])
         del boards["L0"]  # unreadable, which a task found in a later ledger outlives
         self.world({"boards": boards})
-        reply, calls, err = self.close()
-        self.assertEqual(reply, {"id": "c-1", "result": "delivered", "why": "closed a: done"})
+        reply, calls = self.close()
+        self.assertEqual(reply, {"result": "delivered", "why": "closed a: done"})
         self.assertEqual([(c["argv"][:2], c.get("ledger", c.get("dir")), c["as"]) for c in calls],
                          [(["a"], str(self.state / "L2"), None), (["ask", "-"], str(self.state / "L2"), None)])
-        self.assertIn(f"c-1 {CONV}: delivered: closed a: done", err)
 
     def test_an_end_notice_goes_as_an_fyi_only_to_the_lead_of_its_prs_open_task_and_its_close_follows(self):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
@@ -474,7 +461,7 @@ class Deliver(unittest.TestCase):
         plain, fyi = ["send", f"lp/s-{NATIVE}", notice], ["send", "--fyi", f"lp/s-{NATIVE}", notice]
         self.ledgers(L1=[])
         cases = (("the lead of its open task", [lead], {"fyi": PR}, fyi),
-                 ("that lead, sent no fyi as an earlier orchestrator sends it", [lead], {}, plain),
+                 ("that lead, sent a packet with no fyi, as a WAKE is", [lead], {}, plain),
                  ("a watcher", [dict(lead, fields=dict(lead["fields"], lead_conversation=OWNER))], {"fyi": PR}, plain),
                  ("the lead of a done task", [dict(lead, state="done")], {"fyi": PR}, plain),
                  ("the lead of another PR", [dict(lead, fields=dict(lead["fields"], pr=PR.replace("/7", "/8")))],
@@ -483,22 +470,20 @@ class Deliver(unittest.TestCase):
         for i, (case, tasks, more, want) in enumerate(cases):
             boards = {} if tasks is None else {"L1": {"tasks": tasks}}
             self.world({"panes": {PANE: AGENT}, "live": [NATIVE], "boards": boards})
-            reply, calls, _ = self.deliver(id=f"d-{i}", packet=notice, resume=False, **more)
+            reply, calls = self.deliver(packet=notice, resume=False, **more)
             self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]), ("delivered", [want]), case)
             self.assertEqual(reply["why"], f"sent to lp/s-{NATIVE}" + (" as an FYI" if want == fyi else ""), case)
         # The FYI is a delivered notice, so the close that follows it runs cos close as after any other.
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE], "boards": {"L1": {"tasks": [lead]}}})
-        reply, calls, _ = self.deliver(id="d-9", packet=notice, resume=False, fyi=PR)
+        reply, calls = self.deliver(packet=notice, resume=False, fyi=PR)
         self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]), ("delivered", [fyi]))
-        reply, calls, _ = self.close(id="c-9", notice=reply["result"], pane=PANE)
+        reply, calls = self.close(notice=reply["result"], pane=PANE)
         self.assertEqual((reply, [(c["cmd"], c["argv"][:2]) for c in calls]),
-                         ({"id": "c-9", "result": "delivered", "why": "closed a: done"},
+                         ({"result": "delivered", "why": "closed a: done"},
                           [("cos-close", ["a"]), ("ledger", ["ask", "-"])]))
 
-    def test_an_end_notices_lead_lookup_ends_at_its_deadline_and_sends_plain_inside_the_owners_wait(self):
-        import deliver
-        import ingress
-        lead = {"id": "a", "lead": "lead-a", "state": "review",
+    def test_an_end_notices_lead_lookup_ends_at_its_deadline_and_sends_plain(self):
+        lead ={"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         notice = f"cos: o/r#7 {PR} merged; nothing more comes for it."
         self.ledgers(L1=[], L2=[], L3=[], L4=[])
@@ -513,13 +498,11 @@ class Deliver(unittest.TestCase):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
         with mock.patch.object(effects, "read_board", slow), \
                 mock.patch.object(deliver, "time", mock.Mock(monotonic=lambda: clock[0], time=time.time)):
-            reply, calls, _ = self.deliver(packet=notice, resume=False, fyi=PR)
+            reply, calls = self.deliver(packet=notice, resume=False, fyi=PR)
         self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]),
                          ("delivered", [["send", f"lp/s-{NATIVE}", notice]]))
         self.assertEqual(reads, [("L1", 20), ("L2", 12), ("L3", 4)], "L4 is never read")
-        # The send starts at the deadline and its own 60 s bound still ends inside the Owner's wait.
-        self.assertEqual(clock[0], deliver.FYI_S)
-        self.assertLess(clock[0] + 60, ingress.deliver_s())
+        self.assertEqual(clock[0], deliver.FYI_S, "the send starts at the deadline")
 
     def test_a_task_its_lead_set_done_with_its_worktree_still_there_goes_to_the_driver(self):
         lead = {"id": "a", "lead": "lead-a", "state": "done",
@@ -527,18 +510,18 @@ class Deliver(unittest.TestCase):
         boards = self.ledgers(L1=[lead])
         for i, state in enumerate(("done", "dropped")):
             self.world({"boards": {"L1": {"tasks": [dict(lead, state=state)]}} if i else boards})
-            reply, calls, _ = self.close(id=f"c-{i}")
+            reply, calls = self.close(end=f"e-{i}")
             why = (f"a reads {state} but its worktree {self.cwd} is still there, so cos close never ran: "
                    + ("ledger set a state=active" if state == "done"
                       else "ledger set a state=todo, then state=active")
                    + ", then cos close a")
-            self.assertEqual(reply, {"id": f"c-{i}", "result": "failed", "why": why}, state)
+            self.assertEqual(reply, {"result": "failed", "why": why}, state)
             self.assertEqual([c["cmd"] for c in calls], ["ledger"], state)
             self.assertEqual(calls[0]["argv"][:2], ["ask", "-"], "an ended task takes no item of its own")
         # Its worktree gone, as a chief's cos close leaves it: nothing to close.
         gone = dict(lead, fields=dict(lead["fields"], worktree=str(self.tmp / "gone")))
         self.world({"boards": {"L1": {"tasks": [gone]}}})
-        reply, calls, _ = self.close(id="c-9")
+        reply, calls = self.close(end="e-9")
         self.assertEqual((reply["result"], calls), ("delivered", []))
 
     def test_a_lead_known_only_by_its_rex_agents_record_is_closed_claude_or_codex(self):
@@ -549,7 +532,7 @@ class Deliver(unittest.TestCase):
                     "fields": {"owner": OWNER, "pr": PR, "worktree": str(self.cwd)}}
             self.world({"boards": {"L1": {"tasks": [task]}} if i else self.ledgers(L1=[task])})
             conv = f"codex:{NATIVE}" if kind == "codex" else CONV
-            reply, calls, _ = self.close(id=f"c-{i}", conv=conv)
+            reply, calls = self.close(end=f"e-{i}", conv=conv)
             self.assertEqual((reply["result"], [c["argv"][:2] for c in calls]), ("delivered", [["a"], ["ask", "-"]]),
                              kind)
 
@@ -565,7 +548,7 @@ class Deliver(unittest.TestCase):
             shutil.rmtree(self.tmp / "xdg", ignore_errors=True)
             self.record(env=env, id=native)
             self.world({"boards": boards})
-            reply, calls, _ = self.close(id=f"c-{i}")
+            reply, calls = self.close(end=f"e-{i}")
             self.assertEqual(reply["result"], "failed", env)
             self.assertIn(f"the rex-agents worker lead-a is not verified as {CONV} on this task", reply["why"])
             self.assertEqual([c["cmd"] for c in calls], ["ledger"], "no cos close, one ask")
@@ -573,10 +556,10 @@ class Deliver(unittest.TestCase):
         shutil.rmtree(self.tmp / "xdg", ignore_errors=True)
         live = [{"name": "lead-a", "owner": hashlib.sha256(OWNER.encode()).hexdigest()[:16]}]
         self.world({"boards": boards, "workers": live})
-        reply, calls, _ = self.close(id="c-9")
+        reply, calls = self.close(end="e-9")
         self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("failed", ["ledger"]))
         self.world({"boards": boards, "status_fails": True})
-        reply, calls, _ = self.close(id="c-10")
+        reply, calls = self.close(end="e-10")
         self.assertEqual((reply["result"], calls), ("unknown", []))
 
     def test_the_verified_lead_task_is_found_past_an_earlier_ledgers_same_named_one(self):
@@ -585,7 +568,7 @@ class Deliver(unittest.TestCase):
         lead = dict(decoy, fields=dict(decoy["fields"], worktree=str(self.cwd)))
         self.record(env=[f"LEDGER_DIR={self.state / 'L2'}", "LEDGER_AS=a"])
         self.world({"boards": self.ledgers(L1=[decoy], L2=[lead])})
-        reply, calls, _ = self.close()
+        reply, calls = self.close()
         self.assertEqual((reply["result"], [(c["argv"][:2], c.get("ledger", c.get("dir"))) for c in calls]),
                          ("delivered", [(["a"], str(self.state / "L2")), (["ask", "-"], str(self.state / "L2"))]))
 
@@ -594,41 +577,42 @@ class Deliver(unittest.TestCase):
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         boards = self.ledgers(L1=[lead])
         self.world({"boards": boards, "close_rc": 1, "close_err": "cos-close: a: worktree /w has uncommitted changes"})
-        first, calls, _ = self.close(id="c-1", end="2026-11-30T10:00:00Z")
+        first, calls = self.close(end="2026-11-30T10:00:00Z")
         self.assertEqual((first["result"], [c["cmd"] for c in calls]), ("failed", ["cos-close", "ledger"]))
-        # Its reply lost, the orchestrator asks again for that end, the worktree clean by now: the refusal stands.
+        # Asked again for that end, as a pass cut short before it recorded the answer asks, the worktree clean by now:
+        # the refusal stands.
         self.world({"boards": boards})
-        again, calls, _ = self.close(id="c-2", end="2026-11-30T10:00:00Z")
-        self.assertEqual((again, calls), (dict(first, id="c-2"), []))
+        again, calls = self.close(end="2026-11-30T10:00:00Z")
+        self.assertEqual((again, calls), (first, []))
         # A later end (the PR reopened and ended again) acts afresh.
-        later, calls, _ = self.close(id="c-3", end="2026-11-30T11:00:00Z")
+        later, calls = self.close(end="2026-11-30T11:00:00Z")
         self.assertEqual((later["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]))
 
     def test_a_lead_that_missed_its_end_notice_goes_to_the_driver_unclosed(self):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         boards = self.ledgers(L1=[lead])
-        missed = {"id": "c-1", "result": "failed", "why": f"{CONV} did not get the end notice of {PR}; "
+        missed = {"result": "failed", "why": f"{CONV} did not get the end notice of {PR}; "
                   "look at what it is doing, then run cos close a when it is safe"}
-        # Missed, no notice at all (a request from before notice was kept), or gone then and live again now: in
-        # Reason, or in its Rex pane with no Reason session.
+        # Missed, no notice at all, or gone then and live again now: in Reason, or in its Rex pane with no Reason
+        # session.
         cases = (("missed", {}), (None, {}), ("gone", {"live": [NATIVE]}), ("gone", {"panes": {PANE: AGENT}}))
         for i, (notice, world) in enumerate(cases):
             self.world({"boards": boards, **world})
-            reply, calls, _ = self.close(id=f"c-{i}", notice=notice, pane=PANE)
-            self.assertEqual(reply, dict(missed, id=f"c-{i}"), notice)
+            reply, calls = self.close(end=f"e-{i}", notice=notice, pane=PANE)
+            self.assertEqual(reply, missed, notice)
             self.assertEqual([c["cmd"] for c in calls], ["ledger"], notice)
         # Its recorded pane gone, but its rex-agents worker runs in another pane now.
         mine = [{"name": "lead-a", "owner": hashlib.sha256(OWNER.encode()).hexdigest()[:16], "block": PANE}]
         self.world({"boards": boards, "panes": {PANE: AGENT}, "workers": mine})
-        reply, calls, _ = self.close(id="c-4", notice="gone", pane="block:01a22268-0000-77b4-835c-3259bbd2a7e5")
+        reply, calls = self.close(end="e-4", notice="gone", pane="block:01a22268-0000-77b4-835c-3259bbd2a7e5")
         self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("failed", ["ledger"]), "moved pane")
         self.world({"boards": boards})
-        reply, calls, _ = self.close(id="c-5", notice="gone")
+        reply, calls = self.close(end="e-5", notice="gone")
         self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]),
                          "still gone")
         self.world({"boards": boards, "who_fails": True})
-        reply, calls, _ = self.close(id="c-6", notice="gone")
+        reply, calls = self.close(end="e-6", notice="gone")
         self.assertEqual((reply["result"], calls), ("unknown", []))
 
     def test_a_session_that_leads_no_open_task_on_the_pr_closes_nothing(self):
@@ -641,11 +625,11 @@ class Deliver(unittest.TestCase):
         boards = self.ledgers(L1=[])
         for i, (case, task) in enumerate(cases.items()):
             self.world({"boards": dict(boards, L1={"tasks": [task]})})
-            reply, calls, _ = self.close(id=f"c-{i}")
+            reply, calls = self.close(end=f"e-{i}")
             ended = task["state"] in ("done", "dropped")
             why = f"a is {task['state']} and its worktree is gone; nothing to close" if ended \
                 else f"no open task here has {CONV} as the lead of {PR}; nothing to close"
-            self.assertEqual(reply, {"id": f"c-{i}", "result": "delivered", "why": why}, case)
+            self.assertEqual(reply, {"result": "delivered", "why": why}, case)
             self.assertEqual(calls, [], case)
 
     def test_a_refused_close_leaves_the_task_and_asks_its_driver_once_by_key(self):
@@ -653,23 +637,23 @@ class Deliver(unittest.TestCase):
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         self.world({"boards": self.ledgers(L1=[lead]), "close_rc": 1,
                     "close_err": "cos-close: a: worktree /w has uncommitted changes"})
-        reply, calls, _ = self.close()
-        self.assertEqual(reply, {"id": "c-1", "result": "failed",
+        reply, calls = self.close()
+        self.assertEqual(reply, {"result": "failed",
                                  "why": "cos-close: a: worktree /w has uncommitted changes"})
         self.assertEqual([c["cmd"] for c in calls], ["cos-close", "ledger"])
         self.assertEqual(calls[1]["argv"], [
             "ask", "a", f"{PR} ended, and cos close a did not run or did not finish: "
                         "cos-close: a: worktree /w has uncommitted changes",
-            "--to", "driver", "--as", "heartbeat", "--json", "--key", "auto-close:a:c-1"])
-        # With no item written, nothing reports the refusal yet: unknown, which the orchestrator tries again.
+            "--to", "driver", "--as", "heartbeat", "--json", "--key", "auto-close:a:e-1"])
+        # With no item written, nothing reports the refusal yet: unknown, which the pass asks again.
         self.world({"boards": {"L1": {"tasks": [lead]}}, "close_rc": 1,
                     "close_err": "cos-close: a: worktree /w has uncommitted changes", "ask_fails": True})
-        reply, calls, _ = self.close(id="c-2", end="e2")
-        self.assertEqual(reply, {"id": "c-2", "result": "unknown", "why": "cos-close: a: worktree /w has uncommitted "
+        reply, calls = self.close(end="e2")
+        self.assertEqual(reply, {"result": "unknown", "why": "cos-close: a: worktree /w has uncommitted "
                                  "changes; the ledger item to its driver failed too"})
         # Its retry, the worktree clean by now, writes that item and closes nothing: the driver decides.
         self.world({"boards": {"L1": {"tasks": [lead]}}})
-        reply, calls, _ = self.close(id="c-3", end="e2")
+        reply, calls = self.close(end="e2")
         self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("failed", ["ledger"]))
         self.assertEqual(calls[0]["argv"][-1], "auto-close:a:e2")
 
@@ -679,25 +663,24 @@ class Deliver(unittest.TestCase):
         self.world({"boards": self.ledgers(L1=[lead])})
         told = lambda end: ["ask", "-", f"{PR} ended and cos closed its lead lead-a (a): closed a: done", "--to",
                             "driver", "--as", "heartbeat", "--json", "--key", f"auto-close:a:{end}"]
-        reply, calls, _ = self.close(end="e1")
-        self.assertEqual(reply, {"id": "c-1", "result": "delivered", "why": "closed a: done"})
+        reply, calls = self.close(end="e1")
+        self.assertEqual(reply, {"result": "delivered", "why": "closed a: done"})
         self.assertEqual([(c["cmd"], c["argv"], c.get("ledger", c.get("dir")), c["as"]) for c in calls], [
             ("cos-close", ["a"], str(self.state / "L1"), None), ("ledger", told("e1"), str(self.state / "L1"), None)])
-        # The same request again, by its id or as a new one for the same end: nothing runs and nothing more is filed.
-        for i in ("c-1", "c-2"):
-            again, calls, _ = self.close(id=i, end="e1")
-            self.assertEqual((again, calls), (dict(reply, id=i), []), i)
+        # The same end asked again: nothing runs and nothing more is filed.
+        again, calls = self.close(end="e1")
+        self.assertEqual((again, calls), (reply, []))
         # An item that cannot be written leaves the close unknown; its retry files only the item.
         self.world({"boards": {"L1": {"tasks": [lead]}}, "ask_fails": True})
-        reply, calls, _ = self.close(id="c-3", end="e2")
+        reply, calls = self.close(end="e2")
         self.assertEqual((reply["result"], reply["why"], [c["cmd"] for c in calls]),
                          ("unknown", "closed a: done; the ledger item to its driver failed too", ["cos-close", "ledger"]))
         self.world({"boards": {"L1": {"tasks": [lead]}}})
-        reply, calls, _ = self.close(id="c-4", end="e2")
+        reply, calls = self.close(end="e2")
         self.assertEqual((reply["result"], [c["argv"] for c in calls]), ("delivered", [told("e2")]))
         # A refusal files its own item on the task and none saying it closed.
         self.world({"boards": {"L1": {"tasks": [lead]}}, "close_rc": 1, "close_err": "cos-close: a: dirty"})
-        reply, calls, _ = self.close(id="c-5", end="e3")
+        reply, calls = self.close(end="e3")
         self.assertEqual((reply["result"], [c["argv"][:2] for c in calls]), ("failed", [["a"], ["ask", "a"]]))
 
     def test_a_task_the_chief_ended_before_cos_close_ran_files_no_item(self):
@@ -705,26 +688,15 @@ class Deliver(unittest.TestCase):
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         already = "a is already done; no process of its lead runs"
         self.world({"boards": self.ledgers(L1=[lead]), "close_out": already})
-        reply, calls, _ = self.close()
-        self.assertEqual(reply, {"id": "c-1", "result": "delivered", "why": already})
+        reply, calls = self.close()
+        self.assertEqual(reply, {"result": "delivered", "why": already})
         self.assertEqual([c["cmd"] for c in calls], ["cos-close"])
 
-    def test_an_unread_ledger_or_a_bad_close_request_closes_nothing(self):
+    def test_an_unread_ledger_closes_nothing(self):
         self.world({"boards": {}})
         self.ledgers(L1=[])
-        reply, calls, _ = self.close()
+        reply, calls = self.close()
         self.assertEqual((reply["result"], calls), ("unknown", []))
-        reply, calls, _ = self.close(close=None, id="c-3")
-        self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
-        reply, calls, _ = self.close(close="https://github.com/o/r/issues/7", id="c-2")
-        self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
-        reply, calls, _ = self.close(close="https://github.com/o/r/issues/7", id="c-4", idle=True)
-        self.assertEqual((reply["result"], reply["why"], calls),
-                         ("failed", "bad request: close_idle must be a PR URL", []))
-        for i, idle in enumerate((False, True), 5):
-            reply, calls, _ = self.close(close="https://github.com/o/r/compare/main...feat#L1/a", id=f"c-{i}", idle=idle)
-            self.assertEqual((reply["result"], reply["why"], calls),
-                             ("failed", f"bad request: {'close_idle' if idle else 'close'} must be a PR URL", []))
 
     def test_a_close_idle_request_closes_only_a_lead_whose_pane_reads_its_turn_is_over(self):
         self.record(env=[f"LEDGER_DIR={self.state / 'L1'}", "LEDGER_AS=a"])
@@ -745,14 +717,14 @@ class Deliver(unittest.TestCase):
                 ("unread", {PANE: AGENT}, [worker, dict(worker, block="block:other")]))
         for i, (state, panes, workers) in enumerate(busy):
             self.world({"boards": boards, "panes": panes, "workers": workers})
-            reply, calls, _ = self.close(id=f"b-{i}", end="e0", idle=True)
-            self.assertEqual((reply, calls), ({"id": f"b-{i}", "result": "busy",
+            reply, calls = self.close(end="e0", idle=True)
+            self.assertEqual((reply, calls), ({"result": "busy",
                                                "why": f"lead-a's pane reads {state}, so cos close waits for its turn "
                                                       "to end"}, []), state)
         # The pane the request names is not the worker's: that pane may hold the lead mid-turn, so the worker's idle
         # one is not read.
         self.world({"boards": boards, "panes": {PANE: AGENT, "block:other": shows("working")}, "workers": [worker]})
-        reply, calls, _ = self.close(id="b-p", end="e0", idle=True, pane="block:other")
+        reply, calls = self.close(end="e0", idle=True, pane="block:other")
         self.assertEqual((reply["result"], reply["why"], calls),
                          ("busy", "lead-a's pane reads unread, so cos close waits for its turn to end", []))
         # A read that fails, rex-agents status or, for a lead told gone, Rex and Reason, is busy too (a plain close's
@@ -761,23 +733,23 @@ class Deliver(unittest.TestCase):
                                                 ({"who_fails": True}, {"notice": "gone"},
                                                  "Rex or Reason could not be read here"))):
             self.world({"boards": boards, **world})
-            reply, calls, _ = self.close(id=f"u-{i}", end="e0", idle=True, **more)
-            self.assertEqual((reply, calls), ({"id": f"u-{i}", "result": "busy", "why": why}, []), why)
+            reply, calls = self.close(end="e0", idle=True, **more)
+            self.assertEqual((reply, calls), ({"result": "busy", "why": why}, []), why)
         # Busy is not kept: the same end asked again closes once the pane reads idle, waiting on a prompt or in error,
         # the request naming no pane or the worker's.
         for i, (case, panes, workers) in enumerate((("idle", {PANE: AGENT}, [worker]),
                                                     ("waiting_input", {PANE: shows("blocked")}, [worker]),
                                                     ("error", {PANE: shows("error")}, [worker]))):
             self.world({"boards": boards, "panes": panes, "workers": workers})
-            reply, calls, _ = self.close(id=f"c-{i}", end=f"e{i}", idle=True, **({"pane": PANE} if i else {}))
+            reply, calls = self.close(end=f"e{i}", idle=True, **({"pane": PANE} if i else {}))
             self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]), case)
         # A lead told gone, and still gone here, has no turn to wait for, though its worker's pane cannot be read.
         self.world({"boards": boards, "panes": {}, "workers": [worker]})
-        reply, calls, _ = self.close(id="g-1", end="g", idle=True, notice="gone", pane=PANE)
+        reply, calls = self.close(end="g", idle=True, notice="gone", pane=PANE)
         self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]), "gone")
-        # A plain close, which the orchestrator sends from its bound on, runs whatever the pane reads.
+        # A plain close, which the pass sends from its bound on, runs whatever the pane reads.
         self.world({"boards": boards, "panes": {PANE: shows("working")}, "workers": [worker]})
-        reply, calls, _ = self.close(id="d-1", end="e9")
+        reply, calls = self.close(end="e9")
         self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]))
 
     def test_a_gone_lead_whose_pr_ended_is_never_resumed(self):
@@ -789,7 +761,7 @@ class Deliver(unittest.TestCase):
         for i, (state, result) in enumerate((("MERGED", "failed"), ("CLOSED", "failed"), (None, "unknown"),
                                              ("OPEN", "resumed"))):
             self.world({"boards": {"L1": {"tasks": [task]}}, "pr_states": {pr: state} if state else {}})
-            reply, calls, _ = self.deliver(id=f"d-{i}")
+            reply, calls = self.deliver()
             self.assertEqual(reply["result"], result, state)
             self.assertEqual(len([c for c in self.acts(calls) if c["cmd"] == "rex-agents"]), state == "OPEN", state)
             if state in ("MERGED", "CLOSED"):
@@ -800,11 +772,11 @@ class Deliver(unittest.TestCase):
         mark = self.state / ".sessions" / "ended" / CONV
         mark.parent.mkdir(parents=True)
         mark.write_text("prompt_input_exit")
-        reply, calls, _ = self.deliver()
+        reply, calls = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertEqual(reply["why"], f"{CONV} exited cleanly, so cos never resumes it")
         mark.unlink()
-        reply, calls, _ = self.deliver(id="d-2")
+        reply, calls = self.deliver()
         self.assertEqual(reply["result"], "resumed")
 
     def test_a_lead_known_by_its_task_alone_is_never_resumed_plain(self):
@@ -818,7 +790,7 @@ class Deliver(unittest.TestCase):
                  (task, {}, "lead-a has no rex-agents record here: cos start --recover a")]
         for i, (t, states, why) in enumerate(cases):
             self.world({"boards": {"L1": {"tasks": [t]}}, "pr_states": states})
-            reply, calls, _ = self.deliver(id=f"d-{i}")
+            reply, calls = self.deliver()
             self.assertEqual((reply["result"], self.acts(calls)), ("failed", []), t)
             self.assertTrue(reply["why"].startswith(why), reply["why"])
 
@@ -829,7 +801,7 @@ class Deliver(unittest.TestCase):
             (self.state / name / "events.jsonl").write_text("")
         task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER}}
         self.world({"boards": {"L1": {"tasks": [task]}}})
-        reply, calls, _ = self.deliver()
+        reply, calls = self.deliver()
         self.assertEqual(reply["result"], "resumed")
 
     def test_a_wake_for_one_conversation_never_resumes_another_under_the_lead_name(self):
@@ -843,79 +815,36 @@ class Deliver(unittest.TestCase):
         (self.state / "L1" / "events.jsonl").write_text("")
         task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "lead_conversation": CONV}}
         self.world({"boards": {"L1": {"tasks": [task]}}})
-        reply, calls, _ = self.deliver()
+        reply, calls = self.deliver()
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertIn("disagree", reply["why"])
 
-    def test_a_repeated_id_acts_once_and_replays_its_reply(self):
+    def test_a_message_to_cos_actions_is_one_log_line_on_one_line_and_acts_on_nothing(self):
+        # The human's pop-up another machine sends here (machine.notify_to), a deliver request from an older cos,
+        # which a session here must not get twice, and text holding control and format characters.
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        first, calls, _ = self.deliver()
-        self.assertEqual(len(self.acts(calls)), 1)
-        again, calls, _ = self.deliver(reply="sign_2")
-        self.assertEqual((again, self.acts(calls)), (first, []), "the stored reply goes to the repeat's awakeable")
-        # An attempt cut short between its mark and its reply acts no more.
-        seen = json.loads((self.state / "deliveries.json").read_text())
-        seen["d-9"] = {"at": seen["d-1"]["at"], "reply": None}
-        (self.state / "deliveries.json").write_text(json.dumps(seen))
-        reply, calls, _ = self.deliver(id="d-9")
-        self.assertEqual((reply["result"], self.acts(calls)), ("unknown", []))
-
-    def test_a_foreign_sender_is_refused_with_one_line_and_no_reply(self):
-        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        for sender in ("lp/cos-orchestrator", f"{ME}x/cos-orchestrator"):
-            reply, calls, err = self.deliver(sender=sender)
-            self.assertEqual((reply, self.acts(calls), err.count("\n")), (None, [], 1), sender)
-            self.assertIn(f"refused a message from {sender}", err)
-        (self.state / "machine.json").write_text(json.dumps({"reason": "laptop"}))
-        reply, calls, err = self.deliver()
-        self.assertEqual((reply, self.acts(calls)), (None, []))
-        self.assertIn("names no orchestrator", err)
-
-    def test_a_bad_request_is_failed_and_acts_on_nothing(self):
-        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        for i, fields in enumerate(({"conv": "x"}, {"cwd": "rel"}, {"packet": " "}, {"resume": "yes"},
-                                    {"pane": 7}, {"id": ""})):
-            reply, calls, _ = self.deliver(**{"id": f"bad-{i}", **fields})
-            self.assertEqual((reply["result"], self.acts(calls)), ("failed", []), fields)
-
-    def test_a_request_with_no_awakeable_is_failed_and_acts_on_nothing(self):
-        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        for i, reply_to in enumerate((None, "", 7)):
-            reply, calls, err = self.deliver(id=f"r-{i}", reply=reply_to)
-            self.assertEqual((reply, self.acts(calls)), (None, []), reply_to)
-            self.assertIn(f"r-{i} {CONV}: failed: bad request: reply must be an awakeable id", err)
-
-    def test_a_crash_while_acting_replies_unknown_at_once(self):
-        import deliver
-        with mock.patch.object(deliver, "act", side_effect=RuntimeError("boom")):
-            reply, _, _ = self.deliver()
-        self.assertEqual(reply, {"id": "d-1", "result": "unknown", "why": "deliver failed here: RuntimeError: boom"})
-
-    def test_a_failed_resolve_is_one_line_and_the_host_goes_on(self):
-        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        self.ingress_code = 500
-        reply, calls, err = self.deliver()
-        self.assertEqual((reply["result"], len(self.acts(calls))), ("delivered", 1))
-        self.assertEqual(err.count("\n"), 2, err)
-        self.assertIn("d-1: reply failed: POST ", err)
-        self.assertIn("HTTP 500", err)
-
-
-    def test_a_pop_up_text_from_the_orchestrator_is_logged_with_no_reply_and_acts_on_nothing(self):
-        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        reply, calls, err = self.deliver(sender=f"{ME}/terminal", raw="cos doctor: restate admin is down")
-        self.assertEqual((reply, self.acts(calls), err.count("\n")), (None, [], 1))
-        self.assertIn("a notice, no reply: cos doctor: restate admin is down", err)
+        request = json.dumps({"id": "d-1", "conv": CONV, "packet": "WAKE", "resume": True, "reply": "sign_1a/b"})
+        for sender, body, logged in (("phone/terminal", "cos doctor: the loop is late",
+                                      "phone/terminal: a notice: cos doctor: the loop is late"),
+                                     ("mini/terminal", request, f"mini/terminal: a notice: {request}"),
+                                     ("x\x1b[2Jy/terminal", "a\n\x1b[2J\u061cb", "xy/terminal: a notice: a b")):
+            (self.box / "calls.jsonl").unlink(missing_ok=True)
+            (self.box / "inbox-cos-actions").write_text(
+                f'<reason-message from="{sender}" agent="cli" repo="r" id="M1">\n{body}\n</reason-message>\n')
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(teammate.actions(once=True), 0)
+            self.assertEqual(err.getvalue(), f"cos deliver: {logged}\n")
+            self.assertEqual([c for c in self.calls() if c["argv"][:1] != ["listen"]], [], "nothing acted, no reply")
 
     def test_a_pop_up_for_another_person_goes_to_its_cos_actions_and_ones_own_stays_bare(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
         import machine
         for notify, want in (("laptop-person", None), ("phone", "phone/cos-actions"), (None, None)):
             (self.state / "machine.json").write_text(json.dumps({"reason": "laptop", "person": "laptop-person",
-                                                                 "orchestrator": ME, "notify": notify}))
+                                                                 "notify": notify}))
             self.assertEqual(machine.notify_to(), want, notify)
 
-    def test_the_host_runs_deliver_on_its_own_listener_beside_the_teammates_one(self):
+    def test_the_host_listens_as_cos_actions_beside_the_teammates_one(self):
         heard, both = [], threading.Event()
 
         def listen(session, handle, once=False):
@@ -949,22 +878,19 @@ class Deliver(unittest.TestCase):
         self.assertEqual({k: v for k, v in written.items() if v is not None},
                          {"reason": "laptop", "person": "laptop-person", "auto_promises": "off", "notify": "phone"})
 
-    def test_cos_machine_records_its_person_the_orchestrator_notify_stop_gate_and_auto_parts_and_a_later_write_keeps_them(self):
+    def test_cos_machine_records_its_person_notify_stop_gate_and_auto_parts_and_a_later_write_keeps_them(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
         written = lambda: json.loads((self.state / "machine.json").read_text())
         (self.state / "machine.json").unlink()
-        self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
-        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
+        self.assertEqual(run("--write").returncode, 0)
+        want = {"reason": "laptop", "person": "laptop-person", "rex": None, "notify": None,
                 "stop_gate": None, "auto_restart": None, "auto_watchdog": None, "auto_promises": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
         want["notify"] = "phone"
-        self.assertEqual(written(), want)
-        self.assertEqual(run("--write", "--orchestrator", "boss").returncode, 0)
-        want["orchestrator"] = "boss"
         self.assertEqual(written(), want)
         self.assertEqual(run("--write", "--stop-gate", "block").returncode, 0)
         want["stop_gate"] = "block"
@@ -988,7 +914,7 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_promises="off")), "a later write keeps it")
         want["auto_promises"] = "off"
-        for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
+        for args in (["--notify", "phone"], ["--write", "--orchestrator", ME], ["--write", "--notify", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
                      ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
                      ["--write", "--stop-gate", "BLOCK"], ["--write", "--stop_gate", "block"],
@@ -1017,15 +943,16 @@ class Deliver(unittest.TestCase):
 
     def test_a_machine_json_with_keys_cos_no_longer_reads_reads_and_the_next_write_drops_them(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
-        old = {"reason": "laptop", "person": "laptop-person", "auto_merge": "off", "merge_repos": "o/r"}
+        old = {"reason": "laptop", "person": "laptop-person", "auto_merge": "off", "merge_repos": "o/r",
+               "orchestrator": ME}
         (self.state / "machine.json").write_text(json.dumps(old))
         got = self.machine(self.human())
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual({k: v for k, v in json.loads(got.stdout).items() if v is not None},
                          {"reason": "laptop", "person": "laptop-person"})
         self.assertEqual(self.machine(self.human(), "--write", "--notify", "phone").returncode, 0)
-        self.assertEqual(set(json.loads((self.state / "machine.json").read_text())) & {"auto_merge", "merge_repos"},
-                         set())
+        self.assertEqual(set(json.loads((self.state / "machine.json").read_text()))
+                         & {"auto_merge", "merge_repos", "orchestrator"}, set())
 
     def test_a_write_waits_for_the_lock_beside_machine_json(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})

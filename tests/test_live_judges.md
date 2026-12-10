@@ -43,5 +43,9 @@ and a call with a result and an assistant record in its transcript did not fail.
 and `settle` returns output that stopped changing and not output that keeps growing.
 `Live.rig`: the session keeps the caller's `CLAUDE_CONFIG_DIR` in a scratch `HOME`, its `cos doctor --alert` and `launchctl` are refused, `launchctl` logging its arguments, and each `cos teammate ask` is logged with its teammate and `--thread`.
 An ask `cos teammate` refuses (no question, a blank one, a name it does not take) gets the same usage and exit 2 as `cos teammate`, and no line.
+`Harness`, with no session and a 1 s ack delay: its loop's pass sends a watching session the gate scenarios' `WAKE pr-comments` at the address the stub `reason-network` gives it, and `Live.deliveries` reads it there.
+The PR's doc names the session owner and keeps the wake in its `sessions`.
+The pass after the ack timer's due (`Live.armed`, `Harness.passed`) sets it offline with `no ack` and the wake missed, and `Live.popups` reads the human's pop-up that no subscriber can take it.
+Every pass exits 0 and prints nothing, so no `wakes.log` is written.
 The table's line for each scenario counts every run and names its `error`, `incomplete` and `stopped` ones, and marks an unknown cost.
 A scenario name it does not know prints the usage line, `COS_LIVE_MODEL` and every scenario named, exits 2, and `AGENTS.md`'s by-hand line shows the same list; an over-apply scenario with no `CLAUDE_CONFIG_DIR` exits 2 before anything starts.

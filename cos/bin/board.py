@@ -5,18 +5,18 @@ merged or closed in the last 24h, then the open requests.
   cos board [--live] [--all] [--delta]
 
 It reads the ledger (ledger board --all), the leads' panes from Rex (rex-agents status --all, then each lead's own
-pane), the teammate asks in flight (waiting.live: a lead in one shows its wait, and a hung pane reads working) and one
-admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it (PR.last); the requests,
-grouped by owner, come from the ledger alone. No gh call and no write; when Restate or Rex does not answer it prints
-only the requests, then one line, and exits 1. --live reads the open tasks' PRs from GitHub instead, and Restate only
-for what each PR object derives with, its last read and its head's no-checks wait, and keeps a merged last read over a
-later one that is not merged, as the object does (left out, with one line and exit 1, when it does not answer); it
+pane), the teammate asks in flight (waiting.live: a lead in one shows its wait, and a hung pane reads working) and
+this machine's wakes.db (wakes.read): each task's PR as cos serve's loop last read it (its PR doc's last); the
+requests, grouped by owner, come from the ledger alone. No gh call and no write; when wakes.db or Rex cannot be read it
+prints only the requests, then one line, and exits 1. --live reads the open tasks' PRs from GitHub instead, and
+wakes.db only for what the loop derives with, its last read and its head's no-checks wait, and keeps a merged last read
+over a later one that is not merged, as the loop does (left out, with one line and exit 1, when it cannot be read); it
 writes nothing either. --all prints every ledger under the state root, one section each; without LEDGER_DIR, plain
 and --live read their repo's ledger (flag.repo_ledgers). --delta prints, past the header lines and needs the human
 in full, only the rows that changed since this conversation's last --delta read, then the ids no longer open and a count
 of the rows left out, and writes its cursor (cursor()), the one write.
 
-The Restate readers cos queue and cos watches share live here too.
+The readers of a PR doc that cos queue and cos watches share live here too.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -32,33 +32,29 @@ import change
 import effects
 import flag
 import identities
-import ingress
 import keys
 import prstate
+import wakes
 import waiting as teammate_waits  # board's waiting() is the human's
 
 USAGE = "usage: cos board [--live] [--all] [--delta]"
 UNREAD = "\0unread"
 
 
-def read():
-    return ingress.objects("PR", "Branch", "Owner")
-
-
 def pr_object(objects, url):
-    """url's PR object's state as the admin query read it, {} for none."""
+    """url's PR doc as wakes.read read it, {} for none."""
     key = keys.change_key(url)
     return (objects.get(("PR", key)) or {}) if key else {}
 
 
 def raw_last(objects, url):
-    """url's PR object's last read as stored, an earlier build's lifecycle-only read (no sha) included, or None."""
+    """url's PR doc's last read as stored, an earlier build's lifecycle-only read (no sha) included, or None."""
     s = pr_object(objects, url).get("last")
     return s if isinstance(s, dict) else None
 
 
 def last(objects, url):
-    """url's PR as its PR object last read it in full, or None (no read yet, or a lifecycle-only read: no sha)."""
+    """url's PR as the loop last read it in full, or None (no read yet, or a lifecycle-only read: no sha)."""
     s = raw_last(objects, url)
     return s if s and isinstance(s.get("sha"), str) else None
 
@@ -68,7 +64,7 @@ def task_read(s, t, url, at):
 
 
 def reads(objects, tasks):
-    """{task: its PR's last read, with the task's PR url and the read's time} for each task Restate has read."""
+    """{task: its PR's last read, with the task's PR url and the read's time} for each task the loop has read."""
     return {t["id"]: task_read(s, t, t["fields"]["pr"], s.get("read_at")) for t in tasks
             if isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("fields"), dict)
             and (s := last(objects, t["fields"].get("pr")))}
@@ -195,7 +191,7 @@ def requests_lines(board, width, delta=None):
 
 
 def show(ledger, objects, live, one_line, conv=None):
-    """One ledger's board, then its open requests; objects is the Restate read (None when it failed: then only --live
+    """One ledger's board, then its open requests; objects is the wakes read (None when it failed: then only --live
     prints the tasks). conv, for --delta, is the conversation whose cursor it reads and writes."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     board = effects.read_board(env)
@@ -216,7 +212,7 @@ def show(ledger, objects, live, one_line, conv=None):
 
 def show_tasks(board, env, objects, live, one_line, delta=None):
     """The board but its requests: the open tasks' groups and what changed; 1 when Rex does not answer."""
-    # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
+    # Every task's PR as the loop last read it: the open ones, and those of ended tasks for the last 24h.
     prs = reads(objects or {}, board["tasks"])
     rows = effects.open_rows(board, prs)
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
@@ -240,7 +236,7 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
                 prs[t["id"]] = {"url": url, "task_url": url, "read_failed": True}
                 continue
             kept = raw_last(objects or {}, url)
-            # Its object's merged read stays, an earlier build's lifecycle-only one (no sha) included, with its read_at.
+            # Its doc's merged read stays, an earlier build's lifecycle-only one (no sha) included, with its read_at.
             prs[t["id"]] = task_read(kept, t, url, kept.get("read_at")) if prstate.superseded(kept, s) \
                 else task_read(s, t, url, now)
         print("live: PRs from GitHub, read now")
@@ -249,7 +245,7 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
         now = time.time()
         late = [f"; {t['id']} {why}" for t, *_ in rows if keys.change_key((t.get("fields") or {}).get("pr"))
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
-        print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
+        print(f"wakes: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
     in_flight = teammate_waits.live(Path(env["LEDGER_DIR"]).parent)
     for t, *_ in rows:
@@ -311,10 +307,10 @@ def main(argv):
               "full board, and no cursor written", file=sys.stderr)
         conv = None
     try:
-        objects = read() if found else {}
+        objects = wakes.read() if found else {}
         problem = None
-    except ingress.Error as exc:
-        objects, problem = None, f"restate: unreachable: {exc}"
+    except wakes.Error as exc:
+        objects, problem = None, str(exc)
     status, sep = 0, ""
     for ledger in found:
         if every:

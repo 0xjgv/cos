@@ -1,14 +1,14 @@
 `tests/claim.sh`: `cos claim-hook` (`cos/bin/claim.py`) on a real repo,
-a bare remote under a `github.com/` path and a stub ingress server: `cd <wt> && git push origin <branch>` from another cwd and `git -C <wt> push` (the session id from the environment) each send one `Branch.subscribe` to `o/r <branch>` (repo lowercased from the push URL's path,
+a bare remote under a `github.com/` path and a scratch state root,
+with a `reason-network` stub that no hook runs: `cd <wt> && git push origin <branch>` from another cwd and `git -C <wt> push` (the session id from the environment) each write the session's entry to the `o/r <branch>` row of `wakes.db` (repo lowercased from the push URL's path,
 branch case kept) with the conversation,
 the worktree,
 `via: push`,
-the push (sha and its reflog time) and where the session runs (`person` from `machine.json`, with no `reason-network` run, else from `reason-network who`; `pane` from `REX_BLOCK`, empty without it; `cwd` the hook's),
-keyed `sub:<repo>:<branch>:<conv>:<sha>:<pushed>`;
+the push (sha and its reflog time) and where the session runs (`pane` from `REX_BLOCK`, empty without it; `cwd` the hook's);
 a lead's push (`LEDGER_DIR` and `LEDGER_AS` set) subscribes its conversation as any session's does;
-a second session's push sends its own;
-a push with `-c`, `-o` and a `HEAD:refs/heads/<branch>` refspec sends;
-a push on the line after a heredoc commit whose body holds an apostrophe sends,
+a second session's push adds its own entry after the first;
+a push with `-c`, `-o` and a `HEAD:refs/heads/<branch>` refspec writes;
+a push on the line after a heredoc commit whose body holds an apostrophe writes,
 as does one on a later line of a `set -e` script,
 after a comment with an apostrophe,
 continued with a backslash-newline and piped to `tail`,
@@ -18,35 +18,47 @@ and `git stash push`,
 a failed push after another session's push,
 a failed push of a new branch,
 a push whose reflog entry is older than 10 minutes,
-another session's no-op or failed push of an already sent commit,
+another session's no-op or failed push of an already written commit,
 malformed JSON,
 a bad session id,
 an unreadable cwd,
 unbalanced quotes,
 a `PreToolUse` or `PostToolUse` for a tool with no command (Codex's hooks match every tool),
-a push to a non-GitHub remote (an ssh-alias `github.com-work` one sends),
-`main` with no `origin/HEAD` and the branch `origin/HEAD` names send nothing,
-while `main` sends once `origin/HEAD` names another;
-a refusing or unreachable restate-server costs one `.sessions/hook.log` line each and exit 0;
+a push to a non-GitHub remote (an ssh-alias `github.com-work` one writes),
+`main` with no `origin/HEAD` and the branch `origin/HEAD` names leave `wakes.db` as it was,
+while `main` writes once `origin/HEAD` names another;
+a `wakes.db` that cannot be opened (a directory there) costs one `.sessions/hook.log` line naming the file and SQLite's cause, and exit 0;
 a payload that is not JSON, the one that makes the hook raise, leaves the traceback in `.sessions/hook.log`, and the other bad payloads leave nothing there;
-the hook prints nothing and never stores or sends the command.
-Against a stub admin `/query` too: a clean `SessionEnd` queries once (`strpos` on the conversation's JSON) and sends `PR.session` with `live: false`,
-no idempotency key,
-only to the PR where the session (an earlier build's lead entry holding its conversation included) is active (not offline, declined, another conversation or an unparsable row);
-`SessionStart` with `source: resume` calls it with `live: true` and its `person`, `pane` and `cwd` on each PR where it (such a lead entry included) is active or offline and prints each returned packet under one header line;
-`SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even with restate-server down, but not for `reason: other` (a hangup: a closed or killed pane), which sends nothing either, and `SessionStart` removes it;
+the hook prints nothing and never stores the command.
+On rows seeded through `wakes.py`: a clean `SessionEnd` marks the session offline (`session ended`) where it is active,
+and on each row where it is not declined gives up owning the PR,
+so the PR it owns changes while its offline rows (owning and holding nothing),
+its declined row and another conversation's stay as they were;
+`SessionStart` with `source: resume` makes it active again with its pane and real cwd on each PR where it is active or offline (not declined, not another conversation's),
+takes the missed wake nobody owns,
+delivered and started,
+and prints it as its WAKE packet,
+its footer naming no next subscriber,
+under one header line;
+`SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even when `wakes.db` cannot be opened, but not for `reason: other` (a hangup: a closed or killed pane), which leaves `wakes.db` as it was too, though the session owns a PR there;
+`SessionStart` removes the record;
 a session id holding a path stays one file under `.sessions/ended`;
-`startup` and a bad session id send nothing;
-a hanging `/query` or send (30 s) ends the `SessionEnd` hook within 5 s, a bound a loaded machine keeps, with one `timed out` line;
-a refusing or unreachable admin API costs one `hook.log` line, no output and exit 0.
-As a `Stop` hook: one `Owner.stop` call (`/restate/call/Owner/<conv>/stop`, its body `{seen}` the `{pr, key}` of the session's earlier `stops.jsonl` rows and not another session's, no idempotency key);
-a reply with a `reason` printing one `{"decision": "block", "reason"}` and writing one `blocked: true` row to `.sessions/stops.jsonl` with its `at`;
-a reply owing two wakes with no reason writing one `blocked: false` row each and printing nothing;
-a reply owing nothing writing and printing nothing;
-`stop_hook_active: true` and a bad session id sending and writing nothing;
-a hanging call (30 s), and one answered a part every 4 s (16 s in all, no one socket read waiting 5 s), each ending the hook within 10 s (its budget is 5 s) with one `timed out` line and no row, and a refusing or unreachable restate-server one `hook.log` line each, with no output, no row and exit 0.
-Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push subscribes `antigravity:<id>`, and one named by another tool sends nothing;
-a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where agy runs its commands) sends nothing, and one that `cd`s into the repository subscribes that worktree;
+`startup` and a bad session id change nothing;
+a write lock another process holds on `wakes.db` ends the `SessionEnd` hook within 5 s, a bound a loaded machine keeps (its budget is 0.8 s), with one `database is locked` line and the rows unchanged;
+a `wakes.db` that cannot be opened costs one `hook.log` line per hook naming the cause, no output and exit 0.
+As a `Stop` hook,
+on rows where a session owns a PR and holds its delivered wake,
+not pushed since,
+that the PR's last read flags: with `machine.json`'s `stop_gate` at `block`,
+one `{"decision": "block", "reason"}` naming each owed wake the session's earlier `stops.jsonl` rows do not name (another session's rows name none of its own),
+and one `blocked: true` row each,
+with its `at`;
+with the gate off, a session owing two wakes writes one `blocked: false` row each and prints nothing;
+one owing nothing writes and prints nothing;
+`stop_hook_active: true` and a bad session id write nothing, though the first owes a wake;
+a `wakes.db` that cannot be opened costs one `hook.log` line, with no output, no row and exit 0.
+Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push writes `antigravity:<id>`'s entry to its branch's row, and one named by another tool writes nothing;
+a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where agy runs its commands) writes nothing, and one that `cd`s into the repository writes that worktree;
 `PreToolUse` prints `{"decision": "deny", "reason"}` for `gh pr merge`,
 with a reason that starts "the human merges: cos queue" and names the inert commands a command that only names a merge may run,
 a `gh api` PUT (`-X PUT`, `-XPUT` or `--method=put`) to `pulls/<n>/merge`,
@@ -74,10 +86,16 @@ a commit message that names a deploy behind an assignment and a wrapper,
 and `cat deploy_web.py` before 2000 nested `$(`,
 which the guard cannot read and which holds only a script's name;
 a 100 KB `echo` that names nothing (of `'/'`, of blank lines, of 6,250 deploy script names out of run position) is allowed within 5 s, spawn to exit, the hook killed at 5 s otherwise, where the first two took minutes while the deploy rule searched from each command start;
-and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;
-`Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues, the human canceled, or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) sends nothing;
+and `{"decision": "allow"}` for anything else, a payload with no tool call included, writing nothing;
+`Stop` on a wake `antigravity:<id>` owes,
+under the gate,
+prints `{"decision": "continue", "reason"}`,
+and a stop that continues,
+the human canceled,
+or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) prints and writes nothing,
+its earlier row removed so the wake would be named again;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
-A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and sends nothing;
+A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and leaves `wakes.db` as it was;
 one from a session the chief starts from its shell (`claude -p`, or `claude --resume` of another conversation), whose nearest agent process is its own `claude`, leaves `chief.json` as it was.
 A chief process not named as an agent, as an npm install's node wrapper, counts the agent below it as its own and records.
 The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
@@ -191,5 +209,5 @@ run.
 End to end, a fake session whose command line carries `cos verify` and a fake `cos verify` in its own process group both match `pgrep -f 'cos verify'`; the guard denies `pkill -f 'cos verify'`, and `kill -- -<pgid>`, the stop its reason names, ends the check while the session lives.
 A Claude Code chief's `PreCompact` (`COS_ROLE=chief`, `LEDGER_DIR` set) prints the compaction instructions, under 10,000 characters, ending with plain `cos board` and `ledger inbox`, and leaves its `<LEDGER_DIR>/board-cursor/<hash>.json` in place;
 a lead's (`COS_ROLE` unset or `lead`), a plain session's and a Codex or agy chief's print nothing;
-none sends anything.
-A chief an older cos launched still passes `UserPromptSubmit`: under `COS_ROLE=chief` with `LEDGER_DIR` set and a stub `ledger` on PATH, the hook runs no `ledger`, prints nothing, sends nothing and exits 0.
+none changes `wakes.db`, and no hook in the file runs `reason-network`.
+A chief an older cos launched still passes `UserPromptSubmit`: under `COS_ROLE=chief` with `LEDGER_DIR` set and a stub `ledger` on PATH, the hook runs no `ledger`, prints nothing, leaves `wakes.db` as it was, runs no `reason-network` and exits 0.

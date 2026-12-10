@@ -14,7 +14,7 @@ records the human's answers.
 
 `cos asker --wait` blocks until the ledger holds a decision for the human (review_queue.waiting) whose question this
 conversation has not asked (claim.asks), prints it as a JSON list of one question and exits 0. It stats the ledger's
-events.jsonl every TICK_S and reads the queue again when it changed, and every READ_S for the ready PRs Restate
+events.jsonl every TICK_S and reads the queue again when it changed, and every READ_S for the ready PRs wakes.db
 holds. No model turn while it waits.
 
 Runs under the system python3 (3.9); stdlib only.
@@ -222,8 +222,8 @@ def launch(ledger):
 
 
 def unasked(ledger, conv, objects):
-    """The questions of the ledger's waiting decisions that conv has not asked, in queue order, by the Restate
-    objects given (review_queue.restate); conv's asked keeps those that still wait (claim.still_asked). A ledger read
+    """The questions of the ledger's waiting decisions that conv has not asked, in queue order, by the wakes
+    docs given (review_queue.wake_docs); conv's asked keeps those that still wait (claim.still_asked). A ledger read
     that failed hands none and keeps every one asked."""
     waits = review_queue.waiting(ledger, objects)
     if waits is None:
@@ -245,7 +245,7 @@ def wait(ledger, conv):
         stale = time.monotonic() - read_at >= READ_S
         if stamp != seen or stale:
             if stale:
-                objects, read_at = review_queue.restate(), time.monotonic()
+                objects, read_at = review_queue.wake_docs(), time.monotonic()
             seen = stamp
             fresh = unasked(ledger, conv, objects)
             if fresh:

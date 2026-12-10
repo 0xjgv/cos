@@ -9,8 +9,13 @@ The pane command (`asker.command`) built by an opener whose state root is its `X
 With `ps` failing it exits 1 with nothing launched or recorded, since a record with no start time matches no process.
 With `claude`'s exec failing (`os.execvpe` patched to raise) it exits 1 naming the error and leaves `asker.json` as it was: none where there was none, and an earlier asker's record, its account included, byte for byte.
 A second `cos asker` while the first (a held stub) runs exits 1, naming its pid, conversation and Rex pane, and leaves the record; once the first exits, a new one starts with a new conversation.
-`cos asker --wait`, with Restate down, prints the first ask to the human as one question, skips the questions its conversation's `<ledger>/asks/<session>.json` lists as asked while another conversation still gets them, and with all asked waits until a new ask lands in `events.jsonl`, then prints it.
-Five `events.jsonl` changes, then an ask, all within the minute, cost one Restate read (a counting `board.read`).
+`cos asker --wait`,
+with no PR doc in `wakes.db`,
+prints the first ask to the human as one question,
+skips the questions its conversation's `<ledger>/asks/<session>.json` lists as asked while another conversation still gets them,
+and with all asked waits until a new ask lands in `events.jsonl`,
+then prints it.
+Five `events.jsonl` changes, then an ask, all within the minute, cost one `wakes.db` read (a counting `wakes.read` that raises `wakes.Error`), and the ask still prints.
 A stray argument, a `LEDGER_DIR` that is no directory and `--wait` without `CLAUDE_CODE_SESSION_ID` exit 2 with nothing launched or recorded.
 Opening its pane, against a fake Rex (one session, one tab, its panes in a JSON file): `asker.open_pane` splits the chief's pane to the right at 33%, `--cwd` the given directory, labelled `cos-asker:<ledger>`, unfocused, running `asker.command`;
 a second open reuses the live pane and splits nothing;

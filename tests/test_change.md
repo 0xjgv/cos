@@ -1,4 +1,4 @@
-`tests/test_change.py`: a change's key and state, pure, with no `gh` and no Restate.
+`tests/test_change.py`: a change's key and state, pure, with no `gh`.
 `keys.change_key` and `change_ref`, the one parser of a change's key: a PR URL in each spelling a reader takes (capitals, a trailing `/`, a query, a fragment, one holding another PR's URL, a sub-path, leading zeros up to 20 digits) has one key, owner and repo in lowercase, with its parts;
 a key an earlier build's parser took (an underscore or a dot in its owner, 20 digits) has its key still;
 a compare key (`https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>`) is its own key, base and branch keeping their case, with its six parts, a nested ref git takes (`topic/sub.lockx`, `a/b.c/d`) included.

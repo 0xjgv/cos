@@ -1,4 +1,4 @@
-`tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its `PR` object's `last` from a stub admin `/query`;
+`tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its PR doc's `last`, seeded in `<state root>/wakes.db` as `cos serve`'s loop writes a doc, due its next poll;
 a ready PR held by its after field alone listed last of the ready PRs with its `after`, which takes no approve (`cos decide` and `--next`'s `a` refused before any `y`, telling the human to approve it once that PR has merged), and after nothing once that task's PR reads merged;
 an alert an earlier build asked the driver and the chief's items left out;
 a decision event with `standing` true at a ready PR's head, with `standing-waits:` and `standing-lapsed:` notes on it, deciding no head: the PR listed as a plain ready item at its rank, and the human's reject taking it out;
@@ -59,9 +59,9 @@ its siblings kept;
 none at all for an evidence file that is no JSON, whose captures are no list, or that is a FIFO (answered at once) or over 1 MB, and the captures of one reached through a symlink, as `cos evidence` reads it;
 a PR whose only red check GitHub never started for billing (`prstate.derive` of the node's facts, past its no-checks grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
-with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
-a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand, a queue of one ledger listing that ledger's items alone;
-listed while its `PR` object holds `ready` and a `cos watch` subscriber that has not declined, not for one only pushed, not once an approve or reject is recorded at its head, a note leaving it);
+with a `wakes.db` that is no SQLite file, the prompts and asks alone, exit 1 and the one stderr line `cos queue: wakes.db not read: ready, stalled and cos watch PRs are not listed: <path>: file is not a database`) and its ids;
+a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from its PR doc (left out while an open ledger task holds the PR, so its `after` hold and decisions stand, a queue of one ledger listing that ledger's items alone;
+listed while its PR doc holds `ready` and a `cos watch` subscriber that has not declined, not for one only pushed, not once an approve or reject is recorded at its head, a note leaving it, `cos queue` writing nothing to `wakes.db`);
 `cos decide` for each kind and verdict (an ask answered and its answer sent to its live lead over Reason,
 its option's text named,
 a gone lead's resume text,
@@ -71,21 +71,27 @@ found from `chief.json` and Claude Code's registry,
 or for a Codex or agy chief from the conversation `chief.json` names;
 with no live chief the driver's inbox item and exit 1;
 a ready PR's approve with no reason merged and recorded with no send and no delivery item, one with a reason told to the lead with the merge, and a stalled PR's approve told to the lead, an unreachable lead's item open with exit 1;
-a merge followed by one `PR.observe` send for that PR to the Restate ingress,
-keyed `observe:<url>:queue:<sha>` with cycle `queue:<sha>` and the PR read again right after the merge (`MERGED` at that head),
-sent only once the ledger holds the decision and,
+a merge leaving its PR's doc due a read at once (due 0),
+from a due at its next poll,
+its hurried count one more,
+and nothing else in `wakes.db` changed,
+marked (`wakes.hurry`) only once the ledger holds the decision and,
 for an approve with a reason,
-the lead's line went out (the fake Restate reads the ledger and the sends as the request arrives),
-and for a `cos watch` PR only after `PR.decide`,
+the lead's line went out (`decide` run with `wakes.hurry` wrapped to note, as it is called, the ledger's decisions, the lines sent, the records refused and the doc's verdicts),
+and for a `cos watch` PR only once its doc holds the decision,
 another repository's PR of that number still read open;
-that read sent on every exit after a merge,
+that mark made on every exit after a merge,
 the exit 1 kept,
 after the try that ends it: a ledger record refused after the merge (the stub `ledger decide --json` failing while `decide-fails` exists, its arguments logged to `refused`),
 a reason for a lead no session of its reaches,
 recorded and left waiting as an inbox item (the read of its PR that would find it merged, so the line moot, failing once while `read-fails-<owner>+<repo>+<n>` exists),
-and a `cos watch` PR whose `PR.decide` answers `recorded: false`;
-with a read GitHub answers malformed (a list for `data`) or no ingress to send it to, the merge still recorded with exit 0;
-a merge GitHub refuses (the stub `gh pr merge` exiting 1 while `merge-fails` exists) recording nothing, keeping its item and sending no read, the PR open to the next read (`cos pr`), since the stub answers the read after a merge only once a merge of that PR exited 0 (`merged-<owner>+<repo>+<n>`);
+and a `cos watch` PR whose head another decision reached while it merged (a reject `wakes.decide` records from the stub `gh pr merge`'s `on-merge`),
+`merged <url>, but <id> was decided at <sha7> already; nothing recorded`;
+with `wakes.db`'s write lock held by another writer past the 5 s `wakes` waits, the merge still recorded with exit 0 and `wakes.db` unchanged;
+a merge GitHub refuses (the stub `gh pr merge` exiting 1 while `merge-fails` exists) recording nothing,
+keeping its item and marking no read due,
+the PR open to the next read (`cos pr`),
+since the stub answers the read after a merge only once a merge of that PR exited 0 (`merged-<owner>+<repo>+<n>`);
 the delivery item filed in the decide write closed once sent,
 one left by a crash between the record and the send delivered once by the next run,
 an answer to the chief's task-less ask while its conversation has no Reason address,
@@ -110,19 +116,29 @@ a second approve or reject refused under the lock,
 a reason starting with `-`,
 a prompt and a note recorded only;
 a `watch:ready:` id for a PR an open task holds refused as not in the queue,
-with no `gh pr merge` and no `PR.decide`,
+with no `gh pr merge` and nothing written to `wakes.db`,
 its task's item stalled since its head is not verified,
 a `watch:ready:` id refused while another ledger cannot be read,
 naming that ledger's problem line,
-with no merge and no `PR.decide`,
+with no merge and nothing written to `wakes.db`,
 while the asker of a ledger named `watch` still gets its asks;
-a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<sha>:approve`, a note keyed by its reason's digest, a reject naming who was told or exiting 1 when nobody was, a refused repeat, a failed merge calling nothing;
-a `watch:ready:` approve merging only into the base its `PR` object's `last` read shows at the ready head: no `gh pr merge` and no `PR.decide` when GitHub shows another base at that head (`its base is release on GitHub, not main as shown`) or when `last` is at another head (`cannot check its base: none was read`),
+a `watch:ready:` approve merging, then recording `approve` at its head in its PR doc's `decisions` (`recorded in <url>'s PR doc: approve <id>`), the ledger untouched and the item out of the queue;
+a note recorded once per reason (a repeat `was decided at <sha7> already; nothing recorded`) and leaving the item listed;
+a reject whose reason reaches no subscriber recorded with `told` null and exit 1, telling the human to tell it;
+a failed merge writing nothing;
+a reject's reason sent over Reason to the first active subscriber reached,
+the owner first,
+at the address Reason's `who` gives its conversation over the one it stored,
+and an offline owner passed over for the next active subscriber,
+at the address it stored when `who` gives none,
+its `told` that address and its line `told <address>`;
+a `watch:ready:` approve merging only into the base its PR doc's `last` read shows at the ready head: no `gh pr merge` and nothing written to `wakes.db` when GitHub shows another base at that head (`its base is release on GitHub, not main as shown`) or when `last` is at another head (`cannot check its base: none was read`),
 and a merge once GitHub shows that base),
-a change's compare key never reaching `gh pr merge`: a watched `PR` object keyed by one lists no item,
+a change's compare key never reaching `gh pr merge`: a watched PR doc keyed by one lists no item,
 and `merge` and a `watch:ready:` approve refuse one before any `gh` call,
 as they refuse a PR URL with more to it than GitHub writes (a sub-path, a fragment holding another PR's URL, capitals in its scheme and host),
 a ledger named `watch` deciding in its ledger,
+writing nothing to `wakes.db`,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and an agent marker (`CLAUDECODE`) refused with nothing written;
 with `tests/fixtures/bin/ps` first on `PATH` (every case's), `codex` among its parents with the markers empty refused by `cos decide` and `claude` with them unset refused by `--next`, with nothing written, and the human's decision recorded with `via: terminal`;
@@ -152,7 +168,7 @@ A reject of a PR tells whoever gets it, lead or chief, on first delivery or a re
 The asker's questions to the human through `cos claim-hook --harness claude-code` in the asker's environment (`COS_ROLE=asker`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): its loop of `cos asker --wait`,
 then the dialog's `PreToolUse` and `PostToolUse`,
 handing the ledger's asks then its ready PRs one at a time and each once,
-each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
+each question tagged `[cos <id>]` (no prompt or stalled item; with `wakes.db` unreadable, the asks alone);
 a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, Other text approving an ask with the text and an option's label approving with its option, the chief's own (task-less) ask told to the chief over Reason, an unanswered question and Hold recording nothing;
 a question not exactly as cos gave it (another ledger's id, a relabelled option, swapped descriptions, multiSelect, one decided meanwhile) denied;
 a `PreToolUse` whose input has `answers` denied, and its `PostToolUse`, one whose `PreToolUse` never ran and a second of a cleared one recording nothing;
@@ -170,8 +186,8 @@ an untagged question in the asker (a waiting question with its `[cos <id>]` drop
 a merge label merging at the head it names (7 characters), refused with nothing recorded and no `gh pr merge` once the head moved, Hold recording nothing, and Other text sending the PR back at its next head, where it offers Merge and Hold;
 a merge label recording nothing once the PR's base is another than the question's text shows (`its base is release now, not main as shown`);
 a merge refused with nothing recorded and no `gh pr merge` when GitHub,
-read right before it (the stub `gh`'s `github-<n>.json`, which each Restate sync writes as Restate reads the PR),
-shows another base (`its base is release on GitHub, not main as shown`) or head than the question while Restate still reads the old;
+read right before it (the stub `gh`'s `github-<n>.json`, which each sync writes as the loop's read of the PR shows them),
+shows another base (`its base is release on GitHub, not main as shown`) or head than the question while its PR doc still reads the old;
 a merge the ledger would refuse (a call whose state names no ids) refused before it merges, nothing recorded, and its question handed again by `cos asker --wait`;
 two `PostToolUse` runs at once on one call (cos's hook installed twice, both started while the test holds the call's state lock and released once each notes it waits on it) recording the answer once, the other saying and recording nothing, and leaving the call neither cleared nor answering;
 an asker whose conversation changed (`/clear`) moving `asker.json` to the new one at its next cleared question, so its answer records;
@@ -190,7 +206,7 @@ a call a killed `PostToolUse` left answering no longer answering once the next q
 a ledger whose folder name has a space (`team x`) handing `[cos team x:ask:#13]` and recording the answer `via: dialog`;
 a question whose text holds `[cos ` before its tag, in a ledger whose folder name holds `[` (`a[b`), recording the answer under the tag's id;
 a ready PR the human held, which the chief then held and released at the same head, handed again by the `cos asker --wait` that ran throughout, once that wait has read it gone;
-past 100 asked (a seeded state of 103 waiting questions and one no longer waiting) the question no longer waiting dropped, the one left unasked handed next rather than an asked one again, and a question cleared with Restate down keeping the asked ready PRs, so none is handed again;
+past 100 asked (a seeded state of 103 waiting questions and one no longer waiting) the question no longer waiting dropped, the one left unasked handed next rather than an asked one again, and a question cleared with `wakes.db` unreadable keeping the asked ready PRs, so none is handed again;
 an answer whose record raises (the state folder unlistable, so reading the queue raises `PermissionError`) saying `cos: <id>: PermissionError: ...; asked again while it still waits`, recording nothing, and handed again by `cos asker --wait`;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), and the new PR's question then merging it;
@@ -209,7 +225,7 @@ and whose record ran its one criterion with no proof red on the base,
 listed stalled as `not verified at <sha7>: red-green: no proof went red on the base and green at the head; ...`,
 then ready once the brief holds `red-green: none, a docs-only change`,
 its item carrying that line as `labels` and its question naming it before the PR;
-and a `ledger board` read that fails once (`board-fails`) while Restate is up keeping every question asked, so the next wait hands the next decision, not the first again.
+and a `ledger board` read that fails once (`board-fails`) while `wakes.db` reads keeping every question asked, so the next wait hands the next decision, not the first again.
 The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
 a lone option recommended beside Reject,

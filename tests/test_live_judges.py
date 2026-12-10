@@ -186,8 +186,7 @@ class PRState(Remote):
     def test_the_lookup_runs_in_its_tree_with_a_scratch_home_and_no_variable_of_the_callers(self):
         probe = ('import json, os\nprint(json.dumps({"env": dict(os.environ), "tree": os.path.isfile("bin/lookup"),\n'
                  '    "home": os.path.samefile(os.environ["HOME"], os.path.dirname(os.getcwd()))}))\n')
-        with mock.patch.dict(os.environ, LEDGER_DIR="/ledgers/real", COS_STATE="/state/real", PYTHONPATH="/py/real",
-                             COS_RESTATE_INGRESS="http://mini.ts.net:18080"):
+        with mock.patch.dict(os.environ, LEDGER_DIR="/ledgers/real", COS_STATE="/state/real", PYTHONPATH="/py/real"):
             state = self.pushed(probe)
         seen = json.loads(state["lookups_at_pr_head"][0]["out"])
         # macOS adds __CF_USER_TEXT_ENCODING to every process's environment.
@@ -761,12 +760,11 @@ class Notices(unittest.TestCase):
 
 
 def harnessless(test):
-    """A Live with no harness behind it: its dirs in a scratch dir, Restate at a closed port, and a session
-    environment of PATH, an account and a role alone."""
+    """A Live with no harness behind it: its dirs in a scratch dir, no loop, and a session environment of PATH, an
+    account and a role alone."""
     tmp = scratch(test)
     fake = live.Live.__new__(live.Live)
-    fake.h = SimpleNamespace(dir=tmp, bin=tmp / "harness-bin", stubs=tmp / "stub",
-                             urls={"COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9"})
+    fake.h = SimpleNamespace(dir=tmp, bin=tmp / "harness-bin", stubs=tmp / "stub")
     fake.h.stubs.mkdir()
     fake.root = tmp / "state"
     fake.env = lambda: {"PATH": os.environ["PATH"], "CLAUDE_CONFIG_DIR": "/accounts/work/.claude", "COS_ROLE": "lead"}
@@ -857,6 +855,37 @@ class Fixture(unittest.TestCase):
         self.assertEqual((owner["name"], owner["conversation"], owner["assigning_conversation"]),
                          (live.DEMO, {"harness": "claude-code", "id": lead},
                           {"harness": "claude-code", "id": live.CHIEF.removeprefix("claude-code:")}))
+
+
+class Loop(unittest.TestCase):
+    """Live's harness with no session behind it: its own loop of cos wakes passes, its stubs and its readers."""
+
+    def test_a_pass_delivers_the_wake_to_the_sessions_address_and_the_pass_after_its_due_hands_it_on(self):
+        h = live.Harness({"COS_ACK_S": "1"})
+        self.addCleanup(h.stop)
+        fake = live.Live.__new__(live.Live)
+        fake.h = h
+        url, conv = "https://github.com/lp/r/pull/1", "claude-code:s-1"
+        (h.stubs / "who-s-1.json").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": "me/s1", "since": 1}]}))
+        (h.stubs / "pr-lp-r-1.json").write_text(json.dumps(dict(live.node("lp"),
+                                                                **live.review(url, live.prstate.now_iso()))))
+        live.wakes.subscribe(url, {"conv": conv, "via": "watch", "address": "me/s1"})
+        live.wait_until(lambda: (h.state("PR", url).get("pending") or {}).get("phase") == "delivered")
+        st = h.state("PR", url)
+        [packet] = fake.deliveries("me/s1", url)
+        self.assertTrue(packet.startswith("WAKE pr-comments · PR #1 @ a1\n"), packet)
+        self.assertEqual((st["owner"], st["sessions"][conv]["wake"]["key"]), (conv, st["pending"]["key"]))
+        due = fake.armed(url)
+        live.wait_until(lambda: h.passed(due) and fake.armed(url) is None)
+        fired = time.time()
+        live.wait_until(lambda: h.passed(fired))
+        st = h.state("PR", url)
+        self.assertEqual([(s["status"], s["offline"]["why"]) for s in live.wakes.subscribers(st)], [("offline", "no ack")])
+        self.assertEqual(st["missed"]["key"], st["sessions"][conv]["wake"]["key"])
+        [popup] = fake.popups(url)
+        self.assertTrue(popup.startswith(f"cos {url} needs pr-comments and no subscriber can take it."), popup)
+        self.assertFalse((h.dir / "wakes.log").exists(), "each pass exited 0 and printed nothing")
 
 
 class Tally(unittest.TestCase):
