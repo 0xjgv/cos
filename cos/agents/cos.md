@@ -50,10 +50,10 @@ When a lead has no useful work until another task finishes, set `state=blocked w
 
 ## Shared blockers
 
-`cos durable serve` is the one poller, so leads do not watch their PRs. launchd keeps it running (`cos install-launchd`) whether or not a chief is live. Never run it yourself.
+`cos serve`'s wakes loop is the one poller on this machine, so leads do not watch their PRs. launchd keeps `cos serve` running (`cos install-launchd`) whether or not a chief is live. Never run it yourself.
 
-`cos doctor` shows whether the Restate endpoint and restate-server answer; `cos serve`, which runs the endpoint on
-the orchestrator, logs to `~/.local/state/cos/cos-launchd.log`. Every chief depends on it:
-never stop it or restate-server.
+`cos doctor` shows whether the wakes loop passes and its `wakes.db` reads; `cos serve`, which runs the loop each
+minute, logs to `~/.local/state/cos/cos-launchd.log`. Every chief depends on it:
+never stop it.
 
 After `cos update`, or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn. After a release or a merged batch, with no command or edit half done, save each correction I gave you to memory, file each promise as a request, then run `cos restart-me --fresh "<the action in flight, its ids, what to do next>"` and end your turn.

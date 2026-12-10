@@ -1,7 +1,7 @@
 """`cos promises` (cos/bin/promises.py): a held promise, a ledger request with a `when`, fires once its terms hold, as
 one inbox item for the driver and a ring to the ledger's live chief; a blocked task's wait_for fires the same way. The
-ledger is the real one on temp ledgers; Reason and the chief's session registry are faked, and the clock, the load
-average and the queue are patched."""
+ledger is the real one on temp ledgers; Reason and the chief's session registry are faked, wakes.db is the test's
+own under its scratch state root, and the clock, the load average and the queue are patched."""
 import calendar
 import fcntl
 import io
@@ -21,12 +21,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
-import board  # noqa: E402
 import effects  # noqa: E402
 import identities  # noqa: E402
-import ingress  # noqa: E402
 import promises  # noqa: E402
 import review_queue  # noqa: E402
+import wakes  # noqa: E402
 
 PR = "https://github.com/o/r/pull/7"
 AT_1500 = calendar.timegm((2026, 12, 3, 15, 0, 0))
@@ -52,8 +51,7 @@ class Promises(unittest.TestCase):
                                          f'send) shift; echo "$*" >>{shlex.quote(str(t))}/sent ;; esac')
         self.state = t / "state"
         self.env = {"COS_STATE": str(self.state), "PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(t / "home"),
-                    "XDG_STATE_HOME": str(t / "xdg"), "REASON_NETWORK": str(self.bin / "reason-network"),
-                    "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9"}
+                    "XDG_STATE_HOME": str(t / "xdg"), "REASON_NETWORK": str(self.bin / "reason-network")}
         env = mock.patch.dict(os.environ, self.env)
         env.start()
         self.addCleanup(env.stop)
@@ -64,7 +62,6 @@ class Promises(unittest.TestCase):
         for p in (mock.patch.object(promises, "now", lambda: self.t),
                   mock.patch.object(promises.os, "getloadavg", lambda: (self.load, 0.0, 0.0)),
                   mock.patch.object(effects, "REASON", str(self.bin / "reason-network")),
-                  mock.patch.object(board, "read", lambda: {}),
                   mock.patch.object(review_queue, "queue", lambda *a, **kw: (self.queue, [], [], {}))):
             p.start()
             self.addCleanup(p.stop)
@@ -590,12 +587,10 @@ class Promises(unittest.TestCase):
         self.chief()
         rid = self.promise("Start the guard lead", "queue<5")
 
-        def down():
-            raise ingress.Error("POST http://127.0.0.1:9/query: unreachable")
-        with mock.patch.object(board, "read", down):
-            out = self.sweep("--auto")
-        self.assertEqual(out, f"cos-x/{rid}: queue<5 unread (restate: POST http://127.0.0.1:9/query: unreachable); "
-                              "waits\n")
+        wakes.db_path().parent.mkdir(parents=True, exist_ok=True)
+        wakes.db_path().write_text("not a database\n" * 100)
+        out = self.sweep("--auto")
+        self.assertEqual(out, f"cos-x/{rid}: queue<5 unread ({wakes.db_path()}: file is not a database); waits\n")
         self.assertEqual(self.fired(rid), [])
 
     def test_bad_usage(self):

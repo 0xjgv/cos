@@ -2,19 +2,17 @@
 against the hook payloads each harness really sent (tests/fixtures/hooks/<kind>/), and what the chief gets from
 `cos chief` on Claude Code, against a stub claude."""
 import contextlib
-import http.server
 import io
 import json
 import os
 import re
 import shlex
+import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from pathlib import Path
-from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
@@ -37,18 +35,6 @@ HARNESS_WORDS = re.compile(r"\bClaude\b|\bCodex\b|\bAntigravity\b|\bagy\b|~/\.(?
 GATED = "gh pr merge 7 --squash"
 
 
-class Ingress(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("content-length") or 0))
-        self.server.log.append({"path": self.path, "body": json.loads(body or b"null")})
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(json.dumps(self.server.replies.get(self.path, {"status": "Accepted"})).encode())
-
-    def log_message(self, *args):
-        pass
-
-
 class Contract(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="cos harness ")
@@ -58,18 +44,13 @@ class Contract(unittest.TestCase):
         self.bin.mkdir()
         self.home = self.root / "home"
         self.home.mkdir()
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
-        self.server.log, self.server.replies = [], {}
-        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
-        url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        state = self.root / "state"
-        state.mkdir()
-        (state / "machine.json").write_text(json.dumps({"person": "m-person"}))
+        self.state = self.root / "state"
+        self.state.mkdir()
+        (self.state / "machine.json").write_text(json.dumps({"reason": "m", "person": "m-person",
+                                                             "stop_gate": "block"}))
         self.env = {k: v for k, v in os.environ.items() if k not in (*IDENTITY, *ROLE, "COS_CHIEF_FORCE")}
         self.env.update(PATH=f"{self.bin}:{os.environ['PATH']}", PYTHONPATH=str(ROOT), HOME=str(self.home),
-                        COS_RESTATE_INGRESS=url, COS_RESTATE_ADMIN=url, COS_STATE=str(state), REX_BLOCK="",
+                        COS_STATE=str(self.state), REX_BLOCK="",
                         REASON_NETWORK=str(self.bin / "reason-network"), GIT_CONFIG_GLOBAL="/dev/null",
                         GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
                         GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
@@ -164,6 +145,18 @@ class Contract(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout) if done.stdout.strip() else None
 
+    def seed(self, *rows):
+        """Write rows (kind, key, doc) to the state root's wakes.db, as wakes.py does."""
+        code = ("import json, sys, wakes\nwith wakes.write() as tx:\n"
+                "    for row in json.loads(sys.argv[1]):\n        tx.put(*row)")
+        subprocess.run([sys.executable, "-c", code, json.dumps(rows)], check=True,
+                       env=dict(self.env, PYTHONPATH=str(ROOT / "cos" / "bin")))
+
+    def doc(self, kind, key):
+        with contextlib.closing(sqlite3.connect(self.state / "wakes.db")) as db:
+            row = db.execute("SELECT doc FROM docs WHERE kind = ? AND key = ?", (kind, key)).fetchone()
+        return json.loads(row[0]) if row else None
+
     def denied(self, kind, reply, reason=claim.GATED_REASON):
         if kind == "antigravity":
             return reply == {"decision": "deny", "reason": reason}
@@ -185,12 +178,18 @@ class Contract(unittest.TestCase):
         shape = {"claude-code": "block", "codex": "block", "antigravity": "continue"}
         for kind in self.kinds():
             with self.subTest(kind):
-                conv = f"{kind}:s-1"
-                self.server.replies[f"/restate/call/Owner/{quote(conv, safe='')}/stop"] = {
-                    "owed": [{"pr": "https://github.com/o/r/pull/1", "key": "k1", "flags": ["ci-failed"]}],
-                    "reason": "answer the WAKE"}
+                conv, url = f"{kind}:s-1", f"https://github.com/o/r/pull/{len(kind)}"
+                # conv owns the PR and holds its delivered wake, which the PR's last read still flags.
+                pending = {"key": "k1", "to": conv, "phase": "delivered", "at": "2026-01-01T00:00:00Z", "tried": [],
+                           "gen": "g"}
+                self.seed(["PR", url, {"subscribers": [{"conv": conv, "status": "active", "via": "push"}],
+                                       "owner": conv, "pending": pending,
+                                       "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": "k1"},
+                                       "sessions": {conv: {"wake": {"key": "k1", "at": 0}}}}])
                 reply = self.hook(kind, self.payload(kind, "Stop", "s-1", self.root))
-                self.assertEqual(reply, {"decision": shape[kind], "reason": "answer the WAKE"})
+                self.assertEqual(reply["decision"], shape[kind], reply)
+                self.assertTrue(reply["reason"].startswith(
+                    f"cos: the WAKE packet above for {url} (ci-failed) is not answered.\n"), reply)
 
     def test_a_push_subscribes_the_conversation_of_its_harness(self):
         remote = self.root / "remotes" / "github.com" / "O" / "R.git"
@@ -208,16 +207,14 @@ class Contract(unittest.TestCase):
                                env=self.env)
                 subprocess.run(["git", "-C", str(wt), "push", "-q", "-u", "origin", branch], check=True,
                                env=self.env, capture_output=True)
-                self.server.log.clear()
                 self.hook(kind, self.payload(kind, "PostToolUse", "p-1", wt, f"git push -u origin {branch}"))
-                subs = [r for r in self.server.log if r["path"].startswith("/restate/send/Branch/")]
-                self.assertEqual([s["body"]["sub"]["conv"] for s in subs], [f"{kind}:p-1"])
-                self.assertIn(quote(f"o/r {branch}", safe=""), subs[0]["path"])
+                subs = (self.doc("Branch", f"o/r {branch}") or {}).get("subscribers")
+                self.assertEqual([s["conv"] for s in subs or []], [f"{kind}:p-1"])
 
     def test_each_event_run_twice_at_once_acts_once(self):
         """A Claude chief runs cos's hooks from its --settings and, where the user's settings carry them too, from
-        those: each event twice at once. A push subscribes once, the guard denies both, a SessionEnd leaves one mark;
-        Stop and a resume are answered once by Restate (tests/test_durable_pr.py's run-twice cases)."""
+        those: each event twice at once. A push subscribes once, the guard denies both, a SessionEnd leaves one
+        mark."""
         remote, wt = self.root / "remotes" / "github.com" / "O" / "R.git", self.root / "wt2"
         remote.parent.mkdir(parents=True)
         for args in (["init", "-q", "--bare", str(remote)], ["init", "-q", "-b", "main", str(wt)],
@@ -234,9 +231,8 @@ class Contract(unittest.TestCase):
                 p.stdin.write(json.dumps(payload))
                 p.stdin.close()
             return [p.communicate(timeout=30)[0] for p in procs]
-        self.server.log.clear()
         twice(self.payload("claude-code", "PostToolUse", "t-1", wt, "git push -u origin twice"))
-        self.assertEqual(len([r for r in self.server.log if r["path"].startswith("/restate/send/Branch/")]), 1)
+        self.assertEqual([s["conv"] for s in self.doc("Branch", "o/r twice")["subscribers"]], ["claude-code:t-1"])
         denies = twice(self.payload("claude-code", "PreToolUse", "t-1", self.root, GATED))
         self.assertTrue(all(self.denied("claude-code", json.loads(d)) for d in denies), denies)
         twice(self.payload("claude-code", "SessionEnd", "t-1", self.root))

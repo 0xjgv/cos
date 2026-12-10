@@ -1,5 +1,5 @@
 # Sourced by each tests/cos-start-*.sh: the stubs, temp dirs and helpers they share. Each part sourcing it gets its own
-# temp dir, stub ingress and repo.
+# temp dir and repo.
 set -euo pipefail
 unset LEDGER_DIR LEDGER_AS COS_LOAD_MAX COS_LEADS_MAX COS_QUEUE_MAX
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
@@ -45,41 +45,9 @@ same_terms() {
 }
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cos-start-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
-ingress=
-trap '[[ -z $ingress ]] || { kill "$ingress"; wait "$ingress"; } 2>/dev/null || true; rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
-
-# A stub restate-server: cos queue reads its admin /query (the rows in query.json, else none), and anything
-# else sent is logged, so a start that sends to Restate fails. It exits when its stdin, a FIFO this shell holds open
-# as fd 9, closes: when this test dies, by SIGKILL too.
-mkfifo "$tmp/hold"
-exec 9<>"$tmp/hold"
-python3 -c 'import http.server, json, os, sys, threading
-threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
-class Ingress(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("content-length") or 0))
-        if self.path == "/query":
-            rows = os.path.join(os.path.dirname(sys.argv[1]), "query.json")
-            data = open(rows, "rb").read() if os.path.exists(rows) else b"{\"rows\": []}"
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(data)
-            return
-        with open(sys.argv[1], "a") as log:
-            log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"), "body": json.loads(body)}) + "\n")
-        self.send_response(202)
-        self.end_headers()
-        self.wfile.write(b"{}")
-    def log_message(self, *args):
-        pass
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
-print(server.server_port, flush=True)
-server.serve_forever()' "$tmp/ingress.log" >"$tmp/ingress.port" <"$tmp/hold" 9>&- &
-ingress=$!
-for _ in {1..50}; do [[ -s $tmp/ingress.port ]] && break; sleep 0.1; done
-export COS_RESTATE_INGRESS=http://127.0.0.1:$(cat "$tmp/ingress.port") COS_RESTATE_ADMIN=http://127.0.0.1:$(cat "$tmp/ingress.port")
 
 mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/home/.reason/bin"
 cat >"$tmp/bin/ledger" <<'SH'

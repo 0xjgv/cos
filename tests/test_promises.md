@@ -1,11 +1,17 @@
-`tests/test_promises.py`: `cos promises` (`cos/bin/promises.py`) and the `when` grammar (`cos/bin/when.py`), run in this process on the real ledger over temp ledgers, with Reason and the chief's session registry faked and the clock, the load average and `cos queue` patched.
+`tests/test_promises.py`: `cos promises` (`cos/bin/promises.py`) and the `when` grammar (`cos/bin/when.py`),
+run in this process on the real ledger over temp ledgers,
+with Reason and the chief's session registry faked,
+the test's own `wakes.db` under its scratch state root,
+and the clock,
+the load average and `cos queue` patched.
 A promise on a task fires once when the task ends: held under `cos` before, one item on the request for the driver from `cos`, keyed `fired:<req>`, holding `FIRED <req>: <text> (when <terms>)`, and one ring to the live chief at its address now, after which the request waits on the driver;
 a second pass, a pass after the chief answers the item, and a pass that read the board before another fired, file and ring nothing.
 A time term fires at its second and not one second before.
 With no live chief the item waits open in the inbox for the driver, the output says so, and the next pass files nothing.
 A chief that restarted between filing and firing, each pass its own `cos promises --auto` process, gets the ring at the conversation and address it has when the promise fires.
 A request whose stored `when` an earlier cos wrote as a PR URL prints one `<ledger>/<req>: check failed: ValueError: <url>: a term names a task in this ledger: for a PR, the PR's task; for another ledger's task, file the promise there` line under `--auto`, stays held, and fires and rings nothing.
-`queue<N` counts only ready and stalled items, `leads<N` only open tasks with a lead, a request with one left out by the pass and the ledger alike, `load<N` the 1-minute load average, and each fires on its condition; `cos queue` unreadable (Restate's admin API down) does not hold.
+`queue<N` counts only ready and stalled items, `leads<N` only open tasks with a lead, a request with one left out by the pass and the ledger alike, `load<N` the 1-minute load average, and each fires on its condition;
+`cos queue` unreadable (a `wakes.db` that cannot be read) does not hold, its line naming the file and the cause.
 Every term must hold.
 A blocked task's `wait_for` fires once its task ends,
 keyed `fired:<task>`,
