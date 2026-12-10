@@ -243,8 +243,9 @@ HELP = (
             "a merged or closed PR gets one end notice per non-declined subscriber, delivered as a wake is but never "
             "resuming a gone session, and one added once each was told or had declined gets none; a notice "
             "answered `unknown` goes again at the PR's next read that finds it merged or closed, but the cutover's "
-            "notice to a subscriber Restate had told already, whose close it left unfinished, goes again at each "
-            "pass; when a pass reads a PR, it applies that read before it sends the PR's end notices and closes",
+            "notice to a subscriber told before the cutover, whose close the import carried unfinished, goes again "
+            "at each pass; when a pass reads a PR, it applies that read before it sends the PR's end notices and "
+            "closes",
             "right after a subscriber is told, the pass closes the task it leads on the PR (`cos help close`): "
             "until an ack delay has passed only once its pane reads its turn is over, then whatever it reads; an "
             "`unknown` answer is asked again, three times in all, then pops you up to run `cos close` by hand, "
