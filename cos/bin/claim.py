@@ -328,7 +328,12 @@ def pushes(command, cwd):
 
 
 def github_repo(here, remote):
-    m = GITHUB.search(git(here, "remote", "get-url", "--push", remote) or "")
+    return github_repo_of(git(here, "remote", "get-url", "--push", remote) or "")
+
+
+def github_repo_of(url):
+    """The lowercase owner/repo a GitHub remote URL names, else ""."""
+    m = GITHUB.search(url)
     repo = f"{m[1]}/{m[2]}".lower() if m else ""
     return repo if REPO.fullmatch(repo) else ""
 
