@@ -31,7 +31,7 @@ from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
-SCRIPTS = {"close": "close.py", "start": "cos-start", "check": "check.py", "verify": "verify.py",
+SCRIPTS = {"close": "close.py", "start": "cos-start", "verify": "verify.py",
            "evidence": "verify.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py",
            "asker": "asker.py",
@@ -40,7 +40,7 @@ SCRIPTS = {"close": "close.py", "start": "cos-start", "check": "check.py", "veri
            "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py",
            "report": "report.py"}
 # The names an old install put on PATH for a command whose script has another name now.
-OLD_SCRIPTS = {"close": "cos-close", "check": "cos-check", "evidence": "cos-evidence"}
+OLD_SCRIPTS = {"close": "cos-close", "evidence": "cos-evidence"}
 PROMPTS = ("cos", "brief", "lead", "lead-codemode")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -872,20 +872,11 @@ HELP = (
             "question; it stats events.jsonl every 2 s and reads Restate at most once a minute, with no model turn")),
     )),
     ("FINISH", (
-        ("check", "[<task>]", "run a lead's check at its worktree's HEAD and log it", "wL", ("check [<task>]",), (
-            "runs the task's `check` field (`cos start --check`) from its worktree root as "
-            "`bash -o pipefail -c \"<check>\"`, by default $LEDGER_AS's; "
-            "refuses a done or dropped task, a dirty worktree (commit first) and one `git status` cannot read",
-            "writes .cos/check/<sha>.log: sha, tree, command, host, start time, the output, then the exit and wall "
-            "seconds; for development: `cos evidence` reads `cos verify`'s record instead",
-            "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
-            "and leaves an earlier log at the SHA as it was",
-            "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty or so that "
-            "`git status` cannot read it")),
         ("verify", "[<task>]", "run a lead's check on its HEAD merged onto the default branch and record the verdict",
          "wL",
          ("verify [<task>]",), (
-            "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, on its worktree's HEAD "
+            "runs the task's `check` field as `bash -o pipefail -c \"<check>\"` from the checkout's root, stdin "
+            "/dev/null, by default $LEDGER_AS's, on its worktree's HEAD "
             "merged onto the tip of origin's default branch, fetched as the base, checked out under "
             "<state root>/verify/work/; a merge that conflicts fails with no check run; refuses a done or dropped "
             "task, a request or the chief's own task, one with no check field, and a dirty worktree: commit first",

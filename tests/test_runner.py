@@ -112,7 +112,7 @@ class RunnerTests(unittest.TestCase):
         real = Path.home() / ".local" / "state" / "cos"
         env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()), "LEDGER_AS": "cos-real-lead",
                "LEDGER_DIR": str(real / "cos-cos"), "REASON_NETWORK": str(Path.home() / ".local" / "bin" / "reason"),
-               "COS_INVOKED_AS": "cos check", "COS_SOME_NEW_VAR": str(real), "COS_REQUIRE_DURABLE": "1"}
+               "COS_INVOKED_AS": "cos verify", "COS_SOME_NEW_VAR": str(real), "COS_REQUIRE_DURABLE": "1"}
         run = subprocess.run([sys.executable, "scripts/test.py"], cwd=root, env=env, capture_output=True, text=True,
                              timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

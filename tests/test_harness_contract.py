@@ -175,7 +175,7 @@ class Contract(unittest.TestCase):
             with self.subTest(kind):
                 self.assertTrue(self.denied(kind, self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root,
                                                                                 GATED))))
-                kill = self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root, "pkill -f 'cos check'"))
+                kill = self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root, "pkill -f 'cos verify'"))
                 self.assertTrue(self.denied(kind, kill, claim.KILL_REASON), kill)
                 other = self.hook(kind, self.payload(kind, "PreToolUse", "c-1", self.root, "git status"))
                 self.assertFalse(self.denied(kind, other))
