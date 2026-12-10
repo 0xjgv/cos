@@ -219,7 +219,8 @@ class AutoCloseTests(Closes, unittest.TestCase):
         self.assertEqual(self.close(802)["why"], f"closed t802: {url} CLOSED, state=dropped")
 
     def test_a_dirty_worktree_stays_and_the_driver_gets_one_item_naming_why(self):
-        why = "cos-close: t803: worktree /w/803/1 has uncommitted changes"
+        why = ("cos-close: t803: worktree /w/803/1 has uncommitted changes, the human's to keep or drop: ledger ask - "
+               '"<question naming t803>" --to human --option "<your pick, keep or drop>: <desc>" --option "<the other>: <desc>"')
         self.answers(803, "close_idle", f"failed: {why}")
         self.ended(803, 1)
         got = self.close(803)

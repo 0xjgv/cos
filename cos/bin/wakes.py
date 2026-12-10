@@ -582,9 +582,9 @@ def end_report(doc, who, at, ok, notice, now):
     """Applies the answer to who's end notice of the end at, notice how it went: ok makes it told at at, the close's
     identity (deliver keeps a close's result by it), and arms its reap at once, bound an ack delay on, whether or not
     who declined since; not ok retires it, and the PR's next read that finds it merged or closed tells who again (end),
-    but a notice to an entry told already (the cutover's, of a close Restate left unfinished), which no read tells
-    again, stays out at at, for the next pass; a notice never sent (notice None: its entry declined, or gone, before
-    it went) is retired, telling nobody and closed by none."""
+    but a notice to an entry told already (the cutover's, of a close the import carried unfinished), which no read
+    tells again, stays out at at, for the next pass; a notice never sent (notice None: its entry declined, or gone,
+    before it went) is retired, telling nobody and closed by none."""
     telling = dict(doc.get("telling") or {})
     if telling.get(who) != at or notice and not ok and who in (doc.get("told") or {}):
         return
@@ -1092,8 +1092,8 @@ def delivered(url, fx, what, request):
 def tell_end(url, doc, who, clock, fx):
     """Tells who its PR ended, never resuming it, and reports the answer to that end (its telling at): failed (gone or
     elsewhere) is given up, unknown goes again (end_report), and an entry declined or gone before it goes is told
-    nothing, its notice retired, but one told already (the cutover's notice, which arms the close Restate left
-    unfinished), which goes whatever its entry did since, as Restate's close went on."""
+    nothing, its notice retired, but one told already (the cutover's notice, which arms the close the import
+    carried unfinished), which goes whatever its entry did since, as that close would have gone on."""
     at, entry, result, notice = doc["telling"][who], sub_of(doc, who) or {}, "declined", None
     if entry.get("status", "declined") != "declined" or who in (doc.get("told") or {}):
         text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "

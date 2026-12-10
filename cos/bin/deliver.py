@@ -238,7 +238,7 @@ def closing(url, conv, notice, pane, idle):
                 return "delivered", why, None
             return "delivered", why, [ledger, t["id"], f"{url} ended and cos closed its lead {name} ({t['id']}): {why}",
                                       "-"]
-        why = " ".join(err.split())[-300:] or "cos close failed with no message"
+        why = " ".join(err.split())[-400:] or "cos close failed with no message"
     text = f"{url} ended, and cos close {t['id']} did not run or did not finish: {why}"
     return "failed", why, [ledger, t["id"], text, t["id"]]
 

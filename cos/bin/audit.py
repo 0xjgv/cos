@@ -13,14 +13,11 @@ One tool call is counted once, though a forked transcript copies its parent's. I
 
 Exit 0 when every skill has a signal, 1 when one has none, 2 on bad usage or a task or transcript not found.
 
-agent_after finds the first fresh-context Agent call after a commit, which verify.judge reads for the brief check.
-
 Runs under the system python3 (3.9); stdlib only.
 """
 import os
 import re
 import sys
-from datetime import datetime
 
 import actions
 import effects
@@ -48,7 +45,7 @@ def signal(use, name, path):
 
 
 def tool_uses(files):
-    """Each tool call in the transcripts as (record, tool_use, file, line), one a forked transcript copies once."""
+    """Each tool call in the transcripts as (tool_use, file, line), one a forked transcript copies once."""
     seen = set()
     for f in files:
         for n, r in actions.numbered(f):
@@ -56,42 +53,19 @@ def tool_uses(files):
             if r.get("type") != "assistant" or not isinstance(m, dict) or not isinstance(m.get("content"), list):
                 continue
             for b in m["content"]:
-                if not isinstance(b, dict) or b.get("type") != "tool_use" or b.get("id") in seen:
-                    continue
-                seen.add(b.get("id"))
-                yield r, b, f, n
+                if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") not in seen:
+                    seen.add(b.get("id"))
+                    yield b, f, n
 
 
 def audit(path, skills):
     found = {s: [] for s in skills}
     paths = {s: re.compile(r"(?:^|[\s/\"'=])" + re.escape(s) + r"/SKILL\.md(?![\w.-])") for s in skills}
-    for _, b, f, n in tool_uses(actions.session_files(path)):
+    for b, f, n in tool_uses(actions.session_files(path)):
         for s in skills:
-            k = signal(b, s, paths[s])
-            if k:
+            if k := signal(b, s, paths[s]):
                 found[s].append((k, f, n))
     return found
-
-
-def epoch(stamp):
-    try:
-        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
-    except (AttributeError, ValueError):
-        return None
-
-
-def agent_after(path, since):
-    """The lead's first fresh-context Agent call issued after the second since names, as (subagent_type, file, line),
-    or None. Only the main transcript counts: a subagent's own Agent calls (a review skill's reviewers) are not the
-    lead's check, and one issued within since's second may predate a commit git dates to that second."""
-    for r, b, f, n in tool_uses([path]):
-        inp, t = b.get("input"), epoch(r.get("timestamp"))
-        if b.get("name") not in ("Agent", "Task") or not isinstance(inp, dict) or t is None or t < since + 1:
-            continue
-        kind = inp.get("subagent_type") or "general-purpose"
-        if kind != "fork":
-            return kind, f, n
-    return None
 
 
 def transcript(target):

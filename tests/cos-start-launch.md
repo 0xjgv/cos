@@ -2,6 +2,7 @@
 A start reads a stub idle load on 4 cores (a dry run reads none), so this machine's load never holds it.
 Each launch is placed in the playground `<ledger>-leads` and never aimed at a pane (stub `rex`): `--new-session <ledger>-leads` with no playground yet, even when the chief's own tab has room; `--with` a lead in a playground tab with room (281x71); and a 64-character ledger's leads label cut to 64.
 `tests/test_leadpane.py` has the rest of the placement rule: a pane under 80x24, a playground no client has sized, a tab holding another pane, and the resize after a lead joins.
+A start ends with the `ledger set <lead> request=<req>` line that links it to its request.
 A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), says the failure on the task and leaves it `todo`.
 The start that launches sets the task `active`, so a rerun once its worker is gone points at `cos start --recover`.
 `--dry-run` runs no `rex`, changes nothing, and matches a real start (6 commands: task, worktree, fields, terms, launch, active), the terms file's digest included.

@@ -5,7 +5,6 @@ import hashlib
 import http.client
 import json
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -18,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import reaper
+from cos import teammate
 from cos.bin import prstate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +49,7 @@ def pr(n, ready, updated_s, committed_s):
 
 BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
            "increased. Please check the 'Billing & plans' section in your settings")
+THREAD = "01a25b6f-eba6-74b2-ae2a-bea22951bc26"  # a reviewer's thread id, as long as cos teammate ask prints one
 
 
 @contextlib.contextmanager
@@ -246,24 +247,28 @@ class Queue(unittest.TestCase):
 
     def verified(self, wt, ev=None, **over):
         """r's PR 1 head verified as cos evidence judges it: r's worktree wt, its evidence file ev (absolute; by default
-        under wt) at the head, carrying R1 to R20, and citing a reviewer of another model family whose answer this
-        machine's teammate log holds at the head."""
+        under wt) at the head, citing a reviewer of another model family whose answer this machine's teammate log
+        holds at the head (reviewed)."""
         ev = ev or wt / ".cos/evidence.json"
         ev.parent.mkdir(parents=True, exist_ok=True)
         ev.write_text(json.dumps({"pr": "https://github.com/o/r/pull/1", "sha": "1" * 40,
                                   "criteria": [{"criterion": "c", "command": "true", "exit_code": 0, "output_tail": "",
                                                 "pass": True}],
                                   "review": [{"where": "x:1", "why": "y"}], "assumptions": [], "open_risks": [],
-                                  "consults": [{"teammate": "reviewer", "thread": "th-r", "question": "q",
+                                  "consults": [{"teammate": "reviewer", "thread": THREAD, "question": "q",
                                                 "outcome": "o"}],
-                                  "rules": [{"id": f"R{n}", "rule": "x", "decision": "assumption"} for n in range(1, 21)],
                                   **over}))
-        log = self.tmp / "state/teammates/reviewer/requests.jsonl"
-        log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text(json.dumps({"from": "r", "outcome": "answered", "session": "th-r", "model": "gpt-6.2-astra",
-                                   "head": "1" * 40}) + "\n")
+        self.reviewed()
         self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": str(ev), "model": "claude-opus-5-5"})
         return ev
+
+    def reviewed(self, name="reviewer", **fields):
+        """The teammate log holds name's one answer to r on th-r, by gpt-6.2-astra at r's PR head, with fields
+        (rules, the rows of its ## Rules section, say)."""
+        log = self.tmp / f"state/teammates/{name}/requests.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(json.dumps({"from": "r", "outcome": "answered", "session": THREAD, "model": "gpt-6.2-astra",
+                                   "head": "1" * 40, **fields}) + "\n")
 
     def test_queue_ranks_every_item_by_kind_then_age(self):
         r = self.cos("queue", "--json")
@@ -430,44 +435,87 @@ class Queue(unittest.TestCase):
         self.assertEqual(rows(f'{bin_}/ledger-real set r state=dropped --as driver >/dev/null\n{plain}'),
                          changed("[review waived: chief draft] "))
 
-    def test_a_ready_pr_whose_task_has_a_brief_is_stalled_until_a_brief_check_at_its_head_lists_its_rules(self):
+    def test_a_ready_pr_whose_task_has_a_brief_is_stalled_until_its_counted_review_logs_its_rules(self):
         def rows():
             return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
                     if i["task"] in ("r", "g") and i["kind"] in ("ready", "stalled")}
 
-        def brief_check(*rules, names="1" * 40):
-            bcf.write_text("\n".join([f"# sha: {names}", "## Rules", *rules, "## Writers", "(none)",
-                                      "## Deleting paths", "(none)", ""]))
-
         def stalled(why):  # r's ask, one line cut to 200 characters as every ask is
             return prstate.one_line(f"not verified at 1111111: {why}: {line}")
 
+        def unparsed(why):
+            return (f"rules: ask reviewer --thread {THREAD} for ## Rules per cos help teammate (new thread: full review, "
+                    f"add to consults); its answer at 1111111 parsed none: {why}")
+
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
-        bcn = f".cos/brief-check/{'1' * 40}.md"  # how a problem names it
-        bcf = wt / bcn
-        bcf.parent.mkdir(parents=True)
-        self.verified(wt, self.tmp / "evidence r.json")  # kept outside the worktree, which goes below
+        self.verified(wt)
         self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
-        # g has no brief: ready as before. r has one, and no brief check at its head.
-        self.assertEqual(rows(), {"cos-x:stalled:r": stalled(f"rules: {bcn} is missing"),
+        # g has no brief: ready as before. r has one, and its review logged no rules.
+        self.assertEqual(rows(), {"cos-x:stalled:r": stalled(unparsed("it was logged before cos read one")),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
-        brief_check("(none)")
+        # The row, cut to 200 characters, keeps the step that gets it through, the thread's whole id, where the format
+        # is and what a reply on a new thread needs, for a reviewer named in 32 characters too (a claude one, the lead
+        # a gpt one).
+        long = "reviewer-claude-opus-code-review"
+        self.verified(wt, consults=[{"teammate": long, "thread": THREAD, "question": "q", "outcome": "o"}])
+        self.append(kind="set", task="r", fields={"model": "gpt-6.2-astra"})
+        self.reviewed(long, model="claude-opus-5-5")
+        self.assertIn(f"rules: ask {long} --thread {THREAD} for ## Rules per cos help teammate (new thread: full review, "
+                      "add to consults)", rows()["cos-x:stalled:r"])
+        self.verified(wt)
+        self.reviewed(rules=[])
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
-        # A file the reader refuses: one for another head, or one holding a line of another shape.
-        brief_check("(none)", names="3" * 40)
-        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules: {bcn} is for another head, not 1111111; rerun the "
-                                                            "brief check"))
-        brief_check("- R2: a 404 drops the row | unasked")
-        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules: {bcn} has a Rules line that is neither (none), "
-                                                            '- R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | '
-                                                            "UNASKED[, deletes data]: - R2: a 404 drops the row | unasked"))
-        gone = self.tmp / "gone"
-        self.append(kind="set", task="r", fields={"worktree": str(gone)})
-        self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"rules: worktree {gone} is gone"))
+        self.reviewed(rules_error="the answer's Rules headings are none, not one ## Rules")
+        self.assertEqual(rows()["cos-x:stalled:r"],
+                         stalled(unparsed("the answer's Rules headings are none, not one ## Rules")))
+        # The real (none) headed `## Rules:` beside a sample's exact `## Rules`, deleting R9, `## Writers` and (none),
+        # as cos teammate ask logs it: stalled on the headings, never ready with the sample's rule in its merge
+        # question.
+        real = "## Rules:\n(none)\n"
+        sample = ("A report reads:\n## Rules\n- R9: saving erases the archive | UNASKED, deletes data\n"
+                  "## Writers\n(none)\n")
+        for answer, heads in ((real + sample, "'## Rules:', '## Rules', '## Writers'"),
+                              (sample + real, "'## Rules', '## Writers', '## Rules:'")):
+            self.reviewed(**teammate.rule_rows(answer))
+            self.assertEqual(rows()["cos-x:stalled:r"], stalled(unparsed(
+                f"the answer's section headings are [{heads}], not ['## Rules', '## Writers', '## Deleting paths']")),
+                answer)
+        # The real sections under bold labels, no heading, beside a sample's three headings and (none), as cos teammate
+        # ask logs it: stalled on the deleting R7 outside the sample's section, never ready on its empty list.
+        real = "**Rules**\n- R7: saving replaces a stored draft | UNASKED, deletes data\n**Writers**\n- cos/x.py:1\n"
+        sample = "A report reads:\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n"
+        for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
+            self.reviewed(**teammate.rule_rows(answer))
+            self.assertEqual(rows()["cos-x:stalled:r"],
+                             stalled(unparsed("R7 is a rule row outside the ## Rules section")), answer)
         # Its first problem names it: with a check field and no record, the record's.
         self.append(kind="set", task="r", fields={"check": "make test"})
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled("verify: no record; run cos verify"),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
+
+    def test_a_ready_pr_of_a_task_with_no_lead_is_stalled_as_cos_evidence_and_cos_verify_refuse_the_task(self):
+        # The chief's own task, made as the chief makes one (ledger new with no --lead), with a check and a ready PR.
+        env = dict(self.env, LEDGER_DIR=str(self.ledger))
+        for args in (("new", "c", "Task c"), ("set", "c", "pr=https://github.com/o/r/pull/6", "check=make test",
+                                              f"worktree={self.tmp / 'wt c'}", "evidence=.cos/evidence.json")):
+            subprocess.run(["ledger", *args], env=env, check=True, capture_output=True)
+        self.prs["c"] = pr(6, True, 3600, 3600)
+        self.sync()
+
+        def row():
+            return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout) if i["task"] == "c"}
+
+        line = "#6 PR 6 (review APPROVED, checks SUCCESS)"
+        self.assertEqual(row(), {"cos-x:stalled:c": f"not verified at 6666666: not a lead's task: {line}"})
+        r = self.cos("evidence", "c", env=env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", "cos-evidence: c: not a lead's task\n"))
+        r = self.cos("verify", "c", env=env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", "cos verify: c: not a lead's task\n"))
+        self.assertFalse((self.tmp / "state/verify").exists())
+        # Given a lead, the same task is judged on its evidence.
+        subprocess.run(["ledger", "set", "c", "lead=c"], env=env, check=True, capture_output=True)
+        self.assertEqual(row(), {"cos-x:stalled:c": f"not verified at 6666666: no evidence file "
+                                                    f"{self.tmp / 'wt c/.cos/evidence.json'}: {line}"})
 
     def test_a_ready_prs_row_names_the_base_it_was_verified_on_and_how_far_its_origin_moved_since(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
@@ -1753,37 +1801,35 @@ class Queue(unittest.TestCase):
         self.assertEqual((self.decisions(), self.sends()), ([], []))
 
     def test_the_merge_question_lists_the_unasked_rules_those_that_delete_data_first(self):
-        # The brief check's file at the PR head marks each rule no line of the brief or ticket asks for UNASKED, and
-        # `UNASKED, deletes data` one that deletes or overwrites stored data: the ready item carries their texts, and
-        # its question names them before the PR it shows, those that delete data first, each group in the file's order.
+        # The counted review's rows mark each rule no line of the brief or ticket asks for unasked, and deletes data
+        # one that deletes or overwrites stored data: the ready item carries their texts, and its question names them
+        # before the PR it shows, those that delete data first, each group in the review's order.
         wt, sha = self.tmp / "wt r", "1" * 40
-        (wt / ".cos/brief-check").mkdir(parents=True)
         self.verified(wt)
         self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
         tail = (f"https://github.com/o/r/pull/1 into main at {sha}. Type something to send it back to its lead with "
                 "your words as the reason. [cos cos-x:ready:r]")
 
         def ready(*rules):
-            (wt / f".cos/brief-check/{sha}.md").write_text("\n".join(
-                [f"# sha: {sha}", "## Rules", *rules, "## Writers", "- R9: bin/x:9 now sets done | UNASKED",
-                 "## Deleting paths", "(none)", ""]))
+            self.reviewed(rules=[{"id": f"R{n}", "rule": rule, "kind": kind}
+                                 for n, (rule, kind) in enumerate(rules, 1)])
             r = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
             return r.get("rules"), self.question("cos-x:ready:r")["question"]
 
-        rules, question = ready("- R1: a retry waits 2s | UNASKED", "- R2: an empty page ends the sync | UNASKED",
-                                "- R3: a 404 drops the row | UNASKED, deletes data", "- R4: a 429 backs off | UNASKED",
-                                "- R5: a rerun overwrites the cache | UNASKED, deletes data")
+        rules, question = ready(("a retry waits 2s", "unasked"), ("an empty page ends the sync", "unasked"),
+                                ("a 404 drops the row", "deletes data"), ("a 429 backs off", "unasked"),
+                                ("a rerun overwrites the cache", "deletes data"))
         self.assertEqual(rules, ["a 404 drops the row", "a rerun overwrites the cache", "a retry waits 2s",
                                  "an empty page ends the sync", "a 429 backs off"])
         self.assertEqual(question, "Merge #1 PR 1? Adds 5 rules the ticket did not ask for: a 404 drops the row; a "
                                    "rerun overwrites the cache; a retry waits 2s (+2 more in the PR body). " + tail)
-        # A file with no mark, a lead's on older terms, keeps the file's order.
-        rules, question = ready("- R1: a retry waits 2s | UNASKED", '- R2: a 503 retries | asked by: "retry a 503"',
-                                "- R3: an empty page ends the sync | UNASKED")
+        # With no rule that deletes data, the review's order stands; an asked rule is not shown.
+        rules, question = ready(("a retry waits 2s", "unasked"), ("a 503 retries", "asked"),
+                                ("an empty page ends the sync", "unasked"))
         self.assertEqual(rules, ["a retry waits 2s", "an empty page ends the sync"])
         self.assertEqual(question, "Merge #1 PR 1? Adds 2 rules the ticket did not ask for: a retry waits 2s; an empty "
                                    "page ends the sync. " + tail)
-        rules, question = ready('- R2: a 503 retries | asked by: "retry a 503"')
+        rules, question = ready(("a 503 retries", "asked"))
         self.assertEqual((rules, question), ([], "Merge #1 PR 1? " + tail))
 
     def test_an_untagged_question_in_the_asker_is_denied_and_handed_again(self):
@@ -2125,18 +2171,16 @@ class Queue(unittest.TestCase):
         self.assertIn("cos-x:ready:r: its chief sent it back (held); nothing recorded", said["additionalContext"])
         self.assertEqual((self.merges(), self.decisions()), ([], []))
 
-    def test_a_merge_whose_question_named_other_rules_than_the_heads_brief_check_is_refused(self):
-        # The brief check is rewritten at the same head while the human reads the dialog: its merge records nothing,
-        # and the asker offers the question again with the rules now listed. A send-back keeps the human's words.
-        wt, sha = self.tmp / "wt r", "1" * 40
-        (wt / ".cos/brief-check").mkdir(parents=True)
-        self.verified(wt)
+    def test_a_merge_whose_question_named_other_rules_than_the_heads_review_is_refused(self):
+        # A later review at the same head logs other rules while the human reads the dialog: its merge records
+        # nothing, and the asker offers the question again with the rules now listed. A send-back keeps the human's
+        # words.
+        self.verified(self.tmp / "wt r")
         self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
         self.append(kind="set", task="g", fields={"held": "2" * 40})  # r alone waits for the asker
 
-        def brief_check(*rules):
-            (wt / f".cos/brief-check/{sha}.md").write_text("\n".join(
-                [f"# sha: {sha}", "## Rules", *rules, "## Writers", "(none)", "## Deleting paths", "(none)", ""]))
+        def row(n, rule, kind="unasked"):
+            return {"id": f"R{n}", "rule": rule, "kind": kind}
 
         dismissed = iter(range(100))
 
@@ -2145,18 +2189,17 @@ class Queue(unittest.TestCase):
                 self.assertIsNone(self.ask("PreToolUse", [q], f"skip{next(dismissed)}"))
             return q
 
-        five = [f"- R{n}: rule {n} | UNASKED" for n in range(11, 16)]
+        asked, five = row(1, "a retry waits 2s", "asked"), [row(n, f"rule {n}") for n in range(11, 16)]
         # A rule added, a rule narrowed to a prefix of itself, a rule past the first 3 marked as deleting data (so
         # shown first), a rule dropped. What the question shows is what is compared: the first 3 and the count.
-        for before, after in (([], ["- R2: a 404 drops the row | UNASKED, deletes data"]),
-                              (["- R2: archive rows. Only expired rows qualify | UNASKED"],
-                               ["- R2: archive rows | UNASKED"]),
-                              (five, five[:3] + ["- R14: rule 14 | UNASKED, deletes data"] + five[4:]),
-                              (["- R2: a 404 drops the row | UNASKED"], [])):
-            brief_check('- R1: a retry waits 2s | asked by: "retry a 503"', *before)
+        for before, after in (([], [row(2, "a 404 drops the row", "deletes data")]),
+                              ([row(2, "archive rows. Only expired rows qualify")], [row(2, "archive rows")]),
+                              (five, five[:3] + [row(14, "rule 14", "deletes data")] + five[4:]),
+                              ([row(2, "a 404 drops the row")], [])):
+            self.reviewed(rules=[asked, *before])
             r = offered()
             self.assertIsNone(self.ask("PreToolUse", [r], "t1"))
-            brief_check('- R1: a retry waits 2s | asked by: "retry a 503"', *after)
+            self.reviewed(rules=[asked, *after])
             said = self.ask("PostToolUse", [r], "t1", {r["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
             self.assertIn("cos-x:ready:r: its question changed since it was asked (its rules or title); nothing "
                           "recorded", said["additionalContext"], after)
@@ -2165,10 +2208,10 @@ class Queue(unittest.TestCase):
             self.assertEqual(again["question"], self.question("cos-x:ready:r")["question"], after)
             self.assertNotEqual(again["question"], r["question"], after)
         # The human's own words send it back, though the rules changed under them.
-        brief_check('- R1: a retry waits 2s | asked by: "retry a 503"')
+        self.reviewed(rules=[asked])
         r = offered()
         self.assertIsNone(self.ask("PreToolUse", [r], "t3"))
-        brief_check('- R1: a retry waits 2s | asked by: "retry a 503"', "- R2: a 404 drops the row | UNASKED")
+        self.reviewed(rules=[asked, row(2, "a 404 drops the row")])
         self.ask("PostToolUse", [r], "t3", {r["question"]: "split the 404 change out"})
         self.assertEqual(self.decisions(), [("cos-x:ready:r", "reject", "split the 404 change out")])
         self.assertEqual(self.merges(), [])
@@ -2319,136 +2362,6 @@ class Questions(unittest.TestCase):
                 review_queue.press(item, key, {"passed": set(), "typed": typed})
             self.assertEqual(review_queue.picked(item, *decide.call_args.args[1:3]), want)
 
-
-class BriefCheck(unittest.TestCase):
-    """briefcheck.at_head, the one reader of a brief check's file, which cos queue and cos evidence both gate on."""
-
-    def setUp(self):
-        sys.path.insert(0, str(ROOT / "cos/bin"))
-        self.wt = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.wt, True)
-        self.bcn = f".cos/brief-check/{'1' * 40}.md"  # how a problem names it
-        self.bcf = self.wt / self.bcn
-        self.bcf.parent.mkdir(parents=True)
-
-    def at_head(self, brief="brief.md", worktree=None):
-        import briefcheck
-        return briefcheck.at_head(brief, str(self.wt) if worktree is None else worktree, "1" * 40)
-
-    def read(self, rules=None, text=None):
-        """The events of a file at the head, its Rules those lines, else the whole file text (str or bytes)."""
-        if text is None:
-            text = f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n"
-        self.bcf.write_bytes(text if isinstance(text, bytes) else text.encode())
-        return self.at_head()
-
-    def test_a_task_with_a_brief_is_held_to_its_brief_check_at_the_head_and_one_with_none_is_not(self):
-        # A brief is a non-empty string, as cos evidence reads it (jq's strings): no other stored value holds a task.
-        for brief in (None, "", 0, 7, ["b.md"]):
-            self.assertIsNone(self.at_head(brief, worktree=""), brief)
-        self.assertEqual(self.read('- R1: a retry waits 2s | asked by: "retry a 503"\n'
-                                   "- R2: a 404 drops the row | UNASKED"),
-                         [("asked", "R1"), ("unasked", "R2", "a 404 drops the row", "")])
-        self.assertEqual(self.read("(none)\n## Writers\n- R2: a 404 drops the row | UNASKED"), [])
-        # A worktree no string names, or an empty one, is none: never the cwd, which may hold another task's file.
-        import briefcheck
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
-        os.chdir(self.wt)
-        for worktree in ("", 7, None):
-            self.assertEqual(briefcheck.at_head("brief.md", worktree, "1" * 40),
-                             [("problem", "the task names no worktree")], worktree)
-        os.chdir(cwd)
-        gone = self.wt / "gone"
-        self.assertEqual(self.at_head(worktree=str(gone)), [("problem", f"worktree {gone} is gone")])
-        # A worktree there but unreadable is no gone one, and a path that is no directory names the worktree.
-        import briefcheck
-        with mock.patch.object(briefcheck.os, "stat", side_effect=PermissionError(13, "Permission denied")):
-            self.assertEqual(self.at_head(), [("problem", f"worktree {self.wt}: Permission denied")])
-        (self.wt / "a file").write_text("")
-        self.assertEqual(self.at_head(worktree=str(self.wt / "a file")),
-                         [("problem", f"worktree {self.wt / 'a file'} is not a directory")])
-        # A read that fails after the open leaves no descriptor open.
-        before = len(os.listdir("/dev/fd"))
-        with mock.patch.object(briefcheck.os, "fstat", side_effect=OSError(5, "Input/output error")):
-            self.assertEqual(self.at_head(), [("problem", f"{self.bcn}: Input/output error")])
-        self.assertEqual(len(os.listdir("/dev/fd")), before)
-        # A close that fails after the read costs nothing: the file still reads, and no error stops the queue.
-        self.read("(none)")
-        real_close = os.close
-
-        def failing_close(fd):
-            real_close(fd)
-            raise OSError(5, "Input/output error")
-        with mock.patch.object(briefcheck.os, "close", side_effect=failing_close):
-            self.assertEqual(self.at_head(), [])
-        self.bcf.unlink()
-        self.assertEqual(self.at_head(), [("problem", f"{self.bcn} is missing")])
-        # Only a regular file is read: a directory, or a FIFO that would block open() and every cos queue read, is not.
-        self.bcf.mkdir()
-        self.assertEqual(self.at_head(), [("problem", f"{self.bcn} is not a file")])
-        self.bcf.rmdir()
-        os.mkfifo(self.bcf)
-        self.assertEqual(self.at_head(), [("problem", f"{self.bcn} is not a file")])
-        self.bcf.unlink()
-        self.assertEqual(self.read(text=f"# sha: {'3' * 40}\n## Rules\n(none)\n## Writers\n## Deleting paths\n"),
-                         [("problem", f"{self.bcn} is for another head, not 1111111; rerun the brief check")])
-
-    def test_an_unasked_rule_that_deletes_data_is_marked_so_and_a_file_with_no_mark_reads_in_its_order(self):
-        self.assertEqual(self.read("- R1: a retry waits 2s | UNASKED\n"
-                                   "- R2: a 404 drops the row | UNASKED, deletes data\n"
-                                   '- R3: a 503 retries | asked by: "retry a 503"\n'
-                                   "- R4: an empty page ends it | UNASKED"),
-                         [("unasked", "R1", "a retry waits 2s", ""),
-                          ("unasked", "R2", "a 404 drops the row", "deletes data"),
-                          ("asked", "R3"), ("unasked", "R4", "an empty page ends it", "")])
-        # The mark ends an UNASKED line alone, as written.
-        for rules in ("- R2: a 404 drops the row | UNASKED, deletes",
-                      "- R2: a 404 drops the row | UNASKED,deletes data",
-                      "- R2: a 404 drops the row | UNASKED, Deletes data",
-                      '- R2: a 404 drops the row | asked by: "drop a 404", deletes data'):
-            self.assertEqual(self.read(rules), [("problem", f"{self.bcn} has a Rules line that is neither (none), "
-                                                            '- R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | '
-                                                            f"UNASKED[, deletes data]: {rules}")], rules)
-
-    def test_a_file_that_could_hide_a_rule_holds_a_problem(self):
-        def problems(rules=None, text=None):
-            return [ev for ev in self.read(rules, text) if ev[0] == "problem"]
-
-        sha = "1" * 40
-        # A literal U+FFFD is UTF-8, and a rule like any other.
-        for rules in ("(none)", '- R1: a retry waits 2s | asked by: "retry a 503"',
-                      "- R2: bad input becomes \ufffd | UNASKED"):
-            self.assertEqual(problems(rules), [], rules)
-        # Headings are read with trailing blanks and a CR stripped, as every line is.
-        self.assertEqual(problems(text=f"# sha: {sha}\n## Rules\n(none)\n## Writers \n(none)\n## Deleting paths\r\n"
-                                       "(none)\n"), [])
-        # No rule line; a line of another shape, beside a valid one or not; a rule or citation with nothing one can see,
-        # a NUL or a terminal escape; one id on two lines; (none) beside a rule; a second Rules heading.
-        for rules in ("", "- R2: a 404 drops the row | unasked", '- R1: a retry waits 2s | asked by: ""',
-                      "- R2:    | UNASKED",
-                      "- R2: a 404 drops the row | UNASKED\n- R3 bad", "- R3 bad\n- R2: a 404 drops the row | UNASKED",
-                      "- R2: \xa0 | UNASKED", "- R2: \u200b | UNASKED", '- R2: a 404 drops the row | asked by: "\0"',
-                      '- R2: a 404 drops the row | asked by: "\x1b[0m"', "- R2: \x1b[0m | UNASKED",
-                      "(none)\n## Writers\0\n- R2: a 404 drops the row | UNASKED",
-                      "- R2: a 404 drops the row | UNASKED\n- R2: a 404 drops it | UNASKED",
-                      '(none)\n- R1: a retry waits 2s | asked by: "retry a 503"',
-                      "(none)\n## Rules\n- R2: a 404 drops the row | UNASKED",
-                      "(none)\n## Rules\xa0\n- R2: a 404 drops the row | UNASKED"):
-            self.assertTrue(problems(rules), rules)
-        for text in (f'# sha: {sha}\n## Rules\n- R1: a retry waits 2s | asked by: "retry a 503"\n',
-                     *(f"# sha: {sha}\n{first}\n(none)\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n"
-                       "(none)\n## Deleting paths\n(none)\n" for first in ("## Rules ", "## Rules\r")),
-                     f"# sha: {sha}\n## Writers\n```\n## Rules\n(none)\n## Writers\n```\n## Deleting paths\n(none)\n"
-                     "## Rules\n- R2: a 404 drops the row | UNASKED\n"):
-            self.assertTrue(problems(text=text), text)
-        # A byte that is no UTF-8 anywhere, under Writers too, or in a citation.
-        for text in (f"# sha: {sha}\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n- caf\xe9.py:1 now x\n"
-                     "## Deleting paths\n(none)\n",
-                     f"# sha: {sha}\n## Rules\n- R2: a 404 drops the row | UNASKED\n"
-                     "- R1: a retry | asked by: \"caf\xe9\"\n"
-                     "## Writers\n(none)\n## Deleting paths\n(none)\n"):
-            self.assertIn(("problem", f"{self.bcn} is not UTF-8"), problems(text=text.encode("latin-1")), text)
 
 class Keystroke(unittest.TestCase):
     def test_a_pasted_key_and_reason_reach_the_reason_prompt_on_a_terminal(self):

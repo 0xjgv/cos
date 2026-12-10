@@ -104,7 +104,7 @@ reopened and dropped since the caller read it,
 refuses once it fired,
 and fires again (`is done`) once its `wait_for` is cleared and set again and the dependency ends again;
 a `wait_for` on a task that is not blocked fires only once the task is blocked;
-a `wait_for` or `when` set again closes the task's open FIRED item (`superseded: <field> set again`, by its actor) and no other item, and clearing it closes nothing;
+a `wait_for` or `when` set again closes the task's open FIRED item (`superseded: <field> set again`, by its actor) and no other item, and clearing it with the `ledger set` its item prints, run as printed, closes nothing;
 a `wait_for` set on a request leaves its FIRED item open and its `when` unarmed, and a task given `when` and `wait_for` in one event (folded straight) arms its `wait_for` alone;
 a human's approval keyed `fired:<req>` is no FIRED item: a `when` set after it leaves it open, fire refuses `not_due` while it waits, one filed after the `when` keeps the arming, and both fire once answered;
 a chief's ask to the driver keyed `fired:<task>` stays open through a `wait_for` set again and fire refuses `key_conflict` until it is answered;

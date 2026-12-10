@@ -266,8 +266,8 @@ class Promises(unittest.TestCase):
         self.sweep("--auto")
         [(n, to, actor, key, text)] = self.fired("next")
         self.assertEqual((to, actor, key, text), ("driver", "cos", "fired:next",
-                                                  "FIRED next: dep is done; set next active, clear wait_for and tell "
-                                                  "its lead."))
+                                                  "FIRED next: dep is done; run `ledger set next --if wait_for=dep --if "
+                                                  "state=blocked state=active wait_for=`, then tell its lead."))
         self.assertEqual(first, f"cos-x/next: wait_for=dep holds (done); fired: filed #{n} in cos-x; rang its chief\n")
         self.assertEqual(self.sends(), [f"me/cos-x-2@m {text} (inbox #{n})"])
         self.assertEqual(self.sweep(), "cos-x/next: wait_for=dep holds (done); fired already\n",

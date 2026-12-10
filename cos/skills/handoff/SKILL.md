@@ -24,7 +24,7 @@ You are a thread: a session the human opened outside any cos lead. The repo may 
    - 3: no ledger. Go to step 6.
    - 1: the ledger refused the write. Tell the human, with the error.
 
-6. **No ledger: build it here.** The repo has no chief, so you are the lead. Build the change in this session, with its tests. In your final report, name the lead gates you skipped: the brief check, the other-model reviewer, and `cos verify`.
+6. **No ledger: build it here.** The repo has no chief, so you are the lead. Build the change in this session, with its tests. In your final report, name the lead gates you skipped: the other-model reviewer and `cos verify`.
 
    This step is for exit 3 only. On the waiting exit, never build here: leads work in this repo, and an edit from outside them is invisible to their overlap checks.
 

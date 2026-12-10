@@ -20,8 +20,8 @@ No gh call and no write. Ranked:
               verified (verify.judge, as cos evidence judges it), its ask ending, on a task with a check,
               `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
               origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
-              with a brief, carrying as rules the UNASKED rules its brief check lists, those that
-              delete data first; one held
+              with a brief, carrying as rules the UNASKED rules of the review cos evidence counts, those
+              that delete data first; one held
               by its after field (an open task whose PR has not merged, or a name no task has) names it
               as after and takes no approve until that PR merges; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
@@ -393,7 +393,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
             gated = any(x.get(k) for x in (f, g) for k in ("check", "brief"))
             moved = g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
-            problems, _, r, brief_check = (
+            problems, _, r, rows = (
                 (["its task changed while it was read"], [], None, []) if ready and (moved or gated and g != f) else
                 verify.judge(shown, s) if ready and gated else ([], [], None, []))
             if ready and not problems:
@@ -401,14 +401,12 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 # far behind it is changes as the base moves, and a question that changes is asked again.
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 ref = keys.change_ref(url, strict=True)
-                # The UNASKED rules, in the order the merge question shows them: those that delete data first.
-                unasked_rules = sorted((ev for ev in brief_check if ev[0] == "unasked"),
-                                       key=lambda ev: ev[3] != "deletes data")
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else ""),
                     sha=s["sha"], held=held(f, s["sha"]), title=title, after=after, base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
-                    rules=[ev[2] for ev in unasked_rules])
+                    rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
+                           if x["kind"] != "asked"])
             elif problems:
                 add("stalled", t["id"], t, s.get("updated_at"),
                     f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])
@@ -766,10 +764,10 @@ def choices(item):
 
 
 def unasked(item):
-    """What ready item's merge question says of its rules, the UNASKED rules its head's brief check lists (those that
-    delete data first): the first 3 each on one line and cut to 80 characters, an ellipsis ending a cut one, and how
-    many more its PR body holds; "" with none. A lead writes them, so they go before the PR the question shows, as its
-    title does: dialog takes the last PR, base and head in the text."""
+    """What ready item's merge question says of its rules, the UNASKED rules of the review cos evidence counts at its
+    head (those that delete data first): the first 3 each on one line and cut to 80 characters, an ellipsis ending a
+    cut one, and how many more its PR body holds; "" with none. A reviewer writes them, so they go before the PR the
+    question shows, as its title does: dialog takes the last PR, base and head in the text."""
     rules = [prstate.one_line(rule) for rule in item.get("rules") or []]
     if not rules:
         return ""
@@ -834,8 +832,8 @@ def dialog(qid, answer, tid=None, question="", offered=()):
         merge = MERGE.fullmatch(answer)
         if not merge and answer in (o.replace(RECOMMENDED, "") for o in offered):
             return 1, f"cos: {qid} is no question the asker asks now (it offered {answer}); nothing recorded"
-        # A merge only on the question the item asks now: a brief check rewritten at the same head can change the
-        # rules it names. A send-back keeps the human's words whatever changed, and a moved PR says so in as_human.
+        # A merge only on the question the item asks now: a later review at the same head can change the rules it
+        # names. A send-back keeps the human's words whatever changed, and a moved PR says so in as_human.
         now = questions([item])[0]["question"]
         if merge and saw[-1] == (item["pr"], item.get("base"), item["sha"]) and question != now:
             return 1, f"cos: {qid}: its question changed since it was asked (its rules or title); nothing recorded"

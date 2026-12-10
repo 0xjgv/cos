@@ -13,7 +13,11 @@ A request whose stored `when` an earlier cos wrote as a PR URL prints one `<ledg
 `queue<N` counts only ready and stalled items, `leads<N` only open tasks with a lead, a request with one left out by the pass and the ledger alike, `load<N` the 1-minute load average, and each fires on its condition;
 `cos queue` unreadable (a `wakes.db` that cannot be read) does not hold, its line naming the file and the cause.
 Every term must hold.
-A blocked task's `wait_for` fires once its task ends, keyed `fired:<task>`, holding `FIRED <task>: <wait_for> is done; set <task> active, clear wait_for and tell its lead.`, with one ring, after which the read-only pass prints it `fired already`;
+A blocked task's `wait_for` fires once its task ends,
+keyed `fired:<task>`,
+holding ``FIRED <task>: <wait_for> is done; run `ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=`, then tell its lead.``,
+with one ring,
+after which the read-only pass prints it `fired already`;
 a dropped one holds `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.
 A `wait_for` left on a task no longer blocked never fires, nor does a pass that read the board while it was blocked.
 A `wait_for` between two 63-character task names fires once, under a key the ledger takes, and a task named `123` fires (its inbox item keyed `fired:123`).

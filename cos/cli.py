@@ -319,7 +319,7 @@ HELP = (
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
             "[--code-mode] [--after <task>] [--beside <task>]... [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
-            "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do",
+            "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do; a start that launches (not `--dry-run` or `--recover`) ends with the `ledger set <lead> request=<req>` that links it to its request",
             "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
             "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
             "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
@@ -379,9 +379,8 @@ HELP = (
             "why=<reason>; refused with `--recover`",
             "a Codex lead (`--harness codex:<gpt-*>`) builds only when the human asks for another model family, never "
             "by default, since no Codex lead has run on a real ledger (docs/experiments/harness-conformance.md); it "
-            "lacks part of the lead contract, each with the chief's workaround: `cos evidence` reports its brief "
-            "check unverified (run the brief check yourself), and it runs on the account in `cos "
-            "start`'s CODEX_HOME (export CODEX_HOME for the personal account before `cos start`)",
+            "lacks part of the lead contract, with the chief's workaround: it runs on the account in `cos start`'s "
+            "CODEX_HOME (export CODEX_HOME for the personal account before `cos start`)",
             "every start records the resolved model ID and effort as model= and effort= on the task, and `--recover` "
             "relaunches on them rather than on the harness's alias, which may since name another model (a task with "
             "none recorded relaunches on its harness, and records them)",
@@ -475,9 +474,25 @@ HELP = (
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
             "`new` refuses, writing nothing, a bad or taken name, a description that is empty, multi-line or does not "
             "read back as given, and a harness it cannot run or that is over your limits",
-            "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, "
-            "else the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
-            "background; a failed run prints one line and exits 1 (README's Teammates)",
+            "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, else "
+            "the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
+            "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or `reviewer-<x>` "
+            "teammate's answer logs its `## Rules` rows, or what kept them from parsing, which it prints on stderr too",
+            "a question to a reviewer that carries a brief or ticket asks it to end with three sections, in order: "
+            "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), each "
+            "rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: <rule> | asked by: "
+            "\"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or ticket line, nor a decision "
+            "the question marks as the chief's or the human's, asks for it) or `- R<n>: <rule> | UNASKED, deletes data` "
+            "(it deletes or overwrites stored data, or lets an existing path that deletes or overwrites data run where "
+            "it did not or run again; list that path under Deleting paths), or `(none)` alone, and nothing else (no "
+            "bold), each id once and at most R9999, at most 200 rows, each rule at most 300 characters; an `asked by` "
+            "covers only the cases its line names, so split a rule that goes further (more callers, statuses or inputs) "
+            "and mark the rest UNASKED; `## Writers`, every writer (file:line) of each stored field or state transition "
+            "whose meaning changed, including jobs, crons, migrations and every caller of a changed function, and what "
+            "it now does; `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, naming "
+            "each actor and status, never \"everything else\"; and no fenced code block in the answer: no line starts "
+            "``` or ~~~, even indented or after a list, quote or diff marker; indent code or quoted text, samples too, 4 "
+            "spaces; the three are the only unindented `#` headings that start with Rules, Writers or Deleting",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
@@ -591,10 +606,11 @@ HELP = (
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR doc reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
-            "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, while "
-            "`cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its task's "
-            "stored pr changed or it ended between the board's read and ledger show, or its fields changed while either "
-            "read gives it a check or brief; a ready PR carries its brief check's UNASKED rules, `deletes data` first",
+            "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, "
+            "while `cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its "
+            "task's stored pr changed or it ended between the board's read and ledger show, or its fields changed "
+            "while either read gives it a check or brief; a ready PR carries the UNASKED rules of the review "
+            "`cos evidence` counts, `deletes data` first",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one read, this machine's wakes.db: each task's PR as cos serve's loop "
             "last read it, and the `cos watch` PRs; when wakes.db cannot be read, the ready, stalled and `cos watch` "
@@ -858,8 +874,8 @@ HELP = (
          ("verify [<task>]",), (
             "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, on its worktree's HEAD "
             "merged onto the tip of origin's default branch, fetched as the base, checked out under "
-            "<state root>/verify/work/; a merge that conflicts fails with no check run; "
-            "refuses a done or dropped task, one with no check field, and a dirty worktree: commit first",
+            "<state root>/verify/work/; a merge that conflicts fails with no check run; refuses a done or dropped "
+            "task, a request or the chief's own task, one with no check field, and a dirty worktree: commit first",
             "a check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence` and "
             "`cos queue` read at the PR head (README's Local check)",
@@ -869,23 +885,14 @@ HELP = (
          "check a lead's evidence file against its PR head",
          "rL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
-            "it fails when the lead's own Claude Code transcript, not a subagent's, shows no fresh-context Agent call "
-            "(any subagent_type but fork) after the second the evidence SHA was committed: the brief check",
-            "it prints `unverified: brief check: <why>` and does not fail when the transcript is not on this machine "
-            "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
-            "or its transcript cannot be read",
-            "on a task with a brief, it fails unless the brief check's file at the PR head "
-            "(.cos/brief-check/<head>.md: a `# sha: <head>` "
-            "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "
-            "gives its Rules as `(none)` or lines `- R<n>: "
-            "<rule> | asked by: \"<line>\"`, `- R<n>: <rule> | UNASKED` or `- R<n>: <rule> | UNASKED, deletes data` "
-            "(an UNASKED rule that deletes or overwrites stored data), each id once, and the evidence file's "
-            "`rules` list, {id, rule, decision} with decision `asked <item>`, `assumption` or `removed`, each id once, "
-            "carries each UNASKED id; on a pass it prints `rules: <n> asked, <m> unasked` and `unasked: <id> "
-            "(<decision>): <rule>` per UNASKED rule; each problem prints as `rules: <problem>`, the file named "
-            "relative to the worktree, or `rules: worktree <worktree> is gone` when the evidence file lives outside it",
-            "a task with no brief prints `unverified: rules: <task> has no brief` and does not fail, whatever its "
-            "evidence's `rules` hold",
+            "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section (the "
+            "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
+            "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
+            "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> --thread <thread> for "
+            "## Rules per cos help teammate (new thread: full review, add to consults); its answer at <sha7> parsed "
+            "none: <why>`; with the chief's waiver and no such rows it prints `unverified: rules: review waived`; a "
+            "task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the evidence "
+            "file's `rules`, if any, is not read",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "
@@ -899,14 +906,16 @@ HELP = (
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
             "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit whose diff on the "
-            "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL (README's "
-            "Independent review), printed as `independent review: <teammate> <thread> (<model>) at <sha7>`; git "
-            "failing on that judgment fails as "
-            "`independent review: could not judge the answer at <sha7>: <why>`",
+            "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL "
+            "(README's Independent review), the latest such answer by its log time counting, printed as "
+            "`independent review: <teammate> <thread> (<model>) at <sha7>`; git failing on that judgment fails as "
+            "`independent review: could not judge the answer at <sha7>: <why>`, and on a task with a brief no earlier "
+            "answer counts past one it could not judge, while on one without, an earlier answer at the head still does",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
             "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
-            "the task needs the fields pr, worktree and evidence; it reads the evidence file once, judging every "
-            "field from that read; `cos queue` stalls a ready PR on the same verdict (verify.judge)")),
+            "it refuses the chief's own task (`not a lead's task`) and a request, and needs the fields pr, worktree "
+            "and evidence; it reads the evidence file once, judging every field from that read; `cos queue` stalls a "
+            "ready PR on the same verdict (verify.judge)")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...",), (
             "reads the task's lead conversation and its subagents' "
@@ -922,7 +931,7 @@ HELP = (
             "`cos board` reads it, does not read working; for a working, hung or unreadable pane deliver "
             "answers busy and is asked again every 60 s until COS_ACK_MIN minutes (15) after the notice, when it runs whatever the pane "
             "reads (README's Auto-close)",
-            "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree, and when "
+            "sets the task done for a merge, dropped for a close; refuses an open PR, or a dirty worktree with the `ledger ask` that hands it to the human, and when "
             "the owner has more than one live worker named for the lead",
             "stops what is left of the lead, TERM then KILL, never its own caller: its Claude Code process (the "
             "registry entry, <config>/sessions/<pid>.json, that names the task's lead_conversation or a cwd in its "
@@ -1024,7 +1033,7 @@ HELP = (
             "terms, all of which must hold: <task> done or dropped (for a PR, its task), a UTC time passed, "
             "queue<N (cos queue's ready and stalled items), leads<N (open tasks with a lead in the ledger), load<N (this machine's 1-minute load average); "
             "one it cannot read does not hold this pass",
-            "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>), with `ledger "
+            "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>, for a done wait_for naming `ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=`), with `ledger "
             "fire`, which writes it only while the trigger is still due and unfired since it was set, then rings the "
             "ledger's live chief once; with none it waits in the inbox",
             "`--auto` runs in `cos serve` each minute on every machine unless `cos machine --write --auto-promises "

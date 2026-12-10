@@ -15,8 +15,17 @@ one for another command,
 evidence at another head,
 or a run in progress there though the record there passed;
 ready once its evidence, a reviewer's answer and a passing record are there, its merge question's title plain;
-with a `brief` field: the brief check's file at its head missing, naming another head, holding a Rules line of another shape, or its worktree gone, and ready once the file reads with no problem;
+with a `brief` field: the counted review's answer logged before cos read its `## Rules` section,
+or with a `rules_error` (those `cos teammate ask` logs for a real `(none)` headed `## Rules:` beside a sample's `## Rules`, deleting row, `## Writers` and `(none)`, and for a real deleting row under a bold `**Rules**` beside a sample's three headings and `(none)`, each in either order, among them),
+each naming the one step that gets it through (ask the reviewer again on its thread),
+the step,
+the thread's whole 36-character id,
+where the format is (`cos help teammate`) and what a new thread needs (the full review, added to consults) kept in the row cut to 200 characters for a reviewer named in 32 characters (`reviewer-claude-opus-code-review`),
+and ready once the answer logs its rows;
 with the `check` field set too, the record's problem first;
+the chief's own task (made by the real `ledger new` with no `--lead`) with a `check` and a ready PR stalled as `not verified at <sha7>: not a lead's task`,
+which `cos evidence` and `cos verify` refuse alike (`cos verify` writing no record),
+and judged on its evidence (`no evidence file`) once `ledger set` gives it a lead;
 judged by the one `ledger show` after the board,
 its fields and history together: a show whose `pr` differs from the board's,
 or whose state is done or dropped,
@@ -160,7 +169,7 @@ a question not exactly as cos gave it (another ledger's id, a relabelled option,
 a `PreToolUse` whose input has `answers` denied, and its `PostToolUse`, one whose `PreToolUse` never ran and a second of a cleared one recording nothing;
 a dialog answered after its item was decided in a terminal recording nothing;
 a merge answered on a question that is no longer the one its item asks,
-the brief check at the same head rewritten meanwhile (a rule added, a rule cut to a prefix of itself, a rule past the first 3 marked `deletes data` and so shown first, a rule dropped),
+a later review at the same head logging other rules meanwhile (a rule added, a rule cut to a prefix of itself, a rule past the first 3 marked `deletes data` and so shown first, a rule dropped),
 refused with `its question changed since it was asked (its rules or title)`,
 nothing merged or recorded,
 and `cos asker --wait` offering the question again as it now reads;
@@ -197,13 +206,13 @@ an answer whose record raises (the state folder unlistable, so reading the queue
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), and the new PR's question then merging it;
 a send-back from a dialog left open while the PR came to wait for another (after=) refused as no question the asker asks now, nothing recorded;
-a ready PR's item carrying as `rules` the rules the brief check's file at its head (`<worktree>/.cos/brief-check/<head>.md`) marks UNASKED,
-those marked `deletes data` first,
-each group in the file's order,
+a ready PR's item carrying as `rules` the rules the counted review logged as unasked or deletes data,
+those that delete data first,
+each group in the review's order,
 and its question naming them before the PR it shows,
-for 5 the first 3 joined by `; ` then `(+2 more in the PR body)`,
-an UNASKED line under `## Writers` not counted;
-a file with no mark keeping the file's order, an asked rule left out, and a file of asked rules alone adding nothing to the question;
+compared as literal text,
+for 5 the first 3 joined by `; ` then `(+2 more in the PR body)`;
+with none that deletes data the review's order kept, an asked rule left out, and a review of asked rules alone adding nothing to the question;
 and a `ledger board` read that fails once (`board-fails`) while `wakes.db` reads keeping every question asked, so the next wait hands the next decision, not the first again.
 The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
@@ -223,23 +232,3 @@ A rule that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, ba
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
-`BriefCheck` tests `briefcheck.at_head`, the one reader of a brief check's file, which `verify.judge` gates on for `cos queue` and `cos evidence`.
-A worktree that is empty, `None` or no string is `the task names no worktree`, never the cwd, which may hold another task's file for the head;
-a worktree that is gone,
-a missing file,
-a worktree there but unreadable (`worktree <wt>: Permission denied`, never `is gone`),
-a worktree path that is no directory (`worktree <wt> is not a directory`),
-a read that fails after the open (leaving no descriptor open),
-a path that is no regular file (a directory or a FIFO, `is not a file`, opened once without blocking) and a file for another head each read as that one problem.
-A brief is a non-empty string: `None`, `""`, `0`, `7` and a list hold no task.
-A file reads its asked and UNASKED rules in file order, an UNASKED line under `## Writers` not counted, and an UNASKED rule marked `deletes data` carries the mark; a mark cut short, with no space after its comma, capitalized or after an `asked by` is a Rules line of another shape.
-`(none)`, an asked rule, a literal U+FFFD in a rule, and headings with trailing blanks or a CR read with no problem.
-A file that could hide a rule holds a problem: an empty Rules section;
-a line of another shape beside a valid one or not (a lowercase `unasked`, an empty citation, a blank rule);
-rule text or a citation that is only a no-break space or a zero-width space, or that holds a NUL or a terminal escape;
-one id on two lines;
-`(none)` beside a rule;
-a second `## Rules` heading, one with a trailing blank or a CR included, or one behind a fenced example under Writers;
-a heading after Rules other than `## Writers` (`## Rules` with a no-break space, `## Writers` with a NUL);
-missing headers;
-and a byte that is no UTF-8, under Writers or in a citation (`is not UTF-8`).

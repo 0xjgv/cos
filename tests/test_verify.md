@@ -11,6 +11,7 @@ it reads a record with `verify.checked` in this process.
 A good head passes: its record at `<COS_STATE>/verify/<sha>.json` names that SHA, `origin/main`'s tip as the base and the merge-base, `main` as the default branch, the head itself as `merged` (it holds the tip), `0.0.0@` as the verifier, exit 0, no why, and `units` and `skipped` null;
 its log, `<sha>.<UTC time>-<pid>.log`, holds the run's `ok` lines;
 its worktrees and the `refs/cos-verify/` ref it fetched the base into are gone, the lead's worktree is clean and its fetch wrote the lead no `FETCH_HEAD`;
+its `<sha>.running` marker stays;
 `checked` passes that SHA and command, and says `no record` for a later commit and `for another command` for another command.
 A unit the head breaks fails with `the check exited 2`.
 The check runs on the head merged onto main's tip: with `tests/c.sh` new on main after the lead branched,
@@ -59,8 +60,23 @@ writing no record: a dirty worktree (an edited file, or a staged name that is no
 a task with an empty `check` field,
 a done task,
 a worktree that is gone,
-an unknown task,
+an unknown task (`ledger show failed: Unknown task: b`, the ledger's message),
 and two tasks (the usage line).
+A `ledger show` that fails names its cause,
+`ledger show failed: <why>`,
+both in `cos verify` (exit 2) and in `cos evidence` (exit 1): the message of its JSON error on stderr,
+where the ledger prints it (a corrupt log's, a control character in it escaped),
+else on stdout,
+else its stderr's last line,
+else its exit,
+the stubs printing an unknown task's error on stderr as the ledger does;
+a task of no lead is refused,
+each by one rule alone: the chief's own (`lead` null, as `ledger new` with no `--lead` makes it) as `not a lead's task`,
+and a request the chief gave a lead (`fields.kind` `request`) as `a request, not a lead's task`,
+with the check,
+worktree and PR fields that would let it run (the chief's own task, run, would record a pass),
+and `cos verify` writes no record;
+`cos evidence` refuses each in the same words, while the task with its lead passes.
 A head main already holds runs on main's tip: main takes the head, then adds a failing unit, and the record names the tip as `merged` and fails on that unit.
 `Marker`, `verify.checked` and `verify.claim` in this process: the first `checked` at a SHA with no marker reads `no record`, with no record handed back, and never reads the record, though a run makes the marker and publishes a pass as it would read;
 while `checked` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `checked` reads the failure;
@@ -73,8 +89,7 @@ its worktree `<tmp>/work tree`,
 its evidence file there at the PR head,
 `ledger` a stub showing it,
 and `gh` a stub that answers `cos-gh`'s token ask for owner `o` and reads PR 1 open at that head on a base commit.
-Each case asserts the exact stdout, stderr and exit: a pass prints `ok a: 2 criteria pass at <sha>`, the brief check's line, the review's, each consult, the rules line, each `review:` place and each `unproven:` risk, exit 0;
-a refusal prints each problem as `cos-evidence: a: <problem>` on stderr, exit 1.
+Each case asserts the exact stdout, stderr and exit: a pass prints `ok a: 2 criteria pass at <sha>`, the review's line, each consult, the rules line, each `review:` place and each `unproven:` risk, exit 0; a refusal prints each problem as `cos-evidence: a: <problem>` on stderr, exit 1.
 `Evidence`: a valid file passes, `gh` reading with the owner's token;
 each consult prints, one this machine's teammate log never answered for `a` (another outcome, another asker, another teammate, a path as its name) marked `unverified`, a remote asker's `a via <sender>` counted;
 consults of another shape refused.
@@ -89,24 +104,35 @@ The evidence SHA is 7 or more characters of the head; a stale one prints `stale:
 An absolute evidence path is read as is.
 With a `check` field it needs `cos verify`'s pass at the head: no record, a fail, another command, another head and a run in progress each refuse `verify: <why>; run cos verify`, and a pass prints `verify: make test passed at <head7> (<record>)`.
 It refuses a review of another shape, a failing criterion, a missing file, a file that is not one JSON object (cut short, or two objects), a file lacking a field, and evidence for another PR, and takes any spelling of the task PR's key;
-it refuses an old bare PR number (`change: 1 is no change key`), a PR it cannot read (`change: no read of <pr>`), a task lacking `evidence` or with a `worktree` that is no string, a done or unknown task (`no open task`), and any argument list but one task (the usage line).
+it refuses an old bare PR number (`change: 1 is no change key`),
+a PR it cannot read (`change: no read of <pr>`),
+a task lacking `evidence` or with a `worktree` that is no string,
+a done task (`no open task`),
+an unknown task (`ledger show failed: Unknown task: a`),
+and any argument list but one task (the usage line).
 An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
-A `git log` of the head that fails with `fatal: unable to read 1234: Permission denied` makes `verify.committed` raise `verify.Refused` naming that line, and `cos evidence` refuses with the one problem `could not judge: Refused: git log failed: <that line>`;
-a Code Mode lead still passes, since git is never asked;
-one that fails with `fatal: bad revision 'x'` is no such commit (`None`), and one whose `fatal: bad object 1234` follows `error: unable to open .git/objects/pack: Permission denied` raises `git log failed: fatal: bad object 1234`.
 With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr the one line `[Errno 32] Broken pipe`, no traceback; with its stderr such a pipe, its usage line and a report of two problems each exit 1 with nothing on stdout, where a traceback's exit is 120.
-`EvidenceRules`, for a task with a brief: each UNASKED rule of the brief check's file at the head must be carried in the evidence's rules by its id, never its text, and prints `rules: <n> asked, <n> unasked` and `unasked: <id> (<decision>): <rule>` as the file words it, 200 rules included;
-a rule `removed` in the evidence that the file still names is refused, `UNASKED, deletes data` is no part of a rule's text and ends a line alone;
-`(none)` holds no rule and a line's trailing blanks are dropped;
-the file holds one `## Rules` heading, first, and `## Writers` alone ends its section, each heading missing or out of place a problem;
-a Rules line that shows nothing (a no-break space, a zero-width space) or holds a NUL or a terminal escape is refused with each character that cannot be shown escaped (`\xa0`, `​`, `\x00`, `\x1b`), and so are lines of another shape;
-the file is read as UTF-8 bytes in any locale, and one that is not UTF-8 is refused;
-a missing file, a gone worktree (one ending in a newline is read whole, `\x0a`), and a file for another head each refuse;
-Rules with no line, `(none)` beside a rule, an id on two lines and an id twice in the evidence each refuse;
-the evidence's rules of another shape refuse;
-a task with no brief, or a brief stored as a number, reads no file and prints `unverified: rules: a has no brief`, while a brief of one newline holds it.
-`EvidenceGit`, the worktree a repo whose head was committed at 2026-12-01T12:00:00Z: the brief check is a fresh-context Agent call in the lead's own transcript after the commit's second, never one before it, a `fork`, or one in a subagent's transcript;
-a Code Mode lead, a transcript that is a directory (`cos audit failed: IsADirectoryError`), and a lead of no Claude Code transcript here each print `unverified: brief check`;
+`EvidenceRules`, for a task with a brief and no waiver: the rules are the rows (`{id, rule, kind}`) the counted review logged in the teammate log, the latest answer of a reviewer of another family that keeps the head.
+A pass prints `rules: <n> asked, <n> unasked`, then `unasked: <id>: <rule>` for each unasked row in order, `unasked: <id> (deletes data): <rule>` for one that deletes data;
+`(none)`, logged as no rows, prints `rules: 0 asked, 0 unasked`, and a rule holding a terminal escape or a bidirectional control prints escaped.
+Of two answers at the head on the thread the later counts: by its log time, whatever its place in the log, else the later in the log; a later answer of `reviewer-gemini` on its own thread counts and names it, and a later answer by the lead's own family is no review, so the earlier one counts.
+Of two threads of one reviewer answered in one second, the later line of its log counts, and of two reviewers' answers in one second, each the first line of its log, `reviewer-gemini`, whose name sorts last; each with the evidence's consults in both orders.
+On a task with a brief, an earlier answer at the head never counts past a later one at another commit that cannot be judged (the worktree is no repo): the evidence fails `could not judge the answer at 2222222: git merge-base failed`, and an answer at the head later still counts.
+On a task with no brief,
+whose rules hang on no answer,
+the earlier answer at the head counts past a later one the PR's missing base commit leaves unjudged,
+as before cos read rules,
+while the same answers on a task with a brief fail `could not judge the answer at 2222222: the PR names no base commit`.
+A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
+`rules: ask reviewer --thread th-9 for ## Rules per cos help teammate (new thread: full review, add to consults); its answer at <head7> parsed none: <why>`,
+its error escaped;
+with no answer at all, the `none` line alone.
+With the chief's waiver and no answer it prints `unverified: rules: review waived`, and so it does for an answer that logged no rules, while one that logged rules prints them.
+A task with no brief, a brief stored as a number or an empty one, prints `unverified: rules: a has no brief` whatever the review logged, while a brief of one newline holds it.
+A codex lead (`harness` `codex:gpt-6.2-astra`) reviewed by `claude-opus-5-5` fails with the one rules line while the answer logged none, and passes with the rows logged.
+A lead started before the reviewer logged rules, with the evidence's old `rules` decisions and a brief check's file at the head (its folder's name built from parts, so a search for it finds no reader in cos), fails with the one rules line;
+once it asks again on th-9 and the answer logs rows, it passes: its evidence file is read and judged, while that file's `rules` and the brief check's file are not read.
+`EvidenceGit`, the worktree a repo: a fix-delta round's answer at the fixed head, listing R1 again and R2 the fix added, is counted and prints R2, and the full review's answer at the first head alone is no review of the fixed head;
 the record `cos verify` writes at the head passes `cos evidence` end to end.
 An answer at an earlier head stands while the head's change keeps its patch id against the PR's base commit: a merge since it of the PR's base commit, or of an older one, keeps, and so does an answer at the head itself;
 a base line now inside the change's context (two lines below it, or a resolved conflict beside it),
