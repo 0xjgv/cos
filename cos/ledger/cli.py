@@ -237,17 +237,25 @@ def cmd_post(store, a):
                                   f"separator character but the space; it holds U+{ord(bad or ' '):04X}.")
     need(bool(a.text.strip()) and len(a.text) <= 300, "bad_post",
          "A post must be one nonempty line of at most 300 characters.")
-    e = write(store, a.actor, lambda s: {"kind": "post", "text": a.text})
+    def build(s):
+        for n in a.replaces:
+            need(n in s.posts, "unknown_post", f"--replaces #{n}: no channel post has seq {n}.")
+        return {"kind": "post", "text": a.text, **({"replaces": sorted(set(a.replaces))} if a.replaces else {})}
+    e = write(store, a.actor, build)
     return e, f"#{e['seq']} posted"
 
 
-def channel_posts(events, last, text=""):
-    posts = []
+def channel_posts(events, last, text="", every=False):
+    """The last posts holding text, oldest first: unless every, none that a later post replaces."""
+    posts, replaced = [], set()
     for event in reversed(events):
-        if event.get("kind") == "post" and text.lower() in event.get("text", "").lower():
+        if event.get("kind") != "post":
+            continue
+        if (every or event["seq"] not in replaced) and text.lower() in event.get("text", "").lower():
             posts.append(event)
             if len(posts) == last:
                 break
+        replaced.update(event.get("replaces", ()))
     return list(reversed(posts)) if last else []
 
 
@@ -257,7 +265,7 @@ def render_post(e):
 
 def cmd_channel(store, a):
     need(a.last > 0, "bad_count", "--last must be positive.")
-    posts = channel_posts(read_events(store)[0], a.last, a.text or "")
+    posts = channel_posts(read_events(store)[0], a.last, a.text or "", a.all)
     if posts:
         return posts, "\n".join(map(render_post, posts))
     return posts, "No channel post matches." if a.text else "No channel posts."
@@ -634,10 +642,13 @@ def parser():
           help="refuse with condition_failed unless it holds now (repeat to AND; empty value: unset); "
                "put it before the pairs"))
     add("say", cmd_say, "post a message on a task", A("task"), A("text"))
-    add("post", cmd_post, "post a learning to this ledger's channel", A("text"))
-    add("channel", cmd_channel, "read recent channel posts",
+    add("post", cmd_post, "post a learning to this ledger's channel", A("text"),
+        A("--replaces", action="append", default=[], type=lambda v: int(v.lstrip("#")), metavar="SEQ",
+          help="the seq of a post this one overtakes, which reads then hide (repeat for each)"))
+    add("channel", cmd_channel, "read recent channel posts, but those a later post replaces",
         A("text", nargs="?", help="only posts containing this text"),
-        A("--last", type=int, default=10, help="number of posts (default: 10)"))
+        A("--last", type=int, default=10, help="number of posts (default: 10)"),
+        A("--all", action="store_true", help="show replaced posts too"))
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
         A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"),

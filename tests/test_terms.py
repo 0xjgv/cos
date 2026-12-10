@@ -357,6 +357,10 @@ class ChiefRuleTests(Fixture):
                       "one of the six the lead's terms name for `open_risk:` notes (`brief-gap`, `design`, "
                       "`fix-induced`, `inherited`, `constructed`, `reviewer-wrong`).", self.text)
 
+    def test_a_post_replaces_each_post_it_overtakes(self):
+        self.assertIn("with `--replaces <seq>` for each earlier post it overtakes, so reads hide what no longer holds: a "
+                      "\"main is X\" post replaces the last one. A lasting rule goes in a post of its own.", self.text)
+
     def test_a_brief_says_its_files_line_is_no_fence(self):
         self.assertIn("every path the lead changes under `files:`, which is overlap data, not a fence: the lead also "
                       "changes any file the change makes false, adds it to the brief's `files:` line and tells you in its "

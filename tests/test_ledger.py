@@ -309,6 +309,66 @@ class Ledger(unittest.TestCase):
             self.assertIn("one line", self.run_l("post", text, ok=False).stderr)
         self.assertEqual(len(self.log()), 12)
 
+    def start_note(self):
+        hook = subprocess.run([*LEDGER, "_hook", "session-start", "--channel-only"], input="{}", capture_output=True,
+                              text=True, env=dict(self.env, LEDGER_AS="ana"))
+        self.assertEqual(hook.returncode, 0, hook.stderr)
+        return json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"] if hook.stdout else ""
+
+    def test_a_replaced_post_leaves_the_channel_and_the_start_note(self):
+        seq = {}
+        for name, text, replaces in (("quota", "reviewer-g is out of quota", []),
+                                     ("rule", "run reflow before verify", []),
+                                     ("main1", "main is aaaa", []),
+                                     ("merge", "#5 merges before #6", []),
+                                     ("main2", "main is bbbb, #5 and #6 merged", ["main1", "merge", "main1"]),
+                                     ("back", "reviewer-g answers again", ["quota"]),
+                                     ("main3", "main is cccc", ["main2"])):
+            argv = [x for r in replaces for x in ("--replaces", str(seq[r]))]
+            post = self.json("post", text, *argv, who="driver")
+            seq[name] = post["seq"]
+            self.assertEqual(post.get("replaces"), sorted({seq[r] for r in replaces}) or None)
+        live = ["run reflow before verify", "reviewer-g answers again", "main is cccc"]
+        self.assertEqual([p["text"] for p in self.json("channel")], live)
+        self.assertEqual(self.run_l("channel").stdout.splitlines()[-1][11:], "driver: main is cccc")
+        self.assertEqual([p["text"] for p in self.json("channel", "--last", "2")], live[1:])
+        # A replaced post stays hidden when the post that replaced it is filtered out, or is replaced in turn.
+        self.assertEqual([p["text"] for p in self.json("channel", "main")], ["main is cccc"])
+        self.assertEqual(self.run_l("channel", "quota").stdout.strip(), "No channel post matches.")
+        self.assertEqual(len(self.json("channel", "--all")), 7)
+        self.assertEqual([p["text"] for p in self.json("channel", "main", "--all")],
+                         ["main is aaaa", "main is bbbb, #5 and #6 merged", "main is cccc"])
+        note = self.start_note().split(HEADING, 1)[1].splitlines()
+        self.assertEqual([line[11:] for line in note], [f"driver: {t}" for t in live])
+
+    def test_a_post_an_older_ledger_wrote_reads_as_before(self):
+        # An older ledger wrote a post with no replaces field; it shows until a later post replaces it.
+        self.run_l("new", "x", "X")
+        log = self.repo / ".git/ledger/events.jsonl"
+        with open(log, "a") as fh:
+            fh.write(json.dumps({"v": 3, "seq": 2, "at": "2026-12-01T00:00:00Z", "actor": "driver", "kind": "post",
+                                 "text": "an old fact"}) + "\n")
+        self.assertEqual(self.run_l("channel").stdout, "2026-12-01 driver: an old fact\n")
+        self.assertIn("2026-12-01 driver: an old fact", self.start_note())
+        self.run_l("post", "a newer fact", who="ana")
+        self.assertEqual([p["text"] for p in self.json("channel")], ["an old fact", "a newer fact"])
+        self.run_l("post", "the old fact's update", "--replaces", "#2", who="ana")
+        self.assertEqual([p["text"] for p in self.json("channel")], ["a newer fact", "the old fact's update"])
+
+    def test_replaces_refuses_a_seq_that_is_no_post(self):
+        self.run_l("new", "x", "X")
+        self.run_l("post", "a fact")
+        before = self.log()
+        for bad in ("1", "3", "99", "0", "-2"):  # 1 is the task's new event, 3 and up no event yet
+            with self.subTest(bad):
+                r = self.run_l("post", "an update", "--replaces", "2", "--replaces", bad, ok=False)
+                self.assertEqual((r.returncode, r.stderr.strip()),
+                                 (1, f"ledger: --replaces #{int(bad)}: no channel post has seq {int(bad)}."))
+        r = self.run_l("post", "an update", "--replaces", "two", ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("argument --replaces: invalid", r.stderr)
+        self.assertEqual(self.log(), before, "a refused post wrote nothing")
+
     def test_post_refuses_control_bidi_and_non_utf8_text(self):
         # What does not print (str.isprintable), not a list: U+061C, which AGENTS.md's escape-text Check names, the
         # zero-width characters, a soft hyphen, a tag, a no-break space and a private-use character among them.

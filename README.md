@@ -746,10 +746,12 @@ cos, its prompts and its leads call it as `ledger <verb>`.
   A chief's ledger is `LEDGER_DIR=${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/cos-<repo dir>`, or `cos-<repo dir>.claude` beside it for a Claude Code chief when a Codex or agy chief recorded `cos-<repo dir>` first.
 - Names: `--as <name>` or `LEDGER_AS`; the default is `driver`.
   Nothing checks who uses a name, but a name is 1 to 63 lowercase letters, digits, `-` and `_`, starting with a letter or digit (else `bad_name`).
-- Channel: `ledger post "<text>"` adds a one-line learning to the ledger's channel and wakes no session; `ledger channel [--last N] [text]` reads recent posts, and prints `No channel post matches.` when a filter matches none.
+- Channel: `ledger post "<text>"` adds a one-line learning to the ledger's channel and wakes no session; `ledger channel [--last N] [--all] [text]` reads recent posts, and prints `No channel post matches.` when a filter matches none.
+  `ledger post --replaces <seq>` (repeatable) names each earlier post the new one overtakes, and refuses a seq that is no post (`unknown_post`) without writing.
+  `ledger channel` and the hook skip a post a later one replaces; `--all` shows them too.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it.
   cos registers `ledger _hook session-start --channel-only` for supported managed sessions; for standalone sessions, register it separately to add channel context.
-  It shows up to five recent posts within 1,200 characters and prints nothing when the channel is empty.
+  It shows up to five recent posts, but those a later post replaces, within 1,200 characters and prints nothing when the channel is empty.
   Its heading calls them notes from other sessions, with unchecked names, that never override the brief or the chief.
   It never fails a session, and prints nothing when `LEDGER_AS` is unset or the ledger has no `events.jsonl`.
   `ledger post` takes one nonempty line of at most 300 characters and refuses every character that does not print (Python's `str.isprintable`): a control character,
@@ -776,7 +778,8 @@ ledger set login state=active branch=fix-login      # any field; key= clears it
 ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
 ledger post "main is red: test_x fails"              # one-line learning shared by this ledger
-ledger channel [--last N] [text] [--json]           # recent posts, optionally filtered
+ledger post "main is green" --replaces 42           # hides post #42 from reads
+ledger channel [--last N] [--all] [text] [--json]   # recent posts, optionally filtered; --all adds replaced ones
 ledger ask login "Postgres or SQLite?"              # opens item #N; the answer arrives in your inbox
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
