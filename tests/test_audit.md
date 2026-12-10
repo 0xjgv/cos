@@ -8,4 +8,3 @@ a tool call a forked transcript copies counted once;
 exit 0 when every skill has a signal, 1 when one has none;
 a task resolved through a stub `ledger show --json` to its lead's transcript;
 exit 2 for a task or transcript not found and for bad usage.
-`agent_after` skips an `Agent` call with no timestamp and finds the same call once it has one, and `--agent-after` is bad usage; `tests/test_verify.py` covers the calls it finds.

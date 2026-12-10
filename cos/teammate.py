@@ -7,12 +7,12 @@ main checkout), else the global one, and answers with one run of its harness in 
 `codex exec` or an `agy -p`, each fenced to write only its run's copy of `memory/` (RUNNERS). Each reads a scoped
 teammate's repo (codex and agy a snapshot of its tracked files), and a global one asked here reads the asker's
 worktree (none outside one). The run gets the asker's environment without its agent session variables. `ask`
-prints the answer, then `thread: <id>`; `ask --thread <id>`
-within a day of that thread's last answer resumes its session, and any other question starts clean, so only memory
-carries over. A question that starts `lesson:` is logged, never run (a global teammate's with the asker's
-worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks each lesson
-before it changes a note. Up to RUNS runs of one teammate run at once on a machine, each on its own copy of memory/,
-whose changes merge back into memory/ under run.lock (scratch).
+prints the answer, then `thread: <id>`, and logs a `reviewer` or `reviewer-<x>` teammate's `## Rules` rows (rule_rows);
+`ask --thread <id>` within a day of that thread's last answer resumes its session, and any other question starts
+clean, so only memory carries over. A question that starts `lesson:` is logged, never run (a global teammate's with
+the asker's worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks
+each lesson before it changes a note. Up to RUNS runs of one teammate run at once on a machine, each on its own copy
+of memory/, whose changes merge back into memory/ under run.lock (scratch).
 
 A teammate whose PROFILE.md names a `machine:` lives on that Reason Network machine only: there it answers as above,
 and on any other machine `ask` sends the question to that machine's `teammates` Reason session and prints the reply,
@@ -115,6 +115,10 @@ WIRE = "cos-teammate/1"
 HOST_SESSION = "teammates"
 LISTEN_S = 3600
 MESSAGE = re.compile(r'<reason-message from="([^"]+)"[^>]*\bid="([^"]+)"[^>]*>\n(.*?)\n</reason-message>', re.S)
+RULE_ROW = re.compile(r"- (R[0-9]{1,4}): (.*) \| (?:UNASKED(, deletes data)?|asked by: \"(.*)\")")
+SECTIONS = ["## Rules", "## Writers", "## Deleting paths"]  # the unindented headings a reviewer's answer ends with
+RULE_SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED[, deletes data]'
+CONTROL = "[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]"  # a control character but tab, or a lone surrogate
 
 
 def state(name):
@@ -353,14 +357,11 @@ def new(name, description, harness, globally=False):
 
 
 def record(log, entry):
-    """Append entry as one line; after a record cut short with no newline, start a new line, so the record is lost
-    alone and cos evidence, reading one record per line, still reads this one."""
-    with log.open("a+b") as f:
-        torn = False
-        if f.tell():
-            f.seek(-1, os.SEEK_END)
-            torn = f.read(1) != b"\n"
-        f.write((torn * "\n" + json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n").encode())
+    """Append entry as one line under the log's flock, after a newline in the same write, so a record another writer cut
+    short, an older cos that takes no lock included, is lost alone; waiting.entries skips the blank line."""
+    with log.open("ab") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(("\n" + json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n").encode())
 
 
 def thread(log, thread_id):
@@ -1019,6 +1020,46 @@ def ask_remote(name, machine, machines, question, thread_id):
     return reply["rc"]
 
 
+def visible(s):
+    """Whether s holds a character one can see: no blank, and no format or control character such as U+200B."""
+    return any(c.isprintable() and not c.isspace() for c in s)
+
+
+def rule_rows(answer):
+    """The log fields of a reviewer's answer: {"rules": rows} when no line starts ``` or ~~~ after spaces and list or
+    quote markers, its unindented lines of #s then rules, writers or deleting, in any case, are SECTIONS in order, the
+    section between the first two holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300
+    characters, and no row indented under 4 spaces is outside it: [{"id", "rule", "kind"}], kind "asked", "unasked" or
+    "deletes data"; else {"rules_error": the first problem in up to 300 characters, escaped}."""
+    lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
+    if any(re.match(r"\s*(?:[-*+>]\s*|\d+[.)]\s+)*(?:```|~~~)", line) for line in lines):
+        return {"rules_error": "the answer holds a ``` or ~~~ line; write code indented, not fenced"}
+    if (heads := [line for line in lines if re.match(r"#+\s*(?:rules|writers|deleting)\b", line, re.I)]) != SECTIONS:
+        return {"rules_error": f"the answer's section headings are {heads or 'none'}, not {SECTIONS}"[:300]}
+    start, end = lines.index("## Rules"), lines.index("## Writers")
+    rows, none = [], False
+    for line in filter(None, lines[start + 1:end]):
+        m = RULE_ROW.fullmatch(line)
+        if line == "(none)":
+            none = True
+        elif not m or re.search(CONTROL, line) or not visible(m[2]) or m[4] is not None and not visible(m[4]):
+            return {"rules_error": f"a Rules line is neither {RULE_SHAPE}: {shown(line)}"[:300]}
+        elif len(m[2]) > 300:
+            return {"rules_error": f"{m[1]}'s rule runs past 300 characters"}
+        elif m[1] in {r["id"] for r in rows}:
+            return {"rules_error": f"{m[1]} is on more than one Rules line"}
+        else:
+            rows.append({"id": m[1], "rule": m[2],
+                         "kind": "asked" if m[4] is not None else "deletes data" if m[3] else "unasked"})
+    if none == bool(rows):
+        return {"rules_error": "the Rules hold (none) beside rows" if none else "the Rules hold neither (none) nor a row"}
+    if len(rows) > 200:
+        return {"rules_error": "the Rules hold more than 200 rows"}
+    if stray := [m[1] for line in lines[:start] + lines[end:] if (m := re.fullmatch(" {0,3}" + RULE_ROW.pattern, line))]:
+        return {"rules_error": f"{stray[0]} is a rule row outside the ## Rules section"}
+    return {"rules": rows}
+
+
 def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=False):
     """ask's work on this machine: the teammate at path answers as itself, logged under asker; a global one reads
     asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy. A
@@ -1079,15 +1120,19 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
         err = e
     outcome = "answered" if session else "error"
+    found = rule_rows(reply) if session and (name == "reviewer" or name.startswith("reviewer-")) else {}
     record(log, {"from": asker, "question": " ".join(question.split())[:160], "outcome": outcome,
                  "turnaround_s": round(time.monotonic() - began), "cost_usd": cost, "role": version,
-                 "session": session, "thread": resume, "model": model, "head": head})
+                 "session": session, "thread": resume, "model": model, "head": head, **found})
     if not session:
         if outside and str(err).startswith("agy -p exit") and '"read_file" permission' in str(err):  # agy's fix unfences
             err = "agy was denied a file read and gave no answer"
         print(f"cos teammate: {name} could not answer: {' '.join(str(err).split())[:300]}", file=sys.stderr)
         return 1
     print(f"{reply}\n\nthread: {session}")
+    if "rules_error" in found:
+        print(f"cos teammate: logged {name}'s answer with no ## Rules section that parses ({found['rules_error']}); "
+              "cos evidence needs one on a task with a brief and no review waiver", file=sys.stderr)
     return 0
 
 

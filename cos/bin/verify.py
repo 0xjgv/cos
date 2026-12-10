@@ -6,10 +6,11 @@ queue stalls a ready PR on.
 usage: cos verify [<task>]
        cos evidence <task>
 
-The task, $LEDGER_AS by default, is read with ledger show --json: its check and worktree fields. It refuses a done or
-dropped task, one with no check field (nothing to verify: cos evidence stays its gate), and a dirty worktree (commit
-first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the worktree's HEAD H, under
-<state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
+The task, $LEDGER_AS by default, is read with ledger show --json (task): its check and worktree fields. It refuses a
+ledger show that fails (ledger show failed: <its message>), a done or dropped task (no open task), a request (a request,
+not a lead's task), the chief's own (not a lead's task), one with no check field (nothing to verify: cos evidence stays
+its gate), and a dirty worktree (commit first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the
+worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
   - holds an exclusive flock on H.running while it runs (the file stays after): a second run at H refuses once a
     second of tries fails (a judge's shared lock lasts one read), and a marker no live run locks, as a SIGKILLed run
     leaves it, is no run;
@@ -42,7 +43,7 @@ interrupt).
 read is the one reader of a record file, for checked, which judge asks, and cos/cli.py's doctor, which reads wall_s.
 
 cos evidence <task> prints judge's lines on the open task's PR head, read from GitHub (change.read), exit 0, else
-each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, no open task or no PR read.
+each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a refused task or no PR read.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -61,9 +62,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from stat import S_ISREG
 
-import briefcheck
 import keys
 import profiles
+import prstate
 import waiting
 
 HERE = Path(__file__).resolve().parent
@@ -73,13 +74,10 @@ NEEDS = "needs fields pr, worktree and evidence"
 EVIDENCE_MAX = 1 << 20  # bytes: the most of a lead's evidence file read
 SHA = re.compile(r"[0-9a-f]{40,64}")
 TEAMMATE = re.compile(r"[a-z0-9][a-z0-9-]*")  # a teammate's name, its log's directory under <state root>/teammates
-RULE_ID, DECISION = re.compile(r"R[0-9]+"), re.compile(r"asked \S+|assumption|removed")
 # The diff whose patch id names a change on the PR's base, in a repo with no config or attributes, its options pinned.
 DIFF = ("-c", "core.attributesFile=/dev/null", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary",
         "--full-index", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
         "--diff-algorithm=myers", "--indent-heuristic", "--ignore-submodules=none", "--submodule=short")
-# git's words for a commit or repo that is not there, which leave a brief check unverified, not failed.
-ABSENT = r"not a git repository|bad revision|unknown revision|bad object|ambiguous argument|No such file"
 # A judge reads the lead's repo and writes nothing there: a partial clone's missing object fails it, never fetched.
 QUIET = {"GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
 # No hook of the lead's repo runs in a checkout or fetch of cos verify's, and a checkout holds the whole commit,
@@ -231,20 +229,6 @@ def keeps(wt, base, at, head):
     return bool(mine) and mine == patch_id(wt, base, head)
 
 
-def committed(wt, sha):
-    """(epoch, UTC time) git dates commit sha to in worktree wt's repo, None when wt holds no such commit; Refused,
-    naming git's last line, when git fails otherwise."""
-    done = subprocess.run([*GIT, "-C", wt, "-c", "log.showSignature=false", "log", "-1", "--format=%ct %cd",
-                           "--date=format-local:%Y-%m-%dT%H:%M:%SZ", sha, "--"], capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL, env={**env(), **QUIET, "TZ": "UTC"}, timeout=60)
-    m = re.fullmatch(r"([0-9]+) ([^ \n]+)", done.stdout.rstrip("\n")) if done.returncode == 0 else None
-    # Each message git printed, one per error:, fatal: or warning: line and the lines it runs on to (a path's newline).
-    said = re.split(r"\n(?=(?:error|fatal|warning): )", done.stderr.strip())
-    if done.returncode and not all(re.search(ABSENT, x) for x in said):
-        raise Refused(f"git log failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
-    return m.groups() if m else None
-
-
 def needs(t):
     """(pr, worktree, evidence file) of task t, the file under the worktree unless its path is absolute; None unless
     each field is a string, not empty."""
@@ -256,9 +240,9 @@ def needs(t):
 
 
 def judge(t, pr):
-    """(problems, lines, record, brief_check) on task t's PR head: t as ledger show --json gives it, pr as change.read
-    does. No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None,
-    brief_check briefcheck.at_head's events or []. It never raises: a failure is a problem naming it."""
+    """(problems, lines, record, rules) on task t's PR head: t as ledger show --json gives it, pr as change.read does.
+    No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None, rules
+    the rows ({id, rule, kind}) the counted review logged on a task with a brief, else []. It never raises."""
     try:
         return verdict(t, pr)
     except Exception as e:  # a judge that cannot finish verifies nothing
@@ -270,6 +254,8 @@ def verdict(t, pr):
     evidence's help names, for the task's PR, or that alone is the problem; then each check below adds its own, in the
     order cos evidence prints them."""
     tid, f = t["id"], t.get("fields") or {}
+    if not prstate.has_lead(t):
+        return ["not a lead's task"], [], None, []
     got = needs(t)
     if got is None:
         return [NEEDS], [], None, []
@@ -299,8 +285,7 @@ def verdict(t, pr):
         return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, []
 
     problems = []
-    stale = len(sha) < 7 or not head.startswith(sha)
-    if stale:
+    if len(sha) < 7 or not head.startswith(sha):
         problems.append(f"stale: evidence at {sha}, PR head {head}")
     problems += [f"fails: {c['criterion']} (exit {c['exit_code']}): {c['command']}" for c in criteria if not c["pass"]]
     review = doc.get("review")
@@ -324,60 +309,6 @@ def verdict(t, pr):
         else:
             problems.append(f"verify: {why}; run cos verify")
 
-    check = None
-    if not stale:
-        check, when = "unverified: brief check: a Code Mode lead's subagent calls are not read", None
-        if f.get("mode") != "codemode":
-            check, when = f"unverified: brief check: {sha} is not a commit in {wt}", committed(wt, sha)
-        if when:
-            import actions  # here, not at load: cos verify's own run needs none of them
-            import audit
-            import effects
-            conv = effects.lead_conversation(t)
-            path = actions.transcript(conv) if conv else None
-            if path is None:
-                check = f"unverified: brief check: no Claude Code transcript of {tid}'s lead on this machine"
-            else:
-                try:
-                    agent = audit.agent_after(path, int(when[0]))
-                except (OSError, ValueError) as e:
-                    check = f"unverified: brief check: cos audit failed: {type(e).__name__}: {e}"
-                else:
-                    check = "brief check: {} {}:{}".format(*agent) if agent else None
-                    if not agent:
-                        problems.append(f"brief check: no fresh-context Agent call in {path} after {sha} was "
-                                        f"committed ({when[1]})")
-
-    brief_check = briefcheck.at_head(f.get("brief"), wt, head)
-    if brief_check is None:
-        brief_check, rules = [], [f"unverified: rules: {tid} has no brief"]
-    else:
-        listed = doc.get("rules", [])
-        if not (isinstance(listed, list) and all(
-                isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "rule", "decision"))
-                and RULE_ID.fullmatch(r["id"]) and DECISION.fullmatch(r["decision"]) for r in listed)):
-            problems.append("rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its decision "
-                            "asked <item>, assumption or removed")
-            listed = []
-        ids = [r["id"] for r in listed]
-        twice = sorted({i for i in ids if ids.count(i) > 1})
-        if twice:
-            problems.append(f"rules: the evidence's rules hold {', '.join(twice)} more than once")
-        decisions, carried = {r["id"]: r["decision"] for r in reversed(listed)}, []  # an id's first entry
-        for kind, *ev in brief_check:
-            decision = decisions.get(ev[0]) if kind != "problem" else None
-            if kind == "problem":
-                problems.append(f"rules: {ev[0]}")
-            elif decision == "removed":
-                problems.append(f"rules: {ev[0]} is removed in the evidence, yet the brief check at {head[:7]} still "
-                                "names it" + (f" UNASKED: {ev[1]}" if kind == "unasked" else ""))
-            elif kind == "unasked" and decision:
-                carried.append(f"unasked: {ev[0]} ({decision}): {ev[1]}")
-            elif kind == "unasked":
-                problems.append(f"rules: the evidence's rules lack UNASKED {ev[0]}: {ev[1]}")
-        asked, unasked = (sum(kind == k for kind, *_ in brief_check) for k in ("asked", "unasked"))
-        rules = [f"rules: {asked} asked, {unasked} unasked", *carried]
-
     waiver = None
     if "review_waived" in f:
         waived = f["review_waived"]
@@ -395,29 +326,33 @@ def verdict(t, pr):
     harness = f.get("harness") if isinstance(f.get("harness"), str) else ""
     mine = family(f.get("model")) or ("claude" if harness.startswith("claude:") else "gpt" if harness.startswith(
         "codex:") else "gemini" if re.fullmatch(r"agy:gemini(?:[-:].*)?", harness, re.S) else "")
-    teammates, consulted, independent, unjudged = profiles.state_root() / "teammates", [], None, None
+    teammates, consulted, reviews, independent, unjudged = profiles.state_root() / "teammates", [], [], None, None
+    briefed = isinstance(f.get("brief"), str) and f["brief"]
     for c in consults:
         name, thread, outcome = line(c["teammate"]), line(c["thread"]), line(c["outcome"])
         log = teammates / name / "requests.jsonl"
-        found = [e for e in waiting.entries(log)[0] if e.get("session") == thread and e.get("outcome") == "answered"
-                 and (e.get("from") == tid or str(e.get("from")).startswith(tid + " via "))] \
-            if TEAMMATE.fullmatch(name) and log.is_file() else []
+        logged = waiting.entries(log)[0] if TEAMMATE.fullmatch(name) and log.is_file() else []
+        found = [(n, e) for n, e in enumerate(logged) if e.get("session") == thread and e.get("outcome") == "answered"
+                 and (e.get("from") == tid or str(e.get("from")).startswith(tid + " via "))]
         if not found:
             consulted.append(f"unverified: consult: {name} {thread}: {outcome} (no answer to {tid} on that thread in "
                              "this machine's teammate log)")
             continue
         consulted.append(f"consult: {name} {thread}: {outcome}")
-        if name != "reviewer" and not name.startswith("reviewer-"):  # only a reviewer's answer is a review
-            continue
-        for e in found:
-            model, at, other = str(e.get("model") or ""), str(e.get("head") or ""), family(e.get("model"))
-            if independent or not mine or not other or other == mine:
-                continue
-            try:
-                if keeps(wt, pr.get("base_oid"), at, head):
-                    independent = f"independent review: {name} {thread} ({model}) at {at[:7]}"
-            except (Refused, OSError) as why:  # a scratch repo it could not make, too
-                unjudged = f"{at[:7]}: {why}"
+        if name == "reviewer" or name.startswith("reviewer-"):  # only a reviewer's answer is a review
+            reviews += [(n, name, thread, e) for n, e in found if mine and family(e.get("model")) not in ("", mine)]
+    # The latest answer whose head keeps accepts counts (by time, place in its log, teammate: never the consults' order)
+    # and, with a brief, none older past one keeps cannot judge. After the break, name, thread, at and e stay its own.
+    for _, name, thread, e in sorted(reviews, key=lambda r: (str(r[3].get("time") or ""), *r[:2]), reverse=True):
+        at = str(e.get("head") or "")
+        try:
+            if keeps(wt, pr.get("base_oid"), at, head):
+                independent = f"independent review: {name} {thread} ({e.get('model') or ''}) at {at[:7]}"
+                break
+        except (Refused, OSError) as why:  # a scratch repo it could not make, too
+            unjudged = f"{at[:7]}: {why}"
+            if briefed:  # its rules are the counted answer's; with no brief, an older answer at the head still counts
+                break
     if not independent and not waiver:
         if unjudged:  # a git failure is no verdict on the review
             problems.append(f"independent review: could not judge the answer at {unjudged}")
@@ -430,12 +365,26 @@ def verdict(t, pr):
                             "teammate log, at that head or at an earlier one whose diff on the base has its patch id; "
                             "ask one here (cos teammate ask reviewer, or reviewer-<x>) with the diff, "
                             "or the chief sets review_waived=<reason>")
+    rows, rules = [], []
+    if not briefed:
+        rules = [f"unverified: rules: {tid} has no brief"]
+    elif independent and isinstance(e.get("rules"), list):
+        rows = e["rules"]
+        unasked = [f"unasked: {r['id']}{' (deletes data)' * (r['kind'] == 'deletes data')}: {r['rule']}"
+                   for r in rows if r["kind"] != "asked"]
+        rules = [f"rules: {len(rows) - len(unasked)} asked, {len(unasked)} unasked", *unasked]
+    elif waiver:
+        rules = ["unverified: rules: review waived"]
+    elif independent:
+        problems.append(f"rules: ask {name} --thread {thread} for ## Rules per cos help teammate (new thread: full "
+                        f"review, add to consults); its answer at {at[:7]} parsed none: "
+                        f"{e.get('rules_error') or 'it was logged before cos read one'}")
     if problems:
-        return [escaped(p) for p in problems], [], None, brief_check
-    lines = [f"ok {tid}: {len(criteria)} criteria pass at {sha}", *filter(None, (ran, check, independent, waiver)),
+        return [escaped(p) for p in problems], [], None, rows
+    lines = [f"ok {tid}: {len(criteria)} criteria pass at {sha}", *filter(None, (ran, independent, waiver)),
              *consulted, *rules, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
              *(f"unproven: {line(risk)}" for risk in doc["open_risks"])]
-    return [], [escaped(x) for x in lines], record, brief_check
+    return [], [escaped(x) for x in lines], record, rows
 
 
 def verified_on(r, wt):
@@ -469,13 +418,26 @@ def git(*args, extra=None, raw=False):
 
 
 def task(name):
+    """Open task name of a lead, no request, per ledger show --json, else Refused saying why, without the name."""
     try:
-        done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, env=env())
-        t = json.loads(done.stdout) if done.returncode == 0 else None
-    except (OSError, ValueError):
+        done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, errors="replace",
+                              env=env())
+        t = json.loads((done.stderr.strip() or done.stdout) if done.returncode else done.stdout)  # errors go to stderr
+    except OSError as e:
+        raise Refused(f"ledger show failed: {escaped(str(e))}") from None
+    except ValueError:  # output that is not JSON
         t = None
+    if done.returncode:
+        why = t.get("message") if isinstance(t, dict) else None
+        if not isinstance(why, str) or not why.strip():
+            why = (done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]
+        raise Refused(f"ledger show failed: {escaped(why)}")
     if not isinstance(t, dict) or t.get("id") != name or t.get("state") in ("done", "dropped"):
-        raise Refused(f"{name}: no open task")
+        raise Refused("no open task")
+    if (t.get("fields") or {}).get("kind") == "request":
+        raise Refused("a request, not a lead's task")
+    if not prstate.has_lead(t):
+        raise Refused("not a lead's task")
     return t
 
 
@@ -556,12 +518,6 @@ def merge(wt, sha, base, fork):
                tree, extra=dict(MERGER, GIT_AUTHOR_DATE=f"@{when} +0000", GIT_COMMITTER_DATE=f"@{when} +0000")), []
 
 
-def check_out(wt, tree, commit, added):
-    tree.parent.mkdir(parents=True, exist_ok=True)
-    git("-C", wt, "worktree", "add", "-q", "--detach", str(tree), commit)
-    added.append(tree)
-
-
 def execute(check, tree, log):
     """The check's exit, run in tree in its own process group, its output to log; an interrupt ends the group."""
     with open(log, "wb") as out:
@@ -587,7 +543,10 @@ def verifier():
 
 def run(name):
     """(record, its path) of a run at task name's HEAD."""
-    f = task(name).get("fields") or {}
+    try:
+        f = task(name).get("fields") or {}
+    except Refused as e:
+        raise Refused(f"{name}: {e}") from None
     check, wt = f.get("check") or "", f.get("worktree") or ""
     if not check:
         raise Refused(f"{name}: no check field, so nothing to verify: cos evidence stays its gate")
@@ -614,7 +573,9 @@ def run(name):
                                       why=[f"conflicts with {default}@{base[:7]}: {', '.join(conflicts)}"],
                                       wall_s=0, load=[], log=None))
         work = root / "work" / f"{sha[:7]}-{os.getpid()}"
-        check_out(wt, work, merged, added)
+        work.parent.mkdir(parents=True, exist_ok=True)
+        git("-C", wt, "worktree", "add", "-q", "--detach", str(work), merged)
+        added.append(work)
         load = [os.getloadavg()[0]]
         start = time.monotonic()
         code = execute(check, work, log)
@@ -693,8 +654,8 @@ def evidence(argv):
 
     try:
         t = task(argv[0])
-    except Refused:
-        return refused("no open task")
+    except Refused as e:
+        return refused(e)
     got = needs(t)
     if got is None:
         return refused(NEEDS)

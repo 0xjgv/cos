@@ -12,13 +12,13 @@ A script finds its siblings and prompts relative to its own path (a Bash script 
 One reader per format, in `cos/bin/`:
 - `keys.py`: a change's key, parsed from a PR or compare URL.
 - `spec.py`: a brief's four sections and its `repairs:` line.
-- `briefcheck.py`: a brief check's file, and which tasks it holds.
 - `verify.py`: `read`, a verify record; `judge`, the verdict on a PR head; `keeps`, whether a later head keeps a review.
 - `change.py`: a change's live state.
 - `terms.py`: the terms.
 - `when.py`: the `when` grammar.
 - `human.py`: the human check.
 - `board.py`: the read side.
+- `waiting.py`: `entries`, a teammate's `requests.jsonl`.
 
 ## Commands
 
@@ -345,49 +345,20 @@ Call the reader that exists and handle every result it returns; when there is no
 Bad:
 
 ```python
-    try:
-        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode(errors="surrogateescape").split("\n")
-    except (OSError, ValueError):
-        return missing
-    if lines[:1] != [f"# sha: {item['sha']}"]:
-        return missing
+    found = [json.loads(line) for line in log.read_text().splitlines()
+             if line.strip() and json.loads(line).get("session") == thread]
 ```
 
 Good:
 
 ```python
-    brief_check = briefcheck.at_head(f.get("brief"), wt, head)
-    if brief_check is None:
-        brief_check, rules = [], [f"unverified: rules: {tid} has no brief"]
-    else:
-        listed = doc.get("rules", [])
-        if not (isinstance(listed, list) and all(
-                isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "rule", "decision"))
-                and RULE_ID.fullmatch(r["id"]) and DECISION.fullmatch(r["decision"]) for r in listed)):
-            problems.append("rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its decision "
-                            "asked <item>, assumption or removed")
-            listed = []
-        ids = [r["id"] for r in listed]
-        twice = sorted({i for i in ids if ids.count(i) > 1})
-        if twice:
-            problems.append(f"rules: the evidence's rules hold {', '.join(twice)} more than once")
-        decisions, carried = {r["id"]: r["decision"] for r in reversed(listed)}, []  # an id's first entry
-        for kind, *ev in brief_check:
-            decision = decisions.get(ev[0]) if kind != "problem" else None
-            if kind == "problem":
-                problems.append(f"rules: {ev[0]}")
-            elif decision == "removed":
-                problems.append(f"rules: {ev[0]} is removed in the evidence, yet the brief check at {head[:7]} still "
-                                "names it" + (f" UNASKED: {ev[1]}" if kind == "unasked" else ""))
-            elif kind == "unasked" and decision:
-                carried.append(f"unasked: {ev[0]} ({decision}): {ev[1]}")
-            elif kind == "unasked":
-                problems.append(f"rules: the evidence's rules lack UNASKED {ev[0]}: {ev[1]}")
-        asked, unasked = (sum(kind == k for kind, *_ in brief_check) for k in ("asked", "unasked"))
-        rules = [f"rules: {asked} asked, {unasked} unasked", *carried]
+        log = teammates / name / "requests.jsonl"
+        logged = waiting.entries(log)[0] if TEAMMATE.fullmatch(name) and log.is_file() else []
+        found = [(n, e) for n, e in enumerate(logged) if e.get("session") == thread and e.get("outcome") == "answered"
+                 and (e.get("from") == tid or str(e.get("from")).startswith(tid + " via "))]
 ```
 
-Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file go through the one reader (`verify.judge` reads `.cos/brief-check/<head>.md` through `briefcheck.at_head`).
+Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file go through the one reader (`verify.judge`, `cos teammate`'s thread, tidy and report read `requests.jsonl` through `waiting.entries`).
 
 ### distinct-fixtures: give each input a test must tell apart its own value
 

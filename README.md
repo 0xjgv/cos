@@ -319,22 +319,22 @@ each labelled by its id (the text before its `:`, or its whole text for a later 
 the pick of whoever filed it first and labelled `(Recommended)`;
 one with a single option offers Reject beside it, one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text shows the PR, base and whole head your answer acts on, `<PR URL> into <base> at <head>.`, and says that typing something sends it back with your words.
-When the brief check at the PR's head marks rules UNASKED,
+When the review `cos evidence` counts at the PR's head marks rules UNASKED,
 which no line of the ticket asks for (Rules list, under [Leads](#leads)),
 the text names them before the PR,
 `Adds <n> rules the ticket did not ask for: <r1>; <r2>; <r3> (+<k> more in the PR body).`,
 the rules marked `deletes data` first,
 then the rest,
-each group in the file's order,
+each group in the review's order,
 each cut to 80 characters with `…` marking a cut.
-It reads `<worktree>/.cos/brief-check/<head>.md`, not the lead's evidence, so it shows the head's own rules in the check's words.
-A ready PR whose task has a brief reaches the asker only once that file reads with no problem.
+It reads the rows `cos teammate ask` logged from that review's `## Rules` section, not the lead's evidence, so it shows the head's own rules in the reviewer's words.
+A ready PR whose task has a brief reaches the asker only once `cos evidence` passes at its head.
 Until then `cos queue` lists it as stalled (Rules list), so no question names part of a head's rules.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so whoever asked gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The asker's `PostToolUse` hook (`cos claim-hook`) reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so whoever asked gets it exactly as from `cos decide`, the chief over Reason for its own task-less asks;
 each answer to a ready PR (a merge or a send-back) records nothing once the question's `<PR URL> into <base> at <head>.` no longer matches the task's PR (a new PR at the same head included),
-and a merge records nothing once its question is no longer the one the item asks now (its rules, title or notes changed at the same head, a brief check rewritten, say),
+and a merge records nothing once its question is no longer the one the item asks now (its rules, title or notes changed at the same head, by a later review, say),
 the question then asked again,
 and a merge merges only at that head (`--match-head-commit`) and is refused when the chief held the PR meanwhile or when GitHub,
 read right before the merge,
@@ -564,9 +564,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured).
   A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id,
   and one of a known class with no entry says `no guideline` (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads: copy the rule from `cos/agents/teammates/reviewer.md` into it),
-  and a question that carries a brief or ticket ends with three lists: the rules no line of it asks for,
-  every writer of a field or state transition whose meaning changed,
-  and the inputs to each path that deletes or overwrites data.
+  and a question that carries a brief or ticket ends with the three sections `cos help teammate` gives: `## Rules` (every behaviour rule the whole PR adds or changes with the brief line that asks for it or `UNASKED`),
+  `## Writers` (every writer of a field or state transition whose meaning changed) and `## Deleting paths` (the inputs to each path that deletes or overwrites data).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.
@@ -716,7 +715,10 @@ State lives in `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/teammates/<n
 `run.lock` (held while a run copies `memory/` and while it merges back),
 `profile.json` (the profile its latest ask or lesson used, read, checked and written when it starts under a flock on this folder),
 `tidy.json` (the lessons `tidy` has handled),
-`tidy.lock` (held for a whole tidy) and `requests.jsonl` (one line per question: `time`,
+`tidy.lock` (held for a whole tidy) and `requests.jsonl` (one record per question, each one JSON object on its own line;
+each new append starts with a newline;
+readers (`waiting.entries`) skip blank lines;
+each record holds `time`,
 `from` (the asker's `LEDGER_AS`, else its cwd),
 the first 160 characters of the `question`,
 outcome,
@@ -725,8 +727,11 @@ cost,
 `role` (the first 12 hex of PROFILE.md's sha256 as read for that answer),
 `session`,
 `thread` (the session it resumed, or null),
-`model` and `head` (the asker's HEAD, which `cos evidence` matches to a PR's head);
-a lesson's line holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
+`model`,
+`head` (the asker's HEAD, which `cos evidence` matches to a PR's head),
+and for an answer of a teammate named `reviewer` or `reviewer-<x>`,
+`rules` (the rows of its only `## Rules` section, each an `id`, its `rule` and its `kind`: `asked`, `unasked` or `deletes data`) or `rules_error` (what kept that section from parsing, which `ask` also prints on stderr);
+a lesson's record holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
 
 ## ledger
 
@@ -1581,6 +1586,7 @@ A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` m
 A record's `updated_at` is when its last report arrived; it does not track progress.
 `cos board` shows the state as `worker=<state>` and a waiting lead's prompt on its row; `cos queue` lists a lead whose pane waits on a prompt first.
 A task the chief owns itself (`ledger new` with no `--lead`) has no lead: `cos board` shows it `worker=chief`, `cos revive` skips it as `no lead: the chief owns it`, `cos watchdog` files no no-pane item for its PR, and `cos decide` tells the chief.
+`cos verify` and `cos evidence` refuse it as `not a lead's task`, so `cos queue` stalls its ready PR as `not verified at <sha7>: not a lead's task` while it has a `check` or a brief.
 `cos start` on such a task sets `lead=<lead>`, and refuses a task that names another lead.
 
 **The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver --ring`), so its parent, or a session that opens the ledger after it ends, reads it there.
@@ -1664,70 +1670,59 @@ it names its review places,
 each `consults` entry it lists holds `teammate`,
 `thread`,
 `question` and `outcome` as strings,
-the lead's transcript shows a fresh-context `Agent` (or `Task`) call in a later second than that SHA's commit (a readable transcript without one fails; a lead in Code Mode, a transcript or commit not on this machine, or a `cos audit` that fails passes with `unverified: brief check`),
-the evidence carries each rule the brief check marked UNASKED (Rules list, below),
+on a task with a brief,
+the review it counts logged its rules (Rules list, below),
 the head had an independent review or the chief's waiver (below) and,
 with a `check` field,
 `cos verify`'s record at that head passed that command (Local check, below),
 then,
 with a `check` field,
 a `verify: <check> passed at <sha7> (<record>)` line,
-a `brief check: <subagent_type> <file>:<line>` line (or `unverified: brief check: <why>` when this machine holds no transcript of the lead, the lead runs Code Mode, the SHA is no commit in the worktree or `cos audit` fails),
 an `independent review: <teammate> <thread> (<model>) at <sha7>` line,
 a `review waived by driver: <reason>` line or both,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
-a `rules: <n> asked, <m> unasked` line and one `unasked: <id> (<decision>): <rule>` line per UNASKED rule (or `unverified: rules: <task> has no brief`),
+a `rules: <n> asked, <m> unasked` line and one `unasked: <id>: <rule>` line per UNASKED rule,
+`unasked: <id> (deletes data): <rule>` for one that deletes data (or `unverified: rules: <task> has no brief`, or `unverified: rules: review waived`),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else it exits 1 with one `cos-evidence: <task>: <problem>` line per problem on stderr.
-The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
 
 **Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.
-The brief check writes `.cos/brief-check/<head>.md` in the worktree at every head: a `# sha: <head>` line,
-then `## Rules`,
-one line per behaviour rule the PR's whole diff against its base adds or changes,
-so a maintenance push keeps an earlier commit's rules,
-`- R<n>: <rule> | asked by: "<the brief or ticket line>"`,
+The lead's reviewer writes the list: on a task with a brief, the lead's question carries the brief or ticket and asks for the `## Rules`, `## Writers` and `## Deleting paths` sections `cos help teammate` gives.
+`## Rules` holds one line per behaviour rule the PR's whole diff against its base adds or changes,
+on every round,
+a fix-delta round too,
+so a fix keeps the rules of the commits before it: `- R<n>: <rule> | asked by: "<the brief or ticket line>"`,
 `- R<n>: <rule> | UNASKED`,
-or `- R<n>: <rule> | UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data;
-`## Writers`, each writer of a stored field or state transition whose meaning changed;
-and `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, with `(none)` in a section that has nothing.
-An `asked by` quotes the original brief or ticket, or a decision the chief or you gave, never the lead's own words, which a recovered brief carries too.
-An `asked by` covers only the cases its quoted line names, so the brief check splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
-The lead carries each UNASKED rule into the evidence's `rules` by its id,
-`{"id": "R2", "rule": "<text>", "decision": "<d>"}`,
-its decision `asked <item>` (a product rule it asked its chief),
-`assumption` (a mechanism choice, listed under its assumptions too) or `removed` (taken out of the diff, the brief check run again).
-`cos evidence` fails when the worktree is gone (its evidence kept outside it, else `no evidence file` comes first),
-when that file is missing at the head or is no regular file,
-names another head,
-lacks one of the three headers,
-is not UTF-8,
-holds a second `## Rules` heading,
-opens with another one or follows Rules with one other than `## Writers` (headings read with trailing ASCII blanks stripped, in any locale),
-holds no line under `## Rules`,
-holds `(none)` beside rule lines,
-a Rules line of another shape (an `asked by` that quotes nothing, a control character but tab anywhere in it (a NUL or a terminal escape), or rule text or a citation with no visible character, such as blanks or a zero-width space alone) or one id on two lines,
-and when the evidence's `rules` are not a list of `{id, rule, decision}` strings,
-each id `R<n>` and each decision `asked <item>`,
-`assumption` or `removed`,
-hold an id twice,
-lack an UNASKED rule's id,
-or mark `removed` a rule the head's brief check still names,
-asked or UNASKED;
-it matches by id, never by text, so a brief check that rewords a rule keeps its entry.
-It reads the Writers and Deleting paths sections' headers alone, not what they say.
-On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id> (<decision>): <rule>` for each UNASKED rule.
-Each problem prints as `rules: <problem>`, the file named relative to the worktree (`rules: .cos/brief-check/<head>.md is missing`).
-`briefcheck.py` reads the file for `verify.judge`, which `cos evidence` and `cos queue` both run, and decides which tasks the file holds.
-A task with a brief (its `brief` field a non-empty string) is held to the file and to the evidence's `rules`.
-A task with no brief passes with `unverified: rules: <task> has no brief`, whatever its evidence's `rules` hold.
+or `- R<n>: <rule> | UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data,
+or lets an existing path that deletes or overwrites data run where it did not,
+or run again;
+or `(none)` alone.
+The rows are plain, with nothing else in the section, each id once and at most `R9999`: at most 200 rows, each rule at most 300 characters.
+An `asked by` quotes the brief or ticket, or a decision the question marks as the chief's or yours.
+It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
+`cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
+The section runs from `## Rules` to `## Writers`.
+The answer's unindented lines of one or more `#` then the word rules, writers or deleting, in any case (`## Rules:`, `### rules` and a finding's `### Rules engine` among them), must read exactly `## Rules`, `## Writers` and `## Deleting paths`, in that order.
+Any other set refuses it, naming the headings it found, escaped (`the answer's section headings are ['## Rules:', '## Writers', '## Deleting paths'], not ['## Rules', '## Writers', '## Deleting paths']`), so a sample report a finding quotes is indented 4 spaces as code.
+A whole row outside that section, unindented or indented up to 3 spaces (a list item to Markdown, not code), refuses it too (`R7 is a rule row outside the ## Rules section`), so a sample's headings never hide a real section under no heading, such as `**Rules**`.
+It reads no Markdown code fence: a line anywhere in the answer that starts with three backticks or tildes, after any spaces and list, quote or diff markers, refuses the section (`the answer holds a ``` or ~~~ line; write code indented, not fenced`), since a fenced sample may hold the heading.
+So the reviewer puts code or quoted text in an indented block, where a sample's `## Rules` is no heading.
+`cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.
+Of answers logged in one second, the later line of its log counts, then the teammate whose name sorts last, so the order of the evidence's consults never decides.
+On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, for each UNASKED rule.
+When the counted answer logged no rows (one logged before cos read the section, or one whose section did not parse) it fails with `rules: ask <teammate> --thread <thread> for ## Rules per cos help teammate (new thread: full review, add to consults); its answer at <sha7> parsed none: <why>`.
+The step, the whole thread id, where the format is and what a new thread needs come first, so `cos queue`'s row, cut at 200 characters, keeps them for a reviewer's name of up to 32 characters.
+`ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review there and adds the new thread to the evidence's consults.
+With the chief's waiver, an answer with no rows passes as no answer does, with `unverified: rules: review waived`.
+A task with a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
+The lead's decision on each UNASKED rule goes in its PR body, which nothing checks; the `rules` list older lead terms put in the evidence file is not read.
 `cos queue` holds a ready PR to the same verdict.
 On a task with a `check` or a brief, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
 It judges the task as its `ledger show`, read after the board, has it, and stalls the PR as `its task changed while it was read` when that read's stored `pr` differs from the board's or its state is done or dropped, or its fields differ while either read gives the task a `check` or a brief.
 Like every queue row it is cut at 200 characters, in `cos queue --json` too.
 The asker does not ask a stalled PR.
 It stays in `cos queue`, and you can still merge it on GitHub.
-The asker's merge question lists the UNASKED rules of the head's brief check, those marked `deletes data` first ([The asker](#the-asker)).
+The asker's merge question lists the UNASKED rules of the review `cos evidence` counts at the head, those marked `deletes data` first ([The asker](#the-asker)).
 
 **Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
@@ -1750,7 +1745,9 @@ and a merge of a branch the base lacks each need another.
 An empty commit, or an amend of a message alone, leaves the diff and so keeps it.
 A diff that holds a NUL keeps nothing, since `git patch-id` reads no byte past one: in a text file whose first NUL comes past byte 8000, which git diffs as text, a change to a line or its context that holds the NUL needs a review at the head.
 A base that holds the head already diffs empty against it, and an empty id keeps nothing, so only an answer at that head stands; nor does a commit with more than one merge-base with the base keep anything.
-A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>`.
+A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>` unless another answer counts or the chief waived the review.
+On a task with a brief, whose rules are the counted answer's, no earlier answer counts past one it could not judge; on a task with none, an earlier answer at the head still counts past it.
+Either way a later answer at the head, which needs no git, counts first.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the merge question lead the PR's title with `[review waived: <reason>]`.
 `cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
@@ -1769,7 +1766,12 @@ The lead commits, then runs `cos verify` before every push: it is the lead's own
 CI is the second net, on Linux, for every pull request (the end of this section), and replaces none of it.
 `cos verify` is the installed cos, never the lead's branch, so no commit of the lead's changes the code that records the verdict; the check itself runs the merged tree, the lead's test runner included.
 The record it writes is a file the lead's own Unix user can write too (see the open risks).
-It refuses a done or dropped task, one with no `check` or `worktree` field, a worktree with no commit or with uncommitted changes (commit first), and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
+It refuses a done or dropped task,
+a request (`a request, not a lead's task`),
+the chief's own task (`not a lead's task`),
+one with no `check` or `worktree` field,
+a worktree with no commit or with uncommitted changes (commit first),
+and a second run while one runs at that head (`<task>: a run at <sha7> is in progress`);
 it fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
 makes the commit that landing the head on the base's tip lands: the base's tip when it holds the head already,
 the head when the head holds the tip,
@@ -1799,7 +1801,7 @@ The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`
 `sha` is the head, the record's key, `base` the tip, `default_branch` its name, and `merged` the commit the check ran on (null on a conflict).
 Beside it are its run's log, `<sha>.<attempt>.log` (the UTC time and the pid), which only that record names, so no rerun writes over it, and a run that publishes no record deletes its own;
 and `<sha>.running`, whose `flock` a run holds while it runs at that SHA;
-a marker no run locks, as a killed run leaves it, is no run, and a SHA with no marker reads `no record`, since a run makes its marker before its record.
+every run leaves its marker behind, so only a run's lock on it marks a run live, and a SHA with no marker reads `no record`, since a run makes its marker before its record.
 A record passes only while no run holds its marker (a rerun reads `running`, whatever the record says, until it ends), read under a shared lock on the marker that no run can take meanwhile, and only when it is a pass throughout: verdict `pass`, exit 0, and no why (an empty one reads `failed`).
 `cos queue` ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it; the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
 Keyed by the SHA alone,
@@ -1867,7 +1869,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/memory.py` | A repo's chief memory under `<state root>/memory/`, shared by every chief of the repo, and `cos memory migrate` |
 | `cos/directory.py` | `cos directory`: task assignments, each PR's last state and subscribers in Restate, and current Reason addresses |
 | `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its `subscribe`, `decline`, `ack`, `observe`, `report`, `timeout`, `session` and `prune` handlers), `Branch` (`o/r branch`: `subscribe`, `prune`) and `Poller` (GitHub owner: `add`, `hurry`, `remove`) objects; `poller.py` the poll loop (`Poller.start`, `Poller.tick`), `Branch.promote` and `Branch.get`; `owner.py` the `Owner` object, keyed by the session it reaches (its conversation), a lead's included: it takes `PR`'s wake offers, reports each delivery, sends its PRs' end notices, closes its lead task after one (`Owner.reap`), re-requests and ready pop-ups, and answers its session's Stop hook (`Owner.stop`); `app.py` holds the `Cos` service, serves them all and registers the deployment |
-| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`, and for `cos doctor`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `briefcheck.py` is the one reader of the brief check's file, for `judge`; `close.py` is `cos close` and `check.py` is `cos check`, which share `shell.py`, what the Bash tools got from the shell; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
+| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`, and for `cos doctor`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close` and `check.py` is `cos check`, which share `shell.py`, what the Bash tools got from the shell; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `brief.md` (the chief's rules for a brief and `cos start`, printed by `cos prompt brief`), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`), `lead-codemode.md` (a Code Mode lead's terms), `harness/` (each harness's preface: `claude-code.md`, `codex.md`), `poteto/` (the lead's `LEAD.md` and its overlay per harness) and `teammates/` (the packaged roles `reviewer.md`, `design-advisor.md`, `optimizer.md`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
