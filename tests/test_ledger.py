@@ -1,7 +1,8 @@
-import json
 import io
+import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -486,8 +487,8 @@ class Ledger(unittest.TestCase):
         self.assertEqual(shown("resume", "s-2"), ["first", "second"], "a conversation with no record sees all")
         self.assertEqual(shown("resume", "../s-1"), ["first", "second"], "an id that is no plain name keeps no record")
         self.assertEqual(sorted(p.name for p in (ledger / "channel-cursor").iterdir()), ["s-1", "s-2"])
-        (ledger / "channel-cursor").chmod(0o500)
-        self.addCleanup((ledger / "channel-cursor").chmod, 0o700)
+        shutil.rmtree(ledger / "channel-cursor")
+        (ledger / "channel-cursor").write_text("no folder")  # every write there fails, as root too
         self.run_l("post", "third", who="bo")
         self.assertEqual(shown("startup", "s-3"), ["first", "second"], "a cursor it cannot write costs nothing")
         self.assertEqual(shown("resume", "s-3"), ["first", "second"])

@@ -1,5 +1,6 @@
 """ledger: tasks, leads, states, messages, and an inbox, kept per repo for a driver agent and its leads."""
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
@@ -603,7 +604,8 @@ def unseen(store, payload, events, posts):
         tmp.write_text(str(events[-1]["seq"] if events else 0))
         os.replace(tmp, cursor)
     except OSError:
-        tmp.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
     return posts
 
 
