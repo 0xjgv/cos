@@ -470,7 +470,7 @@ on_account default
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover --account work >/dev/null 2>&1 && fail "move to work, no pstack: exited 0"
-! grep -qE '^rex-agents|launch' "$tmp/log" && cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "move to work, no pstack: $(cat "$tmp/log")"
+[[ ! -e $tmp/log ]] && cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "move to work, no pstack: $(cat "$tmp/log")"
 mv "$tmp/plugins.keep" "$work/plugins/installed_plugins.json"
 # Refused before any change: an unknown account, a Codex lead, any other flag, a live worker (naming its cleanup once
 # the account is known).
