@@ -18,8 +18,9 @@ keys an entry by it; cwd is the worktree when unset.
 Carried, for each PR not ended that has an entry of this machine (imported: prs, entries): those entries; its last,
 no_checks, acks, decisions (a reject's told null, which Restate kept for one that reached no one, as "", so no pass
 sends it again), ready, delivered, missed, notified (so a missed wake's pop-up is not shown twice) and wake; its owner
-when that is one of those entries; due 0, so the first pass reads it; and its pending, while its wake is the one
-pending (else skipped: stale, and its key goes from delivered, so the first read offers it again), as:
+when that is one of those entries; due 0 while a Poller holds its key, so the first pass reads it as Restate's next
+tick would, and else none, so the loop reads no PR Restate had stopped reading; and its pending, while its wake is the
+one pending (else skipped: stale, and its key goes from delivered, so the first read offers it again), as:
 - offered to one of those entries: offered again by the first pass, its footer naming the next as offer does
   (reoffered);
 - delivered to one, or a retry: its timer armed an ack delay from now (armed);
@@ -30,11 +31,12 @@ reviewers it re-requested and the ready pop-ups it showed, with the PR's own old
 ({reviewer: sha}, a mark at the PR's head kept over another) and popped, whichever Owner held them.
 A PR that ended under a week ago (PRUNE_S) and has an entry of this machine (ends) keeps the same but its pending, and
 keeps its end, so an entry added after it is told nothing.
-Each PR keeps its told and telling of those entries, but for an entry told whose close its Owner had not finished (no
-reply for that told, or unknown before its REAPS-th try), which is being told again (closes), at that told, the close's
-identity, so the close replays a result deliver kept for it: Restate kept no end notice's outcome, and a close that
-names none is refused. A PR whose last read found it merged or closed and that has no end tells each entry neither
-declined nor told at its first read, as Restate's next read would.
+Each PR keeps its told and telling of those entries, and an entry told whose close its Owner had not finished (no
+reply for that told, or unknown before its REAPS-th try) is being told again too (closes), at that told, the close's
+identity, so the close replays a result deliver kept for it, whatever that entry did since, as Restate's close went on:
+Restate kept no end notice's outcome, which no Owner or PR state holds, and a close that names none is refused. A
+PR whose last read found it merged or closed and that has no end tells each entry neither declined nor told at its
+first read, as Restate's next read would.
 Each branch keeps its entries of this machine, due 0 (branches), and its pointer to a PR wakes.db holds after the
 import (pointers).
 
@@ -77,7 +79,8 @@ import wakes  # noqa: E402
 LABEL = "com.0xjgv.restate-server"
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
 MARKER = ("Cutover", "restate")
-SQL = "SELECT service_name, service_key, key, value_utf8 FROM state WHERE service_name IN ('PR', 'Branch', 'Owner')"
+SQL = ("SELECT service_name, service_key, key, value_utf8 FROM state "
+       "WHERE service_name IN ('PR', 'Branch', 'Owner', 'Poller')")
 # What ingress.py's DEFAULTS gave an old entry that lacks a field.
 OLD_DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "status": "active", "since": "", "push": None,
                 "offline": None}
@@ -222,6 +225,8 @@ def convert(objects, me, now, held):
             for url, e in state["prs"].items():
                 if isinstance(e, dict):
                     owned.setdefault(url, []).append((key, e))
+    polled = {key for (service, _), state in objects.items() if service == "Poller"
+              for key in (state.get("keys") if isinstance(state.get("keys"), list) else [])}
     ours = {s.get("conv") for (service, _), state in objects.items() if service in ("PR", "Branch")
             for s in (state.get("subscribers") if isinstance(state.get("subscribers"), list) else [])
             if isinstance(s, dict) and machine_of(s) == me}
@@ -247,7 +252,8 @@ def convert(objects, me, now, held):
             continue
         convs = {s["conv"] for s in subs}
         owner = old.get("owner") if old.get("owner") in convs else None
-        doc = {"subscribers": subs, "due": 0, **{k: old[k] for k in CARRIED if old.get(k)}}
+        doc = {"subscribers": subs, **({"due": 0} if url in polled else {}),
+               **{k: old[k] for k in CARRIED if old.get(k)}}
         if owner:
             doc["owner"] = owner
         if doc.get("decisions"):  # Restate's told null is a reject that reached nobody; here it is one not yet sent
@@ -267,7 +273,7 @@ def convert(objects, me, now, held):
         # This machine's sessions alone: another machine tells and closes its own. Restate kept no end notice's
         # outcome, which a close needs, so the notice of a close left unfinished goes again.
         again = unfinished(url, old, owned, convs)
-        doc["told"] = {c: at for c, at in (old.get("told") or {}).items() if c in convs and c not in again}
+        doc["told"] = {c: at for c, at in (old.get("told") or {}).items() if c in convs}
         doc["telling"] = {**{c: at for c, at in (old.get("telling") or {}).items() if c in convs},
                           **{c: old["told"][c] for c in again}}
         tally["closes"] += len(again)
@@ -361,8 +367,8 @@ def cutover():
         print(f"restate_cutover: {db} holds the Restate import of {raced['at']}; nothing to do")
         return 0
     read = Counter(service for service, _ in objects)
-    print(f"restate_cutover: read {read['PR']} PR, {read['Branch']} Branch and {read['Owner']} Owner objects from "
-          f"{admin}")
+    print(f"restate_cutover: read {read['PR']} PR, {read['Branch']} Branch, {read['Owner']} Owner and "
+          f"{read['Poller']} Poller objects from {admin}")
     print(f"restate_cutover: imported into {db}: " + " ".join(f"{k}={v}" for k, v in imported.items()))
     print("restate_cutover: skipped: " + " ".join(f"{k}={v}" for k, v in skipped.items()))
     for url, others in elsewhere:

@@ -21,7 +21,8 @@ A wait is a pass at a later clock (`later`).
   the last 20 deliveries kept in the order they went,
   the end notice once per subscriber not declined,
   the PR out of the poll set once they were told,
-  the cutover's end notice of an end already recorded,
+  the cutover's end notice to an entry told already,
+  on a PR whose other notice is still out,
   answered unknown,
   tried once a pass at its own time,
   and its close asked at that end,
@@ -32,7 +33,8 @@ A wait is a pass at a later clock (`later`).
   the prune a week after the end,
   an ended PR that owes an ack question kept past that week until it pops up,
   then pruned with its send locks,
-  and a reopen waking again.
+  and a reopen waking again,
+  after an end whose every notice went unknown too.
 - `BackoffTests`, `BackoffFailoverTests`: an unreachable or unread target's doubling backoff from the hot delay to the cap, per wake key, reset by a push, a resume or an ack;
   an unread target holds the wake, a failed one is skipped, a failover reaches either, and the human gets one pop-up per head, one that fails tried once a pass.
 - `AckTests`: the ack timer's failover and its retry when the deliver cannot be read, the owner's push answering, nobody left (missed, one pop-up per head), a late `cos ack`, and a push of another head answering the missed wake it was given.
@@ -53,7 +55,7 @@ A wait is a pass at a later clock (`later`).
   a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
 - `RecheckTests`: each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a subscriber declined while another is told the end is told nothing and closed by none, and one declined while its own end notice is out is still told and closed;
-  an end notice outstanding for a declined entry is retired unsent, and one the cutover carried leaves the PR ended at Restate's end;
+  an end notice outstanding for a declined entry is retired unsent, but the cutover's, to an entry told already that declined since, goes and closes its task, leaving the PR ended at Restate's end;
   an end notice answered unknown while its one subscriber declines ends the PR at that answer, so a later `cos watch` is told nothing and closed by none;
   a lead declined while another lead's close is out still gets its close;
   a watcher declined while another PR's duties go gets no re-request and no ready pop-up;

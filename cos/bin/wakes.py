@@ -407,9 +407,15 @@ def hot(s, now):
                                      or now - (prstate.epoch(s.get("committed_at")) or 0) < FRESH_S)
 
 
+def after_end(doc):
+    """Whether doc holds an end, or its last read found the PR merged or closed: an open read then reopens it, and
+    forgets that end and what was delivered."""
+    return any(doc.get(k) for k in ENDS) or (doc.get("last") or {}).get("state") in ("MERGED", "CLOSED")
+
+
 def needs_packet(doc, s):
     """Whether observe may offer s's wake with no packet doc holds (a reopen forgets what was delivered)."""
-    delivered = {} if any(doc.get(k) for k in ENDS) else doc.get("delivered") or {}
+    delivered = {} if after_end(doc) else doc.get("delivered") or {}
     return s["state"] == "OPEN" and bool(s["flags"]) and s["wake_key"] not in delivered \
         and (doc.get("wake") or {}).get("key") != s["wake_key"]
 
@@ -420,6 +426,7 @@ def observe(doc, s, base, now):
     nothing, and else ends it (end)."""
     if prstate.superseded(doc.get("last"), s):
         return
+    reopens = after_end(doc)
     doc["last"] = dict(s, read_at=iso(now))
     # The head's no-checks wait: an open read with no checks keeps it (a new head's starts over), one with checks ends
     # it, and a merged or closed read leaves it, so a PR reopened at its head resumes it.
@@ -436,7 +443,7 @@ def observe(doc, s, base, now):
         else:
             end(doc, now)
         return
-    if any(doc.get(k) for k in ENDS):
+    if reopens:
         for k in (*ENDS, "delivered"):
             doc.pop(k, None)
         for mine in (doc.get("sessions") or {}).values():  # the closes of that end go with it
@@ -575,11 +582,11 @@ def end_report(doc, who, at, ok, notice, now):
     """Applies the answer to who's end notice of the end at, notice how it went: ok makes it told at at, the close's
     identity (deliver keeps a close's result by it), and arms its reap at once, bound an ack delay on, whether or not
     who declined since; not ok retires it, and the PR's next read that finds it merged or closed tells who again (end),
-    but a notice of an end already recorded, which no read tells again (the cutover's, of a close it left unfinished),
-    stays out at at, for the next pass; a notice never sent (notice None: its entry declined, or gone, before it went)
-    is retired, telling nobody and closed by none."""
+    but a notice to an entry told already (the cutover's, of a close Restate left unfinished), which no read tells
+    again, stays out at at, for the next pass; a notice never sent (notice None: its entry declined, or gone, before
+    it went) is retired, telling nobody and closed by none."""
     telling = dict(doc.get("telling") or {})
-    if telling.get(who) != at or notice and not ok and doc.get("ended"):
+    if telling.get(who) != at or notice and not ok and who in (doc.get("told") or {}):
         return
     del telling[who]
     doc["telling"] = telling
@@ -1085,9 +1092,10 @@ def delivered(url, fx, what, request):
 def tell_end(url, doc, who, clock, fx):
     """Tells who its PR ended, never resuming it, and reports the answer to that end (its telling at): failed (gone or
     elsewhere) is given up, unknown goes again (end_report), and an entry declined or gone before it goes is told
-    nothing, its notice retired."""
+    nothing, its notice retired, but one told already (the cutover's notice, which arms the close Restate left
+    unfinished), which goes whatever its entry did since, as Restate's close went on."""
     at, entry, result, notice = doc["telling"][who], sub_of(doc, who) or {}, "declined", None
-    if entry.get("status", "declined") != "declined":
+    if entry.get("status", "declined") != "declined" or who in (doc.get("told") or {}):
         text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "
                 "Carry on with what waited on it, if anything.")
         result, _, *more = delivered(url, fx, "end notice", {"conv": who, "pane": entry.get("pane") or None,

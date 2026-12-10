@@ -98,10 +98,12 @@ with its end,
 its decisions and acks,
 and its end notice again,
 at the first pass,
-for each session whose close its Owner left unfinished (Restate kept no notice's outcome, which a close needs),
+for each session whose close its Owner left unfinished,
+whatever that session did since (Restate kept no notice's outcome, which a close needs),
 at the told time its Owner knew that close by,
 so deliver gives again a result it kept for that close,
 and each branch's entries of this machine.
+The first pass reads a PR only while Restate's poller still read it, so one Restate stopped reading at its end stays unread until a push or `cos watch`.
 It writes nothing over a PR or branch a hook or this loop already wrote into `wakes.db`, as they can once `cos update` installed this build: that doc stays as it is, and the cutover names its key on a line.
 Each import ends with a line naming the supported path.
 Restate's entries, history, wake and end state for that key are lost, and its sessions come back by their next push, `cos watch` or `cos watchdog --auto`.
@@ -919,7 +921,7 @@ runs each effect a doc asks for (a wake to offer, an end notice, a close, a miss
 each outside any transaction on its doc read again just before it,
 each tried once a pass,
 so one that does not go stays asked for and goes again at the next pass,
-sent only while that doc still asks for it (a wake only to a target that has not declined, an end notice only to an entry not declined, a close whether or not its entry declined since),
+sent only while that doc still asks for it (a wake only to a target that has not declined, an end notice only to an entry not declined but the cutover's to a session told before it, a close whether or not its entry declined since),
 and recorded only while its doc still asks for it;
 then runs the duties, each on its doc read again just before it: a re-request and the ready pop-up of each PR whose read this pass stored, and the close pop-up of any PR;
 and stamps its start and end in the file's `("Loop", "pass")` row, which `cos doctor` reads.
