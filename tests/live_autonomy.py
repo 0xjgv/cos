@@ -1669,6 +1669,11 @@ def main(argv):
         print(f"usage: [COS_LIVE_MODEL=<model>] [COS_LIVE_EFFORT=<effort>] python3.13 tests/live_autonomy.py [{' | '.join(known)} ...]",
               file=sys.stderr)
         return 2
+    try:
+        terms.profiles.parse_harness(f"claude:{MODEL}:{EFFORT}") if EFFORT else None
+    except terms.profiles.Error as e:
+        print(f"live_autonomy: COS_LIVE_EFFORT: {e}", file=sys.stderr)
+        return 2
     if set(names) & set(OVERAPPLY) and not os.environ.get("CLAUDE_CONFIG_DIR"):
         print("live_autonomy: the over-apply scenarios need CLAUDE_CONFIG_DIR set (their HOME is a scratch dir)",
               file=sys.stderr)
