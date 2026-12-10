@@ -124,6 +124,9 @@ cat >"$tmp/bin/wt-impl" <<'SH'
 #!/bin/sh
 echo "wt-impl $* in $PWD" >>"$STUB/log"
 [ -e "$STUB/wt-down" ] && { echo "wt: fetch origin/$1 failed" >&2; exit 1; }
+# STUB/wt-requires "<task> <skills>": a chief sets the task's requires= while the worktree is made.
+[ -e "$STUB/wt-requires" ] && read -r t r <"$STUB/wt-requires" &&
+  jq -n --arg t "$t" --arg r "$r" '{id: $t, state: "todo", lead: "", fields: {requires: $r}}' >"$STUB/tasks/$t.json"
 # STUB/wt-branch: the name resolves to that branch, as wt-impl does a Linear ID.
 b=$1; [ -e "$STUB/wt-branch" ] && b=$(cat "$STUB/wt-branch")
 wt="$PWD/.worktrees/$b"
@@ -264,7 +267,11 @@ jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", i
   {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
 # The lead's old profile memory folder, which no start makes.
 memory="$HOME/.local/state/cos/profiles/lead/memory"
-psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true}}"
+# Every skill but the profile's skills_on is off, by the names on-claude.md lists; the claude.ai connectors are off.
+psettings=$(jq -nc --arg off "$(sed -n 's/^skills_off: //p' "$root/agents/poteto/on-claude.md")" '{skillOverrides:
+  (($off | split(", ") | sort | map({(.): "off"}) | add) + {how: "on", why: "on", "blast-radius": "on",
+  "benchmark-checklist": "on", deslop: "on"}), enabledPlugins: {"pstack@cursor-plugins": true},
+  disableClaudeAiConnectors: true}')
 psettings=$(guarded "$psettings")
 memory_terms >"$tmp/memory.md"
 

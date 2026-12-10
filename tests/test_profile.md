@@ -5,7 +5,10 @@ poteto-mode's skill and Claude Code adapter inlined in order,
 terms under `## Poteto lead` that set no subagent model,
 leaving it to the user's `pstack-models.md`,
 and settings with pstack alone enabled,
-the four user skills that wrap pstack's turned on,
+the four user skills that wrap pstack's and deslop turned on,
+every other skill off: the user's by their folders (one with no `SKILL.md` is none) and each name `skills_off` lists,
+but code-review and simplify,
+the claude.ai connectors off,
 Claude Code's own memory off and edits denied under the state root's `memory/` and `profiles/*/memory/`,
 the root resolved through a link;
 `--harness` picks the model and effort.
