@@ -91,12 +91,19 @@ class ResolveTests(unittest.TestCase):
             "wio@wio": [{"scope": "user", "installPath": str(self.tmp)}]}}))
 
     def test_with_no_harness_the_lead_runs_on_claude_with_its_claude_overlay(self):
-        for name in ("craft", "how", "code-review"):
+        for name in ("craft", "how", "code-review", "simplify"):
             (self.claude / "skills" / name).mkdir(parents=True)
             (self.claude / "skills" / name / "SKILL.md").touch()
         (self.claude / "skills/notes").mkdir()
         got = profiles.resolve()
         overrides = got["settings"]["skillOverrides"]
+        # The bundled and claude.ai skills the chief approved turning off, pinned apart from on-claude.md.
+        self.assertEqual({s for s, v in overrides.items() if v == "off"} - {"craft"}, {
+            "dataviz", "update-config", "keybindings-help", "fewer-permission-prompts", "claude-approvals", "loop",
+            "schedule", "claude-api", "workflow-authoring", "run", "plugin-authoring", "init", "security-review",
+            "rigorous-work", *(f"anthropic-skills:{s}" for s in (
+                "built-in-browser", "chrome-browser", "computer-use", "deep-research", "docs", "docx",
+                "google-workspace", "import-memory", "morning", "pdf", "pptx", "skill-creator", "xlsx"))})
         self.assertEqual((overrides["craft"], overrides["how"], overrides["dataviz"], overrides["security-review"],
                           overrides["anthropic-skills:docs"], "notes" in overrides, "code-review" in overrides,
                           "simplify" in overrides), ("off", "on", "off", "off", "off", False, False, False))

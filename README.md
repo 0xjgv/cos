@@ -910,7 +910,7 @@ A lead is for work that ends in a PR.
 `cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text>` creates the task, the worktree, the terms and the launch in one step that is safe to rerun, and `--dry-run` shows what it would do.
 `--harness <spec> --why <reason>` runs one lead on another model and effort within the limits (Model limits),
 `--account <name>|default` picks its account (Lead accounts),
-`--requires <skills>` records skills the lead must run on its PR diff (`requires=`) and turns them on,
+`--requires <skills>` records skills the lead must run on its PR diff (`requires=`) and turns each on in a Claude lead's settings (a skill of a plugin the lead turns off stays off),
 and `--check <cmd>` the repo's one check (Local check).
 A Claude lead starts with only the context its work uses.
 Every skill is off but how,

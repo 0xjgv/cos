@@ -396,12 +396,15 @@ launch_steps() {
     launch+=(--config memories.generate_memories=false)
   fi
   if [[ $kind == claude ]] && (( settings )); then
-    # Each skill --requires names, or the task's requires= on a rerun or --recover, is on over the profile's off.
-    local r=${requires:-$(jq -r '.fields.requires // ""' <<<"$shown" 2>/dev/null)}
+    # Each skill --requires names, else the task's requires= read now (a chief may set it while the worktree is made), is
+    # on over the profile's off.
+    local r=$requires
+    [[ -n $r || -z $state ]] || r=$(ledger show --json "$lead" | jq -er '.fields.requires // ""') ||
+      fail requires "cannot read the task's requires=" "ledger show --json $lead"
     settings_json=${settings_json:-"{}"}
     [[ -z $r ]] ||
       settings_json=$(jq -c --arg r "$r" '.skillOverrides += ($r | split(",") | map({(.): "on"}) | add)' <<<"$settings_json") ||
-      die "cannot turn on the required skills $r in the lead's settings"
+      fail requires "cannot turn the required skills on in the lead's settings" "jq"
     settings_json=$(jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
       command: "cos claim-hook --harness claude-code || true"}]}] | .remoteControlAtStartup = false' <<<"$settings_json")
     [[ -z $terms_file ]] || settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
