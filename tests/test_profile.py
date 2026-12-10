@@ -53,10 +53,20 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(str(caught.exception), error)
 
 
+ON = {"how": "on", "why": "on", "blast-radius": "on", "benchmark-checklist": "on", "deslop": "on"}
+
+
+def skills(*user):
+    """The lead's skillOverrides: each on-claude.md skills_off name and each of the user's skills off, then ON."""
+    off = set(profiles.parse(ROOT / "cos/agents/poteto/on-claude.md")[0]["skills_off"]) | set(user)
+    return {**{s: "off" for s in sorted(off - set(ON))}, **ON}
+
+
 def memory_off(root):
-    """The settings every Claude session of the lead gets: no memory of Claude Code's own, no edit to shared memory."""
+    """The settings every Claude session of the lead gets: no claude.ai connectors, no memory of Claude Code's own, no
+    edit to shared memory."""
     root = Path(root).resolve()
-    return {"autoMemoryEnabled": False,
+    return {"disableClaudeAiConnectors": True, "autoMemoryEnabled": False,
             "permissions": {"deny": [f"Edit(/{root}/memory/**)", f"Edit(/{root}/profiles/*/memory/**)"]}}
 
 
@@ -81,16 +91,33 @@ class ResolveTests(unittest.TestCase):
             "wio@wio": [{"scope": "user", "installPath": str(self.tmp)}]}}))
 
     def test_with_no_harness_the_lead_runs_on_claude_with_its_claude_overlay(self):
+        for name in ("craft", "how", "code-review", "simplify"):
+            (self.claude / "skills" / name).mkdir(parents=True)
+            (self.claude / "skills" / name / "SKILL.md").touch()
+        (self.claude / "skills/notes").mkdir()
         got = profiles.resolve()
+        overrides = got["settings"]["skillOverrides"]
+        # The bundled and claude.ai skills the chief approved turning off, pinned apart from on-claude.md.
+        self.assertEqual({s for s, v in overrides.items() if v == "off"} - {"craft"}, {
+            "dataviz", "update-config", "keybindings-help", "fewer-permission-prompts", "claude-approvals", "loop",
+            "schedule", "claude-api", "workflow-authoring", "run", "plugin-authoring", "init", "security-review",
+            "rigorous-work", *(f"anthropic-skills:{s}" for s in (
+                "built-in-browser", "chrome-browser", "computer-use", "deep-research", "docs", "docx",
+                "google-workspace", "import-memory", "morning", "pdf", "pptx", "skill-creator", "xlsx"))})
+        self.assertEqual((overrides["craft"], overrides["how"], overrides["dataviz"], overrides["security-review"],
+                          overrides["anthropic-skills:docs"], "notes" in overrides, "code-review" in overrides,
+                          "simplify" in overrides), ("off", "on", "off", "off", "off", False, False, False))
         self.assertEqual((got["harness"], got["model"], got["effort"], got["permission_mode"], got["path"]),
                          ("claude:opus:medium", "claude-opus-5-5", "medium", "bypassPermissions",
                           str(ROOT / "cos/agents/poteto/on-claude.md")))
         self.assertEqual(got["plugin_dir"], str(self.plugin))
         self.assertEqual(got["inline"], [str(self.plugin / "skills/poteto-mode/SKILL.md"),
                                          str(self.plugin / "docs/harness/claude-code.md")])
-        # pstack alone enabled, and the four user skills that wrap pstack's turned on.
+        # pstack alone enabled; the four user skills that wrap pstack's and deslop on, every other skill off: the
+        # user's (craft, but not how, which skills_on keeps, nor code-review, which skills_keep leaves as it is) and
+        # the bundled and claude.ai ones skills_off names.
         self.assertEqual(got["settings"], {
-            "skillOverrides": {"how": "on", "why": "on", "blast-radius": "on", "benchmark-checklist": "on"},
+            "skillOverrides": skills("craft"),
             "enabledPlugins": {"pstack@cursor-plugins": True, "wio@wio": False},
             **memory_off(self.tmp / "home/.local/state/cos")})
         self.assertRegex(got["terms"], r"^## Poteto lead\n\nYou work in poteto-mode, from the pstack plugin at `PLUGIN`")
@@ -106,7 +133,7 @@ class ResolveTests(unittest.TestCase):
         real.mkdir()
         (self.tmp / "state").symlink_to(real)
         os.environ["COS_STATE"] = str(self.tmp / "state")
-        self.assertEqual({k: v for k, v in profiles.resolve()["settings"].items() if k in ("autoMemoryEnabled", "permissions")},
+        self.assertEqual({k: v for k, v in profiles.resolve()["settings"].items() if k in ("disableClaudeAiConnectors", "autoMemoryEnabled", "permissions")},
                          memory_off(real))
 
     def test_a_missing_plugin_or_inlined_file_refuses(self):

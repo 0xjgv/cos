@@ -750,10 +750,12 @@ cos, its prompts and its leads call it as `ledger <verb>`.
   A chief's ledger is `LEDGER_DIR=${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/cos-<repo dir>`, or `cos-<repo dir>.claude` beside it for a Claude Code chief when a Codex or agy chief recorded `cos-<repo dir>` first.
 - Names: `--as <name>` or `LEDGER_AS`; the default is `driver`.
   Nothing checks who uses a name, but a name is 1 to 63 lowercase letters, digits, `-` and `_`, starting with a letter or digit (else `bad_name`).
-- Channel: `ledger post "<text>"` adds a one-line learning to the ledger's channel and wakes no session; `ledger channel [--last N] [text]` reads recent posts, and prints `No channel post matches.` when a filter matches none.
+- Channel: `ledger post "<text>"` adds a one-line learning to the ledger's channel and wakes no session; `ledger channel [--last N] [--all] [text]` reads recent posts, and prints `No channel post matches.` when a filter matches none.
+  `ledger post "<text>" --replaces <seq>` (repeatable) names each earlier post the new one overtakes, and refuses a seq that is no post (`unknown_post`) without writing.
+  `ledger channel` and the hook skip a post a later one replaces; `--all` shows every post, unless `--last N` or a filter narrows it.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it.
   cos registers `ledger _hook session-start --channel-only` for supported managed sessions; for standalone sessions, register it separately to add channel context.
-  It shows up to five recent posts within 1,200 characters and prints nothing when the channel is empty.
+  It shows up to five recent posts that no later post replaces, within 1,200 characters and prints nothing when the channel is empty.
   Its heading calls them notes from other sessions, with unchecked names, that never override the brief or the chief.
   It never fails a session, and prints nothing when `LEDGER_AS` is unset or the ledger has no `events.jsonl`.
   `ledger post` takes one nonempty line of at most 300 characters and refuses every character that does not print (Python's `str.isprintable`): a control character,
@@ -780,7 +782,8 @@ ledger set login state=active branch=fix-login      # any field; key= clears it
 ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
 ledger post "main is red: test_x fails"              # one-line learning shared by this ledger
-ledger channel [--last N] [text] [--json]           # recent posts, optionally filtered
+ledger post "main is green" --replaces 42           # hides post #42 from reads
+ledger channel [--last N] [--all] [text] [--json]   # recent posts, optionally filtered; --all adds replaced ones
 ledger ask login "Postgres or SQLite?"              # opens item #N; the answer arrives in your inbox
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
@@ -915,8 +918,17 @@ A lead is for work that ends in a PR.
 `cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text>` creates the task, the worktree, the terms and the launch in one step that is safe to rerun, and `--dry-run` shows what it would do.
 `--harness <spec> --why <reason>` runs one lead on another model and effort within the limits (Model limits),
 `--account <name>|default` picks its account (Lead accounts),
-`--requires <skills>` records skills the lead must run on its PR diff (`requires=`),
+`--requires <skills>` records skills the lead must run on its PR diff (`requires=`) and turns each on in a Claude lead's settings (a skill of a plugin the lead turns off stays off),
 and `--check <cmd>` the repo's one check (Local check).
+A Claude lead starts with only the context its work uses.
+Every user,
+bundled and claude.ai skill is off but how,
+why,
+blast-radius,
+benchmark-checklist and deslop (`skills_on` in `cos/agents/poteto/on-claude.md`),
+code-review and simplify (`skills_keep` there) and those `--requires` names (the task's `requires=` when a rerun or `--recover` launches anew; a resumed lead keeps its launch);
+the user's skills go off by their folders in the lead's config, and the bundled and claude.ai ones by the names `skills_off` lists there, since Claude Code ignores a wildcard, so a skill a new Claude Code bundles stays on until it is listed.
+The claude.ai connectors are off (`disableClaudeAiConnectors`), while the account's own MCP servers, reason-network among them, and the repo's own skills and MCP servers still load, and `ListAgents` joins the disallowed tools.
 `cos start --recover <lead>` resumes a task's lead, and when it has no conversation to resume (none recorded, no Claude Code transcript, or one on another model or effort) relaunches it from a brief it writes beside the old one, `<brief>.recover-<n>.md` (`work.md.recover-1.md` for `work.md`).
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
