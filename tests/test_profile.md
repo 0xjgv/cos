@@ -1,5 +1,5 @@
 `tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts `low` to `ultra` for Claude and `none` to `ultra` for Codex, dx-go's errors, `agy` and `antigravity` refused with why), and the poteto lead's launch.
-With no harness (`profiles.py resolve` with none too) the lead runs on `claude:opus:medium` with its Claude overlay (`cos/agents/poteto/on-claude.md`): `bypassPermissions`,
+With no harness (`profiles.py resolve` with none too) the lead runs on `claude:opus:high` with its Claude overlay (`cos/agents/poteto/on-claude.md`): `bypassPermissions`,
 the pstack plugin's install path as `PLUGIN`,
 poteto-mode's skill and Claude Code adapter inlined in order,
 terms under `## Poteto lead` that set no subagent model,

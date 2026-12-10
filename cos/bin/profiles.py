@@ -4,7 +4,7 @@ human's limits, the state root and a repo's memory.
 The lead's files are in cos/agents/poteto/: one overlay per harness kind, `on-claude.md` and `on-codex.md`, each its
 frontmatter keys then its terms, and LEAD.md, the lead-only terms that follow them (`cos profile` opens the same shape
 without them). `profiles.py resolve [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start
-needs, as JSON, on the harness given, else DEFAULT_HARNESS; `--task -` reads the task's `ledger show --json` from stdin,
+needs, as JSON, on the harness given, else LEAD_HARNESS; `--task -` reads the task's `ledger show --json` from stdin,
 for the efforts a human allowed it.
 """
 import fnmatch
@@ -18,7 +18,8 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parent.parent
 LEAD = PKG / "agents/poteto"  # the lead's overlays and LEAD.md
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
-DEFAULT_HARNESS = "claude:opus:medium"
+DEFAULT_HARNESS = "claude:opus:medium"  # a teammate's
+LEAD_HARNESS = "claude:opus:high"
 KINDS = ("claude", "codex")
 AGY = ("cos runs no lead on agy, only a teammate: rex-agents cannot launch, resume or revive an agy session (it takes "
        "only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes")
@@ -301,9 +302,9 @@ def fit(kind, worktree=None):
 
 
 def resolve(harness=None, worktree=None, task=None, launch=True):
-    """The lead's launch on harness, else DEFAULT_HARNESS. launch=False resolves only what the terms need (cos terms):
+    """The lead's launch on harness, else LEAD_HARNESS. launch=False resolves only what the terms need (cos terms):
     a retired model or one over the limits is no reason to refuse them."""
-    out = parse_harness(harness or DEFAULT_HARNESS)
+    out = parse_harness(harness or LEAD_HARNESS)
     if launch:
         if retired(out["model"]):
             raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))

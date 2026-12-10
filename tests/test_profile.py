@@ -108,7 +108,7 @@ class ResolveTests(unittest.TestCase):
                           overrides["anthropic-skills:docs"], "notes" in overrides, "code-review" in overrides,
                           "simplify" in overrides), ("off", "on", "off", "off", "off", False, False, False))
         self.assertEqual((got["harness"], got["model"], got["effort"], got["permission_mode"], got["path"]),
-                         ("claude:opus:medium", "claude-opus-5-5", "medium", "bypassPermissions",
+                         ("claude:opus:high", "claude-opus-5-5", "high", "bypassPermissions",
                           str(ROOT / "cos/agents/poteto/on-claude.md")))
         self.assertEqual(got["plugin_dir"], str(self.plugin))
         self.assertEqual(got["inline"], [str(self.plugin / "skills/poteto-mode/SKILL.md"),
@@ -192,7 +192,7 @@ class ResolveTests(unittest.TestCase):
 
     def test_the_lead_on_claude_leaves_subagent_models_to_the_users_pstack_rule(self):
         self.assertNotRegex(profiles.resolve()["terms"], r"(?i)pstack-models|subagents? .*(opus|effort)|effort: ")
-        self.assertEqual(profiles.DEFAULT_HARNESS, "claude:opus:medium")
+        self.assertEqual(profiles.LEAD_HARNESS, "claude:opus:high")
 
     def test_harness_override(self):
         self.assertEqual(profiles.resolve(harness="claude:haiku:low")["model"], "claude-haiku-5-5")

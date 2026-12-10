@@ -176,7 +176,7 @@ out=$(recover) || fail "recover rerun: exited $?"
 [[ $(grep -c '^## Terms' "$terms1") == 1 ]] || fail "recover rerun: terms added $(grep -c '^## Terms' "$terms1") times"
 grep -q '^## Terms' "$new1" && fail "recover rerun: brief holds the terms"
 [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "recover rerun: launches $(cat "$tmp/log")"
-grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env COS_TERMS=$(digest "$terms1") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort high --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env COS_TERMS=$(digest "$terms1") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r '.fields.profile // "none"' "$tmp/tasks/r.json") == none ]] || fail "recover rerun: recorded a profile: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
@@ -233,7 +233,7 @@ terms5="$rbrief.recover-5.terms.md"
 grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "humanlayer recover: no plugin path"
 [[ $(grep -cxF -- "$skill_line" "$terms5") == 1 ]] || fail "humanlayer recover: skill not inlined once: $(cat "$terms5")"
 ends_with_addendum "$terms5" || fail "humanlayer recover: the code-mode terms are not last"
-grep -qF -- "--model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file" "$tmp/log" ||
+grep -qF -- "--model claude-opus-5-5 --effort high --permission-mode bypassPermissions --task-file" "$tmp/log" ||
   fail "humanlayer recover: not the lead's harness and mode: $(cat "$tmp/log")"
 grep -qF -- "--env COS_ROLE=lead --env COS_PROFILE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "humanlayer recover: not the lead's settings: $(cat "$tmp/log")"
@@ -243,7 +243,7 @@ same_terms r "$terms5" || fail "humanlayer recover: cos terms renders other term
 # started before cos recorded them) relaunches on its harness and records them.
 refuses "recover --harness" "cos-start: $usage" --recover r --harness claude:fable
 refuses "recover --why" "cos-start: $usage" --recover r --why trial
-[[ $(jq -r '"\(.fields.model) \(.fields.effort)"' "$tmp/tasks/r.json") == "claude-opus-5-5 medium" ]] ||
+[[ $(jq -r '"\(.fields.model) \(.fields.effort)"' "$tmp/tasks/r.json") == "claude-opus-5-5 high" ]] ||
   fail "recover: no model and effort recorded: $(jq -c .fields "$tmp/tasks/r.json")"
 jq '.fields.harness = "claude:sonnet:low" | del(.fields.model, .fields.effort)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 : >"$tmp/workers"
@@ -315,8 +315,8 @@ grep -qF -- "--model gpt-6.2-sol --effort high --task-file" <<<"$dry" && grep -q
   fail "recover, poteto on Sol: launch $dry"
 jq '.fields += {profile: "poteto-sol"} | del(.fields.harness, .fields.model, .fields.effort)' "$tmp/r.keep" >"$tmp/tasks/r.json"
 dry=$(CODEX_HOME="$tmp/codex settings" recover --dry-run) || fail "recover, poteto-sol: dry run exited $?"
-grep -qF -- "/terms.py lead --parent me/cos-chief-home --harness claude:opus:medium --worktree " <<<"$dry" &&
-  grep -qF -- "--model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file" <<<"$dry" ||
+grep -qF -- "/terms.py lead --parent me/cos-chief-home --harness claude:opus:high --worktree " <<<"$dry" &&
+  grep -qF -- "--model claude-opus-5-5 --effort high --permission-mode bypassPermissions --task-file" <<<"$dry" ||
   fail "recover, poteto-sol: launch $dry"
 cp "$tmp/r.keep" "$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,

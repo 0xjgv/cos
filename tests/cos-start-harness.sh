@@ -162,7 +162,7 @@ start tx "${sol[@]}" >/dev/null || fail "terms on Codex: exited $?"
 same_terms tx "$tmp/brief tx.terms.md" || fail "terms on Codex: cos terms renders other terms: $(hook tx 0123456789abcdef)"
 unset CODEX_HOME
 start tc >/dev/null || fail "terms on Claude Code: exited $?"
-[[ $(jq -r '"\(.fields.profile // "none") \(.fields.harness)"' "$tmp/tasks/tc.json") == "none claude:opus:medium" ]] ||
+[[ $(jq -r '"\(.fields.profile // "none") \(.fields.harness)"' "$tmp/tasks/tc.json") == "none claude:opus:high" ]] ||
   fail "terms on Claude Code: fields $(jq -c .fields "$tmp/tasks/tc.json")"
 grep -qF -- "--env COS_TERMS=$(digest "$tmp/brief tc.terms.md") " "$tmp/log" || fail "terms on Claude Code: launched without its digest"
 same_terms tc "$tmp/brief tc.terms.md" || fail "terms on Claude Code: cos terms renders other terms: $(hook tc 0123456789abcdef)"
