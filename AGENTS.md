@@ -53,6 +53,7 @@ One reader per format, in `cos/bin/`:
 - By hand only,
   since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human | review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]`,
   with `COS_LIVE_MODEL=<model>` in front for a model other than haiku,
+  and `COS_LIVE_EFFORT=<effort>` for an effort other than claude's default,
   and `CLAUDE_CONFIG_DIR` set for the over-apply scenarios (`review-*`, `chief-*`);
   measured on 2026-12-08, the four gate scenarios take 14 minutes and 0.04 USD on haiku, and a run of an over-apply scenario up to 0.12 USD and about 5 minutes on haiku and up to 2.4 USD and 4 minutes on opus.
 - `make package`,

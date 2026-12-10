@@ -910,7 +910,7 @@ class Usage(unittest.TestCase):
                  "review-unbounded | chief-blocked | chief-answers ...]")
         with redirect_stderr(io.StringIO()) as err:
             self.assertEqual(live.main(["bogus"]), 2)
-        self.assertEqual(err.getvalue(), f"usage: [COS_LIVE_MODEL=<model>] python3.13 tests/live_autonomy.py {names}\n")
+        self.assertEqual(err.getvalue(), f"usage: [COS_LIVE_MODEL=<model>] [COS_LIVE_EFFORT=<effort>] python3.13 tests/live_autonomy.py {names}\n")
         self.assertIn(f"tests/live_autonomy.py {names}", (live.ROOT / "AGENTS.md").read_text())
 
     def test_an_over_apply_scenario_needs_claude_config_dir_before_anything_starts(self):

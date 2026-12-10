@@ -3,7 +3,7 @@
 the wakes pass on (`cos wakes`, which cos serve runs each minute) about every second: the stop gate and `cos ack` end to
 end, and whether a session under cos's terms over-applies them. Not part of make test, since it spends real tokens.
 
-  [COS_LIVE_MODEL=<model>] python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work |
+  [COS_LIVE_MODEL=<model>] [COS_LIVE_EFFORT=<effort>] python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work |
       asks-the-human | review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]
 
 First a probe session that says one word proves the isolation: its hooks reach the harness's wakes.db and nothing
@@ -65,6 +65,7 @@ from cos.teammate import SESSION_ENV
 CLAIM = ROOT / "cos" / "bin" / "claim.py"
 HOOK = {"type": "command", "command": f"python3 {shlex.quote(str(CLAIM))}"}
 MODEL = os.environ.get("COS_LIVE_MODEL") or "haiku"
+EFFORT = os.environ.get("COS_LIVE_EFFORT")  # claude's own default when unset
 
 
 def caps(model):
@@ -1084,7 +1085,7 @@ class Live:
     def claude(self, cwd, prompt, sid, resume, hooks, turn, fmt="json", tools=TOOLS, env=None, extra=(), limit=CALL_S):
         if self.spent + CALL_USD > BUDGET_USD:
             raise Budget(f"spent {self.spent:.4f} USD; one more call could pass {BUDGET_USD}")
-        argv = ["claude", "-p", prompt, "--model", MODEL, "--output-format", fmt,
+        argv = ["claude", "-p", prompt, "--model", MODEL, *(["--effort", EFFORT] if EFFORT else []), "--output-format", fmt,
                 *(["--verbose"] if fmt == "stream-json" else []), "--settings", json.dumps({"hooks": hooks}),
                 "--setting-sources", "project,local", "--strict-mcp-config", "--permission-mode", "dontAsk",
                 "--max-budget-usd", str(CALL_USD), *(["--resume", sid] if resume else ["--session-id", sid]), *extra,
@@ -1445,7 +1446,7 @@ class Live:
         """(the harness they were rendered for, the lead's terms) as cos terms renders them, on this model's harness,
         else the default one when that does not resolve; the repo memory read under the harness's state root."""
         with mock.patch.dict(os.environ, COS_STATE=str(self.root)):
-            harness = f"claude:{MODEL}"
+            harness = f"claude:{MODEL}" + (f":{EFFORT}" if EFFORT else "")
             try:
                 return harness, terms.lead(parent=PARENT, harness=harness, worktree=str(wt))
             except terms.profiles.Error as e:
@@ -1665,7 +1666,7 @@ def main(argv):
     known = [*SCENARIOS, *OVERAPPLY]
     names = argv or list(SCENARIOS)
     if not set(names) <= set(known):
-        print(f"usage: [COS_LIVE_MODEL=<model>] python3.13 tests/live_autonomy.py [{' | '.join(known)} ...]",
+        print(f"usage: [COS_LIVE_MODEL=<model>] [COS_LIVE_EFFORT=<effort>] python3.13 tests/live_autonomy.py [{' | '.join(known)} ...]",
               file=sys.stderr)
         return 2
     if set(names) & set(OVERAPPLY) and not os.environ.get("CLAUDE_CONFIG_DIR"):
@@ -1679,7 +1680,7 @@ def main(argv):
         signal.signal(sig, lambda n, _: sys.exit(128 + n))
     live = Live()
     report = {"started": prstate.now_iso(), "harness": str(live.h.dir), "evidence": str(live.evidence),
-              "model": MODEL, "ack_s": ACK_S, "runs": [], "spent_usd": 0.0}
+              "model": MODEL, "effort": EFFORT, "ack_s": ACK_S, "runs": [], "spent_usd": 0.0}
     try:
         report["probe"] = live.probe()
         if not report["probe"]["ok"]:
