@@ -1997,8 +1997,8 @@ class AskTest(RepoTest):
         self.assertNotIn("timed_out", self.entries()[-1])
         timeout = lambda args: (_ for _ in ()).throw(subprocess.TimeoutExpired(args, teammate.ANSWER_TIMEOUT_S))
         self.assertEqual(self.ask("q", during=timeout)[0], 1)
-        self.assertEqual({k: self.entries()[-1].get(k) for k in ("outcome", "timed_out", "usage")},
-                         {"outcome": "error", "timed_out": True, "usage": None})
+        self.assertEqual((self.entries()[-1]["outcome"], self.entries()[-1].get("timed_out")), ("error", True))
+        self.assertNotIn("usage", self.entries()[-1])
         failed = mock.Mock(returncode=1, stderr="boom", stdout="")
         self.assertEqual(self.ask("q", result=failed)[0], 1)
         self.assertEqual((self.entries()[-1]["outcome"], "timed_out" in self.entries()[-1]), ("error", False),
