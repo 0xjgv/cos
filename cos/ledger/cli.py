@@ -646,7 +646,7 @@ def parser():
     add("post", cmd_post, "post a learning to this ledger's channel", A("text"),
         A("--replaces", action="append", default=[], type=lambda v: int(v.lstrip("#")), metavar="SEQ",
           help="the seq of a post this one overtakes, which reads then hide (repeat for each)"))
-    add("channel", cmd_channel, "read recent channel posts, but those a later post replaces",
+    add("channel", cmd_channel, "read recent channel posts that no later post replaces",
         A("text", nargs="?", help="only posts containing this text"),
         A("--last", type=int, help="number of posts (default: 10, or with --all every post)"),
         A("--all", action="store_true", help="show replaced posts too"))

@@ -751,7 +751,7 @@ cos, its prompts and its leads call it as `ledger <verb>`.
   `ledger channel` and the hook skip a post a later one replaces; `--all` shows every post, unless `--last N` or a filter narrows it.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it.
   cos registers `ledger _hook session-start --channel-only` for supported managed sessions; for standalone sessions, register it separately to add channel context.
-  It shows up to five recent posts, but those a later post replaces, within 1,200 characters and prints nothing when the channel is empty.
+  It shows up to five recent posts that no later post replaces, within 1,200 characters and prints nothing when the channel is empty.
   Its heading calls them notes from other sessions, with unchecked names, that never override the brief or the chief.
   It never fails a session, and prints nothing when `LEDGER_AS` is unset or the ledger has no `events.jsonl`.
   `ledger post` takes one nonempty line of at most 300 characters and refuses every character that does not print (Python's `str.isprintable`): a control character,
