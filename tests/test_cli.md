@@ -57,7 +57,7 @@ a missing or empty `--harness` or another argument a usage error,
 and an unknown harness refused,
 `cos doctor` (a gh account whose `state` in a stub `gh auth status --json hosts` is not `success` a problem naming its host, though the same login succeeds on another host, while the others still list;
 the lead resolving on its default harness a plain line, on another harness kind an `unavailable here` line (`lead on codex: …`), and failing on its default harness a problem naming the refused `cos start`, as a fake machine with no pstack plugin in its lead config has it;
-`leads.json`'s `*` as that default, a repo entry the limits refuse a problem naming its pattern, and a file that does not parse a problem naming the file;
+`leads.json`'s `*` as that default, a repo entry its launch would refuse (over the limits, or a Codex one with no readable plugins) a problem naming its pattern, and a file that does not parse a problem naming the file;
 a resolved lead's `skills_on` name with no `SKILL.md` in the lead config's `skills/` a plain line, a symlinked skill there counting as present;
 `rex-agents` missing from PATH, or a `launch --help` without `--settings` or `--append-system-prompt-file`, a problem each;
 a Claude Code config whose `settings.json` lacks `cos claim-hook` on an event a problem naming the events, a config with none at all naming the push, one that lacks only `Stop` a plain line and a problem under a `block` stop gate, and one that does not exist no line;

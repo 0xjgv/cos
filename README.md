@@ -457,7 +457,7 @@ The first pattern in the file that matches wins; a pattern that is exactly `*` m
 A repo whose `origin` git cannot read refuses the launch, naming the cause, rather than falling back.
 The harness it picks is recorded on the task, so `--recover` keeps it whatever the file says later (a task that recorded none, started before cos recorded it, relaunches on the file's pick), and the limits (Model limits) still apply to it.
 A file cos cannot read, or a malformed one (bad JSON, a `version` other than 1, `harness` missing or not an object, a value that is no harness spec), refuses every launch without `--harness`, naming its path, and `cos doctor` reports it.
-`cos doctor` checks each entry as a launch would, against the limits and the retired models, and reports one a launch would refuse.
+`cos doctor` resolves each entry as its launch would (the limits, the retired models and its harness kind's plugins), and reports one a launch would refuse.
 A teammate's harness is its `PROFILE.md`'s, never this file's.
 It lives in your config and not in a repo, since cos builds in repos other people write, whose text grants no authority.
 

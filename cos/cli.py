@@ -1899,13 +1899,11 @@ def _launch_lines():
     except profile_config.Error as e:
         specs = {}
         out.append((f"leads.json: {e}", True))
-    # A repo's entry is checked as a launch checks it; the default's line below covers its own.
+    # A repo's entry is resolved as its launch resolves it; the default's line below covers `*`.
     for pattern, entry in specs.items():
         try:
-            got = profile_config.parse_harness(entry)
-            if profile_config.retired(got["model"]):
-                raise profile_config.Error(f"{got['model']} is retired")
-            profile_config.check_limits(got["model"], got["effort"], None)
+            if pattern != "*":
+                profile_config.resolve(entry)
         except (profile_config.Error, OSError, ValueError) as e:
             out.append((f"leads.json {pattern}: {e}; every `cos start` in its repos without --harness refuses", True))
     try:
@@ -1913,8 +1911,7 @@ def _launch_lines():
         spec = profile_config.resolve(want)
     except (profile_config.Error, OSError, ValueError) as e:
         spec, seen = None, str(e)
-        out.append((f"lead on {want}: {e}; every `cos start` without --harness runs it, so "
-                    "each refuses", True))
+        out.append((f"lead on {want}: {e}; every `cos start` that runs it without --harness refuses", True))
     else:
         out.append((f"lead: resolves on {spec['harness']}", False))
         missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()

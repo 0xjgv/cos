@@ -1,1 +1,2 @@
-A lead started without `--harness` runs on the harness `~/.config/cos/leads.json` names for its repo, an `fnmatch` pattern on its `origin` remote's `<owner>/<repo>` (`*` for every other repo), else on `claude:opus:high`; README's Lead harness per repo has the format.
+A lead started without `--harness` runs on the harness `${XDG_CONFIG_HOME:-~/.config}/cos/leads.json` names for its repo, an `fnmatch` pattern on its `origin` remote's `<owner>/<repo>` (`*` for every other repo), else, with no file or no match, on `claude:opus:high`.
+A `leads.json` cos cannot read or parse, or a repo whose `origin` git cannot read, refuses the launch rather than falling back; README's Lead harness per repo has the format.
