@@ -91,7 +91,8 @@ one that names the lead's worktree fails unrun,
 though it would pass,
 `proof 2 (reads the lead's worktree): names the lead's worktree <wt>, which the merged checkout lacks: write it to run in a clean checkout, or mark it run: false`,
 recorded with exit null,
-tail `not run: it names the lead's worktree` and `wall_s` 0;
+tail `not run: it names the lead's worktree` and `wall_s` 0,
+while one that names a sibling path it begins (`<wt>-old`) runs and passes;
 one that names `.cos/` and fails adds ` (it names .cos/, which the merged checkout lacks: ...)`;
 one that moves HEAD fails `proof 4 (moves) moved HEAD from <sha7> to <parent7>` and no later proof runs;
 one that writes a tracked file fails `proof 1 (writes) changed tracked files`;

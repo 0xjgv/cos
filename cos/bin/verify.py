@@ -684,7 +684,7 @@ def prove(found, check, wt, sha, fork, work, merged, log, added):
         if "claimed" in c:
             continue
         who = f"proof {n} ({c['criterion']})"
-        if wt in c["command"]:
+        if re.search(re.escape(wt) + r"(?![\w.-])", c["command"]):  # the path, not a sibling it begins
             c.update(exit=None, tail="not run: it names the lead's worktree", wall_s=0)
             why.append(escaped(f"{who}: names the lead's worktree {wt}, {lacks}"))
             continue

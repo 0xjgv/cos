@@ -574,6 +574,11 @@ class Verify(unittest.TestCase):
         self.proofs({"criterion": "writes", "command": "echo x >tests/a.sh"})
         self.assertEqual(self.verdict(sha)[0], (1, ["proof 1 (writes) changed tracked files"]))
 
+    def test_a_proof_naming_a_sibling_of_the_lead_worktree_runs(self):
+        sha = self.commit()
+        self.proofs({"criterion": "a sibling", "command": f"test ! -e {self.wt}-old"})
+        self.assertEqual(self.verdict(sha)[0], (0, []))
+
     def test_a_proof_past_its_limit_is_ended_and_fails(self):
         sha = self.commit()
         self.proofs({"criterion": "slow", "command": "echo started; sleep 60"})
