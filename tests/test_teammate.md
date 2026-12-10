@@ -211,4 +211,5 @@ The thread resumes, the tidy cursor counts whole lessons only, and the report pr
 The reader splits on LF alone, so a CR inside a record is whitespace, and counts a UTF-16 line, one nested past the decoder's depth and a non-UTF-8 line as skipped, but not a blank one.
 Each lesson takes the role of its thread's latest answer before it, even one before the window and not a later resumed answer's, and never shows its `dir`.
 It covers a teammate with no log, all entries without `--since`, and bad usage (exit 2).
-An ask logs a claude reply's token `usage` (`input`, `cache_creation`, `cache_read`, `output`) and no `usage` for a reply that holds none; a run that hits the answer timeout logs `outcome` `error` with `timed_out: true`, and a run that fails fast logs no `timed_out`.
+An ask logs a claude reply's token `usage` (`input`, `cache_creation`, `cache_read`, `output`) and no `usage` for a reply that holds no integer count (none, `{}`, only other keys, a string);
+a run that hits the answer timeout logs `outcome` `error` with `timed_out: true`, and a run that fails fast logs no `timed_out`.

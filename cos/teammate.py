@@ -472,11 +472,11 @@ def claude_argv(home, run_dir, terms, harness, prompt, resume, repos):
 
 def claude_reply(done):
     result = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
-    used = result.get("usage") if isinstance(result.get("usage"), dict) else None
-    usage = used and {k: used.get(f"{field}_tokens") for k, field in (("input", "input"), ("output", "output"),
-        ("cache_creation", "cache_creation_input"), ("cache_read", "cache_read_input"))}
+    used = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    usage = {k: used[f"{field}_tokens"] for k, field in (("input", "input"), ("cache_creation", "cache_creation_input"),
+             ("cache_read", "cache_read_input"), ("output", "output")) if isinstance(used.get(f"{field}_tokens"), int)}
     return (None if result.get("is_error") else result.get("result")), result.get("total_cost_usd"), \
-        result.get("session_id"), done.stderr or str(result), usage
+        result.get("session_id"), done.stderr or str(result), usage or None
 
 
 def codex_argv(home, run_dir, terms, harness, prompt, resume, copies):
@@ -711,8 +711,8 @@ def tracked(repo):
 
 
 # Each harness: its name in a failure, argv(home, run_dir, terms, harness, prompt, resume, copies), reply(done) ->
-# (answer, cost, session, why, usage: claude's token counts, None for a harness that reports none), stdin (claude -p reads what is piped to ask), env it adds, and a context
-# (home, run_dir, repos) of {dir it reads: its repo}.
+# (answer, cost, session, why, usage: claude's token counts, else None), stdin (claude -p reads what is piped to ask),
+# env it adds, and a context (home, run_dir, repos) of {dir it reads: its repo}.
 RUNNERS = {"claude": ("claude -p", claude_argv, claude_reply, None, {},
                       lambda home, run_dir, repos: contextlib.nullcontext(dict(zip(repos, repos)))),
            "codex": ("codex exec", codex_argv, codex_reply, subprocess.DEVNULL, {}, snapshots),
@@ -1130,7 +1130,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     if thread_id and not resume:
         print(f"cos teammate: thread {thread_id} is unknown or older than {THREAD_DAYS} day; answering fresh",
               file=sys.stderr)
-    began, reply, cost, session, usage, err, model = time.monotonic(), None, None, None, None, "no session returned", None
+    began, reply, cost, session, usage, err, model = time.monotonic(), None, None, None, None, "no session returned", \
+        None
     outside = False
     # PROFILE.md is read per question, so an edited role takes effect at the next ask.
     version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
@@ -1150,8 +1151,8 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
             terms += (f"\n\nThe asker asked from outside a git work tree, so cos gave you no copy of their directory: "
                       f"what you read is your folder, {path.parent}, and your memory directory. Ask them for a file's "
                       f"text when you need it.")
-        reply, cost, session, usage = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness, asker,
-                                      question, resume, [asker_dir] if asker_dir else [])
+        reply, cost, session, usage = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness,
+                                             asker, question, resume, [asker_dir] if asker_dir else [])
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
         err = e
     outcome = "answered" if session else "error"
@@ -1320,8 +1321,8 @@ def tidy(name):
                 pending = "".join(json.dumps({"time": e.get("time"), "from": e.get("from"), "text": e.get("lesson"),
                                               **({"dir": e["dir"]} if e.get("dir") else {})}) + "\n" for e, _ in fresh)
                 summary, cost, _, _ = run(path.parent, f"{contract}\n\n{terms}", harness,
-                                       TIDY.read_text() + (pending or "none\n"),
-                                       asker_dirs=list(dict.fromkeys(d for _, d in fresh if d)))
+                                          TIDY.read_text() + (pending or "none\n"),
+                                          asker_dirs=list(dict.fromkeys(d for _, d in fresh if d)))
                 record(log, {"outcome": "tidy", "cost_usd": cost})
             tmp = cursor.with_suffix(".tmp")
             tmp.write_text(json.dumps({"lessons": len(lessons),

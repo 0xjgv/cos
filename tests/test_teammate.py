@@ -1987,6 +1987,11 @@ class AskTest(RepoTest):
                       "output_tokens": 44, "server_tool_use": {}}}))
         self.assertEqual(self.ask("q", result=used)[0], 0)
         self.assertEqual(self.entries()[-1]["usage"], {"input": 11, "cache_creation": 22, "cache_read": 33, "output": 44})
+        for none in ({}, {"server_tool_use": {}}, {"input_tokens": "11"}):
+            empty = mock.Mock(returncode=0, stderr="", stdout=json.dumps({"result": "ANSWER: 7", "session_id": "s-1",
+                                                                          "usage": none}))
+            self.assertEqual(self.ask("q", result=empty)[0], 0)
+            self.assertNotIn("usage", self.entries()[-1], f"a reply with no token count logs no usage: {none}")
         self.assertEqual(self.ask("q")[0], 0)
         self.assertNotIn("usage", self.entries()[-1], "a reply with no usage logs none")
         self.assertNotIn("timed_out", self.entries()[-1])
