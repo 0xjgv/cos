@@ -132,6 +132,7 @@ The hook's heading says the posts are notes from other sessions with unchecked n
 A filter that matches no post says so, unlike an unfiltered read of an empty channel.
 The channel-only startup hook reads posts without folding task state and prints nothing when the channel is empty.
 The bare summary hook omits channel posts, so a separate channel hook delivers them once.
-A post a later one replaces (`ledger post --replaces <seq>`, repeatable) drops out of `ledger channel`, its `--last` count and filter, and the start note, also when the replacing post is filtered out or replaced in turn; `ledger channel --all` shows it.
+A post a later one replaces (`ledger post "<text>" --replaces <seq>`, repeatable) drops out of `ledger channel`, its `--last` count and filter, and the start note, also when the replacing post is filtered out or replaced in turn;
+`ledger channel --all` shows it, and every post past the default 10 unless `--last N` narrows it.
 A post an older ledger wrote, with no `replaces` field, reads as before until a later post replaces it.
 `--replaces` refuses a seq that is no post (a task's event, one not written, zero or negative) with `unknown_post` and writes nothing, and argparse refuses one that is no number.

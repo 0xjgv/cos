@@ -747,8 +747,8 @@ cos, its prompts and its leads call it as `ledger <verb>`.
 - Names: `--as <name>` or `LEDGER_AS`; the default is `driver`.
   Nothing checks who uses a name, but a name is 1 to 63 lowercase letters, digits, `-` and `_`, starting with a letter or digit (else `bad_name`).
 - Channel: `ledger post "<text>"` adds a one-line learning to the ledger's channel and wakes no session; `ledger channel [--last N] [--all] [text]` reads recent posts, and prints `No channel post matches.` when a filter matches none.
-  `ledger post --replaces <seq>` (repeatable) names each earlier post the new one overtakes, and refuses a seq that is no post (`unknown_post`) without writing.
-  `ledger channel` and the hook skip a post a later one replaces; `--all` shows them too.
+  `ledger post "<text>" --replaces <seq>` (repeatable) names each earlier post the new one overtakes, and refuses a seq that is no post (`unknown_post`) without writing.
+  `ledger channel` and the hook skip a post a later one replaces; `--all` shows every post, unless `--last N` or a filter narrows it.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it.
   cos registers `ledger _hook session-start --channel-only` for supported managed sessions; for standalone sessions, register it separately to add channel context.
   It shows up to five recent posts, but those a later post replaces, within 1,200 characters and prints nothing when the channel is empty.

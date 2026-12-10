@@ -264,8 +264,9 @@ def render_post(e):
 
 
 def cmd_channel(store, a):
-    need(a.last > 0, "bad_count", "--last must be positive.")
-    posts = channel_posts(read_events(store)[0], a.last, a.text or "", a.all)
+    last = a.last if a.last is not None else float("inf") if a.all else 10
+    need(last > 0, "bad_count", "--last must be positive.")
+    posts = channel_posts(read_events(store)[0], last, a.text or "", a.all)
     if posts:
         return posts, "\n".join(map(render_post, posts))
     return posts, "No channel post matches." if a.text else "No channel posts."
@@ -647,7 +648,7 @@ def parser():
           help="the seq of a post this one overtakes, which reads then hide (repeat for each)"))
     add("channel", cmd_channel, "read recent channel posts, but those a later post replaces",
         A("text", nargs="?", help="only posts containing this text"),
-        A("--last", type=int, default=10, help="number of posts (default: 10)"),
+        A("--last", type=int, help="number of posts (default: 10, or with --all every post)"),
         A("--all", action="store_true", help="show replaced posts too"))
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),

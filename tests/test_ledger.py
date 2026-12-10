@@ -330,16 +330,20 @@ class Ledger(unittest.TestCase):
             self.assertEqual(post.get("replaces"), sorted({seq[r] for r in replaces}) or None)
         live = ["run reflow before verify", "reviewer-g answers again", "main is cccc"]
         self.assertEqual([p["text"] for p in self.json("channel")], live)
-        self.assertEqual(self.run_l("channel").stdout.splitlines()[-1][11:], "driver: main is cccc")
+        self.assertEqual([line[11:] for line in self.run_l("channel").stdout.splitlines()], [f"driver: {t}" for t in live])
         self.assertEqual([p["text"] for p in self.json("channel", "--last", "2")], live[1:])
         # A replaced post stays hidden when the post that replaced it is filtered out, or is replaced in turn.
         self.assertEqual([p["text"] for p in self.json("channel", "main")], ["main is cccc"])
         self.assertEqual(self.run_l("channel", "quota").stdout.strip(), "No channel post matches.")
-        self.assertEqual(len(self.json("channel", "--all")), 7)
         self.assertEqual([p["text"] for p in self.json("channel", "main", "--all")],
                          ["main is aaaa", "main is bbbb, #5 and #6 merged", "main is cccc"])
         note = self.start_note().split(HEADING, 1)[1].splitlines()
         self.assertEqual([line[11:] for line in note], [f"driver: {t}" for t in live])
+        for i in range(5):
+            self.run_l("post", f"note {i}", who="ana")
+        self.assertEqual(len(self.json("channel")), 8)
+        self.assertEqual(len(self.json("channel", "--all")), 12, "--all is not cut to the default 10")
+        self.assertEqual(len(self.json("channel", "--all", "--last", "3")), 3)
 
     def test_a_post_an_older_ledger_wrote_reads_as_before(self):
         # An older ledger wrote a post with no replaces field; it shows until a later post replaces it.
