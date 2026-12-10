@@ -289,7 +289,7 @@ class PromptTests(unittest.TestCase):
         # The four bullets word for word: cos.md's lines 42-45 at 075a2c40, with the Brief bullet's files: sentence and
         # the Start bullet's usage-cap sentence since.
         self.assertEqual(hashlib.sha256(out.partition("\n")[2].encode()).hexdigest(),
-                         "5f2ebdd60b0ad971d5e131a2f82aa15853bcfec9772b3cfde4872efb715d86ac")
+                         "d64ca41f5467673a929d53c92d48bc51a8f53327b071380b07fa20472db287e0")
         chief = (ROOT / "cos/agents/cos.md").read_text().splitlines()
         self.assertEqual([line for line in lines[1:] if line in chief], [])
         self.assertIn("- **Brief.** Run `cos prompt brief` and follow it before you draft a brief, run `cos start` or "

@@ -28,7 +28,7 @@ so a failed launch keeps the old account and a rerun moves it;
 `--dry-run` prints that launch and changes neither the task nor the ledger.
 The task's own account, by its name or through a link to its folder, is a plain `--recover`: it resumes, and a clean exit refuses it.
 With no pstack on the account the profile fails: the task's own account still resumes, and a move to it stops before any launch.
-An unknown account (naming the accounts that exist), a Codex lead, every other flag and a live worker (naming `rex-agents cleanup --name r` once the account is known) are refused before any change.
+An unknown account (naming the accounts that exist, before rex-agents is read), a Codex lead, every other flag (each alone with its operand) and a live worker (naming `rex-agents cleanup --name r` once the account is known) are refused before any change.
 A conversation the worker's record holds (under the task's owner, else the caller) is refreshed and resumed.
 A task last launched on `gpt-6.2-sol` relaunches on Codex with the lead's terms on Codex, `cos terms` named with `--harness codex:gpt-6.2-sol:high`; a `poteto-sol` task that recorded no harness, model or effort relaunches on `claude:opus:medium`, since its profile field names nothing.
 `--recover` reruns `wt-impl <branch>` from the root first: a stale include copy refreshed, a newer copy, a tracked file and an uncommitted edit kept, the line in `--dry-run`, a failed run one warning.

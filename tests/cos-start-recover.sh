@@ -426,7 +426,8 @@ moves() { # moves <label> <task's account> <--account> <its dir>: relaunched on 
   : >"$tmp/workers"
   rm -f "$tmp/log" "$tmp/launch.jsonl"
   out=$(recover --account "$3") || fail "$1: exited $?: $out"
-  grep -qxF "cos-start: r's conversation ran on $2, not $4: relaunching it, not resuming it" <<<"$out" || fail "$1: no reason: $out"
+  grep -qxF "cos-start: r's conversation ran on $(printf %q "$2"), not $(printf %q "$4"): relaunching it, not resuming it" <<<"$out" ||
+    fail "$1: no reason: $out"
   ! grep -q '^rex-agents resume' "$tmp/log" && [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "$1: $(cat "$tmp/log")"
   [[ $(jq -r .fields.account "$tmp/tasks/r.json") == "$4" ]] || fail "$1: account $(jq -r .fields.account "$tmp/tasks/r.json")"
   set_at=$(grep -nxF "ledger set r account=$4" "$tmp/log" | cut -d : -f 1)
@@ -476,7 +477,10 @@ mv "$tmp/plugins.keep" "$work/plugins/installed_plugins.json"
 echo r >"$tmp/workers"
 refuses "recover live --account nope" "cos-start: no account 'nope': no $HOME/.claude-nope/.claude.json; accounts: default, work" --recover r --account nope
 on_account default
-for args in "--account nope" "--account work --code-mode" "--account work --harness claude:fable --why x" "--account work --check x"; do
+for args in "--account nope" "--account work --code-mode" "--account work --harness claude:fable" "--account work --why x" \
+  "--account work --check x" "--account work --requires x" "--account work --repo x" "--account work --branch x" \
+  "--account work --title x" "--account work --brief x" "--account work --done x" "--account work --after x" \
+  "--account work --beside x"; do
   read -ra args <<<"$args"
   : >"$tmp/workers"
   want="cos-start: $usage"
