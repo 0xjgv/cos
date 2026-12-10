@@ -682,9 +682,10 @@ def prove(found, check, wt, sha, fork, work, merged, log, added):
     lacks = "which the merged checkout lacks: write it to run in a clean checkout, or mark it run: false"
     proofs, why, laid = [], [], []
     for n, c in enumerate(found, 1):
-        proofs.append(c)
-        if "claimed" in c:
+        if "claimed" in c:  # as the record's format gives it, without a legacy criterion's pass
+            proofs.append({k: c[k] for k in ("criterion", "command", "claimed")})
             continue
+        proofs.append(c)
         who = f"proof {n} ({c['criterion']})"
         if re.search(re.escape(wt) + r"(?![\w.-])", c["command"]):  # the path, not a sibling it begins
             c.update(exit=None, tail="not run: it names the lead's worktree", wall_s=0)
