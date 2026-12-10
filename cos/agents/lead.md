@@ -22,7 +22,7 @@ At start and on resume, run `ledger inbox`, act on each item and close it with `
 - Change the global git config or the agent config (your preface names it).
 - Kill a process by name or pattern (`pkill`, `killall`, `kill -1`), or find one by a `pgrep -f` lookup: find, wait on or stop only your own, by the pid, task id or process group you started it with.
 
-Run a command that can take over a minute in the background and let its exit wake you. Put multi-step shell in a script file and run it with `bash <file>`: under a harness that asks permission, a line it cannot parse stalls you on a prompt. Tell every subagent the same.
+Run a command that can take over a minute in the background and let its exit wake you. Put multi-step shell in a script file and run it with `bash <file>`: a line the harness cannot parse stalls you on a permission prompt. Tell every subagent the same.
 
 ## Gates
 
