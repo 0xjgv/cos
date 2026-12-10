@@ -14,7 +14,7 @@ a failed one (its first why, or `failed` when that is empty),
 one for another command,
 evidence at another head,
 or a run in progress there though the record there passed;
-ready once its evidence, a reviewer's answer and a passing record are there, its merge question's title plain;
+ready once its evidence, a reviewer's answer and a passing record are there, its merge question's title plain, its judge posting no commit status (`gh` asked neither `auth status` nor for `statuses`);
 with a `brief` field: the counted review's answer logged before cos read its `## Rules` section,
 or with a `rules_error` (those `cos teammate ask` logs for a real `(none)` headed `## Rules:` beside a sample's `## Rules`, deleting row, `## Writers` and `(none)`, and for a real deleting row under a bold `**Rules**` beside a sample's three headings and `(none)`, each in either order, among them),
 each naming the one step that gets it through (ask the reviewer again on its thread),

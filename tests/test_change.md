@@ -32,7 +32,14 @@ or with an empty head;
 facts carrying derived fields and other keys (`ready`, `flags`, an old `no_checks_since` on a head with checks, a `flags_since` with no flags, `read_at`, `viewer`) pass as the facts alone, and `derive` makes none of those fields from them;
 the state holds each fact by its name;
 `base_oid` is GitHub's `baseRefOid` and `base_sha` the base branch's head;
-`changes_on_head` is one boolean, from each reviewer's latest opinion on the head, else the review decision, and drives `changes-requested`.
+`changes_on_head` is one boolean, from each reviewer's latest opinion on the head, else the review decision, and drives `changes-requested`;
+the status cos posts (a context named `cos`) counts toward no check nor `totalCount`: failing beside a passing check it leaves the rollup `SUCCESS`,
+no failed check,
+no `ci-failed` flag and the PR ready,
+beside a running one `PENDING`,
+while a failing `lint` status beside it,
+or beside a passing `cos`,
+still fails.
 `prstate.derive(facts, prior, now)`, its prior `prstate.prior(last, no_checks)`, what the PR object keeps: a head with no checks waits `NO_CHECKS_S` from its first read so (no wait), still waits a second before, is ready at it, waits again at a new head, and a head with checks waits not;
 the wait is the object's own whatever its last read (none, an earlier build's with no sha, a closed read of another head, a merged read), resuming at the open head it waited on, while a last read's `no_checks_since` is no wait and a wait on another head starts over;
 a lifecycle-only last read (no sha) carries no `flags_since`;

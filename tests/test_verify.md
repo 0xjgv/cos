@@ -6,6 +6,8 @@ the lead's worktree a clone on a branch,
 `ledger` a stub showing task `a` (`check: make test`),
 but none under a `GIT_DIR`,
 where a ledger with no `LEDGER_DIR` is that other repo's,
+`gh` a stub that reads no PR,
+so no run posts a status,
 `COS_STATE` and `HOME` in a temp dir;
 it reads a record with `verify.checked` in this process.
 A good head passes: its record at `<COS_STATE>/verify/<sha>.json` names that SHA, `origin/main`'s tip as the base and the merge-base, `main` as the default branch, the head itself as `merged` (it holds the tip), `0.0.0@` as the verifier, exit 0, no why, and `units` and `skipped` null;
@@ -112,10 +114,25 @@ a criterion cos verify runs,
 and `syntax`,
 claimed,
 `ledger` a stub showing it,
-and `gh` a stub that answers `cos-gh`'s token ask for owner `o` and reads PR 1 open at that head on a base commit.
+and `gh` a stub that answers `cos-gh`'s token ask for owner `o`,
+lists the logins `gh auth status --hostname github.com --json hosts` prints (`someone` alone by default, so no post is made),
+logs each `api -X POST` with its `GH_TOKEN`,
+and reads PR 1 open at that head on a base commit.
 Each case asserts the exact stdout, stderr and exit: a pass with no check prints `ok a: 2 criteria at <sha> (2 on the lead's word)`, the review's line, each consult, the rules line, `2 criteria on the lead's word: suite passes; syntax`, each `review:` place and each `unproven:` risk, exit 0;
 a refusal prints each problem as `cos-evidence: a: <problem>` on stderr, exit 1.
 `Evidence`: a valid file passes, `gh` reading with the owner's token;
+the commit status `cos` (`verify.post`) is posted only in a repo whose owner `gh auth status` lists logged in (`state` `success`),
+in any case,
+either way round (a login `O` for the URL's `o`, and GitHub's URL naming `O` for a login `o`),
+with no call while `o` is listed in state `error`,
+as `gh api -X POST repos/o/r/statuses/<head> -f state=success -f context=cos -f description=no check · 2 claimed · review waived` with the owner's token,
+printing `status: posted success: <description>` after the other lines;
+the same verdict again posts nothing and prints nothing about it;
+a fail posts `state=failure`, described `failed: <the first problem>` cut to 139 characters with `…`, the problem on stderr and exit 1 as before;
+a post `gh` refuses (an HTTP 403) prints `status: not posted: gh exited 1: <gh's last line>`, exit 0, and the next judge posts it;
+a `gh auth status` that fails prints `status: not posted: gh auth status failed: <its last stderr line>`, a control character in it escaped, and JSON of another shape prints Python's error, with no post;
+a description from outside text (an evidence `pr` holding ESC, a newline and U+061C) is posted and printed escaped on one line of 139 characters;
+two judges run at once post once, the second waiting on the head's status file and reading the first's post;
 each consult prints, one this machine's teammate log never answered for `a` (another outcome, another asker, another teammate, a path as its name) marked `unverified`, a remote asker's `a via <sender>` counted;
 consults of another shape refused.
 With no waiver, a head with no reviewer's answer is refused with the `none at <head7>` line, and so is one by the lead's family, an asker other than `a`, a model of no family (`auto`) or a `design-advisor`;
@@ -181,7 +198,8 @@ A codex lead (`harness` `codex:gpt-6.2-astra`) reviewed by `claude-opus-5-5` fai
 A lead started before the reviewer logged rules, with the evidence's old `rules` decisions and a brief check's file at the head (its folder's name built from parts, so a search for it finds no reader in cos), fails with the one rules line;
 once it asks again on th-9 and the answer logs rows, it passes: its evidence file is read and judged, while that file's `rules` and the brief check's file are not read.
 `EvidenceGit`, the worktree a repo: a fix-delta round's answer at the fixed head, listing R1 again and R2 the fix added, is counted and prints R2, and the full review's answer at the first head alone is no review of the fixed head;
-the record `cos verify` writes at the head passes `cos evidence` end to end.
+the record `cos verify` writes at the head passes `cos evidence` end to end;
+`cos verify` posts its judge's verdict (`status: posted success: check ok · 1 run · 1 claimed · review waived`) only when GitHub reads the PR at the head it ran, nothing printed while it reads another head, and `cos evidence` after it, judging the same verdict, posts nothing more.
 An answer at an earlier head stands while the head's change keeps its patch id against the PR's base commit: a merge since it of the PR's base commit, or of an older one, keeps, and so does an answer at the head itself;
 a base line now inside the change's context (two lines below it, or a resolved conflict beside it),
 an edit in the merge,

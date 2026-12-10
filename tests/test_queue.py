@@ -347,6 +347,8 @@ class Queue(unittest.TestCase):
         (verify / f"{sha}.json").write_text(json.dumps(passed))
         r = items()["cos-x:ready:r"]
         self.assertEqual(r["ask"], f"merge {line}")
+        # Its judge posts no commit status: gh is asked neither who is logged in nor to post.
+        self.assertEqual([c for c in self.read("gh.log").splitlines() if "auth status" in c or "statuses" in c], [])
         question, = review_queue.questions([r])
         self.assertTrue(question["question"].startswith("Merge #1 PR 1? "), question["question"])
         # The verdict is the whole of cos evidence's, not the record's alone: evidence at another head stalls it.

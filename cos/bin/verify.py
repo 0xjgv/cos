@@ -9,7 +9,7 @@ usage: cos verify [<task>]
 The task, $LEDGER_AS by default, is read with ledger show --json (task): its check and worktree fields. It refuses a
 ledger show that fails (ledger show failed: <its message>), a done or dropped task (no open task), a request (a request,
 not a lead's task), the chief's own (not a lead's task), one with no check field (nothing to verify: cos evidence stays
-its gate), and a dirty worktree (commit first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the
+its gate), and a dirty worktree (commit first; .cos/ is added to the repo's info/exclude, so it is no dirt). At the
 worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
   - holds an exclusive flock on H.running while it runs (the file stays after): a second run at H refuses once a
     second of tries fails (a judge's shared lock lasts one read), and a marker no live run locks, as a SIGKILLed run
@@ -27,7 +27,7 @@ worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:
     worktree remove --force when it ends, interrupted or not; no git command, nor ledger show, nor the check, sees
     the caller's repository-local git variables (git rev-parse --local-env-vars: GIT_DIR, GIT_INDEX_FILE,
     GIT_SHALLOW_FILE, ...) or GIT_NAMESPACE, and replace objects are off;
-  - runs the check in its checkout as cos check does (bash -o pipefail -c, stdin /dev/null), in its own process
+  - runs the check in its checkout (bash -o pipefail -c, stdin /dev/null), in its own process
     group, its output to H.<attempt>.log (attempt: the UTC time and the pid), which only this run's record names: a
     run that publishes no record deletes it, so an interrupted run leaves an earlier record and its log as they were;
   - fails when the check exits non-zero, moves HEAD from C or changes tracked files, or leaves a checkout whose HEAD
@@ -42,12 +42,13 @@ worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:
     (UTC). A record an older cos wrote held units and skipped, which stay null, and no proofs.
 It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a line, and exits 0 on a pass, 1 on a
 fail, 2 when it refuses or cannot run, 130 when interrupted (no record, unless one was published right before the
-interrupt).
+interrupt). Then, when GitHub reads the task's PR (change.live) at H, it posts judge's verdict there (post).
 
 read is the one reader of a record file, for checked, which judge asks, and cos/cli.py's doctor, which reads wall_s.
 
 cos evidence <task> prints judge's lines on the open task's PR head, read from GitHub (change.read), exit 0, else
-each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a refused task or no PR read.
+each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a refused task or no PR read;
+after a judge, pass or fail, it posts the verdict (post). A post changes neither command's exit.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -66,9 +67,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from stat import S_ISREG
 
+import change
 import keys
 import profiles
 import prstate
+import shell
 import spec
 import waiting
 
@@ -294,15 +297,15 @@ def read_evidence(ev, legacy):
 
 
 def judge(t, pr):
-    """(problems, lines, record, rules, labels) on task t's PR head: t as ledger show --json gives it, pr as change.read
+    """(problems, lines, record, rules, labels, status) on task t's PR head: t as ledger show --json gives it, pr as change.read
     does. No problem: verified, lines what cos evidence prints, record the passing cos verify record (checked) or None,
     rules the rows ({id, rule, kind}) the counted review logged on a task with a brief, else [], and labels the lines
-    the human reads after the rules: the criteria on the lead's word and why no proof went red-green, else []. It never
-    raises."""
+    the human reads after the rules: the criteria on the lead's word and why no proof went red-green, else [], and
+    the description post gives a pass, else "". It never raises and posts nothing."""
     try:
         return verdict(t, pr)
     except Exception as e:  # a judge that cannot finish verifies nothing
-        return [escaped(f"could not judge: {type(e).__name__}: {e}")], [], None, [], []
+        return [escaped(f"could not judge: {type(e).__name__}: {e}")], [], None, [], [], ""
 
 
 def verdict(t, pr):
@@ -312,18 +315,18 @@ def verdict(t, pr):
     proof."""
     tid, f = t["id"], t.get("fields") or {}
     if not prstate.has_lead(t):
-        return ["not a lead's task"], [], None, [], []
+        return ["not a lead's task"], [], None, [], [], ""
     got = needs(t)
     if got is None:
-        return [NEEDS], [], None, [], []
+        return [NEEDS], [], None, [], [], ""
     task_pr, wt, ev = got
     head, url, legacy = pr["sha"], pr["url"], f.get("evidence_shape") != "2"
     doc, problem = read_evidence(ev, legacy)
     if problem:
-        return [escaped(problem)], [], None, [], []
+        return [escaped(problem)], [], None, [], [], ""
     sha, key = doc["sha"], keys.change_key(doc["pr"])
     if doc["pr"] != url and not (key and key in (keys.change_key(task_pr), keys.change_key(url))):
-        return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, [], []
+        return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, [], [], ""
 
     problems = []
     if len(sha) < 7 or not head.startswith(sha):
@@ -433,7 +436,7 @@ def verdict(t, pr):
                         f"review, add to consults); its answer at {at[:7]} parsed none: "
                         f"{e.get('rules_error') or 'it was logged before cos read one'}")
     if problems:
-        return [escaped(p) for p in problems], [], None, rows, []
+        return [escaped(p) for p in problems], [], None, rows, [], ""
 
     def count(n):
         return f"{n} criterion" if n == 1 else f"{n} criteria"
@@ -456,7 +459,49 @@ def verdict(t, pr):
              *filter(None, (ran,)), *map(shown, proven), *filter(None, (independent, waiver)), *consulted, *rules,
              *labels, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
              *(f"unproven: {line(risk)}" for risk in doc["open_risks"])]
-    return [], [escaped(x) for x in lines], record, rows, [escaped(x) for x in labels]
+    status = " · ".join(["check ok" if record else "no check", *(f"{n} {w}" for n, w in (
+        (len(red), "red-green"), (len(proven) - len(red), "run"), (len(word), "claimed")) if n),
+        f"review {family(e.get('model'))}" if independent else "review waived",
+        *[f"{n} unasked" for n in [sum(r["kind"] != "asked" for r in rows)] if n]])
+    return [], [escaped(x) for x in lines], record, rows, [escaped(x) for x in labels], status
+
+
+def post(pr, problems, status):
+    """Post a judge's verdict on pr (change.live's state) as its head's commit status cos, success described by status
+    or failure by `failed: <the first problem>`, cut to 139 characters, as cos-gh's account of an owner gh auth status
+    lists logged in, once per verdict at a head (<head>.status, under its lock); print what came of it."""
+    owner, repo = keys.change_ref(pr["url"], strict=True)[1][:2]
+    done = None
+    try:
+        done = subprocess.run([os.environ.get("COS_GH_BIN") or "gh", "auth", "status", "--hostname", "github.com",
+                               "--json", "hosts"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        mine = {h["login"].lower() for h in json.loads(done.stdout)["hosts"]["github.com"] if h["state"] == "success"}
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, subprocess.TimeoutExpired) as e:
+        err = (done.stderr.strip().splitlines() if done else []) or [str(e)]
+        return shell.write(1, escaped(f"status: not posted: gh auth status failed: {err[-1]}") + "\n")
+    if owner not in mine:
+        return
+    state, desc = ("failure", f"failed: {problems[0]}") if problems else ("success", status)
+    desc = desc if len(desc) <= 139 else desc[:138] + "…"
+    kept = {"state": state, "description": desc, "posted": True, "error": None}
+    try:
+        records().mkdir(parents=True, exist_ok=True)
+        with open(records() / f"{pr['sha']}.status", "a+b") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            fh.seek(0)
+            if fh.read() == json.dumps(kept).encode():
+                return
+            try:
+                prstate.gh(pr["url"], "api", "-X", "POST", f"repos/{owner}/{repo}/statuses/{pr['sha']}", "-f",
+                           f"state={state}", "-f", "context=cos", "-f", f"description={desc}", check=True)
+            except prstate.Failed as e:
+                kept.update(posted=False, error=escaped(str(e)))
+            fh.truncate(0)  # the file opened to append: the write lands at its start
+            fh.write(json.dumps(kept).encode())  # shortcut: no fsync, as a lost file only posts the same status again
+    except OSError as e:  # a status file it cannot keep: posted or not, the verdict stands
+        kept.update(error=escaped(f"{e}"))
+    shell.write(1, f"status: not posted: {kept['error']}\n" if kept["error"] else
+                f"status: posted {state}: {desc}\n")
 
 
 def verified_on(r, wt):
@@ -514,8 +559,8 @@ def task(name):
 
 
 def clean(name, wt):
-    """HEAD of worktree wt, refusing a dirty one. .cos/ goes in the repo's info/exclude first, as cos check adds it, so
-    the lead's evidence there is no dirt."""
+    """HEAD of worktree wt, refusing a dirty one. .cos/ goes in the repo's info/exclude first, so the lead's evidence
+    there is no dirt."""
     try:
         sha = git("-C", wt, "rev-parse", "--verify", "-q", "HEAD")
     except Refused:
@@ -704,11 +749,12 @@ def verifier():
 
 
 def run(name):
-    """(record, its path) of a run at task name's HEAD."""
+    """(record, its path, the task) of a run at task name's HEAD."""
     try:
-        f = task(name).get("fields") or {}
+        t = task(name)
     except Refused as e:
         raise Refused(f"{name}: {e}") from None
+    f = t.get("fields") or {}
     check, wt = f.get("check") or "", f.get("worktree") or ""
     if not check:
         raise Refused(f"{name}: no check field, so nothing to verify: cos evidence stays its gate")
@@ -733,9 +779,9 @@ def run(name):
         record = {"sha": sha, "base": base, "default_branch": default, "merge_base": fork, "merged": merged,
                   "verifier": verifier(), "command": check, "units": None, "skipped": None, "proofs": []}
         if merged is None:  # nothing lands to run the check on
-            return publish(path, dict(record, exit=None, verdict="fail",
-                                      why=[f"conflicts with {default}@{base[:7]}: {', '.join(conflicts)}"],
-                                      wall_s=0, load=[], log=None))
+            return (*publish(path, dict(record, exit=None, verdict="fail",
+                                        why=[f"conflicts with {default}@{base[:7]}: {', '.join(conflicts)}"],
+                                        wall_s=0, load=[], log=None)), t)
         work = root / "work" / f"{sha[:7]}-{os.getpid()}"
         work.parent.mkdir(parents=True, exist_ok=True)
         git("-C", wt, "worktree", "add", "-q", "--detach", str(work), merged)
@@ -752,9 +798,9 @@ def run(name):
         if problem and not legacy:  # a lead started before cos ran proofs may write its evidence after cos verify
             why.append(escaped(f"evidence: {problem}; write it before cos verify"))
         why += failed
-        return publish(path, dict(record, exit=code, verdict="fail" if why else "pass", why=why, proofs=proofs,
-                                  wall_s=round(time.monotonic() - start), load=[round(x, 2) for x in load],
-                                  log=str(log)))
+        return (*publish(path, dict(record, exit=code, verdict="fail" if why else "pass", why=why, proofs=proofs,
+                                    wall_s=round(time.monotonic() - start), load=[round(x, 2) for x in load],
+                                    log=str(log))), t)
     except BaseException:
         # The log goes unless the record names it: an interrupt can land right after this run published it.
         if (read(sha) or {}).get("log") != str(log):
@@ -788,7 +834,7 @@ def main(argv):
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, signal.default_int_handler)
     try:
-        record, path = run(name)
+        record, path, t = run(name)
     except Refused as e:
         print(f"cos verify: {e}", file=sys.stderr)
         return 2
@@ -798,12 +844,16 @@ def main(argv):
     print(f"verify: {record['verdict']} at {record['sha'][:7]} in {record['wall_s']}s: {path}")
     for why in record["why"]:
         print(why)
+    sys.stdout.flush()  # post writes past this buffer
+    s, why = change.live((t.get("fields") or {}).get("pr"))  # no pr field: no change key, so nothing is read
+    if not why and s["sha"] == record["sha"]:
+        problems, _, _, _, _, status = judge(t, s)
+        post(s, problems, status)
     return 0 if record["verdict"] == "pass" else 1
 
 
 def evidence(argv):
     """cos evidence <task>: judge's verdict on the open task's PR head, as the module docstring says."""
-    import shell
     if len(argv) != 1 or argv[0].startswith("-"):
         shell.write(2, "cos-evidence: usage: cos evidence <task>\n")
         return 1
@@ -820,15 +870,14 @@ def evidence(argv):
     got = needs(t)
     if got is None:
         return refused(NEEDS)
-    import change  # here, not at load: only cos evidence reads GitHub
     s, why = change.live(got[0])
     if why:
         return refused(escaped(why))
-    problems, lines, _, _, _ = judge(t, s)
-    if problems:
-        all(shell.write(2, f"cos-evidence: {tid}: {p}\n") for p in problems)
-        return 1
-    return 0 if all(shell.write(1, f"{x}\n") for x in lines) else 1
+    problems, lines, _, _, _, status = judge(t, s)
+    all(shell.write(2, f"cos-evidence: {tid}: {p}\n") for p in problems)
+    ok = not problems and all(shell.write(1, f"{x}\n") for x in lines)
+    post(s, problems, status)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

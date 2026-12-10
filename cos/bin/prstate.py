@@ -106,8 +106,11 @@ def github_facts(pr):
     author = (pr.get("author") or {}).get("login")
     commit = (((pr.get("commits") or {}).get("nodes") or [{}])[0] or {}).get("commit") or {}
     rollup = commit.get("statusCheckRollup") or {}
-    passed, failed, pending, blocked = 0, [], [], []
+    passed, failed, pending, blocked, ours = 0, [], [], [], []
     for c in ((rollup.get("contexts") or {}).get("nodes") or []):
+        if c.get("context") == "cos":  # cos's own verdict (verify.post), which judge already gates the queue on
+            ours.append(c.get("state"))
+            continue
         name = c.get("name") or c.get("context") or "?"
         result = c.get("conclusion") or c.get("state")
         notes = (c.get("annotations") or {}).get("nodes") or [] if result == "FAILURE" else []
@@ -119,10 +122,11 @@ def github_facts(pr):
             pending.append(name)
         else:
             passed += 1
-    ci = (rollup.get("state") or "SUCCESS") if rollup else "NONE"
-    unread = ((rollup.get("contexts") or {}).get("totalCount") or 0) > passed + len(failed) + len(pending) + len(blocked)
-    if ci in ("FAILURE", "ERROR") and blocked and not failed and not unread:
-        ci = "PENDING" if pending else "BLOCKED"
+    counted = passed + len(failed) + len(pending) + len(blocked)
+    unread = ((rollup.get("contexts") or {}).get("totalCount") or 0) > counted + len(ours)
+    ci = (rollup.get("state") or "SUCCESS") if rollup and not (ours and not counted and not unread) else "NONE"
+    if ci in ("FAILURE", "ERROR") and (blocked or FAILED.intersection(ours)) and not failed and not unread:
+        ci = "PENDING" if pending else "BLOCKED" if blocked else "SUCCESS"
     if ci in ("FAILURE", "ERROR") and not failed:
         failed.append({"name": "checks failed", "url": ""})
     threads = []

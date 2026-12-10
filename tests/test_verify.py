@@ -75,6 +75,7 @@ class Verify(unittest.TestCase):
                           f'[ -z "$GIT_DIR" ] && [ "$1 $2 $3" = "show --json a" ] && exec cat {t}/task.json\n'
                           f'printf \'{{"error": "unknown_task", "message": "Unknown task: %s"}}\\n\' "$3" >&2; exit 1\n')
         ledger.chmod(0o755)
+        stub(t / "bin/gh", "exit 1")  # GitHub reads no PR, so a run posts no status
         self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "COS_STATE")}
         # HOME of its own: the scratch runner takes its slots there, not beside a runner this one runs under.
         self.env.update(PATH=f"{t / 'bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"), HOME=str(t / "home"),
@@ -763,7 +764,9 @@ class Fixture:
     """cos evidence a, run as cos runs it (verify.py under its shebang, COS_INVOKED_AS=cos evidence), on task a: a
     claude lead's task in review, its review waived by the chief (driver), its worktree `<tmp>/work tree` (no repo
     yet), its evidence file there at the PR head. ledger is a stub that shows task.json; gh one that answers cos-gh's
-    token ask for owner o and reads PR 1 as reply.json holds it (open at head on base), first running on-view once."""
+    token ask for owner o, runs hosts for gh auth status (hosts), logs each status post to posts (posts), then runs
+    on-post if there is one, and reads PR 1 as reply.json holds it (open at head on base), first running on-view
+    once."""
 
     def setUp(self):
         self.tmp = t = Path(tempfile.mkdtemp()).resolve()
@@ -773,6 +776,9 @@ class Fixture:
                                '[ "$1 $2 $3" = "show --json a" ] && [ -e "$STUB/task.json" ] && exec cat "$STUB/task.json"\n'
                                'printf \'{"error": "unknown_task", "message": "Unknown task: %s"}\\n\' "$3" >&2; exit 1')
         stub(t / "bin/gh", '[ "$1 $2 $3 $4" = "auth token --user o" ] && echo tok-o && exit\n'
+                           '[ "$*" = "auth status --hostname github.com --json hosts" ] && exec sh "$STUB/hosts"\n'
+                           '[ "$1 $2 $3" = "api -X POST" ] && { printf "%s\\t" "${GH_TOKEN-}" "$@" >>"$STUB/posts"; '
+                           'echo >>"$STUB/posts"; [ -e "$STUB/on-post" ] && exec sh "$STUB/on-post"; exit 0; }\n'
                            '[ "$1 $2" = "api graphql" ] || exit 1\n'
                            '[ -e "$STUB/on-view" ] && { sh "$STUB/on-view"; rm "$STUB/on-view"; }\n'
                            'echo "${GH_TOKEN-}" >"$STUB/token"\n'
@@ -789,8 +795,20 @@ class Fixture:
         self.teammates = t / "state/teammates"
         self.sha = HEAD
         self.on(HEAD, BASE)
+        self.hosts(someone="success")
         self.task()
         self.evidence()
+
+    def hosts(self, **states):
+        """gh auth status lists each login on github.com in its state."""
+        (self.tmp / "hosts").write_text("echo '" + json.dumps({"hosts": {"github.com": [
+            {"login": login, "state": state, "active": False, "host": "github.com"}
+            for login, state in states.items()]}}) + "'\n")
+
+    def posts(self):
+        """Each status post gh got: its GH_TOKEN, then its arguments."""
+        log = self.tmp / "posts"
+        return [line.split("\t")[:-1] for line in log.read_text().splitlines()] if log.exists() else []
 
     def on(self, head, base):
         """GitHub reads PR 1 open at head, on base commit base."""
@@ -875,6 +893,69 @@ class Evidence(Fixture, unittest.TestCase):
             OK, "review waived by driver: doc-only", "unverified: rules: a has no brief", WORD,
             "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         self.assertEqual((self.tmp / "token").read_text(), "tok-o\n")
+
+    def test_each_new_verdict_at_a_head_posts_the_status_cos_as_the_owner_in_a_repo_the_human_owns(self):
+        lines = self.passes()
+        # o listed but not logged in owns nothing: no call, nothing said.
+        self.hosts(someone="success", o="error")
+        self.assertEqual((self.passes(), self.posts()), (lines, []))
+        self.hosts(someone="success", O="success")  # the owner, in any case
+        desc = "no check · 2 claimed · review waived"
+        self.assertEqual(self.passes(), lines + [f"status: posted success: {desc}"])
+        call = ["tok-o", "api", "-X", "POST", f"repos/o/r/statuses/{HEAD}", "-f", "state=success", "-f", "context=cos",
+                "-f", f"description={desc}"]
+        self.assertEqual(self.posts(), [call])
+        # The same verdict again posts nothing and says nothing of it.
+        self.assertEqual((self.passes(), len(self.posts())), (lines, 1))
+        # A fail posts failure, described by its first problem cut to 139 characters.
+        self.unwaive()
+        refusal = none("claude", "1111111")
+        failed = f"failed: {refusal[len('cos-evidence: a: '):]}"[:138] + "…"
+        self.assertEqual(self.cos(), (1, f"status: posted failure: {failed}\n", f"{refusal}\n"))
+        self.assertEqual(self.posts()[1], call[:6] + ["state=failure", "-f", "context=cos", "-f",
+                                                      f"description={failed}"])
+        # A post gh refuses is said, the verdict and exit standing, and the next judge posts it again.
+        self.waive("driver", "doc-only")
+        (self.tmp / "on-post").write_text("echo 'gh: Resource not accessible by integration (HTTP 403)' >&2; exit 1\n")
+        self.assertEqual(self.passes(), lines + [
+            "status: not posted: gh exited 1: gh: Resource not accessible by integration (HTTP 403)"])
+        (self.tmp / "on-post").unlink()
+        self.assertEqual(self.passes(), lines + [f"status: posted success: {desc}"])
+        self.assertEqual(self.posts()[2:], [call, call])
+
+    def test_the_owner_github_names_matches_a_login_in_another_case(self):
+        (self.tmp / "reply.json").write_text(json.dumps({"data": {"p0": {"pullRequest": {
+            "state": "OPEN", "headRefOid": HEAD, "url": "https://github.com/O/r/pull/1", "baseRefOid": BASE}}}}))
+        self.hosts(o="success")
+        self.assertEqual(self.passes()[-1], "status: posted success: no check · 2 claimed · review waived")
+        self.assertEqual(self.posts()[0][4], f"repos/o/r/statuses/{HEAD}")
+
+    def test_a_gh_auth_status_that_fails_is_said_escaped_and_nothing_posts(self):
+        lines = self.passes()
+        (self.tmp / "hosts").write_text("printf 'gh: no token\\033[2J\\n' >&2; exit 1\n")
+        self.assertEqual(self.passes(), lines + ["status: not posted: gh auth status failed: gh: no token\\x1b[2J"])
+        (self.tmp / "hosts").write_text("echo '{\"hosts\": []}'\n")  # JSON of another shape
+        self.assertEqual(self.passes()[-1], "status: not posted: gh auth status failed: list indices must be integers "
+                                            "or slices, not str")
+        self.assertEqual(self.posts(), [])
+
+    def test_a_description_from_outside_text_is_one_escaped_line_of_at_most_139_characters(self):
+        self.hosts(o="success")
+        self.evidence(pr="https://github.com/o/r/pull/9\x1b[2J\n\u061c" + "x" * 200)
+        code, out, _ = self.cos()
+        desc = self.posts()[0][-1][len("description="):]
+        self.assertEqual((code, out, len(desc), desc[-1]), (1, f"status: posted failure: {desc}\n", 139, "…"))
+        self.assertTrue(desc.startswith("failed: evidence is for https://github.com/o/r/pull/9\\x1b[2J\\x0a\\u061cxx"),
+                        desc)
+
+    def test_two_judges_at_once_post_once(self):
+        # The first holds the head's status file while gh posts; the second waits, then reads the first's post.
+        self.hosts(o="success")
+        (self.tmp / "on-post").write_text("sleep 1\n")
+        runs = [subprocess.Popen([str(VERIFY), "a"], env=self.env, cwd=self.tmp, stdout=subprocess.PIPE, text=True)
+                for _ in range(2)]
+        said = sorted(r.communicate(timeout=120)[0].count("status: ") for r in runs)
+        self.assertEqual((said, len(self.posts())), ([0, 1], 1))
 
     def test_each_consult_prints_and_one_this_machines_log_never_answered_for_the_task_is_unverified(self):
         # A teammate hosted here logs a remote asker as "<task> via <sender>".
@@ -1423,11 +1504,18 @@ class EvidenceGit(Fixture, unittest.TestCase):
         self.git("push", "-q", str(self.tmp / "origin.git"), "HEAD:refs/heads/main")
         self.git("remote", "add", "origin", str(self.tmp / "origin.git"))
         env = {k: v for k, v in self.env.items() if k != "COS_INVOKED_AS"}
-        r = subprocess.run([str(VERIFY), "a"], env=env, cwd=self.tmp, capture_output=True, text=True, timeout=120)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.hosts(o="success")
+        # It posts its judge's verdict only while GitHub reads the PR at the head it ran.
+        posted = "status: posted success: check ok · 1 run · 1 claimed · review waived"
+        for head, said in ((OTHER, []), (self.sha, [posted])):
+            self.on(head, BASE)
+            r = subprocess.run([str(VERIFY), "a"], env=env, cwd=self.tmp, capture_output=True, text=True, timeout=120)
+            self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, said), r.stderr)
         self.git("remote", "remove", "origin")
-        self.assertEqual(self.passes()[1], f"verify: echo checked passed at {self.sha[:7]} "
-                                           f"({self.tmp / 'state/verify' / self.sha}.json)")
+        lines = self.passes()
+        self.assertEqual(lines[1], f"verify: echo checked passed at {self.sha[:7]} "
+                                   f"({self.tmp / 'state/verify' / self.sha}.json)")
+        self.assertEqual((lines[-1], len(self.posts())), ("unproven: not run on Linux", 1))
 
     def test_an_answer_at_an_earlier_head_stands_while_the_heads_change_on_the_base_keeps_its_patch_id(self):
         self.unwaive()

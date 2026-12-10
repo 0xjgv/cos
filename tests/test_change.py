@@ -217,6 +217,28 @@ class Facts(unittest.TestCase):
                 self.assertEqual([c for c in out if not (c.isprintable() or c == "\n")], [])
                 self.assertEqual(out.replace("eve: once", "eve: once more"), want)
 
+    def test_the_status_cos_posts_counts_toward_no_check_and_fails_no_rollup(self):
+        def rollup(state, *contexts):
+            return node(commits={"nodes": [{"commit": {"statusCheckRollup": {
+                "state": state, "contexts": {"totalCount": len(contexts), "nodes": list(contexts)}}}}]})
+        cos, unit = {"context": "cos", "state": "FAILURE", "targetUrl": None}, {"name": "unit", "conclusion": "SUCCESS"}
+        lint = {"context": "lint", "state": "FAILURE", "targetUrl": "https://ci/lint"}
+        lint_failed = {"name": "lint", "url": "https://ci/lint"}
+        for pr, want in ((rollup("FAILURE", cos, unit), ("SUCCESS", 1, [], [])),
+                         (rollup("FAILURE", cos, dict(unit, status="IN_PROGRESS", conclusion=None)),
+                          ("PENDING", 0, [], ["unit"])),
+                         (rollup("FAILURE", cos, unit, lint), ("FAILURE", 1, [lint_failed], [])),
+                         (rollup("FAILURE", dict(cos, state="SUCCESS"), lint), ("FAILURE", 0, [lint_failed], [])),
+                         # cos's status alone is no check: the PR still waits for CI to show up, as with none.
+                         (rollup("SUCCESS", dict(cos, state="SUCCESS")), ("NONE", 0, [], [])),
+                         (rollup("FAILURE", cos), ("NONE", 0, [], []))):
+            with self.subTest(pr):
+                checks = prstate.github_facts(pr)["checks"]
+                self.assertEqual((checks["rollup"], checks["pass"], checks["failed"], checks["pending"]), want)
+        # So cos's own fail neither flags the PR's CI nor takes it from ready.
+        s = derive(rollup("FAILURE", cos, unit))
+        self.assertEqual((s["flags"], s["ready"]), ([], True))
+
     def test_changes_on_head_is_one_boolean_from_the_latest_opinions_else_the_decision(self):
         def opinions(*oids):
             return {"nodes": [{"author": {"login": f"r{i}"}, "state": "CHANGES_REQUESTED", "commit": {"oid": oid}}
