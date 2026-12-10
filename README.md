@@ -1177,6 +1177,7 @@ On the mini, `cos machine --write --notify <the laptop's Reason person>` sends y
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once.
 The loop stops reading the PR once each subscriber was told or had declined, so a reopen while a line is still out is read; after that, a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
 A line its machine cannot answer (`unknown`) goes again at the PR's next read that finds it merged or closed, and none goes when that read finds it open again.
+The exception is the cutover's line to a subscriber Restate had told already, whose close it left unfinished: no read tells it again, so on `unknown` it goes again at each pass.
 The end is recorded once each subscriber was told or had declined, and a subscriber added after it, by its push, `cos watch` or the watchdog, gets no line and no close: the PR's next read reopens it or takes it out of the reads again.
 A branch's read only moves its pushers onto the PR and makes it due a read: the PR's own read alone tells them an end not yet recorded or reopens it, and when a pass reads a PR, it applies that read before it sends the PR's end lines and closes.
 A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) makes the PR due a read at once (`wakes.hurry`), so the next pass, within a minute, reads it and that line does not wait for the poll, even when a read of it was out as you merged.
