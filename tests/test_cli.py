@@ -31,7 +31,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __commit__, __version__, cli  # noqa: E402
-from cos.bin import waiting  # noqa: E402
+from cos.bin import profiles, waiting  # noqa: E402
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -354,7 +354,7 @@ class ProfileLaunchTests(unittest.TestCase):
                                     "--permission-mode", "bypassPermissions", "--settings"])
         # Only chiefs write memory: Claude Code's own is off, and nothing is made under the state root.
         state = (self.tmp / "state").resolve()
-        skills_off = re.search(r"^skills_off: (.*)$", (ROOT / "cos/agents/poteto/on-claude.md").read_text(), re.M)[1].split(", ")
+        skills_off = profiles.parse(ROOT / "cos/agents/poteto/on-claude.md")[0]["skills_off"]
         self.assertEqual(json.loads(args[7]), {
             "skillOverrides": {**{s: "off" for s in sorted(skills_off)},
                                "how": "on", "why": "on", "blast-radius": "on", "benchmark-checklist": "on", "deslop": "on"},

@@ -321,7 +321,7 @@ fail() {
     echo "cos-start: command: $3"
     echo "cos-start: rerun: $(q "${invoked_as[@]}" "${argv[@]}")"
   } >&2
-  ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
+  (( dry )) || ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
   exit 1
 }
 terms_steps() {
@@ -397,10 +397,12 @@ launch_steps() {
   fi
   if [[ $kind == claude ]] && (( settings )); then
     # Each skill --requires names, else the task's requires= read now (a chief may set it while the worktree is made), is
-    # on over the profile's off.
+    # on over the profile's off; a dry run of a new task has no task to read.
     local r=$requires
-    [[ -n $r || -z $state ]] || r=$(ledger show --json "$lead" | jq -er '.fields.requires // ""') ||
-      fail requires "cannot read the task's requires=" "ledger show --json $lead"
+    if [[ -z $r ]] && ! { (( dry )) && [[ -z $state ]]; }; then
+      r=$(set -o pipefail; ledger show --json "$lead" | jq -er '.fields.requires // ""') ||
+        fail requires "cannot read the task's requires=" "ledger show --json $lead"
+    fi
     settings_json=${settings_json:-"{}"}
     [[ -z $r ]] ||
       settings_json=$(jq -c --arg r "$r" '.skillOverrides += ($r | split(",") | map({(.): "on"}) | add)' <<<"$settings_json") ||

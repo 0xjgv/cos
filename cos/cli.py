@@ -416,7 +416,7 @@ HELP = (
             "lead's settings; the lead terms tell it to read the field, run each skill and add a `skill <name>` "
             "criterion to its evidence",
             "a Claude lead launches with `--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion "
-            "SendFeedback ListAgents` and no claude.ai connectors (`disableClaudeAiConnectors`)",
+            "SendFeedback ListAgents` and, with `--settings`, no claude.ai connectors (`disableClaudeAiConnectors`)",
             "`--check <cmd>` records the repo's one CI check (check=<cmd> on the task, refused empty and with "
             "`--recover`), which the lead runs with `cos verify` before each push "
             "and `cos evidence` requires at the PR head (README's Local check)",

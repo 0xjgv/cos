@@ -221,7 +221,13 @@ rm -f "$tmp/log"
 start s --requires no-comments,dataviz >/dev/null || fail "requires: exited $?"
 grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium requires=no-comments,dataviz owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "requires: no requires field: $(cat "$tmp/log")"
-# Each skill it requires is on, dataviz over the profile's off.
+# Each skill it requires is on, dataviz over the profile's off; a requires= set while the worktree is made is read too.
+spec 'Run the late skill.' >"$tmp/brief late.md"
+echo "late dataviz" >"$tmp/wt-requires"
+start late >/dev/null || fail "late requires: exited $?"
+rm "$tmp/wt-requires"
+grep -qF -- "--settings $(jq -c '.skillOverrides.dataviz = "on"' <<<"$psettings") --disallowed-tools" "$tmp/log" ||
+  fail "late requires: dataviz not on: $(cat "$tmp/log")"
 grep -qF -- "--settings $(jq -c '.skillOverrides += {"no-comments": "on", dataviz: "on"}' <<<"$psettings") --disallowed-tools" "$tmp/log" ||
   fail "requires: the required skills not on: $(cat "$tmp/log")"
 

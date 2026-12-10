@@ -33,7 +33,11 @@ and `remoteControlAtStartup: false`,
 so a lead runs without Remote Control whatever the user's settings say.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a fresh lead's brief or terms.
 `--code-mode` records its mode field, sets the launch variable and appends the code-mode terms once, with `--dry-run` matching the start; a rerun without it clears the mode an earlier failed run recorded, since `cos terms --hook` renders from the task's fields.
-`--requires` records its `requires=` field, none without the flag, and turns each skill it names on in the launch's settings, `dataviz` over the profile's off, and a malformed list is refused before any change;
+`--requires` records its `requires=` field,
+none without the flag,
+and turns each skill it names on in the launch's settings,
+`dataviz` over the profile's off (without the flag, the task's `requires=` read at launch; a failed read or merge stops the start, and under `--dry-run` writes nothing to the ledger),
+and a malformed list is refused before any change;
 `--check` records its `check=` field, none without the flag, and an empty, blank or multi-line command is refused before any change.
 A brief's `repairs:` line goes on the task as its `repairs=` field, none without one.
 The lead's terms go in once without the overlay's frontmatter, then its inlined files once and in order, its plugin's user-scope install path filled in; a plugin missing from the lead's Claude Code config is refused before any change.

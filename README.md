@@ -913,7 +913,8 @@ A lead is for work that ends in a PR.
 `--requires <skills>` records skills the lead must run on its PR diff (`requires=`) and turns each on in a Claude lead's settings (a skill of a plugin the lead turns off stays off),
 and `--check <cmd>` the repo's one check (Local check).
 A Claude lead starts with only the context its work uses.
-Every skill is off but how,
+Every user,
+bundled and claude.ai skill is off but how,
 why,
 blast-radius,
 benchmark-checklist and deslop (`skills_on` in `cos/agents/poteto/on-claude.md`),

@@ -124,6 +124,9 @@ cat >"$tmp/bin/wt-impl" <<'SH'
 #!/bin/sh
 echo "wt-impl $* in $PWD" >>"$STUB/log"
 [ -e "$STUB/wt-down" ] && { echo "wt: fetch origin/$1 failed" >&2; exit 1; }
+# STUB/wt-requires "<task> <skills>": a chief sets the task's requires= while the worktree is made.
+[ -e "$STUB/wt-requires" ] && read -r t r <"$STUB/wt-requires" &&
+  jq -n --arg t "$t" --arg r "$r" '{id: $t, state: "todo", lead: "", fields: {requires: $r}}' >"$STUB/tasks/$t.json"
 # STUB/wt-branch: the name resolves to that branch, as wt-impl does a Linear ID.
 b=$1; [ -e "$STUB/wt-branch" ] && b=$(cat "$STUB/wt-branch")
 wt="$PWD/.worktrees/$b"
