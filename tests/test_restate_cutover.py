@@ -227,10 +227,9 @@ class ImportTests(Cutover, unittest.TestCase):
         self.assertEqual(eleven, {
             "subscribers": [stored(11, k) for k in (1, 2, 3, 5)], **{k: old[k] for k in ("last", "acks")}, "due": 0,
             "telling": {**old["telling"], conv(11, 1): told}, "told": {conv(11, k): told for k in (2, 5)},
-            "end_at": old["ended"]["at"]},
-            "an end under a week old ends at its own end once each entry is told, read until a read finds no notice "
-            "out; the end notice of a close left unfinished goes again at the first pass, at the told its close is "
-            "known by")
+            "ended": old["ended"]},
+            "an end under a week old keeps its end; the end notice of a close left unfinished goes again at the first "
+            "pass, at the told its close is known by")
         self.assertEqual(got[("PR", u(8))], {"subscribers": [stored(8, 1), stored(8, 3)], "due": 0,
                                              "last": self.old[("PR", u(8))]["last"]})
         self.assertEqual({key for key in got if key[0] == "PR"}, {("PR", u(n)) for n in (1, 2, 5, 6, 7, 8, 11)})
@@ -356,6 +355,21 @@ class CaseTests(Cutover, unittest.TestCase):
                          "Restate's null told is a reject that reached no one: no pass sends it again")
         self.run_pass({u: pr_facts(25)})
         self.assertEqual(wakes.decide(u, HEAD, "approve", "", self.fx, self.t)["recorded"], False)
+
+    def test_an_ended_pr_tells_a_watcher_added_after_its_end_nothing(self):
+        # Restate ended PR 26 an hour ago, told its lead, session 1, and closed its task; session 2 ran cos watch after
+        # that end. The PR keeps its end, so its first read, merged, tells session 2 nothing and closes nothing, and
+        # takes the PR out of the reads.
+        u, at = URL.format(26), wakes.iso(self.t - 3600)
+        got = self.imported({
+            ("PR", u): {"subscribers": [entry(26, 1), entry(26, 2, via="watch", since=wakes.iso(self.t - 1800))],
+                        "last": dict(pr_state(26, state="MERGED", flags=()), read_at=at), "ended": {"at": at},
+                        "told": {conv(26, 1): at}},
+            ("Owner", conv(26, 1)): {"prs": {u: {"close": {"result": "delivered", "told": at, "try": 1}}}}})[0][("PR", u)]
+        self.assertEqual((got["ended"], got["told"], "telling" in got, got["due"]), ({"at": at}, {conv(26, 1): at}, False, 0))
+        self.live(26, 2)
+        self.run_pass({u: pr_facts(26, state="MERGED", flags=())})
+        self.assertEqual((self.deliveries(26), self.deliveries(26, close=True), "due" in self.state(26)), ([], [], False))
 
     def test_a_decline_naming_no_machine_stays_for_a_conversation_this_machine_pushed_from(self):
         u = URL.format(28)

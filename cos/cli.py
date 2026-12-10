@@ -242,16 +242,15 @@ HELP = (
             "can take pops you up once per head with each offline subscriber's resume line",
             "a merged or closed PR gets one end notice per non-declined subscriber, delivered as a wake is but never "
             "resuming a gone session, and one added once each was told or had declined gets none; a notice "
-            "answered `unknown` goes again at the next pass; when a pass reads a PR, it applies that read before it "
-            "sends the PR's end notices and closes",
+            "answered `unknown` goes again at the PR's next read that finds it merged or closed; when a pass reads a "
+            "PR, it applies that read before it sends the PR's end notices and closes",
             "right after a subscriber is told, the pass closes the task it leads on the PR (`cos help close`): "
             "until an ack delay has passed only once its pane reads its turn is over, then whatever it reads; an "
             "`unknown` answer is asked again, three times in all, then pops you up to run `cos close` by hand, "
             "whether or not that subscriber declined the PR since",
-            "the PR leaves the reads at a read that finds it merged or closed with no end notice out, so one whose "
-            "last notice is told after its read is read once more, and a reopen while a notice is out is read; once "
-            "every such subscriber is told, its row goes a week later, once no read is due, no ack question or "
-            "reject it holds is left to send and no close is left to run or pop up; "
+            "the PR leaves the reads once every such subscriber is told or has declined, so a reopen while a notice "
+            "is out is read; its row goes a week after that end, whatever its reads, once no ack question or reject "
+            "it holds is left to send and no close is left to run or pop up; "
             "a push reads it again through its branch, and so does `cos watch`, so a reopened PR wakes again, but a "
             "reopen with neither goes unseen",
             "the PR's duty subscriber (its owner while active, else the first active one, else the first not declined) "

@@ -28,13 +28,13 @@ pending (else skipped: stale, and its key goes from delivered, so the first read
 Each Owner's wake and CI round for the PR go to the PR doc's sessions[conv] for each of those entries (sessions); the
 reviewers it re-requested and the ready pop-ups it showed, with the PR's own older marks, go to rerequested
 ({reviewer: sha}, a mark at the PR's head kept over another) and popped, whichever Owner held them.
-A PR that ended under a week ago (PRUNE_S) and has an entry of this machine (ends) keeps the same but its pending.
+A PR that ended under a week ago (PRUNE_S) and has an entry of this machine (ends) keeps the same but its pending, and
+keeps its end, so an entry added after it is told nothing.
 Each PR keeps its told and telling of those entries, but for an entry told whose close its Owner had not finished (no
 reply for that told, or unknown before its REAPS-th try), which is being told again (closes), at that told, the close's
 identity, so the close replays a result deliver kept for it: Restate kept no end notice's outcome, and a close that
-names none is refused. On a read that found the PR merged or closed, each entry neither declined nor told is being told
-too (wakes.end), and the PR ends, at Restate's end when it had one (end_at until then), only once each such entry was
-told, read again until then.
+names none is refused. A PR whose last read found it merged or closed and that has no end tells each entry neither
+declined nor told at its first read, as Restate's next read would.
 Each branch keeps its entries of this machine, due 0 (branches), and its pointer to a PR wakes.db holds after the
 import (pointers).
 
@@ -81,7 +81,7 @@ SQL = "SELECT service_name, service_key, key, value_utf8 FROM state WHERE servic
 # What ingress.py's DEFAULTS gave an old entry that lacks a field.
 OLD_DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "status": "active", "since": "", "push": None,
                 "offline": None}
-CARRIED = ("last", "no_checks", "acks", "decisions", "ready", "delivered", "missed", "notified", "wake")
+CARRIED = ("last", "no_checks", "acks", "decisions", "ready", "delivered", "missed", "notified", "wake", "ended")
 IMPORTED = ("prs", "entries", "sessions", "reoffered", "armed", "handed_on", "ends", "closes", "branches", "pointers")
 SKIPPED = ("ended", "elsewhere", "kept", "other_machine", "no_machine", "unreadable", "stale", "bare_branches", "owners")
 
@@ -281,14 +281,6 @@ def convert(objects, me, now, held):
             elif old.get("pending") and isinstance(doc.get("delivered"), dict):
                 doc["delivered"] = {k: v for k, v in doc["delivered"].items() if k != old["pending"].get("key")}
             tally["prs"] += 1
-        if (doc.get("last") or {}).get("state") in ("MERGED", "CLOSED"):
-            # As a pass ends it: each entry neither declined nor told is being told, and the PR ends once each was,
-            # at Restate's end when it had one; due at once, as every import is, it is read until a read finds it
-            # with no notice out.
-            doc.pop("ready", None)
-            if end:
-                doc["end_at"] = old["ended"]["at"]
-            wakes.end(doc, now)
         for name in ("told", "telling"):
             if not doc.get(name):
                 doc.pop(name, None)

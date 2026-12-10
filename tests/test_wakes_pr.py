@@ -306,22 +306,21 @@ class PRWakeTests(Wakes, unittest.TestCase):
         st = self.state(113)
         self.assertEqual(sorted(st["told"]), [conv(113, 1), conv(113, 3)])
         self.assertIn("at", st["ended"])
-        self.assertIn("due", st, "told after its read, it is read once more")
+        self.assertNotIn("due", st, "once each is told, it leaves the poll set")
         self.observe(113, "c2", state="MERGED", flags=())
-        self.assertEqual((len(self.sends(113)), self.state(113)["ended"], "due" in self.state(113)),
-                         (2, st["ended"], False), "that read, with no notice out, takes it out of the poll set")
+        self.assertEqual((len(self.sends(113)), self.state(113)["ended"]), (2, st["ended"]))
         # A merged PR never reopens: an open read taken before the merge that lands after it changes nothing.
         self.observe(113, "c3")
         self.assertEqual((self.state(113)["last"]["state"], sorted(self.state(113)["told"]), len(self.sends(113))),
                          ("MERGED", [conv(113, 1), conv(113, 3)], 2))
 
-    def test_an_end_notice_answered_unknown_goes_once_a_pass_at_its_own_time_though_its_read_asks_for_it_again(self):
-        # The pass's first drain tries the end notice an earlier read asked for (or the cutover carried, at the end its
-        # unfinished close is known by), which goes unknown; its merged read finds it being told and keeps its time, so
-        # the next pass tells it and closes it at that end.
+    def test_the_cutovers_end_notice_answered_unknown_goes_once_a_pass_at_its_own_time(self):
+        # The end notice the cutover carried for a close left unfinished, of an end already recorded, goes unknown at
+        # the pass that reads the PR merged; no read tells it again, so the next pass does, and closes it at that end.
         self.subscribe(114, 1)
         end = wakes.iso(self.t - 100)
-        self.put(114, lambda st: st.update(last=pr_state(114, state="MERGED", flags=()), telling={conv(114, 1): end}))
+        self.put(114, lambda st: st.update(last=pr_state(114, state="MERGED", flags=()), telling={conv(114, 1): end},
+                                           ended={"at": end}))
         self.fx.replies[conv(114, 1)] = "unknown"
         self.observe(114, state="MERGED", flags=())
         self.assertEqual((len(self.deliveries(114)), self.state(114)["telling"]), (1, {conv(114, 1): end}))
@@ -331,8 +330,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual((len(self.deliveries(114)), self.state(114)["told"], close["end"]), (2, {conv(114, 1): end}, end))
 
     def test_a_pass_whose_read_finds_the_pr_open_again_sends_none_of_its_end(self):
-        # An end notice answered unknown is owed at the next pass, whose read finds the PR open again: that read
-        # clears the end before the pass would send it, so neither it nor a close goes.
+        # An end notice answered unknown goes again at the PR's next read that finds it merged or closed; this one finds
+        # it open again and clears the end, so neither it nor a close goes.
         self.subscribe(161, 1)
         self.fx.replies[conv(161, 1)] = "unknown"
         self.observe(161, state="CLOSED", flags=())
@@ -398,8 +397,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
     def test_prune_clears_an_ended_pr_at_its_own_end_and_keeps_a_live_one(self):
         self.subscribe(117, 1)
         self.subscribe(118, 1)
-        for cycle in ("c1", "c2"):  # the second read, its notice told since the first, takes it out of the poll set
-            self.observe(117, cycle, state="MERGED", flags=())
+        self.observe(117, state="MERGED", flags=())
         self.assertEqual(("due" in self.state(117), "due" in self.state(118)), (False, True))
         ended = self.state(117)["ended"]
         self.later(wakes.PRUNE_S - 1)
@@ -413,9 +411,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         # A week after its end, the ack question its session asked has not popped up yet: the PR stays until it does,
         # then goes with its send locks.
         self.subscribe(120, 1)
-        for cycle in ("c1", "c2"):  # the second read, its notice told since the first, takes it out of the poll set
-            self.observe(120, cycle, state="MERGED", flags=())
-        self.put(120, lambda st: st.update(acks=[{"key": "k", "conv": conv(120, 1), "reason": "may I skip it?",
+        self.observe(120, state="MERGED", flags=())
+        self.put(120,lambda st: st.update(acks=[{"key": "k", "conv": conv(120, 1), "reason": "may I skip it?",
                                                   "ask": True, "popped": None, "at": wakes.iso(self.t)}]))
         self.fx.failing.add("--notify")
         self.later(wakes.PRUNE_S)
@@ -1232,15 +1229,25 @@ class RecheckTests(Wakes, unittest.TestCase):
         self.subscribe(151, 1)
         self.decline(151, 1)
         at = wakes.iso(self.t - 6 * 86400)
-
-        def imported(st):
-            st.update(last=pr_state(151, state="MERGED", flags=()), telling={conv(151, 1): at}, end_at=at)
-            wakes.end(st, self.t)
-        self.put(151, imported)
-        self.assertEqual(self.state(151)["ended"], {"at": at})
+        self.put(151, lambda st: st.update(last=pr_state(151, state="MERGED", flags=()), telling={conv(151, 1): at},
+                                           ended={"at": at}))
         self.later(60)
         st = self.state(151)
         self.assertEqual((st["ended"], "telling" in st, self.told(151)), ({"at": at}, False, []))
+
+    def test_an_end_notice_answered_unknown_as_its_subscriber_declines_ends_the_pr_before_a_later_watch(self):
+        # Session 1, the PR's one subscriber, declines while its end notice is out, and the notice answers unknown:
+        # that answer retires it and ends the PR, so session 2's cos watch after it is told nothing and closed by none
+        # at the PR's next read.
+        self.subscribe(145, 1)
+        self.fx.replies[conv(145, 1)] = "unknown"
+        self.declines(145, 1, lambda r: r.get("fyi"))
+        self.observe(145, state="CLOSED", flags=())
+        self.assertEqual(([k for k in wakes.ENDS if k in self.state(145)], "due" in self.state(145)), (["ended"], False))
+        self.fx.during = None
+        self.subscribe(145, 2)
+        self.observe(145, "c2", state="CLOSED", flags=())
+        self.assertEqual((self.told(145), self.told(145, close=True)), ([conv(145, 1)], []))
 
     def test_a_subscriber_declined_while_its_own_end_notice_is_out_is_told_and_closed(self):
         # A notice that went is told at its end and arms its close, whether or not its entry declined since.

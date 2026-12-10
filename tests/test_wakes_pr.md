@@ -20,9 +20,10 @@ A wait is a pass at a later clock (`later`).
   a read whose facts derive nothing (its next read moves on and the pass reads the other PRs),
   the last 20 deliveries kept in the order they went,
   the end notice once per subscriber not declined,
-  the PR read once more after they were told and that read taking it out of the poll set,
-  one end notice answered unknown tried once a pass at its own time,
-  which its read does not replace,
+  the PR out of the poll set once they were told,
+  the cutover's end notice of an end already recorded,
+  answered unknown,
+  tried once a pass at its own time,
   and its close asked at that end,
   a pass whose read finds the PR open again sending neither the end notice it owed nor a close,
   a late end answer after a reopen,
@@ -53,6 +54,7 @@ A wait is a pass at a later clock (`later`).
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
 - `RecheckTests`: each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a subscriber declined while another is told the end is told nothing and closed by none, and one declined while its own end notice is out is still told and closed;
   an end notice outstanding for a declined entry is retired unsent, and one the cutover carried leaves the PR ended at Restate's end;
+  an end notice answered unknown while its one subscriber declines ends the PR at that answer, so a later `cos watch` is told nothing and closed by none;
   a lead declined while another lead's close is out still gets its close;
   a watcher declined while another PR's duties go gets no re-request and no ready pop-up;
   a newer read that is not stored runs none of the older read's duties;

@@ -120,10 +120,9 @@ class SubscribeTests(Wakes, unittest.TestCase):
             wakes.push("p/r", "feat/x", sub(1, 1, via="push", push=push), now=self.t)
             wakes.subscribe(a, sub(1, 2), now=self.t)
         self.assertEqual(self.asked(), [[a, tree]])
-        for _ in range(2):  # the second read, its end notice told since the first, takes the PR out of the reads
-            self.t += wakes.POLL
-            self.assertTrue(wakes.tick(self.clock, self.fx, lambda keys: ({
-                k: pr_facts(1, url=a, state="MERGED", flags=()) if k == a else None for k in keys}, {})))
+        self.t += wakes.POLL  # the read that ends the PR, its end notice told, takes it out of the reads
+        self.assertTrue(wakes.tick(self.clock, self.fx, lambda keys: ({
+            k: pr_facts(1, url=a, state="MERGED", flags=()) if k == a else None for k in keys}, {})))
         self.t += wakes.POLL
         self.assertEqual(self.asked(), [[tree]], "an ended PR leaves the reads")
         before = wakes.read()

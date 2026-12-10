@@ -46,7 +46,7 @@ DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "cwd": "", "st
             "push": None, "offline": None}
 CLOSE_REPLIES = {"close": ("delivered", "failed", "unknown"), "close_idle": ("delivered", "failed", "unknown", "busy")}
 VERDICTS = ("approve", "reject", "note")
-ENDS = ("ended", "told", "telling", "end_at")  # a PR doc's fields of its end, which a reopen clears
+ENDS = ("ended", "told", "telling")  # a PR doc's fields of its end, which a reopen clears
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
@@ -392,12 +392,13 @@ def end(doc, now):
 
 
 def close(doc, now):
-    """The PR ends once every entry not declined was told, at now or at the end the cutover carried (end_at), and an
-    end already recorded keeps its time: a read that then finds it merged or closed with no notice out takes it out
-    of the poll set (observe), and it is pruned a week on."""
+    """The PR ends once no end notice is out and every entry not declined was told, at now, or at the end already
+    recorded (the cutover's), and leaves the poll set; it is pruned a week on (fired)."""
     told = doc.get("told") or {}
-    if all(s["status"] == "declined" or s["conv"] in told for s in subscribers(doc)) and not doc.get("ended"):
-        doc["ended"] = {"at": doc.pop("end_at", None) or iso(now)}
+    if doc.get("telling") or any(s["status"] != "declined" and s["conv"] not in told for s in subscribers(doc)):
+        return
+    doc.setdefault("ended", {"at": iso(now)})
+    doc.pop("due", None)
 
 
 def hot(s, now):
@@ -415,8 +416,8 @@ def needs_packet(doc, s):
 
 def observe(doc, s, base, now):
     """Stores the read s and acts on it; base is s's packet, built outside the transaction (needs_packet). A merged or
-    closed read ends the PR unless its end is recorded (end), so an entry added after the end is told nothing, and
-    takes it out of the poll set once no end notice is out: one still out keeps it read, so a reopen is seen."""
+    closed read takes the PR out of the poll set when its end is recorded, so an entry added after the end is told
+    nothing, and else ends it (end)."""
     if prstate.superseded(doc.get("last"), s):
         return
     doc["last"] = dict(s, read_at=iso(now))
@@ -430,10 +431,10 @@ def observe(doc, s, base, now):
         doc.pop("settle", None)
     if s["state"] in ("MERGED", "CLOSED"):
         doc.pop("ready", None)
-        if not doc.get("ended"):
-            end(doc, now)
-        if not doc.get("telling"):
+        if doc.get("ended"):
             doc.pop("due", None)
+        else:
+            end(doc, now)
         return
     if any(doc.get(k) for k in ENDS):
         for k in (*ENDS, "delivered"):
@@ -573,10 +574,12 @@ def report(doc, who, key, gen, result, why, started, now):
 def end_report(doc, who, at, ok, notice, now):
     """Applies the answer to who's end notice of the end at, notice how it went: ok makes it told at at, the close's
     identity (deliver keeps a close's result by it), and arms its reap at once, bound an ack delay on, whether or not
-    who declined since; not ok keeps it being told at at, which the next pass tells again; a notice never sent (notice
-    None: its entry declined, or gone, before it went) is retired, telling nobody and closed by none."""
+    who declined since; not ok retires it, and the PR's next read that finds it merged or closed tells who again (end),
+    but a notice of an end already recorded, which no read tells again (the cutover's, of a close it left unfinished),
+    stays out at at, for the next pass; a notice never sent (notice None: its entry declined, or gone, before it went)
+    is retired, telling nobody and closed by none."""
     telling = dict(doc.get("telling") or {})
-    if telling.get(who) != at or notice and not ok:
+    if telling.get(who) != at or notice and not ok and doc.get("ended"):
         return
     del telling[who]
     doc["telling"] = telling
@@ -973,15 +976,15 @@ def branch_read(key, facts, why, start, clock, prs):
 
 
 def fired(kind, doc, now):
-    """Whether doc has a timer due at now: an ack or retry timer, or a prune a week after a PR's end, once it is due no
-    read (an entry added since waits for it), owes no send (owes) and no close (one due, or its pop-up: close_popup),
-    or a week after a branch's last push."""
+    """Whether doc has a timer due at now: an ack or retry timer, or a prune a week after a PR's end, whatever its
+    reads, once it owes no send (owes) and no close (one due, or its pop-up: close_popup), or a week after a branch's
+    last push."""
     if kind == "Branch":
         ats = [s["push"]["at"] for s in subscribers(doc) if s["push"]] + ([doc["pr"]["at"]] if doc.get("pr") else [])
         return bool(ats) and max(ats) + PRUNE_S <= now
     pending = doc.get("pending") or {}
     return pending.get("phase") in ("delivered", "retry") and pending["due"] <= now or \
-        bool(doc.get("ended")) and "due" not in doc and prstate.epoch(doc["ended"]["at"]) + PRUNE_S <= now \
+        bool(doc.get("ended")) and prstate.epoch(doc["ended"]["at"]) + PRUNE_S <= now \
         and not any(owes(r) for rows in ("acks", "decisions") for r in doc.get(rows) or []) \
         and not any((mine.get("close") or {}).get("due") is not None or close_popup(doc, who)
                     for who, mine in (doc.get("sessions") or {}).items())
@@ -1081,8 +1084,8 @@ def delivered(url, fx, what, request):
 
 def tell_end(url, doc, who, clock, fx):
     """Tells who its PR ended, never resuming it, and reports the answer to that end (its telling at): failed (gone or
-    elsewhere) is given up, unknown goes again at the next pass at that at, and an entry declined or gone before it
-    goes is told nothing, its notice retired (end_report)."""
+    elsewhere) is given up, unknown goes again (end_report), and an entry declined or gone before it goes is told
+    nothing, its notice retired."""
     at, entry, result, notice = doc["telling"][who], sub_of(doc, who) or {}, "declined", None
     if entry.get("status", "declined") != "declined":
         text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "

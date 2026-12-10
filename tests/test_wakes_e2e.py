@@ -343,9 +343,8 @@ class CutoverTests(unittest.TestCase):
         self.tick_due("PR", key)
         self.assertEqual(self.sends()[1:], [["me/o1", f"cos: ro/r#1 {key} closed; nothing more comes for it. Carry on "
                                                       "with what waited on it, if anything."]])
-        self.tick_due("PR", key)  # its owner told after the read, the PR is read once more
         st = self.doc("PR", key)
-        self.assertEqual(("ended" in st, "due" in st), (True, False), "that read, with no notice out, takes it out")
+        self.assertEqual(("ended" in st, "due" in st), (True, False), "its owner told, it leaves the reads")
         self.fixture("pr-ro-r-1", failing("ro", sha="r1"))
         self.assertEqual(self.cos("watch", key, sid="o-1").stdout, f"watching {key}: this session gets its wakes\n")
         self.tick_due("PR", key)

@@ -100,7 +100,7 @@ and its end notice again,
 at the first pass,
 for each session whose close its Owner left unfinished (Restate kept no notice's outcome, which a close needs),
 at the told time its Owner knew that close by,
-so deliver gives again a result it kept for that close and the PR ends at Restate's end,
+so deliver gives again a result it kept for that close,
 and each branch's entries of this machine.
 It writes nothing over a PR or branch a hook or this loop already wrote into `wakes.db`, as they can once `cos update` installed this build: that doc stays as it is, and the cutover names its key on a line.
 Each import ends with a line naming the supported path.
@@ -914,7 +914,7 @@ and `cos doctor` quotes it (Stuck PRs and a late loop, below).
 A failed read changes nothing in the doc but its `unread` and its next read, so the PR's `last` stays as it was.
 A pass holds `<state root>/wakes.lock`, so a second one at once does nothing and says so.
 In order, it first runs each effect a doc already asks for (one an earlier pass left unsent before a newer read can replace it) but an end notice or close of a PR it reads, applies each PR's read, then each branch's, which moves the branch's subscribers onto the PR it finds among this pass's reads;
-fires each timer due (an ack or retry timer, an ended PR's row a week after its end once it is due no read, no ack's question or reject it holds is left to send and no close is left to run or pop up, a branch's a week after its last push);
+fires each timer due (an ack or retry timer, an ended PR's row a week after its end, whatever its reads, once no ack's question or reject it holds is left to send and no close is left to run or pop up, a branch's a week after its last push);
 runs each effect a doc asks for (a wake to offer, an end notice, a close, a missed wake's pop-up, and an ack's question or a reject's message once 10 minutes have passed since its record, the time its `cos ack` or `cos decide` has to send it),
 each outside any transaction on its doc read again just before it,
 each tried once a pass,
@@ -1164,10 +1164,9 @@ Delivery needs `cos serve` (`com.0xjgv.cos`) running on the session's machine: a
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once.
-The loop stops reading the PR at a read that finds it merged or closed with no line left to go, so a PR whose last line went after its read is read once more, and a reopen while a line is still out is read;
-after that, a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
-A line its machine cannot answer (`unknown`) goes again at the next pass under the same end, the key its close is kept by.
-The end is recorded once each subscriber was told or had declined, and a subscriber added after it, by its push, `cos watch` or the watchdog, gets no line and no close: the PR's next read reopens it or, with no line left to go, takes it out of the reads again.
+The loop stops reading the PR once each subscriber was told or had declined, so a reopen while a line is still out is read; after that, a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
+A line its machine cannot answer (`unknown`) goes again at the PR's next read that finds it merged or closed, and none goes when that read finds it open again.
+The end is recorded once each subscriber was told or had declined, and a subscriber added after it, by its push, `cos watch` or the watchdog, gets no line and no close: the PR's next read reopens it or takes it out of the reads again.
 A branch's read only moves its pushers onto the PR and makes it due a read: the PR's own read alone tells them an end not yet recorded or reopens it, and when a pass reads a PR, it applies that read before it sends the PR's end lines and closes.
 A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) makes the PR due a read at once (`wakes.hurry`), so the next pass, within a minute, reads it and that line does not wait for the poll, even when a read of it was out as you merged.
 Your approve of a ready PR with no reason tells no one, since the PR's end notice tells its lead it merged; an approve with a reason, and every reject, tells the ledger task's lead (the chief for a task it owns), while a `watch:ready:` PR's reject alone goes to its subscriber.
