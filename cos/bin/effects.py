@@ -528,7 +528,8 @@ if __name__ == "__main__":
     t = json.load(sys.stdin)
     f = t.get("fields") or {}
     lost = not worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
-    got = pr_refusal(t) if sys.argv[1:] == ["pr"] else refusal(t, clean=sys.argv[1:] == ["resume"] and not lost)
+    verb = sys.argv[1:]
+    got = refusal(t, clean=verb == ["resume"] and not lost) if verb in (["resume"], ["relaunch"]) else pr_refusal(t)
     if got:
         print(got[1])
     sys.exit({None: 0, "failed": 1, "unknown": 2}[got and got[0]])

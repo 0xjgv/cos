@@ -177,8 +177,10 @@ remember_launch() {
 }
 workers=$(rex-agents status --all 2>/dev/null | jq -ec --arg n "$lead" '[.workers[] | select(.name == $n) | .owner]' 2>/dev/null) ||
   die "rex-agents status --all failed"
+# --recover --account: the account it names, checked before the live worker's refusal names its cleanup.
+[[ -z $account_flag ]] || (( ! recover )) || to=$(account_dir) || exit 1
 if [[ $workers != "[]" ]]; then
-  (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run cos revive --dry-run, then the husk: line it prints for $lead alone, then cos start --recover $(q "$lead")${account_flag:+; to move it to another account, the conversation that owns its worker runs rex-agents cleanup --name $(q "$lead") first}"
+  (( ! recover )) || die "$lead has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run cos revive --dry-run, then the husk: line it prints for $lead alone, then cos start --recover $(q "$lead")${account_flag:+ --account $account_flag; to move it to another account, the conversation that owns its worker runs rex-agents cleanup --name $(q "$lead") first}"
   task_owner=$(jq -r '.fields.owner // ""' <<<"$shown" 2>/dev/null)
   task_owner=${task_owner:-$owner}
   if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
@@ -442,11 +444,8 @@ if (( recover )); then
   harness=$(field harness) model=$(field model) effort=$(field effort) account=$(field account) from="" again=resume
   # --account naming another folder than the task's moves the lead: a new conversation, so no resume and a clean exit
   # is no refusal; the task records the account once the relaunch is launched.
-  if [[ -n $account_flag ]]; then
-    to=$(account_dir) || exit 1
-    [[ $to == "$account" || ( $to != default && $account != default && $to -ef $account ) ]] ||
-      from=${account:-"the caller's account"} account=$to again=relaunch
-  fi
+  [[ -z $account_flag || $to == "$account" || ( $to != default && $account != default && $to -ef $account ) ]] ||
+    from=${account:-"the caller's account"} account=$to again=relaunch
   # The model ID and effort the lead last launched on win over the harness's alias, which may since name another.
   if [[ -n $model && -n $effort ]]; then
     harness=claude:$model:$effort
@@ -496,7 +495,8 @@ c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c,
       (( dry )) || ledger ask "$lead" "$out" --to human --key "model-unavailable:$lead:$model" >/dev/null
       die "$out"
     fi
-  [[ -z $account_flag ]] || { kind=$(jq -er .kind <<<"$out" 2>/dev/null) || die "$out"; claude_only; }
+  # A profile that fails stops a move, which launches anew, and leaves the task's own account a plain --recover.
+  [[ -z $account_flag ]] || { kind=$(jq -er .kind <<<"$out" 2>/dev/null) && claude_only; } || [[ -z $from ]] || die "$out"
   # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
   # and fast-forwards the worktree to origin/<branch>; no lead runs in it now. A failure only warns.
   task_branch=$(field branch)

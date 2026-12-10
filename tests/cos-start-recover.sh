@@ -429,7 +429,9 @@ moves() { # moves <label> <task's account> <--account> <its dir>: relaunched on 
   grep -qxF "cos-start: r's conversation ran on $2, not $4: relaunching it, not resuming it" <<<"$out" || fail "$1: no reason: $out"
   ! grep -q '^rex-agents resume' "$tmp/log" && [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "$1: $(cat "$tmp/log")"
   [[ $(jq -r .fields.account "$tmp/tasks/r.json") == "$4" ]] || fail "$1: account $(jq -r .fields.account "$tmp/tasks/r.json")"
-  grep -qxF "ledger set r account=$(printf %q "$4")" "$tmp/log" || fail "$1: account not set after the launch: $(cat "$tmp/log")"
+  set_at=$(grep -nxF "ledger set r account=$4" "$tmp/log" | cut -d : -f 1)
+  [[ -n $set_at && $set_at -gt $(grep -n '^rex-agents launch ' "$tmp/log" | cut -d : -f 1) ]] ||
+    fail "$1: account not set after the launch: $(cat "$tmp/log")"
 }
 moves "work to default" "$work" default default
 jq -e 'any(.[]; startswith("CLAUDE_CONFIG_DIR="))' "$tmp/launch.jsonl" >/dev/null && fail "work to default: launched with a config dir: $(cat "$tmp/launch.jsonl")"
@@ -457,7 +459,22 @@ for a in "$work" "$tmp/work link"; do
   [[ $(recover --account work 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] &&
     grep -q '^rex-agents resume' "$tmp/log" && cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "recover --account work on $a: $(cat "$tmp/log")"
 done
-# Refused before any change: an unknown account, a Codex lead, any other flag, a live worker (naming its cleanup).
+# With no pstack on the account the profile fails: the task's own account still resumes, a move to it stops.
+mv "$work/plugins/installed_plugins.json" "$tmp/plugins.keep"
+on_account "$work"
+: >"$tmp/workers"
+[[ $(recover --account work 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] ||
+  fail "recover --account work, no pstack: not resumed"
+on_account default
+: >"$tmp/workers"
+rm -f "$tmp/log"
+recover --account work >/dev/null 2>&1 && fail "move to work, no pstack: exited 0"
+! grep -qE '^rex-agents|launch' "$tmp/log" && cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "move to work, no pstack: $(cat "$tmp/log")"
+mv "$tmp/plugins.keep" "$work/plugins/installed_plugins.json"
+# Refused before any change: an unknown account, a Codex lead, any other flag, a live worker (naming its cleanup once
+# the account is known).
+echo r >"$tmp/workers"
+refuses "recover live --account nope" "cos-start: no account 'nope': no $HOME/.claude-nope/.claude.json; accounts: default, work" --recover r --account nope
 on_account default
 for args in "--account nope" "--account work --code-mode" "--account work --harness claude:fable --why x" "--account work --check x"; do
   read -ra args <<<"$args"
@@ -475,7 +492,7 @@ CODEX_HOME="$tmp/codex settings" refuses "recover a Codex lead --account work" \
 cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "recover a Codex lead --account work: changed the task"
 on_account "$work"
 echo r >"$tmp/workers"
-refuses "recover live --account" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run cos revive --dry-run, then the husk: line it prints for r alone, then cos start --recover r; to move it to another account, the conversation that owns its worker runs rex-agents cleanup --name r first" --recover r --account default
+refuses "recover live --account" "cos-start: r has a live worker: recovery is for a lost conversation; for a pane Rex restored as a bare shell, run cos revive --dry-run, then the husk: line it prints for r alone, then cos start --recover r --account default; to move it to another account, the conversation that owns its worker runs rex-agents cleanup --name r first" --recover r --account default
 cmp -s "$tmp/r.acct" "$tmp/tasks/r.json" || fail "recover live --account: changed the task"
 # --dry-run previews the move and changes nothing; a failed launch keeps the task's account, and a rerun moves it.
 : >"$tmp/workers"
