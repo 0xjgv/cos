@@ -459,7 +459,7 @@ HELP = (
         ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
          ("profile [--harness <spec>]",), (
             "`cos profile` opens claude or codex in this directory, as the poteto lead on its default harness "
-            "(claude:opus:medium): its terms for that harness, the files they inline and, on Claude Code, its "
+            "(claude:opus:high): its terms for that harness, the files they inline and, on Claude Code, its "
             "settings, but no chief, no ledger and none of the lead-only terms (lead.md, LEAD.md)",
             "`--harness <spec>` runs it on another harness: `cos profile --harness codex:gpt-6.2-sol:high` for "
             "GPT-6.2 Sol at high effort, within the model limits (README's Model limits)",
@@ -1897,7 +1897,7 @@ def _launch_lines():
         spec = profile_config.resolve()
     except (profile_config.Error, OSError, ValueError) as e:
         spec, seen = None, str(e)
-        out.append((f"lead on {profile_config.DEFAULT_HARNESS}: {e}; every `cos start` without --harness runs it, so "
+        out.append((f"lead on {profile_config.LEAD_HARNESS}: {e}; every `cos start` without --harness runs it, so "
                     "each refuses", True))
     else:
         out.append((f"lead: resolves on {spec['harness']}", False))

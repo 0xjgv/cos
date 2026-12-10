@@ -369,7 +369,7 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertEqual(run["role"], ["profile", "lead"])
         self.assertNotIn(str(ROOT / "cos/shims"), run["path"].split(os.pathsep))
         args = run["args"]
-        self.assertEqual(args[:7], ["--model", "claude-opus-5-5", "--effort", "medium",
+        self.assertEqual(args[:7], ["--model", "claude-opus-5-5", "--effort", "high",
                                     "--permission-mode", "bypassPermissions", "--settings"])
         # Only chiefs write memory: Claude Code's own is off, and nothing is made under the state root.
         state = (self.tmp / "state").resolve()
@@ -1163,7 +1163,7 @@ class DoctorTests(unittest.TestCase):
         self.assertNotIn("com.0xjgv.cos-heartbeat", got.stdout)
         for want in (f"cos {__version__}", f"ledger: {self.bin}/ledger", "s1r 0.3.0", "gh accounts: alice, bob",
                      "launchd com.0xjgv.cos-doctor: loaded", "launchd com.0xjgv.cos: loaded",
-                     "rex: ", "reason-network: ", f"cos: {self.bin}/cos", "lead: resolves on claude:opus:medium",
+                     "rex: ", "reason-network: ", f"cos: {self.bin}/cos", "lead: resolves on claude:opus:high",
                      "lead on codex: cannot read installed Codex plugins; check `codex plugin list --marketplace "
                      "pstack-claude` (unavailable here)\n", "rex-agents launch: --settings, --append-system-prompt-file"):
             self.assertIn(want, got.stdout)
@@ -1182,7 +1182,7 @@ class DoctorTests(unittest.TestCase):
         self.env["COS_LEAD_CONFIG"] = str(config)
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (1, [
-            "PROBLEM lead on claude:opus:medium: the lead needs the Claude Code plugin pstack@cursor-plugins: claude "
+            "PROBLEM lead on claude:opus:high: the lead needs the Claude Code plugin pstack@cursor-plugins: claude "
             "plugin install pstack@cursor-plugins; every `cos start` without --harness runs it, so each refuses",
             f"PROBLEM account {config}: no pstack@cursor-plugins plugin, so `cos start` refuses a Claude lead there; "
             f"run `CLAUDE_CONFIG_DIR={shlex.quote(str(config))} claude plugin install pstack@cursor-plugins`"]), got.stdout)
@@ -1190,7 +1190,7 @@ class DoctorTests(unittest.TestCase):
         self.pstack(config)
         got = self.doctor()
         self.assertEqual(self.problems(got), [])
-        for want in ("lead: resolves on claude:opus:medium",
+        for want in ("lead: resolves on claude:opus:high",
                      f"lead: skills_on names no skill in {config}/skills: blast-radius, benchmark-checklist"):
             self.assertIn(want, got.stdout)
 
@@ -1217,7 +1217,7 @@ class DoctorTests(unittest.TestCase):
         self.env.update(CLAUDE_CONFIG_DIR=str(mine), COS_LEAD_CONFIG=str(self.dir / "none"))
         got = self.doctor()
         self.assertEqual(self.problems(got), [
-            "PROBLEM lead on claude:opus:medium: the lead needs the Claude Code plugin pstack@cursor-plugins: claude "
+            "PROBLEM lead on claude:opus:high: the lead needs the Claude Code plugin pstack@cursor-plugins: claude "
             "plugin install pstack@cursor-plugins; every `cos start` without --harness runs it, so each refuses",
             f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on SessionEnd, Stop, so cos does not see "
             "them from sessions there; README's hooks block lists them"], got.stdout)
