@@ -1019,7 +1019,7 @@ Other tools read it through the admin SQL API:
 | `requested` | Logins and team slugs with a pending review request |
 | `changes_on_head` | Whether a review requested changes on the head (each reviewer's latest opinion, else the review decision), the `changes-requested` flag |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
-| `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`); the status named `cos`, cos's own verdict, counts in none of them, and when it is the only red one, `rollup` reads `PENDING` while something is, else `SUCCESS` |
+| `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`); the status named `cos`, cos's own verdict, counts in none of them: alone it reads as no check (`NONE`), and when it is the only red one, `rollup` reads `PENDING` while something is, else `SUCCESS` |
 | `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the `PR` object first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the object keeps the wait per head in its `no_checks` state, which a merged or closed read leaves as it is, so a PR reopened at that head resumes it; `cos board --live` and `cos pr` read that wait from the object, and with Restate down `cos pr` starts it at itself |
 | `flags_since` | While `flags` is non-empty: when this head was first read with flags, kept while it keeps them; a new head resets it |
 | `updated_at`, `committed_at` | The PR's last activity and its head commit's date |
@@ -1683,7 +1683,7 @@ a proof went red on the base and green at the head or the brief gives its reason
 then,
 with a `check` field,
 a `verify: <check> passed at <sha7> (<record>)` line and one `ran: <criterion>: <command>` line per proof,
-or `red-green: <criterion>: exit 0 at the head, exit <code> on the base: <command>` (`past 600 s on the base` for a base run ended),
+or `red-green: <criterion>: exit 0 at the head, exit <code> on the base: <command>`,
 an `independent review: <teammate> <thread> (<model>) at <sha7>` line,
 a `review waived by driver: <reason>` line or both,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
@@ -1705,14 +1705,19 @@ whose lead started before cos ran proofs,
 needs neither: its criteria may keep the older shape (`exit_code`, `output_tail`, `pass`),
 read as on the lead's word,
 and with a brief and a `check` and no red-green proof it prints the label `red-green: not required: <task> was started before cos ran proofs`.
-`cos queue` ends a ready PR's line with the labels, each after `; `, and the merge question names them after the rules ([The asker](#the-asker)).
+`cos queue` ends a ready PR's ask with the labels, each after `; `, so its listing, `--next` and `--serve` show them, and the merge question names them after the rules ([The asker](#the-asker)).
 After its verdict,
 `cos evidence` posts it as a commit status named `cos` on the PR head,
 and so does `cos verify` once its run's head is the PR's: `success` or `failure`,
 with one line of at most 139 characters and no link,
 such as `check ok · 1 red-green · 1 run · review gpt` or `failed: <the first problem>`.
-It posts only in a repo whose owner is a GitHub login `gh auth status` lists on this machine, and once per verdict and head (`<state root>/verify/<head>.status` keeps the last attempt), then prints `status: posted <state>: <description>` or `status: not posted: <why>`;
-a failed post changes neither the verdict nor the exit, and in another repo it posts and prints nothing.
+It posts only in a repo whose owner is a GitHub login `gh auth status` lists on this machine,
+and once per verdict,
+repo and head (`<state root>/verify/<head>.<owner>.<repo>.status` keeps the last attempt),
+then prints `status: posted <state>: <description>`,
+with ` (not kept: <why>)` after it when it could not write that file,
+or `status: not posted: <why>`;
+a `gh auth status` that fails prints `status: not posted: gh auth status failed: <why>` in any repo, a failed post changes neither the verdict nor the exit, and only in a repo whose owner is no login listed does it post and print nothing.
 `cos queue` judges with no gh call, so it posts none.
 
 **Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.
@@ -1825,13 +1830,22 @@ and replace objects are off,
 so the commit checked out is the SHA recorded.
 So a head that passes alone fails when the tip's changes break it once merged, as when main gained a PR after the head last ran its check; a head whose merge with the tip conflicts fails with no check run, `conflicts with <default>@<sha7>: <paths>`.
 A head fails when the check exits non-zero, moves HEAD or changes a tracked file (a file it writes that git does not track is its output), or leaves a checkout whose HEAD or status git cannot read or cannot start on (`could not read the checkout after the check: <the error>`).
-Once the check passes, `cos verify` runs the proofs in the same checkout: the `command` of each criterion in the lead's evidence file (above), read before the run, in order, as it runs the check, each ended past 600 s.
+Once the check passes, `cos verify` runs the proofs in the same checkout: the `command` of each criterion in the evidence file the task's `evidence` field names (above), read before the run, in order, as it runs the check, each ended past 600 s.
 A command equal to the check takes the check's run, and a criterion marked `run: false` is copied into the record, never run.
 A proof fails the head, as `proof <n> (<criterion>): <why>`, when it exits non-zero, runs past 600 s, moves HEAD or changes a tracked file, and no proof runs after one that moved HEAD or changed a file;
-a failed one whose command names the lead's worktree or `.cos/`, which the checkout lacks, says so.
-A proof with `tests` that passed is red-green: each path must be repo-relative and changed in the PR, from the merge-base to the head, read as bytes, and the proof runs again in a checkout of the merge-base with the head's version of those paths laid over it, where it must fail.
-So a test that passes without the change proves nothing: `proof <n> (<criterion>): passed on the base <sha7> with its tests laid over: <its last line>` fails the head.
-On a task `cos start` set `evidence_shape=2` on, an evidence file it cannot read, or not of the shape `cos help evidence` gives, fails the head (`evidence: <the problem>; write it before cos verify`); on a task without it, no proof runs then and nothing is added.
+one whose command names the lead's worktree, which the checkout lacks, fails unrun, saying so, and a failed one that names `.cos/` says so too.
+A proof with `tests` that passed is red-green: each path must be repo-relative and changed in the PR,
+from the merge-base to the head,
+read as bytes,
+and the proof runs again in a checkout of its own of the merge-base with the head's version of those paths laid over it,
+where it must fail: exit other than 0,
+126 or 127 within 600 s.
+So a test that passes without the change proves nothing: `proof <n> (<criterion>): passed on the base <sha7> with its tests laid over: <its last line>` fails the head, as do `could not run on the base (exit <code>): <its last line>` for 126 or 127 and `ran past 600 s on the base`.
+On a task `cos start` set `evidence_shape=2` on,
+no `evidence` field (`evidence: no evidence field: ledger set <task> evidence=.cos/evidence.json, then cos verify`),
+an evidence file it cannot read or not of the shape `cos help evidence` gives (`evidence: <the problem>; write it before cos verify`),
+or one whose `sha` is not 7 or more characters of the head (`evidence: at <sha>, head <sha7>: write it for this head`) fails the head;
+on a task without it, no proof runs then and nothing is added.
 `cos verify` prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, and 130 when interrupted, writing no record unless it had published one already.
 When the task's PR head is that SHA, it posts the commit status after the whys and prints its line (above).
 The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`, `merge_base`, `merged`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `proofs`, `wall_s`, `load`, `log` and `at`;

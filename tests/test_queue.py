@@ -46,6 +46,8 @@ def pr(n, ready, updated_s, committed_s):
 BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
            "increased. Please check the 'Billing & plans' section in your settings")
 THREAD = "01a25b6f-eba6-74b2-ae2a-bea22951bc26"  # a reviewer's thread id, as long as cos teammate ask prints one
+# The label verified's evidence, on a task started before cos ran proofs, ends a ready item's ask with.
+WORD = "; 1 criterion on the lead's word: c"
 
 
 class Restate(BaseHTTPRequestHandler):
@@ -346,7 +348,7 @@ class Queue(unittest.TestCase):
             self.assertEqual(rows()["cos-x:stalled:r"], stalled(f"verify: {why}; run cos verify"))
         (verify / f"{sha}.json").write_text(json.dumps(passed))
         r = items()["cos-x:ready:r"]
-        self.assertEqual(r["ask"], f"merge {line}")
+        self.assertEqual(r["ask"], f"merge {line}{WORD}")
         # Its judge posts no commit status: gh is asked neither who is logged in nor to post.
         self.assertEqual([c for c in self.read("gh.log").splitlines() if "auth status" in c or "statuses" in c], [])
         question, = review_queue.questions([r])
@@ -392,7 +394,7 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="r", actor="driver", fields={"review_waived": "chief draft"})
         plain = f'exec {bin_}/ledger-real "$@"'
         self.assertEqual(rows(plain), {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, "
-                                                        "checks SUCCESS)"})
+                                                        f"checks SUCCESS){WORD}"})
         # One set moves the task to PR 9 and clears its gates after the board's read: no gate is left to judge it by.
         self.assertEqual(rows(f'{bin_}/ledger-real set r pr=https://github.com/o/r/pull/9 check= brief= --as driver '
                               f'>/dev/null\n{plain}'), changed("[review waived: chief draft] "))
@@ -436,7 +438,7 @@ class Queue(unittest.TestCase):
                       "add to consults)", rows()["cos-x:stalled:r"])
         self.verified(wt)
         self.reviewed(rules=[])
-        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
+        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}{WORD}")
         self.reviewed(rules_error="the answer's Rules headings are none, not one ## Rules")
         self.assertEqual(rows()["cos-x:stalled:r"],
                          stalled(unparsed("the answer's Rules headings are none, not one ## Rules")))
@@ -520,20 +522,20 @@ class Queue(unittest.TestCase):
             return next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
 
         r = ready()
-        self.assertEqual(r["ask"], f"merge {line} (verified on main@{base[:7]}, 2 behind)")
+        self.assertEqual(r["ask"], f"merge {line} (verified on main@{base[:7]}, 2 behind){WORD}")
         # The merge question leaves out how far behind, which moves as origin does.
         question, = review_queue.questions([r])
         self.assertTrue(question["question"].startswith("Merge #1 PR 1? "), question["question"])
         (verify / f"{sha}.json").write_text(json.dumps(dict(passed, units=None, skipped=None)))
         git("update-ref", "refs/remotes/origin/main", base)
-        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]})")
+        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]}){WORD}")
         # A worktree git cannot read counts nothing behind.
         git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.append(kind="set", task="r", fields={"worktree": str(self.tmp / "gone")})
-        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]})")
+        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]}){WORD}")
         # A record that names no default branch, from before cos verify merged a head onto its base, names none.
         (verify / f"{sha}.json").write_text(json.dumps({k: v for k, v in passed.items() if k != "default_branch"}))
-        self.assertEqual(ready()["ask"], f"merge {line}")
+        self.assertEqual(ready()["ask"], f"merge {line}{WORD}")
 
     def media(self):
         """Each ready item's media, as cos queue --json prints it."""
@@ -1773,7 +1775,7 @@ class Queue(unittest.TestCase):
                                    "page ends the sync. " + word + tail)
         rules, question = ready(("a 503 retries", "asked"))
         self.assertEqual((rules, question), ([], "Merge #1 PR 1? " + word + tail))
-        # The listing's line ends with the label too.
+        # Its ask ends with the label too, which the listing, --next and --serve show.
         line, = (x for x in self.cos("queue").stdout.splitlines() if "cos-x:ready:r " in x)
         self.assertTrue(line.endswith("(review APPROVED, checks SUCCESS); 1 criterion on the lead's word: c"), line)
 

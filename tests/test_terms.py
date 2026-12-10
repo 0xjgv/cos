@@ -294,7 +294,8 @@ class LeadRuleTests(Fixture):
         for phrase in ("`ledger set \"$LEDGER_AS\" evidence=.cos/evidence.json` before you run `cos verify`",
                        "`cos verify` runs each `command` in a clean checkout of your head merged onto the default "
                        "branch, so a command names neither `.cos/` nor your worktree's path, and its exit is the proof: "
-                       "0 passes",
+                       "0 passes (a search that must find nothing is `git grep -q <pattern>; test $? -eq 1`, which a git "
+                       "error fails too).",
                        "A criterion the check proves names the check's command.",
                        "Give a criterion that proves the change its `tests`, the repo-relative test files that prove "
                        "it: cos runs its command at your head, where it must pass, and on the base with your version of "

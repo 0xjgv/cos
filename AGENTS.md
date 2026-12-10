@@ -11,7 +11,7 @@ A script finds its siblings and prompts relative to its own path (a Bash script 
 
 One reader per format, in `cos/bin/`:
 - `keys.py`: a change's key, parsed from a PR or compare URL.
-- `spec.py`: a brief's four sections and its `repairs:` line.
+- `spec.py`: a brief's four sections, its `repairs:` line and its `red-green:` line.
 - `verify.py`: `read`, a verify record; `judge`, the verdict on a PR head; `keeps`, whether a later head keeps a review.
 - `change.py`: a change's live state.
 - `terms.py`: the terms.

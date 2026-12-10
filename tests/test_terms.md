@@ -53,7 +53,7 @@ then one `skill <name>`,
 marked `run: false`,
 per required skill,
 and its example parses as JSON with its nested keys (no `rules`): a criterion `cos verify` runs (`criterion`, `command`, `tests`) and one it cannot (`criterion`, `command`, `run: false` and `claimed`, an integer `exit` and a `tail`);
-`cos verify` runs each `command` in a clean checkout of the head merged onto the default branch, so a command names neither `.cos/` nor the worktree's path, and its exit is the proof;
+`cos verify` runs each `command` in a clean checkout of the head merged onto the default branch, so a command names neither `.cos/` nor the worktree's path, and its exit is the proof, a search that must find nothing being `git grep -q <pattern>; test $? -eq 1`, which a git error fails too;
 a criterion the check proves names the check's command;
 a criterion that proves the change gives its `tests`, which must pass at the head and fail on the base with them laid over, or the brief says `red-green: none, <reason>`, which the lead asks for in a `QUESTION:` when it does not;
 only a criterion cos cannot run, such as a live session or a capture, is marked `run: false`, with the lead's own exit and output;

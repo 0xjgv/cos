@@ -21,7 +21,7 @@ No gh call and no write. Ranked:
               `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
               origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
               with a brief, carrying as rules the UNASKED rules of the review cos evidence counts, those
-              that delete data first, and the labels cos evidence prints after them, which end its line
+              that delete data first, and the labels cos evidence prints after them, which end its ask
               and follow the rules in its merge question; one held
               by its after field (an open task whose PR has not merged, or a name no task has) names it
               as after and takes no approve until that PR merges; one whose
@@ -397,12 +397,14 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 (["its task changed while it was read"], [], None, [], [], "") if ready and (moved or gated and g != f)
                 else verify.judge(shown, s) if ready and gated else ([], [], None, [], [], ""))
             if ready and not problems:
-                # The base it was verified on ends its ask alone, not its title, which the merge question shows: how
-                # far behind it is changes as the base moves, and a question that changes is asked again.
+                # The base it was verified on goes in its ask, then the labels, not its title, which the merge
+                # question shows: how far behind it is changes as the base moves, and a question that changes is asked
+                # again.
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 ref = keys.change_ref(url, strict=True)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
-                    f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else ""),
+                    f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else "")
+                    + "".join(f"; {x}" for x in labels),
                     sha=s["sha"], held=held(f, s["sha"]), title=title, after=after, base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
                     rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
@@ -648,8 +650,7 @@ def stat(d):
 
 def show(items):
     lines = [f"{i['rank']:>2}. {i['id']}  {i['age']}  {i['task'] or '-'}  {i['pr'] or '-'}  {i['ask']}"
-             + (f"  ({stat(i['diff'])})" if i["diff"] else "") + "".join(f"; {x}" for x in i.get("labels") or [])
-             for i in items]
+             + (f"  ({stat(i['diff'])})" if i["diff"] else "") for i in items]
     return "\n".join(lines) or "queue empty: nothing needs you"
 
 

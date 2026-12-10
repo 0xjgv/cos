@@ -79,7 +79,7 @@ def gh(url, *args, timeout=60, check=False):
     """cos-gh's stdout for url's owner and args; for a call that fails None, or, with check, Failed, which says why
     and keeps the stdout."""
     try:
-        done = subprocess.run([str(HERE / "cos-gh"), url, *args], capture_output=True, text=True,
+        done = subprocess.run([str(HERE / "cos-gh"), url, *args], capture_output=True, text=True, errors="replace",
                               timeout=timeout, stdin=subprocess.DEVNULL)
         last = (done.stderr.strip().splitlines() or ["no output"])[-1][:200]
         failed = Failed(f"gh exited {done.returncode}: {last}", done.stdout) if done.returncode else None

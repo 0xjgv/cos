@@ -885,14 +885,16 @@ HELP = (
             "<state root>/verify/work/; a merge that conflicts fails with no check run; refuses a done or dropped "
             "task, a request or the chief's own task, one with no check field, and a dirty worktree: commit first",
             "a check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails",
-            "once the check passes, each criterion's `command` in the lead's evidence file (its `evidence` field) runs "
-            "there in order, the same way, ended past 600 s, but one equal to the check, which takes its run, and one "
-            "marked `run: false`; a proof fails as `proof <n> (<criterion>): <why>` as the check would or past 600 s, "
-            "and none runs after one that moved HEAD or changed tracked files",
+            "once the check passes, each criterion's `command` in the lead's evidence file (its `evidence` field), "
+            "written at the head, runs there in order, the same way, ended past 600 s, but one equal to the check, "
+            "which takes its run, and one marked `run: false`; a proof fails as `proof <n> (<criterion>): <why>` as "
+            "the check would or past 600 s, one naming the lead's worktree unrun, and none runs after one that moved "
+            "HEAD or changed tracked files",
             "a passing proof with `tests`, each a repo-relative path the PR changes, runs again on the merge-base with "
-            "the head's version of them laid over, and fails if it passes there",
-            "on a task `cos start` set `evidence_shape=2` on, an evidence file it cannot read or of a shape `cos "
-            "evidence` refuses fails as `evidence: <the problem>; write it before cos verify`",
+            "the head's version of them alone laid over, and fails unless it exits there other than 0, 126 or 127 "
+            "within 600 s",
+            "on a task `cos start` set `evidence_shape=2` on, no `evidence` field, an evidence file it cannot read or "
+            "of a shape `cos evidence` refuses, or one at another sha fails as `evidence: <the problem>`",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log), the verdict `cos evidence` and "
             "`cos queue` read at the PR head, with each proof's exit, output tail and wall seconds, at the head and on "
             "the base, and `wall_s` for the whole run (README's Local check)",
@@ -910,7 +912,7 @@ HELP = (
             "reads as claimed",
             "on a pass it prints `ok <task>: <n> criteria at <sha> (<r> run, <g> red-green, <c> on the lead's word)`, "
             "naming only the parts not 0, and after the verify line `ran: <criterion>: <command>` per proof, or "
-            "`red-green: <criterion>: exit 0 at the head, exit <code>|past 600 s on the base: <command>`",
+            "`red-green: <criterion>: exit 0 at the head, exit <code> on the base: <command>`",
             "after the rules it prints the labels `cos queue` shows: `1 criterion on the lead's word: <criterion>` or "
             "`<k> criteria on the lead's word: <c1>; <c2>` for each criterion marked `run: false`, or each on a task "
             "with no check; `red-green: none, <reason>` when the brief's reason stands in for a proof; and `red-green: "
@@ -951,10 +953,11 @@ HELP = (
             "and evidence; it reads the evidence file once, judging every field from that read; `cos queue` stalls a "
             "ready PR on the same verdict (verify.judge)",
             "it posts its verdict as the PR head's commit status `cos`, `success` or `failure`, described in one line "
-            "(as `check ok · 1 red-green · 1 run · review gpt`, or `failed: <the first problem>`), once per verdict "
-            "and head, in a repo whose owner is a login `gh auth status` lists here; it prints `status: posted "
-            "<state>: <description>` or `status: not posted: <why>`, changing neither the verdict nor the exit; in "
-            "another repo, and from `cos queue`, nothing posts or prints")),
+            "(as `check ok · 1 red-green · 1 run · review gpt`, or `failed: <the first problem>`), once per verdict, "
+            "repo and head, in a repo whose owner is a login `gh auth status` lists here; it prints `status: posted "
+            "<state>: <description>` or `status: not posted: <why>`, as `gh auth status failed: <why>` in any repo, "
+            "changing neither the verdict nor the exit; only in a repo whose owner is no login listed, and from `cos "
+            "queue`, nothing posts or prints")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...",), (
             "reads the task's lead conversation and its subagents' "
