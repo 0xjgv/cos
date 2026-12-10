@@ -34,6 +34,7 @@ EVENTS = [
     ("india", 9, "set", {"fields": {"repairs": pr(99)}}),  # set before the window, listed all the same
     ("alpha", 9, "new", {"title": "Alpha fix", "lead": "lead-a"}),
     ("alpha", 9, "say", {"text": "lesson: [stale-base] rebased too late"}),
+    ("alpha", 9, "say", {"text": "open_risk: [design] cap reached"}),  # not counted, listed under hotel's repair
     ("charlie", 8, "new", {"title": "Charlie"}),
     ("delta", 8, "new", {"title": "Delta"}),
     ("delta", 6, "set", {"fields": {"pr": pr(14), "state": "done"}}),
@@ -71,6 +72,17 @@ EVENTS = [
     ("juliet", 1, "set", {"fields": {"repairs": COMPARE}}),
     ("hotel", 1, "say", {"text": "lesson: [handoff]"}),
     ("juliet", 1, "say", {"text": "lesson: [handoff]"}),
+    ("alpha", 1, "say", {"text": f"open_risk: [design] {ESC}"}),
+    ("alpha", 1, "say", {"text": "send-back: [typo] x"}),  # an unknown origin, and no open_risk under hotel
+    *[("bravo", 1, "say", {"text": "open_risk: [design] retry"})] * 3,
+    ("bravo", 1, "say", {"text": "open_risk: [constructed] fixture"}),
+    ("bravo", 1, "say", {"text": "open_risk: no origin here"}),
+    ("bravo", 1, "say", {"text": "open_risk: [later] an unknown origin"}),
+    *[("charlie", 1, "say", {"text": "open_risk: [fix-induced] round two"})] * 2,
+    *[("charlie", 1, "say", {"text": "send-back: [inherited] on main"})] * 6,
+    ("charlie", 1, "say", {"text": "send-back: [reviewer-wrong] not a defect"}),
+    *[("delta", 1, "say", {"text": "send-back: [brief-gap] scope"})] * 3,
+    *[("delta", 1, "say", {"text": "send-back: [design] shape"})] * 5,
 ]
 
 # Each teammate's log: alpha 3 + 2, bravo 1 + 1, charlie 1, delta 0 from the reviewer logs.
@@ -113,8 +125,17 @@ lessons: 9 recorded, 3 with no class
   [missed-caller] on 2 tasks: alpha, bravo
     alpha: [missed-caller] grep every caller
     bravo: "[missed-caller] x\\n\\u001b[2J\\u061c"
+findings by origin: 9 left open, 16 sent back, 3 with no or an unknown origin
+  brief-gap: 0 open, 3 sent back
+  design: 4 open, 5 sent back
+  fix-induced: 2 open, 0 sent back
+  inherited: 0 open, 6 sent back
+  constructed: 1 open, 0 sent back
+  reviewer-wrong: 0 open, 1 sent back
 repairs: 3 tasks
   hotel repairs https://github.com/Acme/Widgets/pull/11, built by alpha
+    alpha left open: [design] cap reached
+    alpha left open: "[design] x\\n\\u001b[2J\\u061c"
   india repairs https://github.com/acme/widgets/pull/99, built by no task on this ledger
   juliet repairs https://github.com/acme/widgets/compare/main...feat#led/lima, no PR URL
 """
@@ -206,6 +227,17 @@ class Report(unittest.TestCase):
         self.assertIn('  bravo https://github.com/acme/widgets/pull/12 "Ship x\\n\\u001b[2J\\u061c"\n', out)
         self.assertIn('    bravo: "[missed-caller] x\\n\\u001b[2J\\u061c"\n', out)
         self.assertEqual([c for c in out if not c.isprintable() and c != "\n"], [])
+
+    def test_a_window_with_no_finding_prints_all_six_origins_at_zero(self):
+        lines(self.led / "events.jsonl", [
+            {"v": 3, "seq": 1, "actor": "driver", "task": "mike", "kind": "new", "title": "Mike", "at": "2026-01-01T00:00:00Z"},
+            {"v": 3, "seq": 2, "actor": "driver", "task": "mike", "kind": "say", "text": "lesson: [x] y",
+             "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}])
+        out = self.run_report().stdout
+        self.assertIn("lessons: 1 recorded, 0 with no class\nfindings by origin: 0 left open, 0 sent back, 0 with no or an "
+                      "unknown origin\n" + "".join(f"  {o}: 0 open, 0 sent back\n" for o in (
+                          "brief-gap", "design", "fix-induced", "inherited", "constructed", "reviewer-wrong"))
+                      + "repairs: 0 tasks\n", out)
 
     def test_since_widens_the_window(self):
         done = self.run_report("--since", "30")

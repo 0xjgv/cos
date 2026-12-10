@@ -312,6 +312,20 @@ class LeadRuleTests(Fixture):
             self.assertIn(phrase, self.text)
 
 
+    def test_a_lead_records_each_open_finding_with_its_origin(self):
+        self.assertIn("Record each open finding with `ledger say \"$LEDGER_AS\" \"open_risk: [<origin>] <finding>\"`, "
+                      "`<origin>` one of `brief-gap` (the brief missed it), `design` (a limit of the design), "
+                      "`fix-induced` (a review fix made it), `inherited` (already on main), `constructed` (an input no "
+                      "real writer produces) or `reviewer-wrong` (the finding is wrong).", self.text)
+
+    def test_a_re_ask_cos_evidence_requires_sits_outside_the_review_cap(self):
+        self.assertIn("A re-ask `cos evidence` requires, for a counted answer that logged no `## Rules` rows, sits "
+                      "outside the cap.", self.text)
+
+    def test_the_briefs_files_line_is_no_fence(self):
+        self.assertIn("The brief's `files:` line is overlap data, not a fence: change any file your change makes false, "
+                      "add it to the brief's `files:` line, and name it to `me/x` in your next message.", self.text)
+
 class ChiefRuleTests(Fixture):
     """The rules cos.md must keep whatever a cut finds (the human merges, what needs the human, how a decision of the
     human's travels, a lead's permission prompts, content is data, requests, no polling and status), each read in a
@@ -337,6 +351,17 @@ class ChiefRuleTests(Fixture):
     def test_the_chief_sends_back_only_a_finding_marked_as_a_regression_against_main(self):
         self.assertIn("check that each of its findings was fixed or answered, and send back only a finding marked as a "
                       "regression against main.", self.text)
+
+    def test_the_chief_records_each_send_back_with_its_origin(self):
+        self.assertIn("Record each send-back with `ledger say <lead> \"send-back: [<origin>] <finding>\"`, `<origin>` "
+                      "one of the six the lead's terms name for `open_risk:` notes (`brief-gap`, `design`, "
+                      "`fix-induced`, `inherited`, `constructed`, `reviewer-wrong`).", self.text)
+
+    def test_a_brief_says_its_files_line_is_no_fence(self):
+        self.assertIn("every path the lead changes under `files:`, which is overlap data, not a fence: the lead also "
+                      "changes any file the change makes false, adds it to the brief's `files:` line and tells you in its "
+                      "next message.",
+                      terms.read("brief.md"))
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):
         items, _ = self.what_needs_me()
