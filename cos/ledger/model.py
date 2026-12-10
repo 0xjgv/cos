@@ -17,7 +17,7 @@ REQUEST_FLOW = {"todo": {"active", "done", "dropped"}, "active": {"done", "dropp
 RECALL_TAGS = ("decision", "lesson", "assumption")
 # The fields a task waits on, which cos promises fires (ledger fire): a request's when, a blocked task's wait_for.
 WAITS = ("when", "wait_for")
-TAG = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,18}):\s*")
+TAG = re.compile(r"^\s*([A-Za-z][A-Za-z _-]{0,18}):\s*")
 
 
 def tag_of(text):
