@@ -228,6 +228,17 @@ class Report(unittest.TestCase):
         self.assertIn('    bravo: "[missed-caller] x\\n\\u001b[2J\\u061c"\n', out)
         self.assertEqual([c for c in out if not c.isprintable() and c != "\n"], [])
 
+    def test_a_window_with_no_finding_prints_all_six_origins_at_zero(self):
+        lines(self.led / "events.jsonl", [
+            {"v": 3, "seq": 1, "actor": "driver", "task": "mike", "kind": "new", "title": "Mike", "at": "2026-01-01T00:00:00Z"},
+            {"v": 3, "seq": 2, "actor": "driver", "task": "mike", "kind": "say", "text": "lesson: [x] y",
+             "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}])
+        out = self.run_report().stdout
+        self.assertIn("lessons: 1 recorded, 0 with no class\nfindings by origin: 0 left open, 0 sent back, 0 with no or an "
+                      "unknown origin\n" + "".join(f"  {o}: 0 open, 0 sent back\n" for o in (
+                          "brief-gap", "design", "fix-induced", "inherited", "constructed", "reviewer-wrong"))
+                      + "repairs: 0 tasks\n", out)
+
     def test_since_widens_the_window(self):
         done = self.run_report("--since", "30")
         self.assertEqual(done.returncode, 0, done.stderr)

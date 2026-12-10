@@ -533,10 +533,10 @@ def cmd_recall(store, a):
                           "text": text})
     tasks = {n["task"]: {"title": s.tasks[n["task"]]["title"], "state": s.tasks[n["task"]]["state"],
                          "pr": s.tasks[n["task"]]["fields"].get("pr")} for n in notes}
-    lines = []
+    lines, show = [], escaped if a.tag else str  # shortcut: the default recall prints as before, raw
     for tid, t in tasks.items():
-        lines.append(escaped(f"{tid} ({t['state']}) {t['title']}" + (f" {t['pr']}" if t["pr"] else "")))
-        lines += [escaped(f"  #{n['seq']} {n['at'][:10]} {n['actor'] or '-'} {n['tag']}: {n['text']}") for n in notes
+        lines.append(show(f"{tid} ({t['state']}) {t['title']}" + (f" {t['pr']}" if t["pr"] else "")))
+        lines += [show(f"  #{n['seq']} {n['at'][:10]} {n['actor'] or '-'} {n['tag']}: {n['text']}") for n in notes
                   if n["task"] == tid]
     return {"notes": notes, "tasks": tasks, "head": s.head}, "\n".join(lines) or "nothing recalled"
 
