@@ -225,6 +225,14 @@ class LeadRuleTests(Fixture):
                         "`FAILED:` what blocks you"):
             self.assertIn(f"\n- {opening}", self.text)
 
+    def test_a_lead_asks_before_it_codes_a_behaviour_nobody_stated(self):
+        rule = ("A behaviour the brief or ticket does not state (a status transition, a default, who or what may change "
+                "a value, what gets cleared or deleted) is not yours to decide. Before you code one, send `QUESTION:` "
+                "with the options and your pick, and wait. Ask about any other choice only when a wrong guess is costly "
+                "to undo or leaves our systems.")
+        for harness in ("claude:opus:medium", "codex:gpt-6.2-sol:high"):
+            self.assertIn(rule, terms.lead("me/x", harness=harness), harness)
+
     def test_a_lead_records_each_correction_it_takes_as_a_lesson(self):
         self.assertIn("Record each correction (an overruled assumption, a fixed thread or check, a blocked "
                       "command) as `ledger say \"$LEDGER_AS\" \"lesson: [<class>] ", self.text)

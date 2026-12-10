@@ -980,6 +980,7 @@ is refused;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
 A lead builds each open choice on its default; one the brief leaves to the chief or the human it raises as a `QUESTION:` only when that default is costly to undo, and the chief asks you a `decides: human` choice whose default is costly to undo before `cos start`.
+A lead never decides a behaviour the brief or ticket does not state (a status transition, a default, who or what may change a value, what gets cleared or deleted): before it codes one, it sends a `QUESTION:` with the options and its pick, and waits.
 
 `cos start` then compares the brief's files with each open task of the same repo on its ledger: what its brief declares (read at check time),
 what its branch committed since the default branch (every file of a branch with no history in common with it, or, in a shallow clone, none and a warning),
