@@ -343,7 +343,8 @@ class Ledger(unittest.TestCase):
             self.run_l("post", f"note {i}", who="ana")
         self.assertEqual(len(self.json("channel")), 8)
         self.assertEqual(len(self.json("channel", "--all")), 12, "--all is not cut to the default 10")
-        self.assertEqual(len(self.json("channel", "--all", "--last", "3")), 3)
+        self.assertEqual([p["seq"] for p in self.json("channel", "--all", "--last", "8")],
+                         [p["seq"] for p in self.json("channel", "--all")][-8:], "--last narrows --all, replaced posts kept")
 
     def test_a_post_an_older_ledger_wrote_reads_as_before(self):
         # An older ledger wrote a post with no replaces field; it shows until a later post replaces it.
