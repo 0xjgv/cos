@@ -40,7 +40,8 @@ class MigrateTests(RepoTest):
             (folder / name).write_text(text)
 
     def read(self, folder):
-        return {p.name: p.read_text() for p in folder.iterdir()}
+        """Each file in folder and its text, less the lock each cos write of MEMORY.md takes."""
+        return {p.name: p.read_text() for p in folder.iterdir() if p.name != ".MEMORY.md.lock"}
 
     def migrate(self, *args):
         return subprocess.run([*CLI, "memory", "migrate", *args], cwd=self.repo, env=self.env, capture_output=True,
@@ -143,12 +144,13 @@ class MigrateTests(RepoTest):
 
 
 class PruneTests(RepoTest):
-    INDEX = "# Memory\n- [A](a.md) — a\n- [B](b.md) — b, unlike [A](a.md)\n- [C](./c.md) — c\n- [D](d.md) — torn"
+    INDEX = ("# Memory\n- [A](a.md) — a\n- [B](b.md) — b, unlike [A](a.md)\n- [C](./c.md) — c\n"
+             '- [E](<e.md> "old") — e\n- [D](d.md) — torn')
 
     def setUp(self):
         super().setUp()
         self.folder.mkdir(parents=True)
-        for name in ("a.md", "b.md", "c.md", "d.md", "ab.md"):
+        for name in ("a.md", "b.md", "c.md", "d.md", "e.md", "ab.md"):
             (self.folder / name).write_text(name)
         (self.folder / "MEMORY.md").write_text(self.INDEX)
         stubs = self.tmp / "stubs"
@@ -158,8 +160,8 @@ class PruneTests(RepoTest):
         (stubs / "ledger").chmod(0o755)
         self.env.update(PATH=f"{stubs}:{self.env['PATH']}")
 
-    def prune(self, *args, env=None):
-        return subprocess.run([*CLI, "memory", "prune", *args], cwd=self.repo, env=env or self.env,
+    def prune(self, *args, **env):
+        return subprocess.run([*CLI, "memory", "prune", *args], cwd=self.repo, env={**self.env, **env},
                               capture_output=True, text=True, timeout=30)
 
     def posts(self):
@@ -167,7 +169,7 @@ class PruneTests(RepoTest):
         return log.read_text().splitlines() if log.exists() else []
 
     def files(self):
-        return {p.name: p.read_text() for p in self.folder.iterdir() if p.is_file() and p.name != "MEMORY.md.lock"}
+        return {p.name: p.read_text() for p in self.folder.iterdir() if p.is_file() and p.name != ".MEMORY.md.lock"}
 
     def chief(self, name, procs):
         """A ledger under the state root whose chief, in the repo, has procs ([] for none live)."""
@@ -178,24 +180,24 @@ class PruneTests(RepoTest):
                                                        "cwd": str(self.repo)}))
         return ledger
 
-    def test_prune_removes_each_file_and_each_index_line_that_links_it_and_posts_why(self):
-        done = self.prune("a.md", str(self.folder / "c.md"), "--why", "main changed")
+    def test_prune_removes_each_file_and_the_index_line_of_each_and_posts_why(self):
+        done = self.prune("a.md", str(self.folder / "c.md"), "e.md", "a.md", "--why", "main changed")
         self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertEqual(done.stdout, f"removed {self.folder / 'a.md'}\nremoved {self.folder / 'c.md'}\n"
-                                      f"removed 3 lines of {self.folder / 'MEMORY.md'}\n")
+        self.assertEqual(done.stdout, f"removed 3 lines of {self.folder / 'MEMORY.md'}\nremoved {self.folder / 'a.md'}\n"
+                                      f"removed {self.folder / 'c.md'}\nremoved {self.folder / 'e.md'}\n")
         self.assertEqual(self.files(), {"b.md": "b.md", "d.md": "d.md", "ab.md": "ab.md",
-                                        "MEMORY.md": "# Memory\n- [D](d.md) — torn"},
-                         "a line that links a pruned file goes, even beside another link; ab.md and the torn last "
-                         "line stay")
-        self.assertEqual(self.posts(), ["post|memory pruned a.md, c.md: main changed|"])
+                                        "MEMORY.md": "# Memory\n- [B](b.md) — b, unlike [A](a.md)\n- [D](d.md) — torn"},
+                         "b.md's line, which only mentions a.md, ab.md and the torn last line stay; a name given "
+                         "twice is pruned once")
+        self.assertEqual(self.posts(), ["post|memory pruned 3 lines of MEMORY.md, a.md, c.md, e.md: main changed|"])
 
-    def test_prune_finds_the_folder_by_any_spelling_of_its_path(self):
+    def test_prune_finds_the_folder_by_any_spelling_of_its_path_and_keeps_other_bytes(self):
+        (self.folder / "MEMORY.md").write_bytes("- [A](a.md) — a\r\n- [B](b.md) — b\u2028more\n".encode())
         link = self.tmp / "link"
         link.symlink_to(self.folder)
-        self.assertEqual(self.prune(str(link / "d.md"), "--why", "w").returncode, 0)
-        self.assertNotIn("d.md", self.files())
-        self.assertEqual(self.files()["MEMORY.md"], "# Memory\n- [A](a.md) — a\n- [B](b.md) — b, unlike [A](a.md)\n"
-                                                    "- [C](./c.md) — c\n")
+        self.assertEqual(self.prune(str(link / "a.md"), "--why", "w").returncode, 0)
+        self.assertNotIn("a.md", self.files())
+        self.assertEqual((self.folder / "MEMORY.md").read_bytes(), "- [B](b.md) — b\u2028more\n".encode())
 
     def test_prune_refuses_a_name_that_is_no_plain_fact_file_and_changes_nothing(self):
         (self.tmp / "a.md").write_text("outside")
@@ -214,21 +216,35 @@ class PruneTests(RepoTest):
         self.chief("cos-dead", [])
         other = self.chief("cos-other", [me])
         before = self.files()
+        refused = (1, f"cos memory prune: another chief of this repo is live (cos-other pid {os.getpid()}); prune "
+                      f"once it exits\n")
         done = self.prune("a.md", "--why", "w")
-        self.assertEqual((done.returncode, done.stderr), (1, f"cos memory prune: another chief of this repo is live "
-                                                             f"(cos-other pid {os.getpid()}); prune once it exits\n"))
-        self.assertEqual(self.files(), before)
+        self.assertEqual((done.returncode, done.stderr), refused)
+        done = self.prune("a.md", "--why", "w", LEDGER_DIR=str(other))
+        self.assertEqual((done.returncode, done.stderr), refused, "a caller of the ledger that is no chief")
+        # A chief that only registered, with no event yet, counts too.
+        (other / "events.jsonl").unlink()
+        self.assertEqual(self.prune("a.md", "--why", "w").returncode, 1)
+        # ps cannot be read: the chief counts as live, even the caller's own.
+        stubs = self.tmp / "noread"
+        stubs.mkdir()
+        (stubs / "ps").write_text("#!/bin/sh\nexit 2\n")
+        (stubs / "ps").chmod(0o755)
+        done = self.prune("a.md", "--why", "w", COS_ROLE="chief", LEDGER_DIR=str(other),
+                          PATH=f"{stubs}:{self.env['PATH']}")
+        self.assertEqual((done.returncode, done.stderr), (1, "cos memory prune: another chief of this repo is live "
+                                                             "(cos-dead pid unknown, cos-other pid unknown); prune once it exits\n"))
+        self.assertEqual((self.files(), self.posts()), (before, []))
         # The caller's own chief is no other, but a second chief that joined its record is.
-        self.assertEqual(self.prune("a.md", "--why", "w", env=dict(self.env, LEDGER_DIR=str(other))).returncode, 0)
+        self.assertEqual(self.prune("a.md", "--why", "w", COS_ROLE="chief", LEDGER_DIR=str(other)).returncode, 0)
         (other / "chief.json").write_text(json.dumps({"procs": [me, me], "cwd": str(self.repo)}))
-        self.assertEqual(self.prune("b.md", "--why", "w", env=dict(self.env, LEDGER_DIR=str(other))).returncode, 1)
+        self.assertEqual(self.prune("b.md", "--why", "w", COS_ROLE="chief", LEDGER_DIR=str(other)).returncode, 1)
         self.assertIn("b.md", self.files())
 
     def test_a_failed_post_is_reported_after_the_removal(self):
         (self.tmp / "ledger.fail").write_text("")
         done = self.prune("a.md", "--why", "w")
-        self.assertEqual((done.returncode, done.stderr),
-                         (1, "cos memory prune: removed, but ledger post failed: no ledger here\n"))
+        self.assertEqual((done.returncode, done.stderr), (1, "cos memory prune: ledger post failed: no ledger here\n"))
         self.assertNotIn("a.md", self.files())
 
     def test_prune_without_a_file_or_a_reason_prints_the_usage(self):
@@ -238,7 +254,6 @@ class PruneTests(RepoTest):
             self.assertEqual(done.returncode, 2, args)
             self.assertIn("cos memory prune <file>... --why <reason>", done.stderr)
         self.assertIn("a.md", self.files())
-
 
 if __name__ == "__main__":
     unittest.main()

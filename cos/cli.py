@@ -317,8 +317,9 @@ HELP = (
             "a file that differs from one already there is kept beside it as <name>.<config dir><ext>, said in the "
             "output, and MEMORY.md gains the lines it lacks, pointing at that copy; nothing is deleted",
             "a second run prints `nothing to migrate`; exits 1 when a copy fails, leaving that folder as it was",
-            "prune removes each named fact file of the folder and every MEMORY.md line that links it, under a lock "
-            "every prune takes, then posts `memory pruned <files>: <reason>` with `ledger post`; it refuses, "
+            "prune removes each named fact file of the folder and the MEMORY.md line that indexes it (whose first link "
+            "names it), under a lock migrate and every prune take, then posts what it removed and why with `ledger "
+            "post`; it refuses, "
             "changing nothing, a name that is no plain file in the folder, and while another chief of the repo is "
             "live, since a chief appends to MEMORY.md with its own file tools, which take no lock")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (

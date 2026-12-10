@@ -1,5 +1,6 @@
 """A repo's chief memory: one folder under the state root that every chief of the repo shares, on any Claude Code
 account (its autoMemoryDirectory). Chiefs alone write it; a lead reads it in its terms."""
+import contextlib
 import fcntl
 import filecmp
 import itertools
@@ -98,23 +99,24 @@ def migrate(root, dirs):
                 print(f"copied {src} to {dest}" if dest.name == src.name else
                       f"kept both: {src} differs from {to / src.name}; copied it as {dest}")
             index, mine = old / "MEMORY.md", to / "MEMORY.md"
-            if index.is_file():
-                # Its pointers to a file kept under another name point at that copy.
-                text = re.sub(r"\(([^()\s]+)\)", lambda m: f"({renamed.get(m[1], m[1])})", index.read_text())
-                if not mine.exists():
-                    with mine.open("x") as out:
-                        out.write(text)
-                    changed = True
-                    print(f"copied {index} to {mine}")
-                else:
-                    have = mine.read_text()
-                    lines = set(have.splitlines())
-                    new = [line for line in dict.fromkeys(text.splitlines()) if line.strip() and line not in lines]
-                    if new:
-                        with mine.open("a") as out:
-                            out.write(("\n" if have and not have.endswith("\n") else "") + "\n".join(new) + "\n")
+            with locked(to):  # prune rewrites MEMORY.md under it
+                if index.is_file():
+                    # Its pointers to a file kept under another name point at that copy.
+                    text = re.sub(r"\(([^()\s]+)\)", lambda m: f"({renamed.get(m[1], m[1])})", index.read_text())
+                    if not mine.exists():
+                        with mine.open("x") as out:
+                            out.write(text)
                         changed = True
-                        print(f"appended {len(new)} lines of {index} to {mine}")
+                        print(f"copied {index} to {mine}")
+                    else:
+                        have = mine.read_text()
+                        lines = set(have.splitlines())
+                        new = [line for line in dict.fromkeys(text.splitlines()) if line.strip() and line not in lines]
+                        if new:
+                            with mine.open("a") as out:
+                                out.write(("\n" if have and not have.endswith("\n") else "") + "\n".join(new) + "\n")
+                            changed = True
+                            print(f"appended {len(new)} lines of {index} to {mine}")
             kept = next(p for p in map(old.with_name, numbered("memory.pre-cos")) if not os.path.lexists(p))
             old.rename(kept)
             print(f"moved {old} to {kept}")
@@ -129,73 +131,96 @@ def migrate(root, dirs):
     return 0
 
 
+@contextlib.contextmanager
+def locked(to):
+    """The flock on to's .MEMORY.md.lock that each cos write of MEMORY.md (migrate, prune) holds."""
+    with open(to / ".MEMORY.md.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def live_chiefs(root):
-    """Each live chief of root's repo but the caller's own ($LEDGER_DIR's first), as `<ledger> pid <pid>`: a chief
-    whose processes ps cannot read counts as live. shortcut: finds chiefs by the repo's git common dir (flag's
-    repo_ledgers), so a chief in another clone of the repo, which shares its memory by origin, is not seen; match
-    ledgers by repo_memory when clones share a memory folder."""
+    """Each live chief of root's repo but the caller, as `<ledger> pid <pid>`: a chief (COS_ROLE chief) is one of
+    its ledger's ($LEDGER_DIR) recorded processes, and any other caller is none; a ledger whose processes ps cannot
+    read counts as live, and so does one whose chief.json cannot be read. shortcut: finds chiefs by the repo's git
+    common dir (flag's repo_ledgers), so a chief in another clone of the repo, which shares its memory by origin, is
+    not seen; match ledgers by repo_memory when clones share a memory folder."""
     sys.path.insert(0, str(Path(__file__).parent / "bin"))
     import flag
     from .chief import alive, recorded
     found = []
-    for ledger in flag.repo_ledgers(str(root)) or []:
+    for ledger in flag.repo_ledgers(str(root), registered=True) or []:
         rec = recorded(Path(ledger))
         procs = alive(rec) if rec else []
-        procs = [{"pid": "unknown"}] if procs is None else procs
-        if samefile(ledger, os.environ.get("LEDGER_DIR") or ""):
+        if procs is None:
+            found.append(f"{Path(ledger).name} pid unknown")
+            continue
+        if os.environ.get("COS_ROLE") == "chief" and samefile(ledger, os.environ.get("LEDGER_DIR") or ""):
             procs = procs[1:]
         found += [f"{Path(ledger).name} pid {p['pid']}" for p in procs]
     return found
 
 
+def entry(line):
+    """The file a MEMORY.md line indexes: the target of its first Markdown link, less `<>` and a leading ./, else None."""
+    m = re.search(r"\]\(\s*<?([^)\s>]+)", line)
+    return m and re.sub(r"^\./", "", m[1])
+
+
 def prune(root, names, why):
-    """Remove each fact file names (each a bare name in the repo's memory folder, or a path to one there) and every
-    MEMORY.md line that links it, under the flock every `cos memory prune` takes on MEMORY.md.lock, then post the
-    reason with `ledger post`. MEMORY.md is rewritten through a temp file and os.replace, before the files go, so a
-    cut run leaves at worst a fact file no line points at. Refused, with nothing changed, while another chief of the
-    repo is live, since a chief appends to MEMORY.md with its own file tools, which take no lock. Returns the exit
-    code: 1 for a refusal or a failure, each said on stderr."""
-    to = folder(root)
+    """Remove each fact file names (each a bare name in the repo's memory folder, or a path to one there) and each
+    MEMORY.md line that indexes it (entry), under locked, then post the reason with `ledger post`. MEMORY.md is
+    rewritten through a temp file and os.replace, its other bytes as they were, before the files go, so a cut run
+    leaves at worst a fact file no line points at; a run that removed something posts what it removed, even when a
+    later step failed. Refused, with nothing changed, while another chief of the repo is live, since a chief appends
+    to MEMORY.md with its own file tools, which take no lock. Returns the exit code: 1 for a refusal or a failure,
+    each said on stderr."""
+    to, removed, error = folder(root), [], None
     try:
-        with open(to / "MEMORY.md.lock", "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with locked(to):
             live = live_chiefs(root)
             if live:
                 raise ValueError(f"another chief of this repo is live ({', '.join(live)}); prune once it exits")
             files = []
             for name in names:
                 path = Path(name)
-                if path.name in ("", ".", "..", "MEMORY.md", "MEMORY.md.lock") or \
+                if path.name in ("", ".", "..", "MEMORY.md", ".MEMORY.md.lock") or \
                         len(path.parts) > 1 and not samefile(path.parent, to):
                     raise ValueError(f"{name} is no fact file of {to}")
                 if not stat.S_ISREG(os.lstat(to / path.name).st_mode):
                     raise ValueError(f"{name} is no plain file in {to}")
                 files.append(path.name)
-            index, linked = to / "MEMORY.md", re.compile(r"\]\((?:\./)?(" + "|".join(map(re.escape, files)) + r")\)")
-            lines = index.read_text().splitlines(keepends=True) if index.exists() else []
-            kept = [line for line in lines if not linked.search(line)]
+            files = list(dict.fromkeys(files))
+            index = to / "MEMORY.md"
+            text = index.read_bytes().decode() if index.exists() else ""
+            lines = re.findall(r"[^\n]*\n|[^\n]+$", text)
+            kept = [line for line in lines if entry(line) not in files]
             if len(kept) != len(lines):
                 tmp = to / ".MEMORY.md.tmp"
-                with open(tmp, "w") as out:
-                    out.write("".join(kept))
+                with open(tmp, "wb") as out:
+                    out.write("".join(kept).encode())
                     out.flush()
                     os.fsync(out.fileno())
                 shutil.copymode(index, tmp)
                 os.replace(tmp, index)
+                removed.append(f"{len(lines) - len(kept)} lines of MEMORY.md")
+                print(f"removed {len(lines) - len(kept)} lines of {index}")
             for name in files:
                 (to / name).unlink()
+                removed.append(name)
                 print(f"removed {to / name}")
-            print(f"removed {len(lines) - len(kept)} lines of {index}")
     except (OSError, ValueError) as exc:
-        print(f"cos memory prune: {exc}", file=sys.stderr)
-        return 1
-    try:
-        posted = subprocess.run(["ledger", "post", f"memory pruned {', '.join(files)}: {why}"], capture_output=True,
-                                text=True, timeout=60)
-        failed = ((posted.stderr or posted.stdout).strip() or f"exit {posted.returncode}") if posted.returncode else ""
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        failed = str(exc)
-    if failed:
-        print(f"cos memory prune: removed, but ledger post failed: {failed}", file=sys.stderr)
-        return 1
-    return 0
+        error = f"cos memory prune: {exc}"
+    if removed:
+        try:
+            posted = subprocess.run(["ledger", "post", f"memory pruned {', '.join(removed)}: {why}"],
+                                    capture_output=True, text=True, timeout=60)
+            failed = ((posted.stderr or posted.stdout).strip() or f"exit {posted.returncode}") \
+                if posted.returncode else ""
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            failed = str(exc)
+        if failed:
+            error = (error + "; " if error else "cos memory prune: ") + f"ledger post failed: {failed}"
+    if error:
+        print(error, file=sys.stderr)
+    return 1 if error else 0
