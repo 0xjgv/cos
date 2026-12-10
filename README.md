@@ -136,7 +136,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as Restate last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
-| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes; and every task with `repairs` in the ledger |
+| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, findings left open (`open_risk:`) and sent back (`send-back:`) counted by origin; and every task with `repairs` in the ledger, with the `open_risk` notes of the task that built the PR it repairs |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
@@ -787,6 +787,7 @@ ledger inbox [--for human | --all]                  # ends with "head: SEQ"
 ledger board [--all]
 ledger show login | ledger show 4
 ledger recall [text] [--tag decision ...]           # tagged notes by task; default decision, lesson, assumption
+ledger recall --tag open_risk --tag send-back       # any other tag, such as the findings cos report counts
 ledger decide login reject --id cos-x:ready:login --kind ready --reason "split it" --sha <head> --as human
                                                     # what cos decide writes; --answer N also answers item N,
                                                     # --tell NAME --text T also opens an item for NAME
@@ -798,6 +799,7 @@ ledger version                                      # the cos version
 
 Tag a note that should outlive the task by starting it with `decision:`, `lesson:` or `assumption:`.
 `recall` reads only tagged notes, so untagged progress messages stay in `show` and out of recall.
+A tag is a leading ASCII letter, then up to 18 letters, spaces, `_` or `-`, before a `:`; `--tag` reads one by its lowercase spelling, `open_risk` and `send-back` among them, and its text output escapes each character that does not print, while a bare `recall` prints the note's text unescaped.
 
 `ask --key KEY` makes a retry safe: under the write lock, if an open item has the key, `ask` prints that item (`#4 asked driver (already open, key ...)`) instead of opening a new one and exits 0; `--json` adds `"existing": true` (`false` when it opened one).
 The open item must have the same task and recipient, else `ask` refuses with `key_conflict`.

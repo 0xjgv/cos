@@ -440,6 +440,24 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("running the suite", text)
         self.assertIn("nothing recalled", self.run_l("recall", "nope").stdout)
 
+    def test_recall_reads_a_tag_that_holds_an_underscore_or_a_hyphen(self):
+        self.run_l("new", "x", "X")
+        for text in ("open_risk: [design] x", "send-back: [brief-gap] y", "lesson: z"):
+            self.run_l("say", "x", text)
+        notes = {tags: [(n["tag"], n["text"]) for n in self.json("recall", *tags)["notes"]] for tags in (
+            ("--tag", "open_risk"), ("--tag", "send-back"), ("--tag", "open_risk", "--tag", "send-back"), ())}
+        self.assertEqual(notes, {
+            ("--tag", "open_risk"): [("open_risk", "[design] x")],
+            ("--tag", "send-back"): [("send-back", "[brief-gap] y")],
+            ("--tag", "open_risk", "--tag", "send-back"): [("open_risk", "[design] x"), ("send-back", "[brief-gap] y")],
+            (): [("lesson", "z")]})
+        self.run_l("say", "x", "open_risk: [design] x\n\x1b[2J\u061c")
+        self.run_l("say", "x", "lesson: two\nlines")
+        at = {n["seq"]: n["at"][:10] for n in self.json("recall")["notes"]}  # the default recall prints a note raw
+        self.assertEqual(self.run_l("recall").stdout,
+                         f"x (todo) X\n  #4 {at[4]} driver lesson: z\n  #6 {at[6]} driver lesson: two\nlines\n")
+        self.assertIn("open_risk: [design] x\\n\\x1b[2J\\u061c\n", self.run_l("recall", "--tag", "open_risk").stdout)
+
     def test_ask_key_dedupes_open_items(self):
         self.run_l("new", "x", "X")
         first = self.json("ask", "x", "alert", "--key", "hb:x:1")
