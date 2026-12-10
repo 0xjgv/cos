@@ -1045,12 +1045,12 @@ def visible(s):
 
 
 def rule_rows(answer):
-    """The log fields of a reviewer's answer: {"rules": rows} when its last nonblank line is END, one BEGIN line sits
-    between it and the END line before it (if any), the lines after that BEGIN that equal a SECTIONS entry are
-    SECTIONS in order, the first nonblank line after it is SECTIONS[0], the section between the first two
-    holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters: [{"id", "rule",
+    """The log fields of a reviewer's answer: {"rules": rows} when it holds one BEGIN line and one END line, its last
+    nonblank one, the lines between them that equal a SECTIONS entry are SECTIONS in order, the first nonblank one is
+    SECTIONS[0], no later one starts with the word rules (`## Rules:`, `**Rules**`), and the section between the first
+    two holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters: [{"id", "rule",
     "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": the first problem in up to 300
-    characters, escaped}. No line outside that block is read."""
+    characters, escaped}. Outside the block only the marker lines count."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
     if BEGIN not in lines:
         return {"rules_error": f"the answer holds no {BEGIN} line"}
@@ -1058,16 +1058,18 @@ def rule_rows(answer):
         lines.pop()
     if lines[-1] != END:
         return {"rules_error": f"the answer's last line is not {END}"}
-    block = lines[max((n + 1 for n, line in enumerate(lines[:-1]) if line == END), default=0):-1]
-    if block.count(BEGIN) != 1:
-        return {"rules_error": f"{'more than one' if BEGIN in block else 'no'} {BEGIN} line opens the block that ends "
-                               "the answer"}
-    lines = block[block.index(BEGIN) + 1:]
+    if lines.count(END) > 1:
+        return {"rules_error": f"the answer holds more than one {END} line"}
+    if lines.count(BEGIN) > 1:
+        return {"rules_error": f"more than one {BEGIN} line opens the block that ends the answer"}
+    lines = lines[lines.index(BEGIN) + 1:-1]
     if (heads := [line for line in lines if line in SECTIONS]) != SECTIONS:
         return {"rules_error": f"the marked section headings are {heads or 'none'}, not {SECTIONS}"[:300]}
     if next(filter(None, lines)) != SECTIONS[0]:
         return {"rules_error": f"the block's first line is not {SECTIONS[0]}"}
     start, end = lines.index("## Rules"), lines.index("## Writers")
+    if again := next((line for line in lines[start + 1:] if re.match(r"[#*_>\s]*rules\b", line, re.I)), None):
+        return {"rules_error": f"a second Rules heading in the block: {shown(again)}"[:300]}
     rows, none = [], False
     for line in filter(None, lines[start + 1:end]):
         m = RULE_ROW.fullmatch(line)

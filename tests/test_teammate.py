@@ -2277,13 +2277,13 @@ class AskTest(RepoTest):
             self.assertEqual(err, refused(entry["rules_error"]), answer)
             self.assertTrue(err[:-1].isprintable(), err)
 
-    def test_only_the_last_marked_section_is_read_never_a_sample_before_it(self):
+    def test_an_unmarked_sample_before_the_marked_section_is_never_read(self):
         # The answers of #307's review rounds 7 to 10, each ending with its real section between the markers under the
         # exact headings: a sample before it, under an exact `## Rules`, a mistyped `## Rules:` or a bold `**Rules**`,
         # with no Writers or Deleting paths of its own, a `## Writers` and (none), or all three, its row unindented,
-        # indented as a list item (one or three spaces) or as code (four spaces or a tab), quoted bare or between
-        # markers of its own, never stands in for the real section. The real deleting R7 is logged, never the sample's
-        # (none); the real (none) is logged as [], never the sample's deleting R9.
+        # indented as a list item (one or three spaces) or as code (four spaces or a tab), quoted bare, never stands in
+        # for the real section. The real deleting R7 is logged, never the sample's (none); the real (none) is logged as
+        # [], never the sample's deleting R9.
         full = "## Writers\n- cos/x.py:1\n## Deleting paths\n(none)\n"
         for real_row, sample_row, logged in ((R7, "(none)\n", R7_LOGGED), ("(none)\n", R9, [])):
             real = marked(f"## Rules\n{real_row}{full}")
@@ -2291,34 +2291,42 @@ class AskTest(RepoTest):
                 for indent in ("", " ", "   ", "    ", "\t"):
                     for sample_tail in ("", "## Writers\n(none)\n", full):
                         sample = f"{label}\n{indent}{sample_row}{sample_tail}"
-                        for quoted in (sample, marked(sample)):
-                            answer = f"A report reads:\n{quoted}Finding 1.\n\n{real}\n \t\n"
-                            rc, out, err, _, entry = self.review(answer)
-                            self.assertEqual((rc, err, entry["outcome"], entry.get("rules")),
-                                             (0, "", "answered", logged), answer)
-                            self.assertNotIn("rules_error", entry)
+                        answer = f"A report reads:\n{sample}Finding 1.\n\n{real}\n \t\n"
+                        rc, out, err, _, entry = self.review(answer)
+                        self.assertEqual((rc, err, entry["outcome"], entry.get("rules")),
+                                         (0, "", "answered", logged), answer)
+                        self.assertNotIn("rules_error", entry)
 
-    def test_a_block_not_opened_by_one_start_marker_then_rules_is_refused(self):
+    def test_a_second_marker_a_second_rules_heading_or_a_block_not_opened_by_rules_is_refused(self):
         # Each refused, logging no rows: a deleting R7 whose Deleting paths quote a marked (none) sample, left open or
-        # closed by its own end marker (both once logged []); a sample left open before the real block; a mistyped
-        # `## Rules:` over R7, then a quoted `## Rules` and (none) before the real Writers (once logged []); a finding's
-        # heading over the Rules. The open sample's closed twin before the real block still logs R7.
+        # closed by its own end marker (both once logged []); a sample left open before the real block; a closed one
+        # before it or after it (the one after once logged []); a stray end marker before it; a closed sample, then the
+        # real block quoting an open one; a (none) whose Writers hold a second Rules label over R7 (once logged []); a
+        # mistyped `## Rules:` over R7, then a quoted `## Rules` and (none) before the real Writers (once logged []); a
+        # finding's heading over the Rules.
         sample, real = marked(f"## Rules\n(none)\n{TAIL}"), marked(f"## Rules\n{R7}{TAIL}")
         head = f"<<<cos-rules>>>\n## Rules\n{R7}## Writers\n(none)\n## Deleting paths\nA marked example:\n"
         many = "more than one <<<cos-rules>>> line opens the block that ends the answer"
+        ends = "the answer holds more than one <<<end-cos-rules>>> line"
         first = "the block's first line is not ## Rules"
-        for answer, wrong in (
-                (f"{head}<<<cos-rules>>>\n## Rules\n(none)\n{TAIL}<<<end-cos-rules>>>\n", many),
-                (f"{head}{sample}<<<end-cos-rules>>>\n", "no <<<cos-rules>>> line opens the block that ends the answer"),
-                (f"A report reads:\n<<<cos-rules>>>\n## Rules\n(none)\n{real}", many),
-                (marked(f"## Rules:\n{R7}## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n"), first),
-                (marked(f"### Rules engine\nThe loader drops a draft.\n\n## Rules\n{R7}{TAIL}"), first)):
+        cases = [(f"{head}<<<cos-rules>>>\n## Rules\n(none)\n{TAIL}<<<end-cos-rules>>>\n", many),
+                 (f"{head}{sample}<<<end-cos-rules>>>\n", ends),
+                 (f"A report reads:\n<<<cos-rules>>>\n## Rules\n(none)\n{real}", many),
+                 (f"A marked example:\n{sample}{real}", ends),
+                 (f"{real}Example from the fixture:\n{sample}", ends),
+                 (f"A stray end:\n<<<end-cos-rules>>>\n{real}", ends),
+                 (f"{sample}{head}<<<cos-rules>>>\n## Rules\n(none)\n<<<end-cos-rules>>>\n", ends),
+                 (marked(f"## Rules:\n{R7}## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n"), first),
+                 (marked(f"### Rules engine\nThe loader drops a draft.\n\n## Rules\n{R7}{TAIL}"), first)]
+        for label, named in (("## Rules:", "## Rules:"), ("**Rules**", "**Rules**"), ("### rules", "### rules"),
+                             ("> Rules\x1b[2J", '"> Rules\\u001b[2J"')):
+            cases.append((marked(f"## Rules\n(none)\n## Writers\n{label}\n{R7}## Deleting paths\n(none)\n"),
+                          f"a second Rules heading in the block: {named}"))
+        for answer, wrong in cases:
             rc, out, err, _, entry = self.review(f"Findings.\n\n{answer}")
             self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
                              ("answered", None, wrong), answer)
             self.assertEqual(err, refused(wrong), answer)
-        entry = self.review(f"A marked example:\n{sample}{real}")[4]
-        self.assertEqual((entry.get("rules"), entry.get("rules_error")), (R7_LOGGED, None))
 
     def test_a_code_fence_before_the_markers_or_under_writers_leaves_the_marked_rows_logged(self):
         # Before the marked section: a fence's lines are never read, so a fenced sample's (none) never replaces the

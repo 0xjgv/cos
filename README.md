@@ -1707,22 +1707,21 @@ The rows are plain, with nothing else in the section, each id once and at most `
 An `asked by` quotes the brief or ticket, or a decision the question marks as the chief's or yours.
 It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
 `cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
-The answer's last nonblank line is `<<<end-cos-rules>>>`,
-and cos reads only the lines from the one `<<<cos-rules>>>` line between it and the end marker before it,
-if any,
+The answer holds one `<<<cos-rules>>>` line and one `<<<end-cos-rules>>>` line,
+its last nonblank one,
 each marker whole and unindented,
 which no Markdown heading,
 list,
 quote or fence produces,
-so a reviewer quotes a sample report,
-unmarked or marked and closed,
-or fenced code before its own section and it is never read.
+and cos reads only the lines between them,
+so a reviewer quotes an unmarked sample report or fenced code before its own section and it is never read.
 An answer with no `<<<cos-rules>>>` line refuses the section (`the answer holds no <<<cos-rules>>> line`), and so does one whose last nonblank line is not the end marker (`the answer's last line is not <<<end-cos-rules>>>`), such as one with text after it.
-So does a block that more than one start marker opens (`more than one <<<cos-rules>>> line opens the block that ends the answer`),
-such as a sample left open before the real section or quoted inside it,
-or that none opens (`no <<<cos-rules>>> line opens the block that ends the answer`),
-such as one whose quoted sample's own end marker comes last but one.
+So does an answer with a second end marker (`the answer holds more than one <<<end-cos-rules>>> line`),
+such as a marked sample before or after the real section,
+or a second start marker (`more than one <<<cos-rules>>> line opens the block that ends the answer`),
+such as a sample left open before the real section or quoted inside it.
 So does a block whose first nonblank line is not `## Rules` (`the block's first line is not ## Rules`), such as a mistyped `## Rules:` over a row and a quoted `## Rules` below it.
+So does a line after its `## Rules` that starts with the word `rules` in any case, after any of `#*_>` and blanks (`a second Rules heading in the block: ## Rules:`), such as a quoted `## Rules:`, `**Rules**` or `### rules` under its Writers.
 Between the markers,
 the lines that equal `## Rules`,
 `## Writers` or `## Deleting paths` must read exactly those three,
