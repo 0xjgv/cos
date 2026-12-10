@@ -303,7 +303,7 @@ class LeadRuleTests(Fixture):
 
     def test_review_stops_after_two_fix_delta_rounds_and_a_fix_after_done_gets_one_more(self):
         for phrase in ("and at most two fix-delta rounds before `DONE:`",
-                       "restart the full review there, which keeps the count)",
+                       "ask the full review again without `--thread`, which keeps the count)",
                        "or the second fix-delta round has answered at your head, then fix nothing more, whatever its "
                        "severity or which reviewer named it, list every open finding under `open_risks`, each "
                        "regression against main first and marked so,",

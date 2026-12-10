@@ -489,7 +489,7 @@ HELP = (
             "(outside a repo, in this dir), from the packaged template (cos/agents/teammate-profile.md) and nothing "
             "else; a commit keeps it",
             "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer or "
-            "reviewer, `--harness` replacing its own",
+            "reviewer, `--harness` replacing its own and dropping its `thread_effort`",
             "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
             "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
@@ -498,8 +498,12 @@ HELP = (
             "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, else "
             "the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
             "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or `reviewer-<x>` "
-            "teammate's answer logs its `## Rules` rows, or what kept them from parsing, which it prints on stderr too",
-            "a question to a reviewer that carries a brief or ticket asks it to end with three sections, in order: "
+            "teammate's answer logs its `## Rules` rows, or what kept them from parsing, which it prints on stderr too; "
+            "the question ends with the run's clock (29 minutes, and the UTC time it ends), so it answers by then; a "
+            "profile's `thread_effort: <effort>` runs a `--thread` continuation at that effort",
+            "a question to a reviewer that carries a brief or ticket asks it to end with a line `<<<cos-rules>>>`, three "
+            "sections, in order, then a line `<<<end-cos-rules>>>` as its last, each marker once, whole and "
+            "unindented; cos reads only what sits between them, `## Rules` first and no other Rules heading after it: "
             "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), each "
             "rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: <rule> | asked by: "
             "\"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or ticket line, nor a decision "
@@ -511,9 +515,7 @@ HELP = (
             "and mark the rest UNASKED; `## Writers`, every writer (file:line) of each stored field or state transition "
             "whose meaning changed, including jobs, crons, migrations and every caller of a changed function, and what "
             "it now does; `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, naming "
-            "each actor and status, never \"everything else\"; and no fenced code block in the answer: no line starts "
-            "``` or ~~~, even indented or after a list, quote or diff marker; indent code or quoted text, samples too, 4 "
-            "spaces; the three are the only unindented `#` headings that start with Rules, Writers or Deleting",
+            "each actor and status, never \"everything else\"",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
@@ -904,9 +906,10 @@ HELP = (
             "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section (the "
             "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
             "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
-            "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> --thread <thread> for "
-            "## Rules per cos help teammate (new thread: full review, add to consults); its answer at <sha7> parsed "
-            "none: <why>`; with the chief's waiver and no such rows it prints `unverified: rules: review waived`; a "
+            "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> --thread <thread> per "
+            "cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, "
+            "## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <sha7> parsed none: "
+            "<why>`; with the chief's waiver and no such rows it prints `unverified: rules: review waived`; a "
             "task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the evidence "
             "file's `rules`, if any, is not read",
             "on a pass it prints the places to review first and what the lead left unproven",
