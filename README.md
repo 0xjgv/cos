@@ -143,7 +143,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | Command | What it does |
 |---|---|
 | `cos chief` | Opens a chief of staff session on this repo's ledger |
-| `cos memory migrate` | Folds each Claude Code account's memory of this repo into the chiefs' shared folder |
+| `cos memory migrate`, `cos memory prune` | Folds each Claude Code account's memory of this repo into the chiefs' shared folder, or removes notes from it |
 | `cos watch <PR url> [--take]` | Has the wakes loop wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
@@ -236,6 +236,11 @@ cos sets `COS_ROLE` (`chief`, `lead`, `profile` or `asker`) and `COS_PROFILE` (`
 Every chief of a repo shares one memory folder, `<state root>/memory/<owner>-<repo>` (from its origin remote, else `cos-<main checkout dir>`), on any account and from any worktree; a lead reads it at the end of its terms and writes none, sending a lesson as a `lesson:` line its chief promotes.
 `cos memory migrate [--config <dir>]...`, run once in the repo by hand, copies each account's Claude Code memory of the repo into that folder, renames each copied dir `memory.pre-cos` (numbered when taken) and links its path to the folder;
 a file that differs from one there is kept beside it under a name of its own, `MEMORY.md` gains the lines it lacks, and a second run prints `nothing to migrate`.
+`cos memory prune <file>... --why "<reason>"` removes each named fact file of the folder and the `MEMORY.md` line that indexes it (whose first link names it),
+under a lock `cos memory migrate` and every prune take,
+posting the reason with `ledger post` first,
+so a reason the ledger refuses changes nothing;
+it refuses, changing nothing, a name that is no plain file in the folder, and while another chief of the repo is live, since a chief appends to `MEMORY.md` with its own file tools, which take no lock.
 On `SessionStart`, a Claude Code chief or lead also runs `cos terms --hook || true` (see Terms reload), and the chief and supported leads run `ledger _hook session-start --channel-only || true` for channel context.
 A bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
@@ -2038,7 +2043,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/cli.py` | The `cos` command: runs each tool in `cos/bin/` (its `SCRIPTS` table), and itself handles `pr`, `watch`, `unwatch`, `ack`, `prompt`, `profile`, `memory`, `doctor`, `install-launchd`, `update`, `version` and `help` |
 | `cos/serve.py` | `cos serve`: the wakes loop, the host, the doctor and the minute loops as threads of the one process launchd keeps alive |
 | `cos/chief.py` | `cos chief`: picks the repo's ledger, records `chief.json`, opens the asker beside it and launches the chief |
-| `cos/memory.py` | A repo's chief memory under `<state root>/memory/`, shared by every chief of the repo, and `cos memory migrate` |
+| `cos/memory.py` | A repo's chief memory under `<state root>/memory/`, shared by every chief of the repo, `cos memory migrate` and `cos memory prune` |
 | `cos/directory.py` | `cos directory`: task assignments, each PR's last state and subscribers in this machine's `wakes.db`, and current Reason addresses |
 | `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `wakes.py` is `cos wakes`, the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute, and `deliver.py` the deliver a pass runs on a session of its machine; `board.py` is `cos board` and the readers of a PR doc that `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which writes each push to its branch's doc and reads `wakes.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`, and for `cos doctor`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close`, which shares `shell.py`, what the Bash tools got from the shell, with `cos evidence` |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
