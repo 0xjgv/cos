@@ -46,8 +46,8 @@ from waiting import entries
 USAGE = "usage: cos report [--since <days>]"
 CLASS = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9-]*)\](?:\s|$)")
 OWN = re.compile(r"\(#([0-9]+)\)$|^Merge pull request #([0-9]+) ")  # a subject that names its own PR
-REVERT = re.compile(r"This reverts commit ([0-9a-f]{7,64})")
-MENTION = re.compile(r"(?<![A-Za-z0-9_./-])#([0-9]+)")  # #N, and not owner/repo#N
+REVERT = re.compile(r"This reverts commit ([0-9a-f]{40,64})\b")
+MENTION = re.compile(r"([\w.-]+/[\w.-]+)?#([0-9]+)")  # #N, or owner/repo#N when its group 1 is set
 ORIGINS = ("brief-gap", "design", "fix-induced", "inherited", "constructed", "reviewer-wrong")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 
@@ -182,15 +182,18 @@ def scan(clone, ref, since, base):
     """(the date of ref's tip in clone; {sha: (commit time, subject, the shas it reverts, the PR numbers it names)} of
     each commit on ref since since, oldest first, a merge naming none unless it merges a PR; {PR key of base: (sha,
     commit time) of its own commit, the oldest whose subject names it})."""
-    out = overlap.git(clone, "log", "--no-show-signature", "--encoding=UTF-8", "-z", f"--since={since}",
-                      "--format=%H%x1f%ct%x1f%P%x1f%B", ref)
+    head, tip = overlap.git(clone, "log", "-1", "--no-show-signature", "--format=%H%x1f%cs", ref).strip().split("\x1f")
+    out = overlap.git(clone, "log", "--no-show-signature", "--encoding=UTF-8", "-z", f"--since-as-filter={since}",
+                      "--format=%H%x1f%ct%x1f%P%x1f%s%x1f%B", head)
     log, own = {}, {}
-    for sha, ct, parents, body in (r.split("\x1f", 3) for r in reversed(out.split("\0")) if r):
-        subject, sync = body.partition("\n")[0], len(parents.split()) > 1 and not body.startswith("Merge pull request #")
-        log[sha] = (int(ct), subject, REVERT.findall(body), set() if sync else set(map(int, MENTION.findall(body))))
-        if (m := OWN.search(subject)):
-            own.setdefault(f"{base}/pull/{int(m[1] or m[2])}", (sha, int(ct)))
-    return overlap.git(clone, "log", "-1", "--no-show-signature", "--format=%cs", ref).strip(), log, own
+    for sha, ct, parents, subject, body in (r.split("\x1f", 4) for r in reversed(out.split("\0")) if r):
+        sync, ct = len(parents.split()) > 1 and not subject.startswith("Merge pull request #"), int(ct)
+        log[sha] = (ct, subject, REVERT.findall(body), set() if sync else {int(n) for q, n in MENTION.findall(body) if not q})
+        m = OWN.search(subject)
+        key = m and f"{base}/pull/{int(m[1] or m[2])}"
+        if m and (key not in own or ct < own[key][1]):
+            own[key] = (sha, ct)
+    return tip, log, own
 
 
 def outcomes(tasks, said, errors):
@@ -198,7 +201,7 @@ def outcomes(tasks, said, errors):
     overlap.forget_context()
     notes = [(n["task"], m[1], key, keys.is_pr(key) and keys.change_key(key))  # (task, class, key, its PR key or False)
              for n in said if n["tag"] == "outcome" and (m := CLASS.match(n["text"]))
-             for key in (n["text"][m.end():].split() or [""])[:1]]
+             for key in n["text"][m.end():].split()[:1]]
     pr = lambda t, field="pr": keys.change_key(t["fields"][field]) if keys.is_pr(t["fields"].get(field)) else None
     tasks, out = sorted(tasks, key=lambda t: t["id"]), []
     rows = [(t, pr(t)) for t in tasks if t["state"] == "done" and pr(t)]
@@ -206,15 +209,21 @@ def outcomes(tasks, said, errors):
     for base in sorted({k.rpartition("/pull/")[0] for _, k in rows}):
         repo, group = base[len("https://github.com/"):], [(t, k) for t, k in rows if k.startswith(base + "/pull/")]
         clones = sorted({t["fields"]["repo"] for t, _ in group if t and t["fields"].get("repo")})
-        origins = {c: claim.github_repo(c, "origin") for c in clones if os.path.isdir(c)}
-        clone, tip, log, own = next((c for c, o in origins.items() if o == repo), None), None, {}, {}
-        tail = "not scanned: " + ("no clone known" if not clones else f"no clone at {shown(clones[0])}" if not origins
-                                  else next(f"origin of {shown(c)} is {shown(o or 'unreadable')}" for c, o in origins.items()))
+        clone, tip, log, own = None, None, {}, {}
+        tail = "not scanned: " + (f"no clone at {shown(clones[0])}" if clones else "no clone known")
         try:
+            for clone in [c for c in clones if os.path.isdir(c)]:
+                found = claim.github_repo_of(overlap.git(clone, "remote", "get-url", "--push", "origin").strip()
+                                             if "origin" in overlap.git(clone, "remote").split() else "")
+                if found == repo:
+                    break
+                tail = f"not scanned: origin of {shown(clone)} is {shown(found or 'none')}"
+            else:
+                clone = None
             ref, name = overlap.default_branch(clone) if clone else (None, None)
             if ref:
                 tip, log, own = scan(clone, ref, min(t["created"] for t, _ in group if t), base)
-                tail = f"from {'origin/' * ref.startswith('refs/remotes/')}{name} of {shown(clone)} at {tip}"
+                tail = f"from {shown('origin/' * ref.startswith('refs/remotes/') + name)} of {shown(clone)} at {tip}"
             elif clone:
                 tail = f"not scanned: no default branch in {shown(clone)}"
                 errors.append(f"{clone}: no default branch (origin/HEAD, origin/main, origin/master, main, master)")
@@ -225,15 +234,15 @@ def outcomes(tasks, said, errors):
         for t, k in group:
             n, mine, on = int(k.rpartition("/")[2]), own.get(k) if t else None, [x for x in notes if t and x[0] == t["id"]]
             after = lambda ct: f", {(ct - mine[1]) // 86400} days after its merge"
-            fixes = [f for f in tasks if pr(f, "repairs") == k]
+            fixes = [f for f in tasks if pr(f, "repairs") == k and not (t and f["id"] == t["id"])]
             causes = [(next((c for _, c, key, _ in on if key == f["id"] and c != "clean"), None),
                        f"repaired by {shown(f['id'])}") for f in fixes]
             causes += [(c, shown(key) + (after(log[key][0]) if key in log and mine else "")) for _, c, key, p in on
-                       if c != "clean" and not p and key not in {f["id"] for f in fixes}]
+                       if c != "clean" and p != k and key not in {f["id"] for f in fixes}]
             causes += [(c, f"noted on {shown(i)}") for i, c, _, p in notes if p == k and c != "clean"]
             fixed, judged, cands = {own.get(pr(f), ("",))[0] for f in fixes}, {x[2] for x in on}, []
             for sha, (ct, subject, back, named) in log.items() if mine else ():
-                revert = any(mine[0].startswith(x) for x in back)
+                revert = mine[0] in back
                 if sha not in judged and (revert or n in named and ct >= mine[1] and sha not in (mine[0], *fixed)):
                     cands.append((ct, sha, "reverts it" if revert else f"names #{n}", subject))
             status = "escaped" if causes else "to judge" if cands else "not scanned" if tip is None else \

@@ -415,7 +415,7 @@ def git(where, *args, date=None, data=b""):
 # and one mention refused by each rule: another repo's #15 (port), #160 (bump), a merge of a branch (sync), the own
 # commit of the task that repairs #18 (india), and a commit dated before the merge of #20 (plan).
 COMMITS = [
-    ("start", (), "2025-11-01T00:00:00Z", "Start"),  # before every task was created: not read
+    ("start", (), "2025-11-01T00:00:00Z", "Start (#11)"),  # before every task was created: not read, though it names #11
     ("plan", ("start",), "2026-01-01T08:00:00Z", "Plan juliet, #20"),
     ("delta", ("plan",), "2026-01-01T08:30:00Z", "Cap the pool (#14)"),
     ("alpha", ("delta",), "2026-01-01T09:00:00Z", "Add the retry (#11)"),
@@ -435,8 +435,8 @@ COMMITS = [
     ("sync", ("bump", "tidy"), "2026-01-03T15:00:00Z", "Merge branch 'side', after #17"),
     ("india", ("sync",), "2026-01-03T16:00:00Z", "Fix the hotel cap, #18 (#19)"),  # the clone's main stops here
     ("back", ("india",), "2026-01-04T09:00:00Z", "Back out the ship\n\nThis reverts commit {bravo}."),
-    ("again", ("back",), "2026-01-04T10:00:00Z", "Retry the cap, after #13"),
-    ("escape", ("again",), "2026-01-04T11:00:00Z", "Retry x\r\x1b[2J؜ (#41)\n\nFollows #13."),
+    ("again", ("back",), "2026-01-04T10:00:00Z", "Retry the cap, after #12/#13"),
+    ("escape", ("again",), "2026-01-04T11:00:00Z", "Retry x\n\x1b[2J؜ (#41)\n\nFollows #13."),
     ("retry", ("escape",), "2026-01-05T12:00:00Z", "Retry after #11"),
 ]
 DONE = {"alpha": 11, "bravo": 12, "charlie": 13, "delta": 14, "echo": 15, "foxtrot": 16, "golf": 17, "hotel": 18,
@@ -463,7 +463,8 @@ class Outcomes(unittest.TestCase):
         git(self.clone, "remote", "set-url", "origin", "https://github.com/acme/widgets.git")
         (self.clone / "notes.txt").write_text("untracked\n")
         s, made, ended = self.sha, "2025-12-01T00:00:00Z", "2026-01-10T00:00:00Z"
-        events = [(t, made, "new", {"title": t.title()}) for t in (*DONE, "mike", "oscar")]
+        events = [(t, "2026-01-06T00:00:00Z" if t == "papa" else made, "new", {"title": t.title()})
+                  for t in (*DONE, "mike", "oscar")]  # papa, created last, does not bound the scan
         events += [(t, ended, "set", {"fields": {"pr": pr(n), "repo": str(self.clone), "state": "done"}})
                    for t, n in DONE.items()]
         events += [("india", ended, "set", {"fields": {"repairs": pr(18)}}),
@@ -502,8 +503,9 @@ outcomes: acme/widgets, every merged PR on this ledger, from origin/main of {sel
   november {pr(24)} escaped: [unowned-rule] noted on oscar
   - {pr(9)} escaped: [unowned-rule] noted on oscar
   bravo {pr(12)} to judge: {s['back']} reverts it, 2 days after its merge: Back out the ship
-  charlie {pr(13)} to judge: {s['again']} names #13, 3 days after its merge: Retry the cap, after #13
-  charlie {pr(13)} to judge: {s['escape']} names #13, 3 days after its merge: "Retry x\\r\\u001b[2J\\u061c (#41)"
+  bravo {pr(12)} to judge: {s['again']} names #12, 2 days after its merge: Retry the cap, after #12/#13
+  charlie {pr(13)} to judge: {s['again']} names #13, 3 days after its merge: Retry the cap, after #12/#13
+  charlie {pr(13)} to judge: {s['escape']} names #13, 3 days after its merge: "Retry x \\u001b[2J\\u061c (#41)"
   delta {pr(14)} to judge: {s['undo']} reverts it, 2 days after its merge: Revert "Cap the pool (#14)"
   papa {pr(25)} not on main
 """)
@@ -516,7 +518,7 @@ outcomes: acme/widgets, every merged PR on this ledger, from origin/main of {sel
     def test_a_subject_from_outside_prints_escaped_on_one_line(self):
         out = self.run_report().stdout
         self.assertIn(f'\n  charlie {pr(13)} to judge: {self.sha["escape"]} names #13, 3 days after its merge: '
-                      '"Retry x\\r\\u001b[2J\\u061c (#41)"\n', out)
+                      '"Retry x \\u001b[2J\\u061c (#41)"\n', out)
         self.assertEqual([c for c in out if not c.isprintable() and c != "\n"], [])
 
     def test_the_scan_changes_nothing_in_the_clone(self):

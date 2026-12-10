@@ -620,7 +620,8 @@ HELP = (
             "`lesson`, with `(<n> logs unread)` after the label when some log cannot be read and `not counted, <n> "
             "logs unread` with no counts when none can (`not counted, its folder unread` when the teammates folder "
             "cannot be listed); tokens per merged task from its lead transcript and "
-            "subagents here, or `not in reach`; lessons recorded, and each class (`lesson: [<class>] ...`) seen on "
+            "subagents here, or `not in reach`; lessons recorded, and each class (`lesson: [<class>] ...`, or an `outcome:` "
+            "class but `clean`) seen on "
             "two or more tasks, with those lessons; per origin, the findings a lead left open (`open_risk: "
             "[<origin>] ...`) and the chief sent back (`send-back: [<origin>] ...`), with the count of no or an "
             "unknown origin; and, from the whole ledger whatever the window, each task with "
@@ -628,7 +629,7 @@ HELP = (
             "task's `open_risk` notes; then, per owner/repo, every task done with a PR whatever the window, as `escaped` "
             "(an `outcome: [<class>] <key> ...` note on it, a classed note anywhere keyed by its PR URL, or a task "
             "whose `repairs` names its PR), `to judge` (a later commit on the clone's default branch that reverts or "
-            "names its PR and no `outcome:` note on it keys by that sha), `none found` or `not on main`, and each PR "
+            "names its PR and no `outcome:` note on it keys by that sha), `none found` or `not on main` (`not scanned` when no clone can be read), and each PR "
             "no task holds that a classed note keys by its URL; the scan reads the local clone a task's `repo` "
             "names when its origin is that repo, and never fetches",
             "calls no model and no network and writes nothing; a source it cannot read is named with its cause and "

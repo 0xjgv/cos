@@ -933,7 +933,12 @@ The claude.ai connectors are off (`disableClaudeAiConnectors`), while the accoun
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
 `## Goal` and `## Scope` hold text, and `## Scope` a line outside a fenced block that starts `files:` listing each repo-relative file or directory the lead changes, with no glob or placeholder, separated by spaces or commas and continued on indented lines;
-`## Scope` may hold a line outside a fenced block `repairs: <PR URL>`, naming the merged PR the work repairs, which the task records as `repairs=` and `cos report` lists and counts as an escape of that PR, and a `repairs:` line naming no PR URL, or a second `repairs:` line, is refused;
+`## Scope` may hold a line outside a fenced block `repairs: <PR URL>`,
+naming the merged PR the work repairs,
+which the task records as `repairs=` and `cos report` lists and counts as an escape of that PR when a task of the ledger built it,
+and a `repairs:` line naming no PR URL,
+or a second `repairs:` line,
+is refused;
 `## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
