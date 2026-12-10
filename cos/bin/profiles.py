@@ -46,8 +46,8 @@ def user_config():
 
 
 def parse(path):
-    """Read the frontmatter and terms. Split the skills_on, skills_off, plugins and inline lists on commas. A
-    PROFILE.md (a teammate's) needs terms."""
+    """Read the frontmatter and terms. Split the skills_on, skills_keep, skills_off, plugins and inline lists on
+    commas. A PROFILE.md (a teammate's) needs terms."""
     text = path.read_text()
     head, sep, body = text.partition("\n---\n")
     if not text.startswith("---\n") or not sep:
@@ -58,7 +58,7 @@ def parse(path):
         if not sep:
             raise Error(f"frontmatter line is not 'key: value' in {path}: {line}")
         meta[key.strip()] = value.strip()
-    for key in ("skills_on", "skills_off", "plugins", "inline"):
+    for key in ("skills_on", "skills_keep", "skills_off", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
     if path.name == "PROFILE.md" and not body.strip():
@@ -217,12 +217,13 @@ def settings(meta):
     Code's own, and no edit to the chiefs' memory or a profile's old one, since only chiefs write memory."""
     out = {}
     if "skills_on" in meta or "skills_off" in meta:
-        # Every skill but skills_on is off, the user's by folder; on beats an off in the user's settings.
+        # Every skill but skills_on and skills_keep is off, the user's by folder; on beats the user's off.
         # shortcut: skills_off names the bundled and claude.ai skills by hand (Claude Code ignores a wildcard, and
         # disableBundledSkills drops code-review too), so one a new Claude Code adds stays on until listed there.
         on = meta.get("skills_on", [])
         off = {p.parent.name for p in (config_dir() / "skills").glob("*/SKILL.md")} | set(meta.get("skills_off", []))
-        out["skillOverrides"] = {**{s: "off" for s in sorted(off - set(on))}, **{s: "on" for s in on}}
+        off -= set(on) | set(meta.get("skills_keep", []))
+        out["skillOverrides"] = {**{s: "off" for s in sorted(off)}, **{s: "on" for s in on}}
     if "plugins" in meta:
         out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
     root = state_root().resolve()

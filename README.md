@@ -913,9 +913,13 @@ A lead is for work that ends in a PR.
 `--requires <skills>` records skills the lead must run on its PR diff (`requires=`) and turns them on,
 and `--check <cmd>` the repo's one check (Local check).
 A Claude lead starts with only the context its work uses.
-Every skill is off but how, why, blast-radius, benchmark-checklist and deslop (`skills_on` in `cos/agents/poteto/on-claude.md`), code-review, simplify and those `--requires` names (the task's `requires=` on a rerun or `--recover`);
+Every skill is off but how,
+why,
+blast-radius,
+benchmark-checklist and deslop (`skills_on` in `cos/agents/poteto/on-claude.md`),
+code-review and simplify (`skills_keep` there) and those `--requires` names (the task's `requires=` when a rerun or `--recover` launches anew; a resumed lead keeps its launch);
 the user's skills go off by their folders in the lead's config, and the bundled and claude.ai ones by the names `skills_off` lists there, since Claude Code ignores a wildcard, so a skill a new Claude Code bundles stays on until it is listed.
-The claude.ai connectors are off (`disableClaudeAiConnectors`), so only the account's own MCP servers load, reason-network among them, and `ListAgents` joins the disallowed tools.
+The claude.ai connectors are off (`disableClaudeAiConnectors`), while the account's own MCP servers, reason-network among them, and the repo's own skills and MCP servers still load, and `ListAgents` joins the disallowed tools.
 `cos start --recover <lead>` resumes a task's lead, and when it has no conversation to resume (none recorded, no Claude Code transcript, or one on another model or effort) relaunches it from a brief it writes beside the old one, `<brief>.recover-<n>.md` (`work.md.recover-1.md` for `work.md`).
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.

@@ -91,14 +91,15 @@ class ResolveTests(unittest.TestCase):
             "wio@wio": [{"scope": "user", "installPath": str(self.tmp)}]}}))
 
     def test_with_no_harness_the_lead_runs_on_claude_with_its_claude_overlay(self):
-        for name in ("craft", "how"):
+        for name in ("craft", "how", "code-review"):
             (self.claude / "skills" / name).mkdir(parents=True)
             (self.claude / "skills" / name / "SKILL.md").touch()
         (self.claude / "skills/notes").mkdir()
         got = profiles.resolve()
         overrides = got["settings"]["skillOverrides"]
-        self.assertEqual((overrides["craft"], overrides["how"], overrides["dataviz"], "notes" in overrides,
-                          "code-review" in overrides, "simplify" in overrides), ("off", "on", "off", False, False, False))
+        self.assertEqual((overrides["craft"], overrides["how"], overrides["dataviz"], overrides["security-review"],
+                          overrides["anthropic-skills:docs"], "notes" in overrides, "code-review" in overrides,
+                          "simplify" in overrides), ("off", "on", "off", "off", "off", False, False, False))
         self.assertEqual((got["harness"], got["model"], got["effort"], got["permission_mode"], got["path"]),
                          ("claude:opus:medium", "claude-opus-5-5", "medium", "bypassPermissions",
                           str(ROOT / "cos/agents/poteto/on-claude.md")))
@@ -106,7 +107,8 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(got["inline"], [str(self.plugin / "skills/poteto-mode/SKILL.md"),
                                          str(self.plugin / "docs/harness/claude-code.md")])
         # pstack alone enabled; the four user skills that wrap pstack's and deslop on, every other skill off: the
-        # user's (craft, but not how, which skills_on keeps) and the bundled and claude.ai ones skills_off names.
+        # user's (craft, but not how, which skills_on keeps, nor code-review, which skills_keep leaves as it is) and
+        # the bundled and claude.ai ones skills_off names.
         self.assertEqual(got["settings"], {
             "skillOverrides": skills("craft"),
             "enabledPlugins": {"pstack@cursor-plugins": True, "wio@wio": False},

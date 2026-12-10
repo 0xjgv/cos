@@ -400,7 +400,8 @@ launch_steps() {
     local r=${requires:-$(jq -r '.fields.requires // ""' <<<"$shown" 2>/dev/null)}
     settings_json=${settings_json:-"{}"}
     [[ -z $r ]] ||
-      settings_json=$(jq -c --arg r "$r" '.skillOverrides += ($r | split(",") | map({(.): "on"}) | add)' <<<"$settings_json")
+      settings_json=$(jq -c --arg r "$r" '.skillOverrides += ($r | split(",") | map({(.): "on"}) | add)' <<<"$settings_json") ||
+      die "cannot turn on the required skills $r in the lead's settings"
     settings_json=$(jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
       command: "cos claim-hook --harness claude-code || true"}]}] | .remoteControlAtStartup = false' <<<"$settings_json")
     [[ -z $terms_file ]] || settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
