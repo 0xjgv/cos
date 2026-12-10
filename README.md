@@ -964,6 +964,7 @@ code-review and simplify (`skills_keep` there) and those `--requires` names (the
 the user's skills go off by their folders in the lead's config, and the bundled and claude.ai ones by the names `skills_off` lists there, since Claude Code ignores a wildcard, so a skill a new Claude Code bundles stays on until it is listed.
 The claude.ai connectors are off (`disableClaudeAiConnectors`), while the account's own MCP servers, reason-network among them, and the repo's own skills and MCP servers still load, and `ListAgents` joins the disallowed tools.
 `cos start --recover <lead>` resumes a task's lead, and when it has no conversation to resume (none recorded, no Claude Code transcript, or one on another model or effort) relaunches it from a brief it writes beside the old one, `<brief>.recover-<n>.md` (`work.md.recover-1.md` for `work.md`).
+`--account <name>|default` naming another account than the task's always relaunches, on that account (Lead accounts).
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
 `## Goal` and `## Scope` hold text, and `## Scope` a line outside a fenced block that starts `files:` listing each repo-relative file or directory the lead changes, with no glob or placeholder, separated by spaces or commas and continued on indented lines;
@@ -1344,12 +1345,12 @@ and keeps the marks in the PR's doc (`rerequested`).
 Leads never re-request.
 A failure is one pop-up for you per (sha, reviewers), not tried again at that head, and none once every subscriber has declined the PR; a failure no pop-up told you of (it failed too, or no subscriber was left) is marked nothing, so the next read with a subscriber to do it for tries again.
 
-**Lead accounts.** A lead starts on its `--account` and keeps it: the task's `account` field records it, and `cos start --recover` relaunches on it.
+**Lead accounts.** A lead starts on its `--account` and keeps it until `cos start --recover <lead> --account <name>|default` moves it: the task's `account` field records it, and `cos start --recover` relaunches on it.
 An account is a Claude Code config dir: `<name>` is `~/.claude-<name>`, known while it holds `.claude.json`, and `default` is no `CLAUDE_CONFIG_DIR` at all, so Claude Code reads `~/.claude` and `~/.claude.json` (`CLAUDE_CONFIG_DIR=~/.claude` would read `~/.claude/.claude.json` and lose the login).
 A `<name>` is `[a-z0-9][a-z0-9_-]*`, so a copy such as `~/.claude-work.bak`, `.old`, `~` or `.2026-12-02` is no account (a copy named with a dash, such as `~/.claude-work-old`, still is): cos reads no transcript, registry entry or memory there, `cos doctor` checks none and `cos start` lists none.
 `cos start --account <name>|default` picks a Claude lead's account.
 With no `--account`, the lead runs on `$COS_LEAD_CONFIG`, else on the caller's `$CLAUDE_CONFIG_DIR`, which rex-agents hands a Claude worker when no `--env` names one, else on `default`.
-An unknown account is refused before any change, naming the missing `.claude.json` and the accounts that exist, and so is `--account` for a Codex lead or with `--recover`.
+An unknown account is refused before any change, naming the missing `.claude.json` and the accounts that exist, and so is `--account` for a Codex lead.
 The task records the account as `account=<dir>` or `account=default`.
 Three things keep it: rex-agents records the launch's `--env CLAUDE_CONFIG_DIR=<dir>` and replays it on each resume (`cos revive`, `deliver`, `cos decide`),
 `cos start --recover` relaunches on the recorded account whatever `COS_LEAD_CONFIG` its caller has,
@@ -1357,7 +1358,11 @@ and `cos start` unsets `CLAUDE_CONFIG_DIR` for a `default` lead.
 A task from before accounts has no `account` field, so `--recover` runs it on the caller's `COS_LEAD_CONFIG`.
 A `default` lead that another path resumes from a shell with `CLAUDE_CONFIG_DIR` set gets that dir, since its rex-agents record names none (a known limit).
 No lead moves to another account by itself: one whose account hits its usage cap, is logged out, or is rate limited per minute stops where it is.
-Once the cap resets, the chief or you tell it to carry on; to keep the work going sooner, start a new lead on another account with `cos start --account <name>`.
+Once the cap resets, the chief or you tell it to carry on.
+To keep the work going sooner, the conversation that owns the lead closes its pane with `rex-agents cleanup --name <lead>`, and `cos start --recover <lead> --account <name>|default` relaunches it on another account;
+Claude Code stamps a conversation with the account that started it, so the lead comes back as a new conversation from its brief, ledger and worktree, never a resume, and a clean exit of the old one is no refusal.
+The task records the new account once the relaunch is launched, so a failed launch leaves the old one and a rerun is safe.
+An `--account` naming the task's own folder, by its name or a link, is a plain `--recover`.
 `cos doctor` checks each account a lead can run on: no login, no `reason-network` or no `pstack` plugin is a problem, since a Claude lead is the poteto lead, which needs pstack.
 
 **Root hub.** Leads work in worktrees; the repo's main checkout is the hub they draw from (teammates' `PROFILE.md`, `.worktreeinclude`, agent config).

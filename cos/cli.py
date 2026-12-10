@@ -326,7 +326,7 @@ HELP = (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
             "[--code-mode] [--after <task>] [--beside <task>]... [--dry-run]",
-            "start --recover <lead> [--dry-run]"), (
+            "start --recover <lead> [--account <name>|default] [--dry-run]"), (
             "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do; a start that launches (not `--dry-run` or `--recover`) ends with the `ledger set <lead> request=<req>` that links it to its request",
             "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
             "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
@@ -397,7 +397,8 @@ HELP = (
             "relaunched on the task's, never resumed (README's Model limits)",
             "`--account <name>` runs a Claude lead on ~/.claude-<name>, `default` on ~/.claude; none: $COS_LEAD_CONFIG, "
             "else $CLAUDE_CONFIG_DIR, else default; account=<dir> or account=default on the task, which "
-            "`--recover` keeps (README's Lead accounts)",
+            "`--recover` keeps; `--recover --account` naming another moves the lead there as a new conversation, "
+            "and records it once launched (README's Lead accounts)",
             "`--requires a,b` records skills the lead must run on its PR diff (requires=<skills> on the task, kept by "
             "a rerun without the flag, refused when malformed and with `--recover`) and turns them on in a Claude "
             "lead's settings; the lead terms tell it to read the field, run each skill and add a `skill <name>` "
@@ -411,7 +412,8 @@ HELP = (
             "`--recover`; `--recover --code-mode` is refused",
             "`--recover <lead>` relaunches a lead whose conversation is lost (one killed before its first transcript "
             "included), refused while rex-agents lists a pane of that name, the husk Rex restores included: close "
-            "the one `cos revive --dry-run` names first; it runs after rerunning `wt-impl <branch>` from "
+            "the one `cos revive --dry-run` names first (to move a lead to another account, its owner runs "
+            "`rex-agents cleanup --name <lead>`); it runs after rerunning `wt-impl <branch>` from "
             "the root to refresh its worktree's include files (a failure only warns), as the poteto lead whatever "
             "`profile` field an older task records",
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
