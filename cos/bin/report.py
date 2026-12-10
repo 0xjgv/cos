@@ -47,7 +47,7 @@ USAGE = "usage: cos report [--since <days>]"
 CLASS = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9-]*)\](?:\s|$)")
 OWN = re.compile(r"\(#([0-9]+)\)$|^Merge pull request #([0-9]+) ")  # a subject that names its own PR
 REVERT = re.compile(r"This reverts commit ([0-9a-f]{40,64})\b")
-MENTION = re.compile(r"([\w.-]+/[\w.-]+)?#([0-9]+)")  # #N, or owner/repo#N when its group 1 is set
+MENTION = re.compile(r"([\w.-]+/[\w.-]+)?#([0-9]+)", re.ASCII)  # #N, or owner/repo#N when its group 1 is set
 ORIGINS = ("brief-gap", "design", "fix-induced", "inherited", "constructed", "reviewer-wrong")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 
@@ -184,9 +184,9 @@ def scan(clone, ref, since, base):
     commit time) of its own commit, the oldest whose subject names it})."""
     head, tip = overlap.git(clone, "log", "-1", "--no-show-signature", "--format=%H%x1f%cs", ref).strip().split("\x1f")
     out = overlap.git(clone, "log", "--no-show-signature", "--encoding=UTF-8", "-z", f"--since-as-filter={since}",
-                      "--format=%H%x1f%ct%x1f%P%x1f%s%x1f%B", head)
+                      "--format=%H%x00%ct%x00%P%x00%s%x00%B", head).split("\0")
     log, own = {}, {}
-    for sha, ct, parents, subject, body in (r.split("\x1f", 4) for r in reversed(out.split("\0")) if r):
+    for sha, ct, parents, subject, body in reversed([out[i:i + 5] for i in range(0, len(out) - 4, 5)]):
         sync, ct = len(parents.split()) > 1 and not subject.startswith("Merge pull request #"), int(ct)
         log[sha] = (ct, subject, REVERT.findall(body), set() if sync else {int(n) for q, n in MENTION.findall(body) if not q})
         m = OWN.search(subject)
@@ -213,8 +213,12 @@ def outcomes(tasks, said, errors):
         tail = "not scanned: " + (f"no clone at {shown(clones[0])}" if clones else "no clone known")
         try:
             for clone in [c for c in clones if os.path.isdir(c)]:
-                found = claim.github_repo_of(overlap.git(clone, "remote", "get-url", "--push", "origin").strip()
-                                             if "origin" in overlap.git(clone, "remote").split() else "")
+                try:
+                    found = claim.github_repo_of(overlap.git(clone, "remote", "get-url", "--push", "origin").strip()
+                                                 if "origin" in overlap.git(clone, "remote").split() else "")
+                except overlap.GitError as e:  # not known to be this repo's clone: named, and the next one tried
+                    errors.append(str(e))
+                    found = "unreadable"
                 if found == repo:
                     break
                 tail = f"not scanned: origin of {shown(clone)} is {shown(found or 'none')}"
@@ -294,7 +298,7 @@ def report(days):
     classes = {}
     for n in said:
         m = CLASS.match(n["text"])
-        if m and n["at"] >= since and (n["tag"] == "lesson" or m.group(1) != "clean"):
+        if m and n["at"] >= since and (n["tag"] == "lesson" or m.group(1) != "clean" and n["text"][m.end():].split()):
             classes.setdefault(m.group(1), []).append(n)
     out.append(f"lessons: {len(notes)} recorded, {sum(not CLASS.match(n['text']) for n in notes)} with no class")
     for name, found in sorted(classes.items()):

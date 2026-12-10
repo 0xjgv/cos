@@ -559,6 +559,15 @@ outcomes: acme/widgets, every merged PR on this ledger, from origin/main of {sel
         self.assertTrue(err.startswith("cos report: git log ") and f" in {self.clone} failed: fatal: " in err, err)
         self.assertEqual(err.count("\n"), 1, err)
 
+    def test_an_unreadable_folder_named_first_is_named_and_the_next_clone_scanned(self):
+        stale = self.tmp / "a-stale"
+        stale.mkdir()
+        self.append(("papa", 0, "set", {"fields": {"repo": str(stale)}}))
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"\noutcomes: acme/widgets, every merged PR on this ledger, from origin/main of {self.clone} at ", done.stdout)
+        self.assertTrue(done.stderr.startswith(f"cos report: git remote in {stale} failed: fatal: "), done.stderr)
+
     def test_a_clone_with_no_default_branch_exits_1(self):
         git(self.clone, "remote", "set-head", "origin", "-d")
         git(self.clone, "update-ref", "-d", "refs/remotes/origin/main")

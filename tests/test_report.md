@@ -74,7 +74,8 @@ a `repairs` field makes the PR escaped with no note and takes its class from a n
 a classed note keyed by a PR URL marks the row of the task that built it and with no such task prints a row of its own with `-` (in a repo no task names too),
 and a `[clean]` note keyed by a PR URL adds no row.
 A task with no own commit on the branch is `not on main`.
-A subject holding a carriage return, an escape sequence and U+061C prints on one line, quoted and escaped.
+A subject holding a line feed, an escape sequence and U+061C prints on one line, the line feed folded to a space as git's `%s` gives it and the other two escaped.
 The run leaves the clone's files, `git status --porcelain` and refs as they were, and a `GIT_DIR` naming another repo changes no line.
 A gone clone and an origin naming another repo (an ssh host alias) exit 0 with the reason in the header and the escapes the ledger knows; a clone whose objects are gone exits 1 with git's own error on stderr, as does a clone where no default branch resolves.
+A folder named first that git cannot read is named on stderr (exit 1), and the next clone, whose origin matches, is scanned.
 Outcome classes on two or more tasks join the lessons' class listing, and `[clean]` never does.
