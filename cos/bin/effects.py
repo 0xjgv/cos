@@ -521,10 +521,9 @@ if __name__ == "__main__":
         if held:
             print(held[1] if held[0] is READ_FAILED else f"{held[1]} in ledger {held[0]}")
         sys.exit(0 if not held else 2 if held[0] is READ_FAILED else 3)
-    # cos start --recover: the task's JSON on stdin; `pr` (before the refresh and a relaunch) asks pr_refusal(),
-    # `resume` refusal(), not counting a clean exit for a lead with no rex-agents record, and `relaunch` (a move to
-    # another account) refusal() counting none: either relaunch is a new conversation. Prints why its lead must not
-    # come back and exits 1 (failed) or 2 (unknown), or exits 0.
+    # cos start --recover, task JSON on stdin: `pr` (before the refresh and a relaunch) asks pr_refusal(), `resume`
+    # refusal(), counting no clean exit for a lead with no rex-agents record, and `relaunch` (a move to another account)
+    # none: a relaunch is a new conversation. Prints why its lead must not come back and exits 1 or 2 (unknown), or 0.
     t = json.load(sys.stdin)
     f = t.get("fields") or {}
     lost = not worker_conversation(f.get("owner") or "", t.get("lead") or t.get("id") or "")
