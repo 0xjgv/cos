@@ -272,8 +272,8 @@ class LeadRuleTests(Fixture):
         self.assertIn("and not your verdict", self.text)
         self.assertIn('`cos teammate ask <name> "<question>"` in the background', self.text)
         self.assertIn("When your brief names an other-harness reviewer, send it the worktree, base, scope and evidence "
-                      "paths over Reason, and have its findings, with each regression against main fixed, before a new PR "
-                      "opens or before you report maintenance done.", self.text)
+                      "paths over Reason, and have its findings, with each regression against main fixed within the round cap "
+                      "below, before a new PR opens or before you report maintenance done.", self.text)
 
     def test_the_evidence_file_and_its_keys(self):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
@@ -300,7 +300,17 @@ class LeadRuleTests(Fixture):
         for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head",
                        "a review or verify subagent of yours gets the fix delta too, resumed rather than started anew",
                        'The bar is "no worse than main": stop once no finding is a regression against main',
-                       "list the rest under `open_risks`, and ask no one."):
+                       "marked so, and ask no one."):
+            self.assertIn(phrase, self.text)
+
+    def test_review_stops_after_two_fix_delta_rounds_and_a_fix_after_done_gets_one_more(self):
+        for phrase in ("and at most two fix-delta rounds before `DONE:`",
+                       "restart the full review there, which keeps the count)",
+                       "or the second fix-delta round has answered at your head, then fix nothing more, whatever its "
+                       "severity or which reviewer named it, list every open finding under `open_risks`, each "
+                       "regression against main first and marked so,",
+                       "A fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its "
+                       "new head; so does your fix of a `cos verify` that still fails after the cap."):
             self.assertIn(phrase, self.text)
 
 
@@ -325,6 +335,10 @@ class ChiefRuleTests(Fixture):
             else:
                 items[-1] += " " + line
         return [" ".join(i.split()) for i in items], " ".join(section[1].split())
+
+    def test_the_chief_sends_back_only_a_finding_marked_as_a_regression_against_main(self):
+        self.assertIn("check that each of its findings was fixed or answered, and send back only a finding marked as a "
+                      "regression against main.", self.text)
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):
         items, _ = self.what_needs_me()
