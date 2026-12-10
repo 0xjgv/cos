@@ -321,7 +321,7 @@ fail() {
     echo "cos-start: command: $3"
     echo "cos-start: rerun: $(q "${invoked_as[@]}" "${argv[@]}")"
   } >&2
-  ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
+  (( dry )) || ledger say "$lead" "$verb failed: $1: $2" >/dev/null 2>&1
   exit 1
 }
 terms_steps() {
@@ -396,9 +396,19 @@ launch_steps() {
     launch+=(--config memories.generate_memories=false)
   fi
   if [[ $kind == claude ]] && (( settings )); then
+    # Each skill --requires names, else the task's requires= read now (a chief may set it while the worktree is made), is
+    # on over the profile's off; a dry run of a new task has no task to read.
+    local r=$requires
+    if [[ -z $r ]] && ! { (( dry )) && [[ -z $state ]]; }; then
+      r=$(set -o pipefail; ledger show --json "$lead" | jq -er '.fields.requires // ""') ||
+        fail requires "cannot read the task's requires=" "ledger show --json $lead"
+    fi
+    settings_json=${settings_json:-"{}"}
+    [[ -z $r ]] ||
+      settings_json=$(jq -c --arg r "$r" '.skillOverrides += ($r | split(",") | map({(.): "on"}) | add)' <<<"$settings_json") ||
+      fail requires "cannot turn the required skills on in the lead's settings" "jq"
     settings_json=$(jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
-      command: "cos claim-hook --harness claude-code || true"}]}] | .remoteControlAtStartup = false' \
-      <<<"${settings_json:-"{}"}")
+      command: "cos claim-hook --harness claude-code || true"}]}] | .remoteControlAtStartup = false' <<<"$settings_json")
     [[ -z $terms_file ]] || settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
       command: "cos terms --hook || true", timeout: 30}]}]' <<<"$settings_json")
     settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
@@ -407,7 +417,7 @@ launch_steps() {
   if [[ -n $settings_json ]] && (( settings )); then
     launch+=(--settings "$settings_json")
   fi
-  [[ $kind != claude ]] || launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback)
+  [[ $kind != claude ]] || launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback ListAgents)
   step launch "$(q "${launch[@]}")"
   (( dry )) || remember_launch "$owner" || exit 1
 }

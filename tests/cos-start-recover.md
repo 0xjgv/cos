@@ -12,7 +12,7 @@ a failed launch says so on the task and matches `--dry-run`, and a rerun recover
 a second recovery nests none of the first.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a recovered lead's brief or terms.
 Once the test repo has an origin, the terms' repo memory is its `<owner>-<repo>` folder.
-`--recover` keeps the task's code mode (its terms after the lead's), harness and account, and records no `profile`;
+`--recover` keeps the task's code mode (its terms after the lead's), harness and account, turns the task's `requires=` skills on in its settings, and records no `profile`;
 a task recorded under any profile (`humanlayer`, `tester`, `poteto`, `poteto-auto`, `lead`) recovers as the poteto lead, its dry run the same as a task's with none, and a real recover of a `humanlayer` task launches with the lead's harness, `bypassPermissions`, settings and terms;
 and refuses `--code-mode`, `--requires`, `--check`, `--harness`, `--why` and `--account`.
 `cos terms --hook` renders the same terms for a recovered lead in Code Mode.

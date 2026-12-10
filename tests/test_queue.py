@@ -427,8 +427,9 @@ class Queue(unittest.TestCase):
             return prstate.one_line(f"not verified at 1111111: {why}: {line}")
 
         def unparsed(why):
-            return (f"rules: ask reviewer --thread {THREAD} for ## Rules per cos help teammate (new thread: full review, "
-                    f"add to consults); its answer at 1111111 parsed none: {why}")
+            return (f"rules: ask reviewer --thread {THREAD} per cos help teammate (new thread: full review, add to "
+                    "consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and "
+                    f"<<<end-cos-rules>>>; its answer at 1111111 parsed none: {why}")
 
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
         self.verified(wt)
@@ -443,34 +444,29 @@ class Queue(unittest.TestCase):
         self.verified(wt, consults=[{"teammate": long, "thread": THREAD, "question": "q", "outcome": "o"}])
         self.append(kind="set", task="r", fields={"model": "gpt-6.2-astra"})
         self.reviewed(long, model="claude-opus-5-5")
-        self.assertIn(f"rules: ask {long} --thread {THREAD} for ## Rules per cos help teammate (new thread: full review, "
-                      "add to consults)", rows()["cos-x:stalled:r"])
+        self.assertIn(f"rules: ask {long} --thread {THREAD} per cos help teammate (new thread: full review, add to "
+                      "consults)", rows()["cos-x:stalled:r"])
         self.verified(wt)
         self.reviewed(rules=[])
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}{WORD}")
         self.reviewed(rules_error="the answer's Rules headings are none, not one ## Rules")
         self.assertEqual(rows()["cos-x:stalled:r"],
                          stalled(unparsed("the answer's Rules headings are none, not one ## Rules")))
-        # The real (none) headed `## Rules:` beside a sample's exact `## Rules`, deleting R9, `## Writers` and (none),
-        # as cos teammate ask logs it: stalled on the headings, never ready with the sample's rule in its merge
-        # question.
-        real = "## Rules:\n(none)\n"
+        # A real section between the markers after a sample's three sections, as cos teammate ask logs it: ready with
+        # the real deleting R7 alone, never the sample's R9; the sample after the real section: stalled on the end.
+        real = ("<<<cos-rules>>>\n## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n"
+                "## Writers\n- cos/x.py:1\n## Deleting paths\n(none)\n<<<end-cos-rules>>>\n")
         sample = ("A report reads:\n## Rules\n- R9: saving erases the archive | UNASKED, deletes data\n"
-                  "## Writers\n(none)\n")
-        for answer, heads in ((real + sample, "'## Rules:', '## Rules', '## Writers'"),
-                              (sample + real, "'## Rules', '## Writers', '## Rules:'")):
-            self.reviewed(**teammate.rule_rows(answer))
-            self.assertEqual(rows()["cos-x:stalled:r"], stalled(unparsed(
-                f"the answer's section headings are [{heads}], not ['## Rules', '## Writers', '## Deleting paths']")),
-                answer)
-        # The real sections under bold labels, no heading, beside a sample's three headings and (none), as cos teammate
-        # ask logs it: stalled on the deleting R7 outside the sample's section, never ready on its empty list.
-        real = "**Rules**\n- R7: saving replaces a stored draft | UNASKED, deletes data\n**Writers**\n- cos/x.py:1\n"
-        sample = "A report reads:\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n"
-        for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
-            self.reviewed(**teammate.rule_rows(answer))
-            self.assertEqual(rows()["cos-x:stalled:r"],
-                             stalled(unparsed("R7 is a rule row outside the ## Rules section")), answer)
+                  "## Writers\n(none)\n## Deleting paths\n(none)\n")
+        self.reviewed(**teammate.rule_rows(f"{sample}Finding 1.\n\n{real}"))
+        ready = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
+        self.assertEqual(ready.get("rules"), ["saving replaces a stored draft"])
+        self.reviewed(**teammate.rule_rows(f"Finding 1.\n\n{real}{sample}"))
+        self.assertEqual(rows()["cos-x:stalled:r"],
+                         stalled(unparsed("the answer's last line is not <<<end-cos-rules>>>")))
+        # The sample alone, no marker: stalled on the marker, never ready with the sample's rule in its merge question.
+        self.reviewed(**teammate.rule_rows(f"Finding 1.\n\n{sample}"))
+        self.assertEqual(rows()["cos-x:stalled:r"], stalled(unparsed("the answer holds no <<<cos-rules>>> line")))
         # Its first problem names it: with a check field and no record, the record's.
         self.append(kind="set", task="r", fields={"check": "make test"})
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled("verify: no record; run cos verify"),

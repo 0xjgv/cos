@@ -191,7 +191,7 @@ recover >/dev/null || fail "second recover: exited $?"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$rbrief.recover-2.md" ]] || fail "second recover: brief field"
 [[ $(grep -c '^## Where you are' "$rbrief.recover-2.md") == 1 ]] || fail "second recover: nested the first"
 grep -qF -- "- #99 T driver: recovered: $new1" "$rbrief.recover-2.md" || fail "second recover: lacks the first recovery"
-jq '.fields.mode = "codemode"' "$tmp/tasks/r.json" >"$tmp/r.cm" && mv "$tmp/r.cm" "$tmp/tasks/r.json"
+jq '.fields.mode = "codemode" | .fields.requires = "dataviz"' "$tmp/tasks/r.json" >"$tmp/r.cm" && mv "$tmp/r.cm" "$tmp/tasks/r.json"
 refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
 refuses "recover --requires" "cos-start: $usage" --recover r --requires no-comments
 refuses "recover --check" "cos-start: $usage" --recover r --check "make test"
@@ -199,11 +199,12 @@ refuses "recover --check" "cos-start: $usage" --recover r --check "make test"
 rm -f "$tmp/log"
 recover >/dev/null || fail "code mode recover: exited $?"
 new3="$rbrief.recover-3.md"
-grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env COS_TERMS=$(digest "$rbrief.recover-3.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $psettings --disallowed-tools" "$tmp/log" ||
-  fail "code mode recover: launch $(cat "$tmp/log")"
+grep -qF -- "--task-file $new3 --append-system-prompt-file $rbrief.recover-3.terms.md --env COS_TERMS=$(digest "$rbrief.recover-3.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $(jq -c '.skillOverrides.dataviz = "on"' <<<"$psettings") --disallowed-tools" "$tmp/log" ||
+  fail "code mode recover: launch, the task's required skill on: $(cat "$tmp/log")"
 [[ $(grep -c '^## Terms' "$rbrief.recover-3.terms.md") == 1 ]] || fail "code mode recover: terms not once"
 ends_with_addendum "$rbrief.recover-3.terms.md" || fail "code mode recover: terms $(cat "$rbrief.recover-3.terms.md")"
 grep -q '^## Terms' "$new3" && fail "code mode recover: brief holds the terms"
+jq 'del(.fields.requires)' "$tmp/tasks/r.json" >"$tmp/r.cm" && mv "$tmp/r.cm" "$tmp/tasks/r.json"
 touch "$tmp/old-rex"
 : >"$tmp/workers"
 rm -f "$tmp/log"

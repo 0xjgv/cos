@@ -213,7 +213,7 @@ the earlier answer at the head counts past a later one the PR's missing base com
 as before cos read rules,
 while the same answers on a task with a brief fail `could not judge the answer at 2222222: the PR names no base commit`.
 A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
-`rules: ask reviewer --thread th-9 for ## Rules per cos help teammate (new thread: full review, add to consults); its answer at <head7> parsed none: <why>`,
+`rules: ask reviewer --thread th-9 per cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <head7> parsed none: <why>`,
 its error escaped;
 with no answer at all, the `none` line alone.
 With the chief's waiver and no answer it prints `unverified: rules: review waived`, and so it does for an answer that logged no rules, while one that logged rules prints them.

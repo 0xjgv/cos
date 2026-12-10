@@ -806,8 +806,9 @@ def none(family, head7):
 
 def unparsed(why):
     """cos evidence's refusal when the counted review, reviewer's on th-9 at the head, logged no rules."""
-    return ("cos-evidence: a: rules: ask reviewer --thread th-9 for ## Rules per cos help teammate (new thread: full "
-            f"review, add to consults); its answer at 1111111 parsed none: {why}")
+    return ("cos-evidence: a: rules: ask reviewer --thread th-9 per cos help teammate (new thread: full review, add to "
+            "consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and "
+            f"<<<end-cos-rules>>>; its answer at 1111111 parsed none: {why}")
 
 
 class Fixture:

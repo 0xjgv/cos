@@ -63,7 +63,7 @@ and review runs one full-diff round before the PR opens,
 then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head with a review or verify subagent resumed,
 and stops at "no worse than main" without asking anyone,
 or after at most two fix-delta rounds,
-a full review restarted on a new thread keeping the count,
+a full review asked again without `--thread` keeping the count,
 fixing nothing more,
 whichever reviewer named it,
 and listing every open finding under `open_risks`,
@@ -79,6 +79,7 @@ and the brief's `files:` line is overlap data, not a fence: the lead changes any
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
 The rules: the chief sends back only a review finding marked as a regression against main;
 it records each send-back as a `send-back: [<origin>] <finding>` note on the lead, with the same six origins;
+it posts a fact with `--replaces <seq>` for each earlier post it overtakes, and a lasting rule in a post of its own;
 `brief.md` says the `files:` line is overlap data, not a fence;
 the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
 What needs me lists a merge, then, each whole with its continuation lines, anything destructive, irreversible or leaving our systems, visual, copy and product calls, and a block the chief cannot clear, then says everything else is the chief's, with no "Should I…?";
