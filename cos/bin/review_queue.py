@@ -21,7 +21,9 @@ No gh call and no write. Ranked:
               `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
               origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
               with a brief, carrying as rules the UNASKED rules of the review cos evidence counts, those
-              that delete data first; one held
+              that delete data first, and the labels cos evidence prints after them, which end its ask,
+              after the ask is cut to its length,
+              and follow the rules in its merge question; one held
               by its after field (an open task whose PR has not merged, or a name no task has) names it
               as after and takes no approve until that PR merges; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
@@ -349,7 +351,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
         s = matched(prs.get(t.get("id")), url)
         items.append({"id": f"{name}:{kind}:{ref}", "ledger": name, "dir": ledger, "kind": kind,
                       "task": t.get("id"), "lead": t.get("lead") or t.get("id"), "at": at or "",
-                      "pr": url, "ask": prstate.one_line(ask), "sha": "", "diff": s.get("diff"),
+                      "pr": url, "ask": prstate.one_line(ask) + "".join(f"; {x}" for x in extra.get("labels") or []), "sha": "", "diff": s.get("diff"),
                       "status": pr_status(s), "t": t, **extra})
 
     for t, after, _, _ in effects.open_rows(found, prs):
@@ -393,12 +395,13 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
             gated = any(x.get(k) for x in (f, g) for k in ("check", "brief"))
             moved = g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
-            problems, _, r, rows = (
-                (["its task changed while it was read"], [], None, []) if ready and (moved or gated and g != f) else
-                verify.judge(shown, s) if ready and gated else ([], [], None, []))
+            problems, _, r, rows, labels, _ = (
+                (["its task changed while it was read"], [], None, [], [], "") if ready and (moved or gated and g != f)
+                else verify.judge(shown, s) if ready and gated else ([], [], None, [], [], ""))
             if ready and not problems:
-                # The base it was verified on ends its ask alone, not its title, which the merge question shows: how
-                # far behind it is changes as the base moves, and a question that changes is asked again.
+                # The base it was verified on goes in its ask, then the labels, not its title, which the merge
+                # question shows: how far behind it is changes as the base moves, and a question that changes is asked
+                # again.
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 ref = keys.change_ref(url, strict=True)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
@@ -406,7 +409,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                     sha=s["sha"], held=held(f, s["sha"]), title=title, after=after, base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
                     rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
-                           if x["kind"] != "asked"])
+                           if x["kind"] != "asked"], labels=labels)
             elif problems:
                 add("stalled", t["id"], t, s.get("updated_at"),
                     f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])
@@ -785,8 +788,10 @@ def questions(items):
         if i["kind"] == "ready":
             # What its answer acts on, whole: dialog records one only while each is the item's still.
             pr = f"{i['pr']} into {i['base']} at {i['sha']}."
-            got.append({"question": f"Merge {ref(i)} {i['title']}?{unasked(i)} {pr} Type something to send it back to "
-                                    f"its lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
+            labels = "".join(f" {x}." for x in i.get("labels") or [])
+            got.append({"question": f"Merge {ref(i)} {i['title']}?{unasked(i)}{labels} {pr} Type something to send it "
+                                    f"back to its lead with your words as the reason. [cos {i['id']}]",
+                        "header": "Merge",
                         "options": [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
                                      "description": "merge it at this head, then tell its lead"},
                                     {"label": "Hold", "description": "not now: it stays in cos queue"}],
@@ -1551,6 +1556,7 @@ def serve(port):
 
 
 def main(argv):
+    sys.stdout.reconfigure(errors="backslashreplace")  # a field the locale cannot encode prints escaped
     if argv[:1] == ["decide"]:
         p = argparse.ArgumentParser(prog="cos decide", description=__doc__,
                                     formatter_class=argparse.RawDescriptionHelpFormatter)

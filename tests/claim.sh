@@ -612,8 +612,8 @@ done
 # A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.
 kill_reason="a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own command with your harness's stop for it, or kill -- -<pgid> of the group it started; run a pid lookup and a kill as separate commands"
 killed=$(python3 -c 'import json, sys; print(json.dumps({"decision": "deny", "reason": sys.argv[1]}))' "$kill_reason")
-for cmd in "pkill -f 'cos check'" "/usr/bin/pkill -f x" "killall claude" 'kill $(pgrep -f x)' \
-           "kill -9 \$(pgrep -f 'cos check')" "pgrep -f x | xargs kill" "pgrep -f x | xargs -n 1 kill -9" \
+for cmd in "pkill -f 'cos verify'" "/usr/bin/pkill -f x" "killall claude" 'kill $(pgrep -f x)' \
+           "kill -9 \$(pgrep -f 'cos verify')" "pgrep -f x | xargs kill" "pgrep -f x | xargs -n 1 kill -9" \
            'kill "$(pgrep -f x)"' 'kill `pgrep -f x`' "for p in \$(pgrep -f x); do kill \$p; done" \
            "sudo -u root pkill x" "sudo --user root pkill x" "sudo -p pw pkill x" "kill -9 2>/dev/null -1" "pkill >/dev/null 2>&1 -f x" "timeout --signal KILL 5 pkill x" "env A=1 pkill x" "A=1 timeout -s KILL 5 pkill x" "nohup pkill x" "! pkill x" \
            "exec pkill x" "command pkill x" "time pkill x" "if true; then pkill x; fi" "{ pkill x; }" \
@@ -636,7 +636,7 @@ NOTES:" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "p
 pkill -f x'; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$killed"
 done
-for cmd in "kill 1234" "kill -TERM 1234" "kill -- -5678" 'sleep 1 & kill $!' "pgrep -fl 'cos check'" \
+for cmd in "kill 1234" "kill -TERM 1234" "kill -- -5678" 'sleep 1 & kill $!' "pgrep -fl 'cos verify'" \
            "kill -0 1234" "kill -1 1234" "ps -o pgid= -p 1" "command -v pkill" "command -V pkill" \
            "echo hi > /tmp/pkill" "bash script.sh -c 'pkill -f x'" "echo \$'don\\'t'
 git commit -m 'never; pkill -f x'" \
@@ -644,28 +644,28 @@ git commit -m 'never; pkill -f x'" \
 pkill -f x
 EOF" "git commit -m \"fix: guard
 
-pkill -f 'cos check' killed every session (pkill or killall)\""; do
+pkill -f 'cos verify' killed every session (pkill or killall)\""; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
-# End to end: a fake session whose command line carries the terms, and a fake cos check in its own process group,
-# both matched by `pgrep -f 'cos check'` (read only: this test never pattern-kills). The guard denies the pkill, and
+# End to end: a fake session whose command line carries the terms, and a fake cos verify in its own process group,
+# both matched by `pgrep -f 'cos verify'` (read only: this test never pattern-kills). The guard denies the pkill, and
 # the stop its reason names ends the check alone.
-python3 -c 'import time; time.sleep(60)' --append-system-prompt "Run cos check before you push." &
+python3 -c 'import time; time.sleep(60)' --append-system-prompt "Run cos verify before you push." &
 fake=$!
-python3 -c 'import os, time; os.setpgid(0, 0); time.sleep(60)' cos check &
+python3 -c 'import os, time; os.setpgid(0, 0); time.sleep(60)' cos verify &
 check=$!
 procs="$fake $check"
 for _ in {1..50}; do [[ $(ps -o pgid= -p "$check" | tr -d ' ') == "$check" ]] && break; sleep 0.1; done
 pgid=$(ps -o pgid= -p "$check" | tr -d ' ')
-[[ $pgid == "$check" ]] || fail "the fake cos check never led its own process group: pgid '$pgid'"
-matched=$(pgrep -f 'cos check' || true)
+[[ $pgid == "$check" ]] || fail "the fake cos verify never led its own process group: pgid '$pgid'"
+matched=$(pgrep -f 'cos verify' || true)
 grep -qx "$fake" <<<"$matched" && grep -qx "$check" <<<"$matched" ||
-  fail "pgrep -f 'cos check' does not match both the fake session and the fake check: $(pgrep -fl 'cos check')"
-session "agy guard: pkill -f 'cos check' beside a session" \
-  "$(agy PreToolUse g-1 /w run_command "pkill -f 'cos check'")" "$killed"
+  fail "pgrep -f 'cos verify' does not match both the fake session and the fake check: $(pgrep -fl 'cos verify')"
+session "agy guard: pkill -f 'cos verify' beside a session" \
+  "$(agy PreToolUse g-1 /w run_command "pkill -f 'cos verify'")" "$killed"
 kill -- "-$pgid"
 wait "$check" 2>/dev/null || true
-! kill -0 "$check" 2>/dev/null || fail "kill -- -$pgid left the fake cos check running"
+! kill -0 "$check" 2>/dev/null || fail "kill -- -$pgid left the fake cos verify running"
 kill -0 "$fake" 2>/dev/null || fail "kill -- -$pgid killed the fake session"
 kill "$fake"; wait "$fake" 2>/dev/null || true; procs=
 session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"

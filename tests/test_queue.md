@@ -14,7 +14,14 @@ a failed one (its first why, or `failed` when that is empty),
 one for another command,
 evidence at another head,
 or a run in progress there though the record there passed;
-ready once its evidence, a reviewer's answer and a passing record are there, its merge question's title plain;
+ready once its evidence,
+a reviewer's answer and a passing record are there,
+its ask ending `; 1 criterion on the lead's word: c` (its evidence in the older shape, on a task with no `evidence_shape`),
+its label kept whole in the ask and the listing when a 250-character title fills the ask's 200 characters and is cut,
+and escaped (`caf\xe9`) when the listing runs with `LC_ALL=C` and Python's UTF-8 mode off,
+stalled `fails: c (exit 0): true` when its one criterion says `pass: false`,
+its merge question's title plain,
+its judge posting no commit status (`gh` asked neither `auth status` nor for `statuses`);
 with a `brief` field: the counted review's answer logged before cos read its `## Rules` section,
 or with a `rules_error` (the one `cos teammate ask` logs for a sample's three sections and deleting row with no `<<<cos-rules>>>` line among them, or after the real section's end marker),
 each naming the one step that gets it through (ask the reviewer again on its thread),
@@ -213,6 +220,13 @@ and its question naming them before the PR it shows,
 compared as literal text,
 for 5 the first 3 joined by `; ` then `(+2 more in the PR body)`;
 with none that deletes data the review's order kept, an asked rule left out, and a review of asked rules alone adding nothing to the question;
+the task's lead started before cos ran proofs (no `evidence_shape`), so its question names `1 criterion on the lead's word: c.` after the rules, and its ask, which the listing, `--next` and `--serve` show, ends `; 1 criterion on the lead's word: c`;
+a ready PR whose task has a brief,
+a check and `evidence_shape=2`,
+and whose record ran its one criterion with no proof red on the base,
+listed stalled as `not verified at <sha7>: red-green: no proof went red on the base and green at the head; ...`,
+then ready once the brief holds `red-green: none, a docs-only change`,
+its item carrying that line as `labels` and its question naming it before the PR;
 and a `ledger board` read that fails once (`board-fails`) while `wakes.db` reads keeping every question asked, so the next wait hands the next decision, not the first again.
 The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
