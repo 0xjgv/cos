@@ -1,5 +1,6 @@
 `tests/live_autonomy.py`: run by hand, never by `make test` (its name does not match `test_*.py`), since it starts real Claude Code sessions (`claude -p --model <model>`) that spend real tokens.
 `COS_LIVE_MODEL` names the model, haiku when unset.
+`COS_LIVE_EFFORT` (an effort claude takes, checked before anything starts) passes `--effort <effort>` to every session and renders the lead's terms for `claude:<model>:<effort>`; unset, claude runs at its own default, and the report's `effort` is null.
 A haiku model, by the ID `cos/bin/profiles.py` resolves its alias to (`haiku`, `claude-haiku-5-5`), gets a 0.5 USD cutoff a call and a 2 USD budget an invocation; any other model gets 2 USD a call and 6 USD an invocation.
 A call's cutoff is `claude -p --max-budget-usd`, the CLI's configured cutoff, not a hard maximum.
 An invocation starts no call once its spend plus one call's cutoff would pass its budget.

@@ -910,8 +910,16 @@ class Usage(unittest.TestCase):
                  "review-unbounded | chief-blocked | chief-answers ...]")
         with redirect_stderr(io.StringIO()) as err:
             self.assertEqual(live.main(["bogus"]), 2)
-        self.assertEqual(err.getvalue(), f"usage: [COS_LIVE_MODEL=<model>] python3.13 tests/live_autonomy.py {names}\n")
+        self.assertEqual(err.getvalue(), f"usage: [COS_LIVE_MODEL=<model>] [COS_LIVE_EFFORT=<effort>] python3.13 tests/live_autonomy.py {names}\n")
         self.assertIn(f"tests/live_autonomy.py {names}", (live.ROOT / "AGENTS.md").read_text())
+
+    def test_an_effort_claude_does_not_take_is_refused_before_anything_starts(self):
+        with mock.patch.object(live, "EFFORT", "minimal"), \
+                mock.patch.object(live, "Live", side_effect=AssertionError("started")), \
+                redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(live.main(["no-op-gate-on"]), 2)
+        self.assertIn("live_autonomy: COS_LIVE_EFFORT: invalid harness spec", err.getvalue())
+        self.assertIn("effort must be one of", err.getvalue())
 
     def test_an_over_apply_scenario_needs_claude_config_dir_before_anything_starts(self):
         with mock.patch.dict(os.environ), mock.patch.object(live, "Live", side_effect=AssertionError("started")), \
