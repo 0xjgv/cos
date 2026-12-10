@@ -412,8 +412,11 @@ HELP = (
             "else $CLAUDE_CONFIG_DIR, else default; account=<dir> or account=default on the task, which "
             "`--recover` keeps (README's Lead accounts)",
             "`--requires a,b` records skills the lead must run on its PR diff (requires=<skills> on the task, kept by "
-            "a rerun without the flag, refused when malformed and with `--recover`); the lead terms tell it to read "
-            "the field, run each skill and add a `skill <name>` criterion to its evidence",
+            "a rerun without the flag, refused when malformed and with `--recover`) and turns them on in a Claude "
+            "lead's settings; the lead terms tell it to read the field, run each skill and add a `skill <name>` "
+            "criterion to its evidence",
+            "a Claude lead launches with `--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion "
+            "SendFeedback ListAgents` and no claude.ai connectors (`disableClaudeAiConnectors`)",
             "`--check <cmd>` records the repo's one CI check (check=<cmd> on the task, refused empty and with "
             "`--recover`), which the lead runs with `cos verify` before each push "
             "and `cos evidence` requires at the PR head (README's Local check)",
@@ -477,9 +480,10 @@ HELP = (
             "on Claude Code it works in poteto-mode from the pstack plugin (`claude plugin marketplace add "
             "cursor/plugins`, then `claude plugin install pstack@cursor-plugins`): every other installed plugin "
             "turned off, bypassPermissions, poteto-mode's SKILL.md and its Claude Code adapter inlined after the "
-            "terms, and how, why, blast-radius and benchmark-checklist turned on, user skills that wrap the pstack "
+            "terms, how, why, blast-radius and benchmark-checklist turned on, user skills that wrap the pstack "
             "skills of those names, so a user who keeps them off in skillOverrides has them in lead sessions and "
-            "leads alone",
+            "leads alone, and deslop too; every other skill off but code-review and simplify: the user's by their "
+            "folders, the bundled and claude.ai ones by on-claude.md's skills_off names",
             "on Codex it uses the installed and enabled pstack@pstack-claude plugin, inlines its Codex adapter after "
             "the skill, and delegates to its own model at medium effort, or high for the hardest work")),
         ("teammate", "new|ask|tidy <name> | host", "create a teammate, or ask it one question now", "w",

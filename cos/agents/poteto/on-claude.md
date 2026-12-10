@@ -1,6 +1,7 @@
 ---
 plugins: pstack@cursor-plugins
-skills_on: how, why, blast-radius, benchmark-checklist
+skills_on: how, why, blast-radius, benchmark-checklist, deslop
+skills_off: dataviz, update-config, keybindings-help, fewer-permission-prompts, claude-approvals, loop, schedule, claude-api, workflow-authoring, run, plugin-authoring, init, security-review, rigorous-work, anthropic-skills:built-in-browser, anthropic-skills:chrome-browser, anthropic-skills:computer-use, anthropic-skills:deep-research, anthropic-skills:docs, anthropic-skills:docx, anthropic-skills:google-workspace, anthropic-skills:import-memory, anthropic-skills:morning, anthropic-skills:pdf, anthropic-skills:pptx, anthropic-skills:skill-creator, anthropic-skills:xlsx
 inline: PLUGIN/skills/poteto-mode/SKILL.md, PLUGIN/docs/harness/claude-code.md
 permission_mode: bypassPermissions
 ---

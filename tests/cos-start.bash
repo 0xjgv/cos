@@ -264,7 +264,11 @@ jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", i
   {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
 # The lead's old profile memory folder, which no start makes.
 memory="$HOME/.local/state/cos/profiles/lead/memory"
-psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true}}"
+# Every skill but the profile's skills_on is off, by the names on-claude.md lists; the claude.ai connectors are off.
+psettings=$(jq -nc --arg off "$(sed -n 's/^skills_off: //p' "$root/agents/poteto/on-claude.md")" '{skillOverrides:
+  (($off | split(", ") | sort | map({(.): "off"}) | add) + {how: "on", why: "on", "blast-radius": "on",
+  "benchmark-checklist": "on", deslop: "on"}), enabledPlugins: {"pstack@cursor-plugins": true},
+  disableClaudeAiConnectors: true}')
 psettings=$(guarded "$psettings")
 memory_terms >"$tmp/memory.md"
 

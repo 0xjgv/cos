@@ -354,9 +354,12 @@ class ProfileLaunchTests(unittest.TestCase):
                                     "--permission-mode", "bypassPermissions", "--settings"])
         # Only chiefs write memory: Claude Code's own is off, and nothing is made under the state root.
         state = (self.tmp / "state").resolve()
+        skills_off = re.search(r"^skills_off: (.*)$", (ROOT / "cos/agents/poteto/on-claude.md").read_text(), re.M)[1].split(", ")
         self.assertEqual(json.loads(args[7]), {
-            "skillOverrides": {"how": "on", "why": "on", "blast-radius": "on", "benchmark-checklist": "on"},
+            "skillOverrides": {**{s: "off" for s in sorted(skills_off)},
+                               "how": "on", "why": "on", "blast-radius": "on", "benchmark-checklist": "on", "deslop": "on"},
             "enabledPlugins": {"other@x": False, "pstack@cursor-plugins": True},
+            "disableClaudeAiConnectors": True,
             "autoMemoryEnabled": False,
             "permissions": {"deny": [f"Edit(/{state}/memory/**)", f"Edit(/{state}/profiles/*/memory/**)"]},
         })
