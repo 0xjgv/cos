@@ -12,6 +12,13 @@ recorded, and each class (the slug a lesson opens with, `lesson: [<class>] ...`)
 findings a lead left open (`open_risk: [<origin>] ...`) and the chief sent back (`send-back: [<origin>] ...`), counted
 per origin of ORIGINS, a missing or unknown origin counted apart; and each task with `repairs`, in the whole ledger
 whatever the window, the PR it repairs, the task whose `pr` is that PR and that task's `open_risk` notes.
+Then, per owner/repo and in the whole ledger, each task `done` with a PR: escaped when an `outcome: [<class>] <key>`
+note on it has a class but `clean`, or another task's `repairs` names its PR (a classed note keyed by a PR URL marks
+that PR's row, else makes one with no task); to judge while a commit on the default branch of its clone reverts its own
+commit (the oldest whose subject ends `(#N)` or starts `Merge pull request #N `) or, later, names #N (not owner/repo#N,
+nor in a merge of a branch, nor in the own commit of a task that repairs it), and no outcome note on it is keyed by
+that commit's full sha; else none found, or not on main. The clone is a task's `repo` whose origin is that owner/repo,
+read with no fetch; one unknown, gone or another repo's is not scanned, its reason in the header.
 It calls no model and no network and writes nothing. A source it cannot read is named with its cause on stderr, and
 the run exits 1; a usage error exits 2.
 
@@ -30,12 +37,17 @@ from collections import Counter
 from pathlib import Path
 
 import actions
+import claim
 import keys
+import overlap
 import profiles
 from waiting import entries
 
 USAGE = "usage: cos report [--since <days>]"
 CLASS = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9-]*)\](?:\s|$)")
+OWN = re.compile(r"\(#([0-9]+)\)$|^Merge pull request #([0-9]+) ")  # a subject that names its own PR
+REVERT = re.compile(r"This reverts commit ([0-9a-f]{7,64})")
+MENTION = re.compile(r"(?<![A-Za-z0-9_./-])#([0-9]+)")  # #N, and not owner/repo#N
 ORIGINS = ("brief-gap", "design", "fix-induced", "inherited", "constructed", "reviewer-wrong")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 
@@ -166,6 +178,80 @@ def ranked(label, counts, show="{:g}".format):
             + [f"  {shown(task)} {show(n)}" for task, n in top[:3]])
 
 
+def scan(clone, ref, since, base):
+    """(the date of ref's tip in clone; {sha: (commit time, subject, the shas it reverts, the PR numbers it names)} of
+    each commit on ref since since, oldest first, a merge naming none unless it merges a PR; {PR key of base: (sha,
+    commit time) of its own commit, the oldest whose subject names it})."""
+    out = overlap.git(clone, "log", "--no-show-signature", "--encoding=UTF-8", "-z", f"--since={since}",
+                      "--format=%H%x1f%ct%x1f%P%x1f%B", ref)
+    log, own = {}, {}
+    for sha, ct, parents, body in (r.split("\x1f", 3) for r in reversed(out.split("\0")) if r):
+        subject, sync = body.partition("\n")[0], len(parents.split()) > 1 and not body.startswith("Merge pull request #")
+        log[sha] = (int(ct), subject, REVERT.findall(body), set() if sync else set(map(int, MENTION.findall(body))))
+        if (m := OWN.search(subject)):
+            own.setdefault(f"{base}/pull/{int(m[1] or m[2])}", (sha, int(ct)))
+    return overlap.git(clone, "log", "-1", "--no-show-signature", "--format=%cs", ref).strip(), log, own
+
+
+def outcomes(tasks, said, errors):
+    """The outcomes: section of each owner/repo that a merged PR, or a classed outcome note keyed by a PR URL, names."""
+    overlap.forget_context()
+    notes = [(n["task"], m[1], key, keys.is_pr(key) and keys.change_key(key))  # (task, class, key, its PR key or False)
+             for n in said if n["tag"] == "outcome" and (m := CLASS.match(n["text"]))
+             for key in (n["text"][m.end():].split() or [""])[:1]]
+    pr = lambda t, field="pr": keys.change_key(t["fields"][field]) if keys.is_pr(t["fields"].get(field)) else None
+    tasks, out = sorted(tasks, key=lambda t: t["id"]), []
+    rows = [(t, pr(t)) for t in tasks if t["state"] == "done" and pr(t)]
+    rows += sorted({(None, p) for _, c, _, p in notes if p and c != "clean"} - {(None, k) for _, k in rows})
+    for base in sorted({k.rpartition("/pull/")[0] for _, k in rows}):
+        repo, group = base[len("https://github.com/"):], [(t, k) for t, k in rows if k.startswith(base + "/pull/")]
+        clones = sorted({t["fields"]["repo"] for t, _ in group if t and t["fields"].get("repo")})
+        origins = {c: claim.github_repo(c, "origin") for c in clones if os.path.isdir(c)}
+        clone, tip, log, own = next((c for c, o in origins.items() if o == repo), None), None, {}, {}
+        tail = "not scanned: " + ("no clone known" if not clones else f"no clone at {shown(clones[0])}" if not origins
+                                  else next(f"origin of {shown(c)} is {shown(o or 'unreadable')}" for c, o in origins.items()))
+        try:
+            ref, name = overlap.default_branch(clone) if clone else (None, None)
+            if ref:
+                tip, log, own = scan(clone, ref, min(t["created"] for t, _ in group if t), base)
+                tail = f"from {'origin/' * ref.startswith('refs/remotes/')}{name} of {shown(clone)} at {tip}"
+            elif clone:
+                tail = f"not scanned: no default branch in {shown(clone)}"
+                errors.append(f"{clone}: no default branch (origin/HEAD, origin/main, origin/master, main, master)")
+        except overlap.GitError as e:
+            tail = f"not scanned: git failed on {shown(clone)}"
+            errors.append(str(e))
+        state, kinds, listed = Counter(), Counter(), []
+        for t, k in group:
+            n, mine, on = int(k.rpartition("/")[2]), own.get(k) if t else None, [x for x in notes if t and x[0] == t["id"]]
+            after = lambda ct: f", {(ct - mine[1]) // 86400} days after its merge"
+            fixes = [f for f in tasks if pr(f, "repairs") == k]
+            causes = [(next((c for _, c, key, _ in on if key == f["id"] and c != "clean"), None),
+                       f"repaired by {shown(f['id'])}") for f in fixes]
+            causes += [(c, shown(key) + (after(log[key][0]) if key in log and mine else "")) for _, c, key, p in on
+                       if c != "clean" and not p and key not in {f["id"] for f in fixes}]
+            causes += [(c, f"noted on {shown(i)}") for i, c, _, p in notes if p == k and c != "clean"]
+            fixed, judged, cands = {own.get(pr(f), ("",))[0] for f in fixes}, {x[2] for x in on}, []
+            for sha, (ct, subject, back, named) in log.items() if mine else ():
+                revert = any(mine[0].startswith(x) for x in back)
+                if sha not in judged and (revert or n in named and ct >= mine[1] and sha not in (mine[0], *fixed)):
+                    cands.append((ct, sha, "reverts it" if revert else f"names #{n}", subject))
+            status = "escaped" if causes else "to judge" if cands else "not scanned" if tip is None else \
+                "none found" if mine else "not on main"
+            state[status] += 1
+            kinds.update({c for c, _ in causes if c})
+            m = t or keys.PR.fullmatch(next(key for _, c, key, p in notes if p == k and c != "clean"))  # as its first note typed it
+            row = f"  {shown(t['id'])} {shown(t['fields']['pr'])}" if t else f"  - https://github.com/{m[1]}/{m[2]}/pull/{n}"
+            listed += [(0, f"{row} escaped: " + (f"[{c}] " if c else "") + what) for c, what in causes]
+            listed += [(1, f"{row} to judge: {sha} {kind}{after(ct)}: {shown(subject)}") for ct, sha, kind, subject in sorted(cands)]
+            listed += [(2, f"{row} not on main")] if status == "not on main" else []
+        out += [f"outcomes: {repo}, every merged PR on this ledger, {tail}", f"  {len(group)} merged: " + ", ".join(
+            f"{state[s]} {s}" for s in ("escaped", *(("to judge", "none found", "not on main") if tip else ("not scanned",))))]
+        out += [f"  by class: {', '.join(f'[{c}] {k}' for c, k in sorted(kinds.items()))}"] if kinds else []
+        out += [line for _, line in sorted(listed, key=lambda x: x[0])]
+    return out
+
+
 def report(days):
     root = os.environ.get("LEDGER_DIR") or ""
     if not root:
@@ -194,11 +280,12 @@ def report(days):
     out += ranked("tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5)",
                   {task: n for task, n in units.items() if n is not None}, lambda n: f"{n / 1e6:.1f}M")
     out += [f"  not in reach: {', '.join(map(shown, gone))}"] if gone else []
-    notes = [n for n in ledger("recall", "--tag", "lesson")["notes"] if n["at"] >= since]
+    said = ledger("recall", "--tag", "lesson", "--tag", "outcome")["notes"]
+    notes = [n for n in said if n["tag"] == "lesson" and n["at"] >= since]
     classes = {}
-    for n in notes:
+    for n in said:
         m = CLASS.match(n["text"])
-        if m:
+        if m and n["at"] >= since and (n["tag"] == "lesson" or m.group(1) != "clean"):
             classes.setdefault(m.group(1), []).append(n)
     out.append(f"lessons: {len(notes)} recorded, {sum(not CLASS.match(n['text']) for n in notes)} with no class")
     for name, found in sorted(classes.items()):
@@ -226,7 +313,7 @@ def report(days):
                    + ("no PR URL" if not key else "built by " + (", ".join(map(shown, built)) or "no task on this ledger")))
         out += [f"    {shown(b)} left open: {shown(n['text'])}" for b in built for n in findings
                 if n["task"] == b and n["tag"] == "open_risk"]
-    return out, errors
+    return out + outcomes(tasks, said, errors), errors
 
 
 def main(argv):

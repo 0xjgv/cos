@@ -61,3 +61,20 @@ A merge dates by the move into done made while the current PR was set, a `pr=` t
 A file where the `subagents/` folder would be means no subagents, and the lead transcript's tokens still count.
 An unlistable `subagents/` folder, or one under an unreadable parent, is named with its cause, exit 1, and its task's tokens are left out as not in reach; a state root holding a newline and an escape sequence, with no reviewer log, prints escaped.
 Usage errors (`--since 0`, `--since x`, `--since` alone, an extra argument after `--since 7`, a bare argument) exit 2 with the usage line and print nothing on stdout.
+The `Report` fixture's tasks name no clone, so its `outcomes:` section reads `not scanned: no clone known` and still lists the PR another task's `repairs` names as escaped.
+`Outcomes` runs on a real scratch clone of `acme/widgets` whose `origin/main` is ahead of its local `main`, with no config of the user's, and a ledger whose tasks merged long before the window: with `--since 1` the whole `outcomes:` section is compared with one literal.
+Its commits give each scan rule its own input: an own commit by its squash subject and one by `Merge pull request #N `,
+a revert of the own sha and one on a merge's second parent,
+a mention,
+and one mention refused by each rule (another repo's `owner/repo#N`, a longer `#N0`, a merge of a branch, the own commit of the task that repairs the PR, a commit dated before the merge).
+Its notes give each store rule its own input: a classed note keyed by a sha makes its task escaped with the days after the merge,
+a `[clean]` note with a candidate's sha moves it to none found,
+one a character off leaves it to judge,
+a `repairs` field makes the PR escaped with no note and takes its class from a note keyed by the fix task's name,
+a classed note keyed by a PR URL marks the row of the task that built it and with no such task prints a row of its own with `-` (in a repo no task names too),
+and a `[clean]` note keyed by a PR URL adds no row.
+A task with no own commit on the branch is `not on main`.
+A subject holding a carriage return, an escape sequence and U+061C prints on one line, quoted and escaped.
+The run leaves the clone's files, `git status --porcelain` and refs as they were, and a `GIT_DIR` naming another repo changes no line.
+A gone clone and an origin naming another repo (an ssh host alias) exit 0 with the reason in the header and the escapes the ledger knows; a clone whose objects are gone exits 1 with git's own error on stderr, as does a clone where no default branch resolves.
+Outcome classes on two or more tasks join the lessons' class listing, and `[clean]` never does.

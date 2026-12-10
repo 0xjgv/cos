@@ -1,0 +1,4 @@
+`cos report` ends with an `outcomes:` section per repo: each PR a task of the ledger built and merged, whatever `--since` says, reads `escaped`, `to judge`, `none found` or `not on main`, with a count per mistake class.
+An escape comes from the ledger alone: an `outcome: [<class>] <key> <what was wrong>` note on the task, a classed note anywhere keyed by the PR's URL (which also makes a row of a PR no task holds), or a task whose `repairs` names the PR.
+A candidate to judge is a later commit on the local clone's default branch that reverts the PR's own commit or names `#N`; `cos report` reads the clone a task's `repo` names, only when its origin is that repo, and never fetches.
+The chief records an escape as an `outcome:` note in place of a `lesson:`, and judges each `to judge` line into `outcome: [<class>] <sha> ...` or `outcome: [clean] <sha> ...`.

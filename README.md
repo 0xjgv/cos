@@ -136,7 +136,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as Restate last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
-| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, findings left open (`open_risk:`) and sent back (`send-back:`) counted by origin; and every task with `repairs` in the ledger, with the `open_risk` notes of the task that built the PR it repairs |
+| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, findings left open (`open_risk:`) and sent back (`send-back:`) counted by origin; and every task with `repairs` in the ledger, with the `open_risk` notes of the task that built the PR it repairs; then, per repo, each merged PR as escaped, to judge, none found or not on main, from `outcome:` notes and the local clone's default branch |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
@@ -792,6 +792,7 @@ ledger board [--all]
 ledger show login | ledger show 4
 ledger recall [text] [--tag decision ...]           # tagged notes by task; default decision, lesson, assumption
 ledger recall --tag open_risk --tag send-back       # any other tag, such as the findings cos report counts
+ledger say login "outcome: [clean] <sha> a doc fix"  # judges a commit cos report lists as to judge; recall --tag outcome reads it
 ledger decide login reject --id cos-x:ready:login --kind ready --reason "split it" --sha <head> --as human
                                                     # what cos decide writes; --answer N also answers item N,
                                                     # --tell NAME --text T also opens an item for NAME
@@ -920,7 +921,7 @@ and `--check <cmd>` the repo's one check (Local check).
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
 `## Goal` and `## Scope` hold text, and `## Scope` a line outside a fenced block that starts `files:` listing each repo-relative file or directory the lead changes, with no glob or placeholder, separated by spaces or commas and continued on indented lines;
-`## Scope` may hold a line outside a fenced block `repairs: <PR URL>`, naming the merged PR the work repairs, which the task records as `repairs=` and `cos report` lists, and a `repairs:` line naming no PR URL, or a second `repairs:` line, is refused;
+`## Scope` may hold a line outside a fenced block `repairs: <PR URL>`, naming the merged PR the work repairs, which the task records as `repairs=` and `cos report` lists and counts as an escape of that PR, and a `repairs:` line naming no PR URL, or a second `repairs:` line, is refused;
 `## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.

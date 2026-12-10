@@ -138,6 +138,9 @@ repairs: 3 tasks
     alpha left open: "[design] x\\n\\u001b[2J\\u061c"
   india repairs https://github.com/acme/widgets/pull/99, built by no task on this ledger
   juliet repairs https://github.com/acme/widgets/compare/main...feat#led/lima, no PR URL
+outcomes: acme/widgets, every merged PR on this ledger, not scanned: no clone known
+  6 merged: 1 escaped, 5 not scanned
+  alpha https://github.com/acme/widgets/pull/11 escaped: repaired by hotel
 """
 
 
@@ -395,6 +398,179 @@ class Report(unittest.TestCase):
         for args in (["--since", "0"], ["--since", "x"], ["--since"], ["--since", "7", "extra"], ["extra"]):
             done = self.run_report(*args)
             self.assertEqual((done.returncode, done.stdout, done.stderr), (2, "", USAGE), args)
+
+
+def git(where, *args, date=None, data=b""):
+    """git's output in where, with no config of the user's, and date, given, as the author's and the committer's."""
+    env = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_OPTIONAL_LOCKS": "0", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@x", **({"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date} if date else {})}
+    return subprocess.run(["git", "-C", str(where), "-c", "commit.gpgsign=false", *args], input=data, env=env,
+                          capture_output=True, check=True).stdout.decode().strip()
+
+
+# (name, parents, date, message) of each commit of acme/widgets, oldest first; a message names an earlier commit's sha
+# as {name}. Each row of Outcomes has its own commits: an own commit by squash subject (alpha) or by its merge (bravo),
+# a revert (bravo's back) and one on a second parent that also names the PR (delta's undo), a mention (charlie's again),
+# and one mention refused by each rule: another repo's #15 (port), #160 (bump), a merge of a branch (sync), the own
+# commit of the task that repairs #18 (india), and a commit dated before the merge of #20 (plan).
+COMMITS = [
+    ("start", (), "2025-11-01T00:00:00Z", "Start"),  # before every task was created: not read
+    ("plan", ("start",), "2026-01-01T08:00:00Z", "Plan juliet, #20"),
+    ("delta", ("plan",), "2026-01-01T08:30:00Z", "Cap the pool (#14)"),
+    ("alpha", ("delta",), "2026-01-01T09:00:00Z", "Add the retry (#11)"),
+    ("charlie", ("alpha",), "2026-01-01T10:00:00Z", "Cap the queue (#13)"),
+    *[(t, (p,), f"2026-01-01T{h}:00:00Z", f"Ship {t} (#{n})") for t, p, h, n in (
+        ("echo", "charlie", 12, 15), ("foxtrot", "echo", 13, 16), ("golf", "foxtrot", 14, 17),
+        ("hotel", "golf", 15, 18), ("kilo", "hotel", 16, 22), ("lima", "kilo", 17, 23), ("november", "lima", 18, 24))],
+    ("cap", ("november",), "2026-01-02T08:00:00Z", "Ship the cap"),
+    ("bravo", ("november", "cap"), "2026-01-02T09:00:00Z", "Merge pull request #12 from acme/bravo\n\nShip the cap"),
+    ("juliet", ("bravo",), "2026-01-02T10:00:00Z", "Ship juliet (#20)"),
+    ("docs", ("juliet",), "2026-01-02T11:00:00Z", "Docs for #22"),
+    ("undo", ("docs",), "2026-01-03T10:00:00Z", 'Revert "Cap the pool (#14)"\n\nThis reverts commit {delta}.'),
+    ("undone", ("docs", "undo"), "2026-01-03T11:00:00Z", "Merge pull request #30 from acme/undo\n\nUndo the pool cap"),
+    ("port", ("undone",), "2026-01-03T12:00:00Z", "Port other/widgets#15"),
+    ("bump", ("port",), "2026-01-03T13:00:00Z", "Bump #160"),
+    ("tidy", ("bump",), "2026-01-03T14:00:00Z", "Tidy"),
+    ("sync", ("bump", "tidy"), "2026-01-03T15:00:00Z", "Merge branch 'side', after #17"),
+    ("india", ("sync",), "2026-01-03T16:00:00Z", "Fix the hotel cap, #18 (#19)"),  # the clone's main stops here
+    ("back", ("india",), "2026-01-04T09:00:00Z", "Back out the ship\n\nThis reverts commit {bravo}."),
+    ("again", ("back",), "2026-01-04T10:00:00Z", "Retry the cap, after #13"),
+    ("escape", ("again",), "2026-01-04T11:00:00Z", "Retry x\r\x1b[2J؜ (#41)\n\nFollows #13."),
+    ("retry", ("escape",), "2026-01-05T12:00:00Z", "Retry after #11"),
+]
+DONE = {"alpha": 11, "bravo": 12, "charlie": 13, "delta": 14, "echo": 15, "foxtrot": 16, "golf": 17, "hotel": 18,
+        "india": 19, "juliet": 20, "kilo": 22, "lima": 23, "november": 24, "papa": 25}  # papa's #25 is not on main
+
+
+class Outcomes(unittest.TestCase):
+    """The outcomes: sections, on a scratch clone of acme/widgets whose origin/main is ahead of its main."""
+    run_report, append, log = Report.run_report, Report.append, Report.log
+
+    def setUp(self):
+        Report.setUp(self)  # its scratch ledger, `ledger` and environment; the events are replaced below
+        self.up, self.clone, self.sha = self.tmp / "up", self.tmp / "clone", {}
+        git(self.tmp, "init", "-q", "-b", "main", str(self.up))
+        tree = git(self.up, "mktree")
+        for name, parents, date, message in COMMITS:
+            self.sha[name] = git(self.up, "commit-tree", tree, *[a for p in parents for a in ("-p", self.sha[p])],
+                                 date=date, data=message.format(**self.sha).encode())
+            if name == "india":
+                git(self.up, "update-ref", "refs/heads/main", self.sha[name])
+                git(self.tmp, "clone", "-q", str(self.up), str(self.clone))
+        git(self.up, "update-ref", "refs/heads/main", self.sha["retry"])
+        git(self.clone, "fetch", "-q", "origin")
+        git(self.clone, "remote", "set-url", "origin", "https://github.com/acme/widgets.git")
+        (self.clone / "notes.txt").write_text("untracked\n")
+        s, made, ended = self.sha, "2025-12-01T00:00:00Z", "2026-01-10T00:00:00Z"
+        events = [(t, made, "new", {"title": t.title()}) for t in (*DONE, "mike", "oscar")]
+        events += [(t, ended, "set", {"fields": {"pr": pr(n), "repo": str(self.clone), "state": "done"}})
+                   for t, n in DONE.items()]
+        events += [("india", ended, "set", {"fields": {"repairs": pr(18)}}),
+                   ("mike", ended, "set", {"fields": {"repairs": pr(23)}})]
+        events += [(t, ended, "say", {"text": f"outcome: {text}"}) for t, text in (
+            ("alpha", f"[stale-base] {s['retry']} rebased onto a stale base"),
+            ("charlie", f"[clean] {s['again'][:-1]}{'0' if s['again'][-1] != '0' else '1'} one character off"),
+            ("hotel", "[handoff] india the brief left the cap out"),
+            ("kilo", f"[clean] {s['docs']} docs only"),
+            ("oscar", f"[unowned-rule] {pr(24)} a rule nobody owned"),
+            ("oscar", f"[unowned-rule] {pr(9)}#discussion_r1 merged before this ledger began"),
+            ("oscar", "[unowned-rule] https://github.com/acme/gadgets/pull/7 another repo"),
+            ("oscar", f"[clean] {pr(8)} no defect"))]
+        lines(self.led / "events.jsonl", [{"v": 3, "seq": seq, "actor": "driver", "task": task, "kind": kind, "at": at,
+                                           **fields} for seq, (task, at, kind, fields) in enumerate(events, 1)])
+
+    def section(self, out):
+        return out[out.index("\noutcomes: ") + 1:]
+
+    def test_the_outcomes_of_every_merged_pr_whatever_the_window(self):
+        s = self.sha
+        done = self.run_report("--since", "1")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("\nmerged: 0 tasks\n", done.stdout)
+        self.assertEqual(self.section(done.stdout), f"""\
+outcomes: acme/gadgets, every merged PR on this ledger, not scanned: no clone known
+  1 merged: 1 escaped, 0 not scanned
+  by class: [unowned-rule] 1
+  - https://github.com/acme/gadgets/pull/7 escaped: [unowned-rule] noted on oscar
+outcomes: acme/widgets, every merged PR on this ledger, from origin/main of {self.clone} at 2026-01-05
+  15 merged: 5 escaped, 3 to judge, 6 none found, 1 not on main
+  by class: [handoff] 1, [stale-base] 1, [unowned-rule] 2
+  alpha {pr(11)} escaped: [stale-base] {s['retry']}, 4 days after its merge
+  hotel {pr(18)} escaped: [handoff] repaired by india
+  lima {pr(23)} escaped: repaired by mike
+  november {pr(24)} escaped: [unowned-rule] noted on oscar
+  - {pr(9)} escaped: [unowned-rule] noted on oscar
+  bravo {pr(12)} to judge: {s['back']} reverts it, 2 days after its merge: Back out the ship
+  charlie {pr(13)} to judge: {s['again']} names #13, 3 days after its merge: Retry the cap, after #13
+  charlie {pr(13)} to judge: {s['escape']} names #13, 3 days after its merge: "Retry x\\r\\u001b[2J\\u061c (#41)"
+  delta {pr(14)} to judge: {s['undo']} reverts it, 2 days after its merge: Revert "Cap the pool (#14)"
+  papa {pr(25)} not on main
+""")
+
+    def test_the_branch_scanned_is_origin_main_ahead_of_main(self):
+        self.assertEqual(git(self.clone, "rev-parse", "main"), self.sha["india"])
+        out = self.run_report().stdout
+        self.assertIn(f"\n  charlie {pr(13)} to judge: {self.sha['again']} names #13, 3 days after its merge", out)
+
+    def test_a_subject_from_outside_prints_escaped_on_one_line(self):
+        out = self.run_report().stdout
+        self.assertIn(f'\n  charlie {pr(13)} to judge: {self.sha["escape"]} names #13, 3 days after its merge: '
+                      '"Retry x\\r\\u001b[2J\\u061c (#41)"\n', out)
+        self.assertEqual([c for c in out if not c.isprintable() and c != "\n"], [])
+
+    def test_the_scan_changes_nothing_in_the_clone(self):
+        state = lambda: (snapshot((self.clone, None)), git(self.clone, "status", "--porcelain"),
+                         git(self.clone, "for-each-ref"))
+        before = state()
+        self.assertEqual(self.run_report().returncode, 0)
+        self.assertEqual(state(), before)
+        self.assertEqual(before[1], "?? notes.txt")
+
+    def test_a_git_dir_of_the_caller_changes_no_line(self):
+        first, other = self.run_report(), self.run_report(GIT_DIR=str(self.up / ".git"))
+        self.assertIn("from origin/main of", first.stdout)
+        self.assertEqual((other.returncode, other.stdout, other.stderr), (first.returncode, first.stdout, first.stderr))
+
+    def not_scanned(self, code, reason, counts="15 merged: 5 escaped, 10 not scanned"):
+        done = self.run_report()
+        self.assertEqual(done.returncode, code, done.stderr)
+        self.assertIn(f"\noutcomes: acme/widgets, every merged PR on this ledger, not scanned: {reason}\n  {counts}\n",
+                      done.stdout)
+        self.assertIn(f"\n  alpha {pr(11)} escaped: [stale-base] {self.sha['retry']}\n  hotel {pr(18)} escaped: "
+                      "[handoff] repaired by india\n", done.stdout)  # the escapes the ledger knows, with no days
+        return done.stderr
+
+    def test_a_gone_clone_is_not_scanned_and_lists_its_escapes(self):
+        self.clone.rename(self.tmp / "moved")
+        self.assertEqual(self.not_scanned(0, f"no clone at {self.clone}"), "")
+
+    def test_an_origin_naming_another_repo_is_not_scanned_and_lists_its_escapes(self):
+        git(self.clone, "remote", "set-url", "origin", "git@github.com-work:acme/other.git")  # an ssh host alias
+        self.assertEqual(self.not_scanned(0, f"origin of {self.clone} is acme/other"), "")
+
+    def test_a_clone_git_cannot_read_exits_1_with_its_error(self):
+        for f in (self.clone / ".git/objects").rglob("*"):
+            if f.is_file() and f.parent.name != "info":
+                f.unlink()
+        err = self.not_scanned(1, f"git failed on {self.clone}")
+        self.assertTrue(err.startswith("cos report: git log ") and f" in {self.clone} failed: fatal: " in err, err)
+        self.assertEqual(err.count("\n"), 1, err)
+
+    def test_a_clone_with_no_default_branch_exits_1(self):
+        git(self.clone, "remote", "set-head", "origin", "-d")
+        git(self.clone, "update-ref", "-d", "refs/remotes/origin/main")
+        git(self.clone, "branch", "-m", "main", "trunk")
+        self.assertEqual(self.not_scanned(1, f"no default branch in {self.clone}"), f"cos report: {self.clone}: no "
+                         "default branch (origin/HEAD, origin/main, origin/master, main, master)\n")
+
+    def test_outcome_classes_on_two_tasks_join_the_class_listing_and_clean_never(self):
+        self.append(*[(t, 1, "say", {"text": f"outcome: [{c}] {t}-{c} x"}) for t in ("alpha", "bravo")
+                      for c in ("stale-base", "clean")])
+        out = self.run_report().stdout
+        self.assertIn("\nlessons: 0 recorded, 0 with no class\n  [stale-base] on 2 tasks: alpha, bravo\n"
+                      "    alpha: [stale-base] alpha-stale-base x\n    bravo: [stale-base] bravo-stale-base x\n"
+                      "findings by origin: ", out)
 
 
 if __name__ == "__main__":
