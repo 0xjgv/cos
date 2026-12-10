@@ -1,4 +1,4 @@
-`tests/cos-close.sh`: `cos close` refusals (open PR, dirty worktree, missing fields, a PR that cannot be read and a change's compare key, which nothing reads yet, each with `change.py read`'s reason, even when the compare key's branch spells a merged PR's URL),
+`tests/cos-close.sh`: `cos close` refusals (open PR, dirty worktree naming its `ledger ask`, missing fields, a PR that cannot be read and a change's compare key, which nothing reads yet, each with `change.py read`'s reason, even when the compare key's branch spells a merged PR's URL),
 each stopping no process working in the worktree,
 and the close order (a blocked task goes straight to done);
 a failed `rex-agents cleanup` or `wt-impl rm` names the command and sets no state;
