@@ -439,16 +439,18 @@ class Queue(unittest.TestCase):
         self.reviewed(rules_error="the answer's Rules headings are none, not one ## Rules")
         self.assertEqual(rows()["cos-x:stalled:r"],
                          stalled(unparsed("the answer's Rules headings are none, not one ## Rules")))
-        # A real section between the markers beside a sample's three sections outside them, in either order, as cos
-        # teammate ask logs it: ready with the real deleting R7 alone, never the sample's R9.
+        # A real section between the markers after a sample's three sections, as cos teammate ask logs it: ready with
+        # the real deleting R7 alone, never the sample's R9; the sample after the real section: stalled on the end.
         real = ("<<<cos-rules>>>\n## Rules\n- R7: saving replaces a stored draft | UNASKED, deletes data\n"
                 "## Writers\n- cos/x.py:1\n## Deleting paths\n(none)\n<<<end-cos-rules>>>\n")
         sample = ("A report reads:\n## Rules\n- R9: saving erases the archive | UNASKED, deletes data\n"
                   "## Writers\n(none)\n## Deleting paths\n(none)\n")
-        for answer in (f"Finding 1.\n\n{real}{sample}", f"{sample}Finding 1.\n\n{real}"):
-            self.reviewed(**teammate.rule_rows(answer))
-            ready = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
-            self.assertEqual(ready.get("rules"), ["saving replaces a stored draft"], answer)
+        self.reviewed(**teammate.rule_rows(f"{sample}Finding 1.\n\n{real}"))
+        ready = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
+        self.assertEqual(ready.get("rules"), ["saving replaces a stored draft"])
+        self.reviewed(**teammate.rule_rows(f"Finding 1.\n\n{real}{sample}"))
+        self.assertEqual(rows()["cos-x:stalled:r"],
+                         stalled(unparsed("the answer's last line is not <<<end-cos-rules>>>")))
         # The sample alone, no marker: stalled on the marker, never ready with the sample's rule in its merge question.
         self.reviewed(**teammate.rule_rows(f"Finding 1.\n\n{sample}"))
         self.assertEqual(rows()["cos-x:stalled:r"], stalled(unparsed("the answer holds no <<<cos-rules>>> line")))

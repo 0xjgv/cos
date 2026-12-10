@@ -328,7 +328,8 @@ def received(text):
 
 def new(name, description, harness, globally=False):
     """Write teammates/<name>/PROFILE.md, in this repo or the global root, and nothing else: the packaged template
-    with description, or without one the packaged role <name> (harness, when given, replacing its own)."""
+    with description, or without one the packaged role <name> (harness, when given, replacing its own and dropping
+    its thread_effort, picked for its own)."""
     try:
         if description is not None and (not description.strip() or len(description.splitlines()) != 1):
             raise profiles.Error("the description must be one non-empty line")
@@ -342,8 +343,10 @@ def new(name, description, harness, globally=False):
         try:
             if description is None:
                 text = (ROLES / f"{name}.md").read_text()
-                path.write_text(re.sub(r"(?m)^harness: .*$", lambda _: f"harness: {harness}", text, count=1)
-                                if harness else text)
+                if harness:
+                    text = re.sub(r"(?m)^harness: .*$", lambda _: f"harness: {harness}",
+                                  re.sub(r"(?m)^thread_effort: .*\n", "", text, count=1), count=1)
+                path.write_text(text)
             else:
                 # The description goes in last, so a placeholder inside it stays as typed.
                 path.write_text(TEMPLATE.read_text().replace("<name>", name)
@@ -919,14 +922,14 @@ def scratch(name, memory):
             clear(own)
 
 
-def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
+def run(home, terms, harness, prompt, resume=None, asker_dirs=(), clock=False):
     """One run of the teammate's harness in its directory, on its own copy of memory/ (scratch), so runs of one
     teammate overlap, reading its repo; a global teammate, which has none, reads asker_dirs. A harness that reads a
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
     teammate's fence denies (git would exit 126), on the account PROFILE.md names (on_account), which is resolved
     before the run takes a slot and checked again once it holds one. A resumed thread runs at thread_effort, if any;
-    every run is told when cos stops it, at agy's --print-timeout, the earliest cut of any harness."""
+    with clock, the run is told when cos stops it, at agy's --print-timeout, the earliest cut of any harness."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     if resume and "thread_effort" in harness:
         harness = {**harness, "effort": harness["thread_effort"], "effort_given": True}
@@ -946,9 +949,10 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         # refuse, and failed (measured on agy 1.5.24).
         told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
                  f"thread named before." if resume else "")
-        stop = datetime.now(timezone.utc) + timedelta(seconds=ANSWER_TIMEOUT_S - 60)
-        told += (f"\n\ncos stops this run {(ANSWER_TIMEOUT_S - 60) // 60} minutes after it starts, at {stop:%H:%M} UTC, "
-                 f"and a stopped run returns nothing: give your final answer by then with what you have found.")
+        if clock:
+            stop = datetime.now(timezone.utc) + timedelta(seconds=ANSWER_TIMEOUT_S - 60)
+            told += (f"\n\ncos stops this run {(ANSWER_TIMEOUT_S - 60) // 60} minutes after it starts, at {stop:%H:%M} "
+                     f"UTC, and a stopped run returns nothing: give your final answer by then with what you have found.")
         # Again once the slot is held: an account signed out while the run waited is refused, and the merge finds
         # memory/'s copy as it was made.
         on_account(home / "PROFILE.md", harness.get("account"), env)
@@ -968,12 +972,12 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
 def answer(home, terms, harness, asker, body, resume=None, asker_dirs=()):
     prompt = f"Question from {asker}:\n\n{body}\n\nAnswer it as your role says. Your final message is printed to them verbatim."
     try:
-        return run(home, terms, harness, prompt, resume, asker_dirs)
+        return run(home, terms, harness, prompt, resume, asker_dirs, clock=True)
     except RuntimeError as err:
         if not resume:
             raise
         print(f"cos teammate: resuming {resume} failed, answering fresh: {err}", file=sys.stderr, flush=True)
-        return run(home, terms, harness, prompt, asker_dirs=asker_dirs)
+        return run(home, terms, harness, prompt, asker_dirs=asker_dirs, clock=True)
 
 
 def ask(name, question, thread_id=None):
@@ -1041,19 +1045,20 @@ def visible(s):
 
 
 def rule_rows(answer):
-    """The log fields of a reviewer's answer: {"rules": rows} when it holds one line BEGIN and one line END after it,
-    the lines between them that start with # are SECTIONS in order, the section between the first two holds `(none)`
-    alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters: [{"id", "rule", "kind"}], kind
-    "asked", "unasked" or "deletes data"; else {"rules_error": the first problem in up to 300 characters, escaped}.
-    No line outside the markers is read."""
+    """The log fields of a reviewer's answer: {"rules": rows} when its last nonblank line is END, the lines from the
+    last BEGIN line before it that equal a SECTIONS entry are SECTIONS in order, the section between the first two
+    holds `(none)` alone or up to 200 rows in reviewer.md's format, each rule up to 300 characters: [{"id", "rule",
+    "kind"}], kind "asked", "unasked" or "deletes data"; else {"rules_error": the first problem in up to 300
+    characters, escaped}. No line outside that block is read."""
     lines = [line.rstrip(" \t\r\n\v\f") for line in answer.split("\n")]
-    nb, ne = lines.count(BEGIN), lines.count(END)
-    if not nb:
+    if BEGIN not in lines:
         return {"rules_error": f"the answer holds no {BEGIN} line"}
-    if nb != 1 or ne != 1 or lines.index(END) < lines.index(BEGIN):
-        return {"rules_error": f"the answer holds {nb} {BEGIN} and {ne} {END} lines, not one of each in that order"}
-    lines = lines[lines.index(BEGIN) + 1:lines.index(END)]
-    if (heads := [line for line in lines if line.startswith("#")]) != SECTIONS:
+    while not lines[-1]:
+        lines.pop()
+    if lines[-1] != END:
+        return {"rules_error": f"the answer's last line is not {END}"}
+    lines = lines[max(n for n, line in enumerate(lines) if line == BEGIN) + 1:-1]
+    if (heads := [line for line in lines if line in SECTIONS]) != SECTIONS:
         return {"rules_error": f"the marked section headings are {heads or 'none'}, not {SECTIONS}"[:300]}
     start, end = lines.index("## Rules"), lines.index("## Writers")
     rows, none = [], False

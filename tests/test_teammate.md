@@ -19,16 +19,18 @@ An answer waits while another writer holds the log's flock, and once that writer
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
 An answer of `reviewer` or `reviewer-x` prints as any answer and logs the rows of its `## Rules` section,
-between its `<<<cos-rules>>>` and `<<<end-cos-rules>>>` lines (to its `## Writers`, trailing blanks and CR and blank lines aside),
+between its last `<<<cos-rules>>>` line and the `<<<end-cos-rules>>>` line that ends it (to its `## Writers`, trailing blanks and CR and blank lines aside),
 as `rules`,
 each `asked`,
 `unasked` or `deletes data`,
 `(none)` as `[]`,
 and 200 rows of 300-character rules with four-digit ids all kept.
-A finding's own headings and rows outside the markers, before them or after, are not read.
-Only the marked section is read,
-in each answer of #307's review rounds 7 to 10 with its real section marked under the exact headings: a sample outside the markers,
-after or before them,
+A finding's own headings and rows before the markers are not read, nor a marked heading that names no section outside the Rules: a finding's `### Rules engine` before `## Rules`, a `### Scheduled jobs` under `## Writers`, and a `# Writers of the draft` after `## Deleting paths`.
+Only the last marked section is read,
+in each answer of #307's review rounds 7 to 10 ending with its real section marked under the exact headings,
+and blank lines after it: a sample before it,
+quoted bare,
+between markers of its own or after a start marker alone,
 under an exact `## Rules`,
 a mistyped `## Rules:` or a bold `**Rules**`,
 with no Writers or Deleting paths of its own,
@@ -38,7 +40,7 @@ its row unindented,
 indented one or three spaces or indented as code,
 never stands in for the real section: the real deleting `R7` is logged and never the sample's `(none)`,
 and the real `(none)` is logged as `[]` and never the sample's deleting `R9`.
-A code fence before the marked section or after it,
+A code fence before the marked section,
 of each shape (backticks around a sample report,
 tildes,
 indented two spaces,
@@ -53,17 +55,18 @@ and so does a fence under the marked `## Writers`.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong;
 the stderr line says the answer was logged, how to end one (`<<<cos-rules>>>`, the three headings, `<<<end-cos-rules>>>`) and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
 An answer with no `<<<cos-rules>>>` line is refused with its own sentence: no marker at all, a bold `**Rules**`, the three sections unmarked, a sample's three sections quoted with no marker, an end marker alone, and a start marker indented, quoted or with text after it, each of which counts as none.
-An answer with two start lines, two end lines, the end before the start, or no end (an indented one counts as none) is refused with the count of each.
-Each wrong set of marked lines that start with `#` is refused naming them: a Rules heading other than `## Rules` (`## Rules:`, `### Rules`, `#rules`, `## RULES`, and one holding an escape and a bidi mark, shown escaped),
-a bold `**Rules**`,
+An answer whose last nonblank line is not `<<<end-cos-rules>>>` is refused with its own sentence: text after the end marker, a fenced sample after it, the end before the start, no end, an indented end, and a fenced marked sample's `(none)` followed by the real deleting `R7` unmarked.
+Each wrong set of marked lines equal to a section heading is refused naming them,
+so a mistyped heading leaves its section missing: `## Rules:`,
+`### Rules`,
+`## RULES` or a bold `**Rules**` for `## Rules`,
 `## Writers:`,
 `### deleting`,
 no `## Deleting paths`,
 `## Deleting paths` before `## Writers`,
-`## Unasked` or `#Rules (continued)` inside the section,
-a finding headed `### Rules engine` before the sections or `# Writers of the draft` after them inside the markers,
+a second `## Rules`,
 and none at all.
-Each bad Rules line is refused alone: a line that is no row (`Unasked:` among them, a row indented three spaces, and an id of five digits),
+Each bad Rules line is refused alone: a line that is no row (`Unasked:` and `## Unasked` among them, a row indented three spaces, and an id of five digits),
 one holding an escape or a lone surrogate (shown escaped),
 a rule or citation with nothing visible,
 a 301-character rule,
@@ -99,7 +102,7 @@ and the teammate's own `.claude/settings.json` merges into `--settings`,
 its grants after cos's and its denies after the credential denies.
 It returns the session, resumes a thread with `--resume` and a prompt that names its run's copy of `memory/`, answers fresh once when that fails, and waits on `run.lock`, which an older cos holds for its whole run.
 A continuation runs at the harness's `thread_effort` when it has one, and at its effort without one, and the fresh answer after a failed continuation at its effort.
-Every harness's prompt, a tidy's included, tells the run that cos stops it 29 minutes after it starts and the UTC clock time it does, which on agy is its `--print-timeout`.
+Every harness's answer prompt tells the run that cos stops it 29 minutes after it starts and the UTC clock time it does, which on agy is its `--print-timeout`; a tidy's prompt holds no clock.
 Every harness drops the asker's agent session variables and the lead's `cos/shims` from `PATH` and keeps the rest of the environment.
 A claude run whose profile names `account: work` gets `CLAUDE_CONFIG_DIR=~/.claude-work` whatever the asker's, through `ask` too, `account: default` gets none, and no account keeps the asker's.
 An account whose dir holds no `.claude.json` on this machine is refused before anything runs, called through `answer` too.
@@ -190,7 +193,8 @@ It resolves codex and agy teammates, a worktree to the main checkout's teammate,
 `cos teammate new` from a worktree writes only `PROFILE.md` in the main checkout, its description read back as given and its harness, and accepts a codex harness.
 `--global` from outside a repo writes only the global `PROFILE.md`, and without it the cwd's `teammates/`.
 With no `--description` and no limits file it writes each packaged role as packaged, and a human's `*:xhigh` file refuses `reviewer` with nothing written.
-`--harness` replaces the role's harness line, and `--description` writes the template as before.
+The packaged `reviewer` reads as effort `max` and `thread_effort` `high`.
+`--harness` replaces the role's harness line and drops its `thread_effort` line, so `reviewer` with `agy:gemini-4-neon-xhigh` is written, and `--description` writes the template as before.
 Each refusal is one stderr line with nothing written: a bad or taken name, an empty, multi-line or padded description, a bad harness, one over the limits or of an unknown kind, and bad usage exits 2.
 A global profile is global under any spelling of its path (a link, or another case on a disk that ignores case), and a `teammates/` elsewhere serves its dir.
 `cos teammates` lists what `ask` reaches from each cwd: nested repos at any depth and an outside worktree, but not a sibling, a prefix sibling or a dir above.

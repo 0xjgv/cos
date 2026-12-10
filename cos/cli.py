@@ -489,7 +489,7 @@ HELP = (
             "(outside a repo, in this dir), from the packaged template (cos/agents/teammate-profile.md) and nothing "
             "else; a commit keeps it",
             "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer or "
-            "reviewer, `--harness` replacing its own",
+            "reviewer, `--harness` replacing its own and dropping its `thread_effort`",
             "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
             "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
@@ -502,8 +502,8 @@ HELP = (
             "the question ends with the run's clock (29 minutes, and the UTC time it ends), so it answers by then; a "
             "profile's `thread_effort: <effort>` runs a `--thread` continuation at that effort",
             "a question to a reviewer that carries a brief or ticket asks it to end with a line `<<<cos-rules>>>`, three "
-            "sections, in order, then a line `<<<end-cos-rules>>>`, each line whole and unindented and no other line "
-            "between them starting with `#`; cos reads only what sits between them: "
+            "sections, in order, then a line `<<<end-cos-rules>>>` as its last, each marker whole and unindented; cos "
+            "reads only what sits between the end and the last `<<<cos-rules>>>` before it: "
             "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), each "
             "rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: <rule> | asked by: "
             "\"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or ticket line, nor a decision "

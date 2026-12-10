@@ -117,14 +117,11 @@ FENCED = ("```markdown\n## Rules\n(none)\n## Writers\n(none)\n```\n", "~~~\n## R
 NO_MARKER = "the answer holds no <<<cos-rules>>> line"
 
 
-def markers_refused(begins, ends):
-    """The rules_error of an answer with begins start lines and ends end lines, not one of each in that order."""
-    return (f"the answer holds {begins} <<<cos-rules>>> and {ends} <<<end-cos-rules>>> lines, not one of each in that "
-            "order")
+LAST_NOT_END = "the answer's last line is not <<<end-cos-rules>>>"
 
 
 def heads_refused(heads):
-    """The rules_error of an answer whose marked lines that start with # are heads, a list's text."""
+    """The rules_error of an answer whose marked lines equal to a section heading are heads, a list's text."""
     return f"the marked section headings are {heads}, not ['## Rules', '## Writers', '## Deleting paths']"
 
 
@@ -1915,12 +1912,21 @@ class GlobalTest(StateTest):
         self.assertEqual([teammate.role(roles / n / "PROFILE.md")[2]["kind"] for n in ("design-advisor", "optimizer",
                                                                                       "reviewer")],
                          ["claude", "agy", "codex"])
-        made = cos("teammate", "new", "reviewer", "--harness", "claude:sonnet:high", cwd=self.tmp / "out")
-        self.assertEqual((made.returncode, made.stderr), (0, ""))
-        path = self.tmp / "out/teammates/reviewer/PROFILE.md"
-        self.assertEqual(path.read_text(), (teammate.ROLES / "reviewer.md").read_text()
-                         .replace("harness: codex:gpt-6.2-astra:max", "harness: claude:sonnet:high"))
-        self.assertEqual(teammate.role(path)[2]["model"], "claude-sonnet-5-5")
+        # The packaged reviewer runs a new thread at max and a --thread continuation at high.
+        reviewer = teammate.role(roles / "reviewer/PROFILE.md")[2]
+        self.assertEqual((reviewer["effort"], reviewer["thread_effort"]), ("max", "high"))
+        # --harness replaces the role's harness and drops its thread_effort, picked for that harness: high beside a
+        # model that names its own level would be refused.
+        for spec, model in (("claude:sonnet:high", "claude-sonnet-5-5"), ("agy:gemini-4-neon-xhigh", "gemini-4-neon-xhigh")):
+            path = self.tmp / "out/teammates/reviewer/PROFILE.md"
+            shutil.rmtree(path.parent, ignore_errors=True)
+            made = cos("teammate", "new", "reviewer", "--harness", spec, cwd=self.tmp / "out")
+            self.assertEqual((made.returncode, made.stderr), (0, ""), spec)
+            self.assertEqual(path.read_text(), (teammate.ROLES / "reviewer.md").read_text()
+                             .replace("harness: codex:gpt-6.2-astra:max", f"harness: {spec}")
+                             .replace("thread_effort: high\n", ""), spec)
+            self.assertEqual(teammate.role(path)[2]["model"], model)
+            self.assertNotIn("thread_effort", teammate.role(path)[2])
         described = cos("teammate", "new", "optimizer", "--description", "Mine.", cwd=self.tmp / "out")
         self.assertEqual((described.returncode, described.stderr), (0, ""))
         self.assertEqual(teammate.role(self.tmp / "out/teammates/optimizer/PROFILE.md")[:1], ("Mine.",))
@@ -2207,11 +2213,16 @@ class AskTest(RepoTest):
             self.assertNotIn("rules_error", entry)
         rc, out, err, _, entry = self.review("No rule.\n\n" + marked(f"## Rules\n\n(none)\n{TAIL}"))
         self.assertEqual((rc, err, entry["rules"]), (0, "", []))
-        # A finding's own headings and rows outside the markers, before them or after, are not read.
+        # A finding's own headings and rows before the markers are not read, nor a marked heading that names no
+        # section outside the Rules: a finding's before them, a subheading under Writers, one after Deleting paths.
         finding = f"### Rules engine\nThe loader drops a draft.\n# Writers of the draft\n{R9}"
-        for answer in (f"{finding}{RULES_ANSWER}", f"{RULES_ANSWER}{finding}"):
-            rc, out, err, _, entry = self.review(answer)
-            self.assertEqual((rc, err, entry.get("rules")), (0, "", RULES), answer)
+        rc, out, err, _, entry = self.review(f"{finding}{RULES_ANSWER}")
+        self.assertEqual((rc, err, entry.get("rules")), (0, "", RULES))
+        for section in (f"### Rules engine\nThe loader drops a draft.\n\n## Rules\n{R7}{TAIL}",
+                        f"## Rules\n{R7}## Writers\n### Scheduled jobs\n- cos/x.py:1\n## Deleting paths\n(none)\n",
+                        f"## Rules\n{R7}{TAIL}# Writers of the draft\n- cos/x.py:1\n"):
+            rc, out, err, _, entry = self.review(f"Looks fine.\n{marked(section)}")
+            self.assertEqual((rc, err, entry.get("rules")), (0, "", R7_LOGGED), section)
         # Each bound reached, not passed: 200 rows, each rule 300 characters, each id four digits.
         rows = "".join(f"- R{n}: {'x' * 300} | UNASKED\n" for n in range(9800, 10000))
         entry = self.review(marked(f"## Rules\n{rows}{TAIL}"))[4]
@@ -2232,6 +2243,7 @@ class AskTest(RepoTest):
                 ("\n## Writers\n- R1: past the Rules | UNASKED\n## Deleting paths",
                  "the Rules hold neither (none) nor a row"),
                 ("- R1: one | UNASKED\nUnasked:\n- R2: two | UNASKED", f"a Rules line is neither {SHAPE}: Unasked:"),
+                ("- R1: one | UNASKED\n## Unasked\n- R2: two | UNASKED", f"a Rules line is neither {SHAPE}: ## Unasked"),
                 ("   - R7: indented | UNASKED", f"a Rules line is neither {SHAPE}:    - R7: indented | UNASKED"),
                 ("- R12345: an id past four digits | UNASKED",
                  f"a Rules line is neither {SHAPE}: - R12345: an id past four digits | UNASKED"),
@@ -2246,29 +2258,18 @@ class AskTest(RepoTest):
             self.assertTrue(err[:-1].isprintable(), err)
 
     def test_an_answer_whose_marked_headings_are_not_exactly_the_three_in_order_is_refused_naming_them(self):
-        # Any marked line that starts with # is one, a finding's own heading among them.
+        # A mistyped heading is no section, so the section it heads is missing.
         for section, named in (
-                (f"## Rules:\n{R7}{TAIL}", "'## Rules:', '## Writers', '## Deleting paths'"),
-                (f"### Rules\n{R7}{TAIL}", "'### Rules', '## Writers', '## Deleting paths'"),
-                (f"#rules\n{R7}{TAIL}", "'#rules', '## Writers', '## Deleting paths'"),
-                (f"## RULES\n{R7}{TAIL}", "'## RULES', '## Writers', '## Deleting paths'"),
-                (f"## Rules\x1b[2J؜\n{R7}{TAIL}", "'## Rules\\x1b[2J\\u061c', '## Writers', '## Deleting paths'"),
+                (f"## Rules:\n{R7}{TAIL}", "'## Writers', '## Deleting paths'"),
+                (f"### Rules\n{R7}{TAIL}", "'## Writers', '## Deleting paths'"),
+                (f"## RULES\n{R7}{TAIL}", "'## Writers', '## Deleting paths'"),
                 (f"**Rules**\n{R7}{TAIL}", "'## Writers', '## Deleting paths'"),
-                (f"## Rules\n{R7}## Writers:\n(none)\n## Deleting paths\n(none)\n",
-                 "'## Rules', '## Writers:', '## Deleting paths'"),
-                (f"## Rules\n{R7}## Writers\n(none)\n### deleting\n(none)\n",
-                 "'## Rules', '## Writers', '### deleting'"),
+                (f"## Rules\n{R7}## Writers:\n(none)\n## Deleting paths\n(none)\n", "'## Rules', '## Deleting paths'"),
+                (f"## Rules\n{R7}## Writers\n(none)\n### deleting\n(none)\n", "'## Rules', '## Writers'"),
                 (f"## Rules\n{R7}## Writers\n(none)\n", "'## Rules', '## Writers'"),
                 (f"## Rules\n{R7}## Deleting paths\n(none)\n## Writers\n(none)\n",
                  "'## Rules', '## Deleting paths', '## Writers'"),
-                (f"## Rules\n{R7}## Unasked\n- R8: two | UNASKED\n{TAIL}",
-                 "'## Rules', '## Unasked', '## Writers', '## Deleting paths'"),
-                (f"## Rules\n{R7}#Rules (continued)\n- R8: two | UNASKED\n{TAIL}",
-                 "'## Rules', '#Rules (continued)', '## Writers', '## Deleting paths'"),
-                (f"### Rules engine\nThe loader drops a draft.\n\n## Rules\n{R7}{TAIL}",
-                 "'### Rules engine', '## Rules', '## Writers', '## Deleting paths'"),
-                (f"## Rules\n{R7}{TAIL}# Writers of the draft\n- cos/x.py:1\n",
-                 "'## Rules', '## Writers', '## Deleting paths', '# Writers of the draft'"),
+                (f"## Rules\n{R7}## Rules\n{R9}{TAIL}", "'## Rules', '## Rules', '## Writers', '## Deleting paths'"),
                 ("(none)\n", "none")):
             answer = f"Looks fine.\n{marked(section)}"
             rc, out, err, _, entry = self.review(answer)
@@ -2277,36 +2278,36 @@ class AskTest(RepoTest):
             self.assertEqual(err, refused(entry["rules_error"]), answer)
             self.assertTrue(err[:-1].isprintable(), err)
 
-    def test_only_the_marked_section_is_read_never_a_sample_beside_it(self):
-        # The answers of #307's review rounds 7 to 10, each with its real section between the markers under the exact
-        # headings: a sample outside them, after or before, under an exact `## Rules`, a mistyped `## Rules:` or a
-        # bold `**Rules**`, with no Writers or Deleting paths of its own, a `## Writers` and (none), or all three, its
-        # row unindented, indented as a list item (one or three spaces) or as code (four spaces or a tab), never
-        # stands in for the real section. The real deleting R7 is logged, never the sample's (none); the real (none) is
-        # logged as [], never the sample's deleting R9.
+    def test_only_the_last_marked_section_is_read_never_a_sample_before_it(self):
+        # The answers of #307's review rounds 7 to 10, each ending with its real section between the markers under the
+        # exact headings: a sample before it, under an exact `## Rules`, a mistyped `## Rules:` or a bold `**Rules**`,
+        # with no Writers or Deleting paths of its own, a `## Writers` and (none), or all three, its row unindented,
+        # indented as a list item (one or three spaces) or as code (four spaces or a tab), quoted bare or between
+        # markers of its own, never stands in for the real section. The real deleting R7 is logged, never the sample's
+        # (none); the real (none) is logged as [], never the sample's deleting R9.
         full = "## Writers\n- cos/x.py:1\n## Deleting paths\n(none)\n"
         for real_row, sample_row, logged in ((R7, "(none)\n", R7_LOGGED), ("(none)\n", R9, [])):
             real = marked(f"## Rules\n{real_row}{full}")
             for label in ("## Rules", "## Rules:", "**Rules**"):
                 for indent in ("", " ", "   ", "    ", "\t"):
                     for sample_tail in ("", "## Writers\n(none)\n", full):
-                        quoted = f"A report reads:\n{label}\n{indent}{sample_row}{sample_tail}"
-                        for answer in (f"Finding 1.\n\n{real}{quoted}", f"{quoted}Finding 1.\n\n{real}"):
+                        sample = f"{label}\n{indent}{sample_row}{sample_tail}"
+                        for quoted in (sample, marked(sample), f"<<<cos-rules>>>\n{sample}"):
+                            answer = f"A report reads:\n{quoted}Finding 1.\n\n{real}\n \t\n"
                             rc, out, err, _, entry = self.review(answer)
                             self.assertEqual((rc, err, entry["outcome"], entry.get("rules")),
                                              (0, "", "answered", logged), answer)
                             self.assertNotIn("rules_error", entry)
 
-    def test_a_code_fence_outside_the_markers_or_under_writers_leaves_the_marked_rows_logged(self):
-        # Before the marked section or after it: a fence's lines are never read, so a fenced sample's (none) never
-        # replaces the real deleting R7, and a line that starts with a code span of three backticks is no line of the
-        # section either. Under the marked Writers, which no row is read from, a fence is code like any other.
+    def test_a_code_fence_before_the_markers_or_under_writers_leaves_the_marked_rows_logged(self):
+        # Before the marked section: a fence's lines are never read, so a fenced sample's (none) never replaces the
+        # real deleting R7, and a line that starts with a code span of three backticks is no line of the section
+        # either. Under the marked Writers, which no row is read from, a fence is code like any other.
         real = marked(f"## Rules\n{R7}{TAIL}")
         for fence in (*FENCED, "```a``b``` is the draft key.\n"):
-            for answer in (f"Finding 1 quotes:\n{fence}\n{real}", f"Finding 1.\n\n{real}A report reads:\n{fence}"):
-                entry = self.review(answer)[4]
-                self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
-                                 ("answered", R7_LOGGED, None), answer)
+            entry = self.review(f"Finding 1 quotes:\n{fence}\n{real}")[4]
+            self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
+                             ("answered", R7_LOGGED, None), fence)
         under = marked(f"## Rules\n{R7}## Writers\n- cos/x.py:1 writes it:\n  ~~~\n  write(x)\n  ~~~\n## Deleting paths\n"
                        "(none)\n")
         self.assertEqual(self.review(f"Finding 1.\n\n{under}")[4].get("rules"), R7_LOGGED)
@@ -2328,20 +2329,18 @@ class AskTest(RepoTest):
             self.assertEqual((entry["outcome"], entry["rules_error"]), ("answered", NO_MARKER), answer)
             self.assertNotIn("rules", entry)
 
-    def test_an_answer_without_one_start_and_one_end_marker_in_that_order_is_refused_counting_them(self):
-        # Two starts, two ends, an end before the start, no end, and an end indented, which counts as none.
+    def test_an_answer_whose_last_line_is_not_the_end_marker_is_refused(self):
+        # Text after the end, an end before the start, no end, an end indented, and the measured case: a fenced
+        # marked sample's (none), then the real deleting R7 unmarked, which once logged [].
         section = f"## Rules\n{R7}{TAIL}"
-        for answer, begins, ends in (
-                (f"<<<cos-rules>>>\n{marked(section)}", 2, 1),
-                (f"{marked(section)}<<<end-cos-rules>>>\n", 1, 2),
-                (f"<<<end-cos-rules>>>\n{section}<<<cos-rules>>>\n", 1, 1),
-                (f"<<<end-cos-rules>>>\n<<<cos-rules>>>\n{section}<<<end-cos-rules>>>\n", 1, 2),
-                (f"<<<cos-rules>>>\n{section}", 1, 0),
-                (f"<<<cos-rules>>>\n{section}  <<<end-cos-rules>>>\n", 1, 0)):
+        for answer in (f"{marked(section)}Thanks.\n", f"{marked(section)}A report reads:\n```\n{section}```\n",
+                       f"<<<end-cos-rules>>>\n{section}<<<cos-rules>>>\n", f"<<<cos-rules>>>\n{section}",
+                       f"<<<cos-rules>>>\n{section}  <<<end-cos-rules>>>\n",
+                       f"A report reads:\n```\n{marked(f'## Rules{chr(10)}(none){chr(10)}{TAIL}')}```\n{section}"):
             rc, out, err, _, entry = self.review(f"Findings.\n\n{answer}")
             self.assertEqual((entry["outcome"], entry.get("rules"), entry.get("rules_error")),
-                             ("answered", None, markers_refused(begins, ends)), answer)
-            self.assertEqual(err, refused(markers_refused(begins, ends)), answer)
+                             ("answered", None, LAST_NOT_END), answer)
+            self.assertEqual(err, refused(LAST_NOT_END), answer)
 
     def test_the_refusal_reviewer_md_and_verifys_hint_name_both_markers_and_each_section(self):
         err = self.review("Looks fine.\n")[2]
@@ -2589,11 +2588,8 @@ class GlobalAskTest(RepoTest):
         shutil.rmtree(gone)
         args = self.tidy("claude:sonnet:high")
         self.assertEqual(add_dirs(args), [str(self.wt), str(other), str(memory_of(args))])
-        # The lessons, one JSON line each, then the clock every run is told.
-        pending, clock_told, _ = args[args.index("-p") + 1].removeprefix(teammate.TIDY.read_text()).partition(
-            "\n\ncos stops this run ")
-        self.assertTrue(clock_told)
-        pending = pending.splitlines()
+        self.assertNotIn("cos stops this run", args[args.index("-p") + 1])  # a tidy is never told a clock
+        pending = args[args.index("-p") + 1].removeprefix(teammate.TIDY.read_text()).splitlines()
         self.assertEqual([json.loads(line).get("dir") for line in pending],
                          [str(self.wt), None, str(other), str(gone), str(self.wt)])
         args = self.tidy("codex:gpt-6.1-sol:high")

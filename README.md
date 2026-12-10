@@ -558,7 +558,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   The folder starts untracked: commit it to keep it.
   A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`; on claude, anything more comes from its `.claude/settings.json`, which is the human's to add.
   `--global` writes `${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>/PROFILE.md` instead, from any directory: a teammate for every session, which reads the repo of whoever asks it (see Ask).
-- Roles: `cos teammate new <role>` with no `--description` writes a packaged role from `cos/agents/teammates/`, in the repo or with `--global` for every session, `--harness` replacing its own harness line.
+- Roles: `cos teammate new <role>` with no `--description` writes a packaged role from `cos/agents/teammates/`, in the repo or with `--global` for every session, `--harness` replacing its own harness line and dropping its `thread_effort` line, picked for that harness.
   `design-advisor` answers an open design question with options, trade-offs and a pick (`claude:fable:high`).
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured), a `--thread` continuation, a fix-delta round, at high (`thread_effort: high`, the human's pick).
@@ -1705,14 +1705,22 @@ The rows are plain, with nothing else in the section, each id once and at most `
 An `asked by` quotes the brief or ticket, or a decision the question marks as the chief's or yours.
 It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
 `cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
-cos reads only the lines between the one line `<<<cos-rules>>>` and the one line `<<<end-cos-rules>>>` after it, each whole and unindented, which no Markdown heading, list, quote or fence produces, so a reviewer quotes a sample report or fenced code anywhere else and it is never read.
-An answer with no `<<<cos-rules>>>` line refuses the section (`the answer holds no <<<cos-rules>>> line`), and so does one with more than one of either marker or the end before the start.
+The answer's last nonblank line is `<<<end-cos-rules>>>`,
+and cos reads only the lines from the last `<<<cos-rules>>>` line before it,
+each marker whole and unindented,
+which no Markdown heading,
+list,
+quote or fence produces,
+so a reviewer quotes a sample report,
+marked or not,
+or fenced code before its own section and it is never read.
+An answer with no `<<<cos-rules>>>` line refuses the section (`the answer holds no <<<cos-rules>>> line`), and so does one whose last nonblank line is not the end marker (`the answer's last line is not <<<end-cos-rules>>>`), such as one with text after it.
 Between the markers,
-the lines that start with `#` must read exactly `## Rules`,
-`## Writers` and `## Deleting paths`,
+the lines that equal `## Rules`,
+`## Writers` or `## Deleting paths` must read exactly those three,
 in that order,
-or the section is refused naming them,
-escaped (`the marked section headings are ['## Rules:', '## Writers', '## Deleting paths'], not ['## Rules', '## Writers', '## Deleting paths']`).
+or the section is refused naming them (`the marked section headings are ['## Writers', '## Deleting paths'], not ['## Rules', '## Writers', '## Deleting paths']` for a mistyped `## Rules:`);
+another heading, such as a `### Scheduled jobs` under `## Writers`, is no section.
 The section runs from `## Rules` to `## Writers`.
 `cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.
 Of answers logged in one second, the later line of its log counts, then the teammate whose name sorts last, so the order of the evidence's consults never decides.
@@ -1720,7 +1728,7 @@ On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>
 When the counted answer logged no rows (one logged before cos read the section,
 or one whose section did not parse) it fails with `rules: ask <teammate> --thread <thread> per cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <sha7> parsed none: <why>`.
 The step, the whole thread id, where the format is and what a new thread needs come first, so `cos queue`'s row, cut at 200 characters, keeps them for a reviewer's name of up to 32 characters.
-`ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review there and adds the new thread to the evidence's consults.
+`ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review without `--thread`, so it runs at the full effort and not at `thread_effort`, and adds that answer's thread to the evidence's consults.
 With the chief's waiver, an answer with no rows passes as no answer does, with `unverified: rules: review waived`.
 A task with a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
 The lead's decision on each UNASKED rule goes in its PR body, which nothing checks; the `rules` list older lead terms put in the evidence file is not read.
