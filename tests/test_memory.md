@@ -14,16 +14,16 @@ Anything but `migrate` with `--config <dir>` pairs exits 2 with the usage.
 `cos memory prune` removes each named fact file,
 by its bare name or a path to it through a link to the folder,
 a name given twice once,
-and each `MEMORY.md` line whose first link names it (`a.md`, `./c.md`, `<e.md> "title"`),
+and each `MEMORY.md` line whose first link names it (`a.md`, `./c.md`, `<e.md> "title"`, `<f g.md>`),
 keeping a line that only mentions it after its own entry,
 a file whose name holds another's (`ab.md`),
 a last line with no newline,
-a CRLF and a U+2028 inside a line as they were,
-and posts `memory pruned <what it removed>: <reason>` through a stub `ledger`.
+a CRLF ending and a U+2028 inside a line it keeps as they were,
+and posts `memory pruned <files>: <reason>` through a stub `ledger` before it removes anything.
 It refuses, exiting 1 with nothing removed or posted, a path outside the folder, `MEMORY.md`, a directory, a link, a missing file, `.` and `..`.
 It refuses while another chief of the repo is live by its `chief.json` (a ledger under the state root whose chief's `cwd` is in the repo and whose process runs, or that registered with no event yet), not for a dead one;
-a caller whose `LEDGER_DIR` names that ledger is refused unless it is a chief (`COS_ROLE=chief`), which is one of the ledger's processes, and a second live process that joined its record is refused;
+a caller whose `LEDGER_DIR` names that ledger is refused unless it is a chief (`COS_ROLE=chief`), which is one of the ledger's processes, and a second live process (a `sleep` of its own) that joined its record is refused;
 when `ps` cannot be read, every chief counts as live, the caller's own too.
-A `ledger post` that fails exits 1 with its stderr, after the removal.
+A `ledger post` that fails exits 1 with its stderr and removes nothing.
 A prune with no file, no `--why`, an empty reason or two `--why` exits 2 with the usage.
-Migrate's `MEMORY.md` write takes the same lock, `.MEMORY.md.lock`, which the folder comparisons leave out.
+Migrate runs whole under the same lock, `.MEMORY.md.lock`, which the folder comparisons leave out.

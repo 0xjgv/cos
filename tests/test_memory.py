@@ -145,12 +145,12 @@ class MigrateTests(RepoTest):
 
 class PruneTests(RepoTest):
     INDEX = ("# Memory\n- [A](a.md) — a\n- [B](b.md) — b, unlike [A](a.md)\n- [C](./c.md) — c\n"
-             '- [E](<e.md> "old") — e\n- [D](d.md) — torn')
+             '- [E](<e.md> "old") — e\n- [F](<f g.md>) — f\n- [D](d.md) — torn')
 
     def setUp(self):
         super().setUp()
         self.folder.mkdir(parents=True)
-        for name in ("a.md", "b.md", "c.md", "d.md", "e.md", "ab.md"):
+        for name in ("a.md", "b.md", "c.md", "d.md", "e.md", "f g.md", "ab.md"):
             (self.folder / name).write_text(name)
         (self.folder / "MEMORY.md").write_text(self.INDEX)
         stubs = self.tmp / "stubs"
@@ -181,23 +181,24 @@ class PruneTests(RepoTest):
         return ledger
 
     def test_prune_removes_each_file_and_the_index_line_of_each_and_posts_why(self):
-        done = self.prune("a.md", str(self.folder / "c.md"), "e.md", "a.md", "--why", "main changed")
+        done = self.prune("a.md", str(self.folder / "c.md"), "e.md", "a.md", "f g.md", "--why", "main changed")
         self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertEqual(done.stdout, f"removed 3 lines of {self.folder / 'MEMORY.md'}\nremoved {self.folder / 'a.md'}\n"
-                                      f"removed {self.folder / 'c.md'}\nremoved {self.folder / 'e.md'}\n")
+        self.assertEqual(done.stdout, f"removed 4 lines of {self.folder / 'MEMORY.md'}\nremoved {self.folder / 'a.md'}\n"
+                                      f"removed {self.folder / 'c.md'}\nremoved {self.folder / 'e.md'}\n"
+                                      f"removed {self.folder / 'f g.md'}\n")
         self.assertEqual(self.files(), {"b.md": "b.md", "d.md": "d.md", "ab.md": "ab.md",
                                         "MEMORY.md": "# Memory\n- [B](b.md) — b, unlike [A](a.md)\n- [D](d.md) — torn"},
                          "b.md's line, which only mentions a.md, ab.md and the torn last line stay; a name given "
                          "twice is pruned once")
-        self.assertEqual(self.posts(), ["post|memory pruned 3 lines of MEMORY.md, a.md, c.md, e.md: main changed|"])
+        self.assertEqual(self.posts(), ["post|memory pruned a.md, c.md, e.md, f g.md: main changed|"])
 
     def test_prune_finds_the_folder_by_any_spelling_of_its_path_and_keeps_other_bytes(self):
-        (self.folder / "MEMORY.md").write_bytes("- [A](a.md) — a\r\n- [B](b.md) — b\u2028more\n".encode())
+        (self.folder / "MEMORY.md").write_bytes("- [A](a.md) — a\n- [B](b.md) — b\u2028more\r\n".encode())
         link = self.tmp / "link"
         link.symlink_to(self.folder)
         self.assertEqual(self.prune(str(link / "a.md"), "--why", "w").returncode, 0)
         self.assertNotIn("a.md", self.files())
-        self.assertEqual((self.folder / "MEMORY.md").read_bytes(), "- [B](b.md) — b\u2028more\n".encode())
+        self.assertEqual((self.folder / "MEMORY.md").read_bytes(), "- [B](b.md) — b\u2028more\r\n".encode())
 
     def test_prune_refuses_a_name_that_is_no_plain_fact_file_and_changes_nothing(self):
         (self.tmp / "a.md").write_text("outside")
@@ -237,15 +238,21 @@ class PruneTests(RepoTest):
         self.assertEqual((self.files(), self.posts()), (before, []))
         # The caller's own chief is no other, but a second chief that joined its record is.
         self.assertEqual(self.prune("a.md", "--why", "w", COS_ROLE="chief", LEDGER_DIR=str(other)).returncode, 0)
-        (other / "chief.json").write_text(json.dumps({"procs": [me, me], "cwd": str(self.repo)}))
+        second = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(second.wait)
+        self.addCleanup(second.kill)
+        joined = {"pid": second.pid, "start": lstart(second.pid)}
+        (other / "chief.json").write_text(json.dumps({"procs": [me, joined], "cwd": str(self.repo)}))
         self.assertEqual(self.prune("b.md", "--why", "w", COS_ROLE="chief", LEDGER_DIR=str(other)).returncode, 1)
         self.assertIn("b.md", self.files())
 
-    def test_a_failed_post_is_reported_after_the_removal(self):
+    def test_a_post_the_ledger_refuses_changes_nothing(self):
         (self.tmp / "ledger.fail").write_text("")
         done = self.prune("a.md", "--why", "w")
-        self.assertEqual((done.returncode, done.stderr), (1, "cos memory prune: ledger post failed: no ledger here\n"))
-        self.assertNotIn("a.md", self.files())
+        self.assertEqual((done.returncode, done.stderr),
+                         (1, "cos memory prune: ledger post failed, so nothing was removed: no ledger here\n"))
+        self.assertEqual(self.files()["MEMORY.md"], self.INDEX)
+        self.assertIn("a.md", self.files())
 
     def test_prune_without_a_file_or_a_reason_prints_the_usage(self):
         for args in ([], ["a.md"], ["a.md", "--why"], ["a.md", "--why", " "], ["--why", "w"],

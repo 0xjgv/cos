@@ -56,11 +56,18 @@ def place(src, to, label):
 
 
 def migrate(root, dirs):
-    """Fold each config dir's own memory folder for root (Claude Code's projects/<root, each character but a letter or
-    digit a dash>/memory) into the repo's folder, keep it as memory.pre-cos and link its path to the folder. Prints a
+    """Fold each config dir's own memory folder for root (fold) under locked, which prune holds too. Returns the exit
+    code."""
+    to = folder(root)
+    with locked(to):
+        return fold(root, to, dirs)
+
+
+def fold(root, to, dirs):
+    """migrate's work, under its lock: fold each config dir's own memory folder for root (Claude Code's
+    projects/<root, each character but a letter or digit a dash>/memory) into the repo's folder, keep it as memory.pre-cos and link its path to the folder. Prints a
     line per action and returns the exit code: 1 when a copy fails, that old folder left as it was. Nothing is deleted,
     and a second run changes nothing."""
-    to = folder(root)
     # shortcut: Claude Code cuts a slug past 200 characters and adds a hash of the path, so such a repo's old folder is
     # not found; match its hash when a repo path that long turns up.
     slug = re.sub(r"[^A-Za-z0-9]", "-", main_checkout(root))
@@ -99,24 +106,23 @@ def migrate(root, dirs):
                 print(f"copied {src} to {dest}" if dest.name == src.name else
                       f"kept both: {src} differs from {to / src.name}; copied it as {dest}")
             index, mine = old / "MEMORY.md", to / "MEMORY.md"
-            with locked(to):  # prune rewrites MEMORY.md under it
-                if index.is_file():
-                    # Its pointers to a file kept under another name point at that copy.
-                    text = re.sub(r"\(([^()\s]+)\)", lambda m: f"({renamed.get(m[1], m[1])})", index.read_text())
-                    if not mine.exists():
-                        with mine.open("x") as out:
-                            out.write(text)
+            if index.is_file():
+                # Its pointers to a file kept under another name point at that copy.
+                text = re.sub(r"\(([^()\s]+)\)", lambda m: f"({renamed.get(m[1], m[1])})", index.read_text())
+                if not mine.exists():
+                    with mine.open("x") as out:
+                        out.write(text)
+                    changed = True
+                    print(f"copied {index} to {mine}")
+                else:
+                    have = mine.read_text()
+                    lines = set(have.splitlines())
+                    new = [line for line in dict.fromkeys(text.splitlines()) if line.strip() and line not in lines]
+                    if new:
+                        with mine.open("a") as out:
+                            out.write(("\n" if have and not have.endswith("\n") else "") + "\n".join(new) + "\n")
                         changed = True
-                        print(f"copied {index} to {mine}")
-                    else:
-                        have = mine.read_text()
-                        lines = set(have.splitlines())
-                        new = [line for line in dict.fromkeys(text.splitlines()) if line.strip() and line not in lines]
-                        if new:
-                            with mine.open("a") as out:
-                                out.write(("\n" if have and not have.endswith("\n") else "") + "\n".join(new) + "\n")
-                            changed = True
-                            print(f"appended {len(new)} lines of {index} to {mine}")
+                        print(f"appended {len(new)} lines of {index} to {mine}")
             kept = next(p for p in map(old.with_name, numbered("memory.pre-cos")) if not os.path.lexists(p))
             old.rename(kept)
             print(f"moved {old} to {kept}")
@@ -163,20 +169,20 @@ def live_chiefs(root):
 
 def entry(line):
     """The file a MEMORY.md line indexes: the target of its first Markdown link, less `<>` and a leading ./, else None."""
-    m = re.search(r"\]\(\s*<?([^)\s>]+)", line)
-    return m and re.sub(r"^\./", "", m[1])
+    m = re.search(r"\]\(\s*(?:<([^>]+)>|([^)\s]+))", line)
+    return m and re.sub(r"^\./", "", m[1] or m[2])
 
 
 def prune(root, names, why):
     """Remove each fact file names (each a bare name in the repo's memory folder, or a path to one there) and each
-    MEMORY.md line that indexes it (entry), under locked, then post the reason with `ledger post`. MEMORY.md is
+    MEMORY.md line that indexes it (entry), under locked. The reason is posted with `ledger post` first, so a reason
+    the ledger refuses (a newline, too long) changes nothing, and every removal has its record. MEMORY.md is then
     rewritten through a temp file and os.replace, its other bytes as they were, before the files go, so a cut run
-    leaves at worst a fact file no line points at; a run that removed something posts what it removed, even when a
-    later step failed. Refused, with nothing changed, while another chief of the repo is live, since a chief appends
-    to MEMORY.md with its own file tools, which take no lock. Returns the exit code: 1 for a refusal or a failure,
-    each said on stderr."""
-    to, removed, error = folder(root), [], None
+    leaves at worst a fact file no line points at. Refused, with nothing changed, while another chief of the repo is
+    live, since a chief appends to MEMORY.md with its own file tools, which take no lock. Returns the exit code: 1 for
+    a refusal or a failure, each said on stderr."""
     try:
+        to = folder(root)
         with locked(to):
             live = live_chiefs(root)
             if live:
@@ -193,6 +199,11 @@ def prune(root, names, why):
             files = list(dict.fromkeys(files))
             index = to / "MEMORY.md"
             text = index.read_bytes().decode() if index.exists() else ""
+            posted = subprocess.run(["ledger", "post", f"memory pruned {', '.join(files)}: {why}"],
+                                    capture_output=True, text=True, timeout=60)
+            if posted.returncode:
+                raise ValueError(f"ledger post failed, so nothing was removed: "
+                                 f"{(posted.stderr or posted.stdout).strip() or f'exit {posted.returncode}'}")
             lines = re.findall(r"[^\n]*\n|[^\n]+$", text)
             kept = [line for line in lines if entry(line) not in files]
             if len(kept) != len(lines):
@@ -203,24 +214,11 @@ def prune(root, names, why):
                     os.fsync(out.fileno())
                 shutil.copymode(index, tmp)
                 os.replace(tmp, index)
-                removed.append(f"{len(lines) - len(kept)} lines of MEMORY.md")
                 print(f"removed {len(lines) - len(kept)} lines of {index}")
             for name in files:
                 (to / name).unlink()
-                removed.append(name)
                 print(f"removed {to / name}")
-    except (OSError, ValueError) as exc:
-        error = f"cos memory prune: {exc}"
-    if removed:
-        try:
-            posted = subprocess.run(["ledger", "post", f"memory pruned {', '.join(removed)}: {why}"],
-                                    capture_output=True, text=True, timeout=60)
-            failed = ((posted.stderr or posted.stdout).strip() or f"exit {posted.returncode}") \
-                if posted.returncode else ""
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            failed = str(exc)
-        if failed:
-            error = (error + "; " if error else "cos memory prune: ") + f"ledger post failed: {failed}"
-    if error:
-        print(error, file=sys.stderr)
-    return 1 if error else 0
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"cos memory prune: {exc}", file=sys.stderr)
+        return 1
+    return 0
