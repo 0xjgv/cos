@@ -799,7 +799,7 @@ ledger version                                      # the cos version
 
 Tag a note that should outlive the task by starting it with `decision:`, `lesson:` or `assumption:`.
 `recall` reads only tagged notes, so untagged progress messages stay in `show` and out of recall.
-A tag is a leading word of letters, spaces, `_` or `-` (at most 19 characters) before a `:`, so `--tag` reads any, `open_risk` and `send-back` among them.
+A tag is a leading ASCII letter, then up to 18 letters, spaces, `_` or `-`, before a `:`; `--tag` reads one by its lowercase spelling, `open_risk` and `send-back` among them, and the text output escapes each character that does not print.
 
 `ask --key KEY` makes a retry safe: under the write lock, if an open item has the key, `ask` prints that item (`#4 asked driver (already open, key ...)`) instead of opening a new one and exits 0; `--json` adds `"existing": true` (`false` when it opened one).
 The open item must have the same task and recipient, else `ask` refuses with `key_conflict`.

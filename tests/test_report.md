@@ -27,8 +27,10 @@ a class on two tasks printed with its lessons,
 and a class on one task left out even when that task records it twice,
 as is a `decision:` note.
 Findings recorded in the window (not one recorded before it) counted as left open (`open_risk:`) and sent back (`send-back:`),
-each origin seen printed with its two counts in the order of `ORIGINS` (one with none sent back, one with none left open),
-and a finding with no origin or an unknown one (`[typo]`) counted apart and in the totals.
+each of the six origins printed with its two counts in the order of `ORIGINS`,
+each with a finding,
+and a finding with no origin or an unknown one (`[typo]`, `[later]`) counted apart and in the totals,
+two left open and one sent back.
 A task whose `repairs` names, in another case, the PR another task built prints `built by` that task, then that task's `open_risk` notes oldest first, the one recorded before the window included, while its `send-back:` note and another task's `open_risk` notes are left out;
 one set before the window whose repaired PR no task on the ledger built prints `built by no task on this ledger`;
 and one whose `repairs` is a compare key another task's `pr` holds prints `no PR URL`.

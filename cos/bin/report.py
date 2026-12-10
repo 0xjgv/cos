@@ -215,7 +215,7 @@ def report(days):
     left, sent = by["open_risk"], by["send-back"]
     out.append(f"findings by origin: {sum(left.values())} left open, {sum(sent.values())} sent back, "
                f"{left[None] + sent[None]} with no or an unknown origin")
-    out += [f"  {o}: {left[o]} open, {sent[o]} sent back" for o in ORIGINS if left[o] or sent[o]]
+    out += [f"  {o}: {left[o]} open, {sent[o]} sent back" for o in ORIGINS]
     fixes = [t for t in tasks if t["fields"].get("repairs")]
     out.append(f"repairs: {len(fixes)} tasks")
     for t in sorted(fixes, key=lambda t: t["id"]):

@@ -451,6 +451,8 @@ class Ledger(unittest.TestCase):
             ("--tag", "send-back"): [("send-back", "[brief-gap] y")],
             ("--tag", "open_risk", "--tag", "send-back"): [("open_risk", "[design] x"), ("send-back", "[brief-gap] y")],
             (): [("lesson", "z")]})
+        self.run_l("say", "x", "open_risk: [design] x\n\x1b[2J\u061c")
+        self.assertIn("open_risk: [design] x\\n\\x1b[2J\\u061c\n", self.run_l("recall", "--tag", "open_risk").stdout)
 
     def test_ask_key_dedupes_open_items(self):
         self.run_l("new", "x", "X")

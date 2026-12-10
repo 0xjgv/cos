@@ -359,7 +359,8 @@ class ChiefRuleTests(Fixture):
 
     def test_a_brief_says_its_files_line_is_no_fence(self):
         self.assertIn("every path the lead changes under `files:`, which is overlap data, not a fence: the lead also "
-                      "changes any file the change makes false, adds it to the brief's `files:` line and tells you.",
+                      "changes any file the change makes false, adds it to the brief's `files:` line and tells you in its "
+                      "next message.",
                       terms.read("brief.md"))
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):

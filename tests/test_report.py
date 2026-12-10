@@ -77,6 +77,10 @@ EVENTS = [
     *[("bravo", 1, "say", {"text": "open_risk: [design] retry"})] * 3,
     ("bravo", 1, "say", {"text": "open_risk: [constructed] fixture"}),
     ("bravo", 1, "say", {"text": "open_risk: no origin here"}),
+    ("bravo", 1, "say", {"text": "open_risk: [later] an unknown origin"}),
+    *[("charlie", 1, "say", {"text": "open_risk: [fix-induced] round two"})] * 2,
+    *[("charlie", 1, "say", {"text": "send-back: [inherited] on main"})] * 6,
+    ("charlie", 1, "say", {"text": "send-back: [reviewer-wrong] not a defect"}),
     *[("delta", 1, "say", {"text": "send-back: [brief-gap] scope"})] * 3,
     *[("delta", 1, "say", {"text": "send-back: [design] shape"})] * 5,
 ]
@@ -121,10 +125,13 @@ lessons: 9 recorded, 3 with no class
   [missed-caller] on 2 tasks: alpha, bravo
     alpha: [missed-caller] grep every caller
     bravo: "[missed-caller] x\\n\\u001b[2J\\u061c"
-findings by origin: 6 left open, 9 sent back, 2 with no or an unknown origin
+findings by origin: 9 left open, 16 sent back, 3 with no or an unknown origin
   brief-gap: 0 open, 3 sent back
   design: 4 open, 5 sent back
+  fix-induced: 2 open, 0 sent back
+  inherited: 0 open, 6 sent back
   constructed: 1 open, 0 sent back
+  reviewer-wrong: 0 open, 1 sent back
 repairs: 3 tasks
   hotel repairs https://github.com/Acme/Widgets/pull/11, built by alpha
     alpha left open: [design] cap reached

@@ -535,8 +535,8 @@ def cmd_recall(store, a):
                          "pr": s.tasks[n["task"]]["fields"].get("pr")} for n in notes}
     lines = []
     for tid, t in tasks.items():
-        lines.append(f"{tid} ({t['state']}) {t['title']}" + (f" {t['pr']}" if t["pr"] else ""))
-        lines += [f"  #{n['seq']} {n['at'][:10]} {n['actor'] or '-'} {n['tag']}: {n['text']}" for n in notes
+        lines.append(escaped(f"{tid} ({t['state']}) {t['title']}" + (f" {t['pr']}" if t["pr"] else "")))
+        lines += [escaped(f"  #{n['seq']} {n['at'][:10]} {n['actor'] or '-'} {n['tag']}: {n['text']}") for n in notes
                   if n["task"] == tid]
     return {"notes": notes, "tasks": tasks, "head": s.head}, "\n".join(lines) or "nothing recalled"
 
