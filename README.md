@@ -1116,11 +1116,13 @@ the work packet:
 WAKE conflict+ci-failed+review-threads · PR #12 @ 03ffe30
 conflict: feat conflicts with main @ 9c1d2e4
 failed: tests https://github.com/o/r/actions/runs/1/job/2
-  <the failed job's last log lines, 15 at most>
+  (<n> earlier lines cut; gh run view 1 --job 2 --log-failed -R o/r prints them)
+  <the failed steps' last log lines: 15 lines at most across every failed check, this one included>
 thread: a.py:3 alice: rename this https://github.com/o/r/pull/12#discussion_r1
 do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, then end your turn.
 ```
 
+A log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`.
 Each wake key (`wake_key`, below) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, a check that fails again in a new run, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.

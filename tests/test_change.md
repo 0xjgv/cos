@@ -77,7 +77,9 @@ a key is read by its kind as a whole: a PR URL in capitals asks for that PR, and
 its default clock is read once the facts are (a read that ends past the wait is ready), an explicit `now` kept.
 `python3 change.py read` of a compare key or of no change key exits 1 with one stderr line saying which and prints nothing;
 `prstate.log_tail`,
-through a patched `gh`: a failed job's log longer than its budget opens with `(<n> earlier lines cut; full log: gh run view …)` and keeps the last lines in the budget,
-a log `gh` could not read is the one line `(log not read; run gh run view …)`,
+through a patched `gh` it calls with `check`: a failed job's log longer than its budget opens with `(<n> earlier lines cut; gh run view … prints them)` and keeps the last lines in the budget,
+while a budget of one keeps the last line alone,
+a log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`,
+its cause shown on one line with no escape sequence,
 and a short or empty log comes back whole;
 the WAKE packet spends one budget across its failed checks, the marker counted in it.
