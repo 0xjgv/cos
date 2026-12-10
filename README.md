@@ -152,7 +152,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as the wakes loop last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
-| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, findings left open (`open_risk:`) and sent back (`send-back:`) counted by origin; and every task with `repairs` in the ledger, with the `open_risk` notes of the task that built the PR it repairs; then, per repo, each merged PR as escaped, to judge, none found or not on main, from `outcome:` notes and the local clone's default branch |
+| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, findings left open (`open_risk:`) and sent back (`send-back:`) counted by origin; and every task with `repairs` in the ledger, with the `open_risk` notes of the task that built the PR it repairs; then, per repo, each merged PR as escaped, to judge, none found, not on main or not scanned, from `outcome:` notes and the local clone's default branch |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
@@ -811,7 +811,7 @@ ledger board [--all]
 ledger show login | ledger show 4
 ledger recall [text] [--tag decision ...]           # tagged notes by task; default decision, lesson, assumption
 ledger recall --tag open_risk --tag send-back       # any other tag, such as the findings cos report counts
-ledger say login "outcome: [clean] <sha> a doc fix"  # judges a commit cos report lists as to judge; recall --tag outcome reads it
+ledger say login "outcome: [clean] <full sha> a doc fix"  # judges a commit cos report lists as to judge; recall --tag outcome reads it
 ledger decide login reject --id cos-x:ready:login --kind ready --reason "split it" --sha <head> --as human
                                                     # what cos decide writes; --answer N also answers item N,
                                                     # --tell NAME --text T also opens an item for NAME
