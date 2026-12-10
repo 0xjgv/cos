@@ -835,7 +835,9 @@ cos files nothing for a prompt you type to a chief.
 The chief files a request for each promise it makes (`ledger request --promise`) and for each ask of yours it does not finish in its turn (`ledger request`), as the Requests section of `cos/agents/cos.md` says.
 The ledger keeps each request's text verbatim in its `events.jsonl`, so a secret in one stays there.
 
-A request's children are the tasks linked to it (`ledger set <task> request=<req>`, refused unless `<req>` is a request that is neither done nor dropped: reopen it first) and the inbox items asked on it (`ledger ask <req> "<question>" --to human`).
+A request's children are the tasks linked to it (`ledger set <task> request=<req>`,
+which `cos start` ends with for its lead as `ledger set <lead> request=<req>`,
+refused unless `<req>` is a request that is neither done nor dropped: reopen it first) and the inbox items asked on it (`ledger ask <req> "<question>" --to human`).
 No task waits for a request (`wait_for=<req>` is refused): `cos board` reads a wait from the tasks it lists, and a request is none of them.
 Its status and owner are derived from them, never written:
 
@@ -1292,7 +1294,8 @@ which recopies the include files the root updated since (a worktree copy edited 
 A failed `wt-impl` costs one stderr line, never the resume.
 In a Cargo repo, `wt-impl` links a worktree's `target/` to the root's, and `cos start` (`--recover` too) replaces that link with a directory of the lead's own: cargo keys a workspace member's artifacts by its relative path and mtime, so leads sharing one target run each other's builds.
 A lead's first build is cold, and its `target/` holds its builds, often several GB, until `cos close` removes the worktree.
-`cos close` stops with `worktree <path> has uncommitted changes` when `git status --porcelain` reports a change, as it does for build files in a `target/` the repo does not ignore.
+`cos close` stops with `worktree <path> has uncommitted changes, the human's to keep or drop: ledger ask - "<question naming <task>>" --to human --option "<your pick, keep or drop>: <desc>" --option "<the other>: <desc>"` when `git status --porcelain` reports a change,
+as it does for build files in a `target/` the repo does not ignore.
 
 `cos board` counts a lead live while a rex-agents pane of the conversation its task records as `owner` is open in any Rex session (`rex-agents status --all`), so the board reads the same from any shell.
 A gone lead stays gone until a PR wake brings it back (see Revive on demand), or the chief runs `cos revive` or `cos start --recover`.
@@ -1304,7 +1307,7 @@ Anything else stays down until you or the chief run the command for it.
 A lead whose task is active, in review or blocked: `cos revive` (its ledger's `LEDGER_DIR`, or `--all`), or `cos start --recover <task>` once its conversation is lost.
 A lead killed before it wrote a transcript is a lost conversation too, since `rex-agents resume` reopens it and claude exits at once.
 When Rex restored its pane after a restart, that pane is a husk, a bare shell with no agent status records still labelled with the lead; `cos revive` closes it before it resumes the lead.
-`cos start --recover` refuses a lead rex-agents still lists, so for a lost conversation first run `LEDGER_DIR=<ledger> cos revive --dry-run`: for each lead whose own pane is a husk it prints `<ledger>/<task>: husk: rex --autostart=false block close -s <session> <block>`.
+`cos start --recover` refuses a lead rex-agents still lists, naming these steps, so for a lost conversation first run `LEDGER_DIR=<ledger> cos revive --dry-run`: for each lead whose own pane is a husk it prints `<ledger>/<task>: husk: rex --autostart=false block close -s <session> <block>`.
 Run that line, then `LEDGER_DIR=<ledger> cos start --recover <task>` from the chief that owns the task.
 A chief: `LEDGER_DIR=<the dead chief's ledger> cos chief` in a Rex pane, on the account the last chief ran on (`env -u CLAUDE_CONFIG_DIR` for the default account), which resumes its conversation and opens the asker beside it;
 on another account it starts a new chief there and prints the line that resumes the old one;
@@ -1539,11 +1542,11 @@ A blocked task's `wait_for` fires the same way,
 once each time its `wait_for` is set: a blocked task whose `wait_for` task is done,
 as the ledger holds it when it writes,
 gets one item keyed `fired:<task>`,
-`FIRED <task>: <wait_for> is done; set <task> active, clear wait_for and tell its lead.`,
+``FIRED <task>: <wait_for> is done; run `ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=`, then tell its lead.``,
 and the ring;
 one whose `wait_for` task was dropped gets `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.
-A request's `when`, or a task's `wait_for`, set again closes the task's FIRED item still open (`superseded: <field> set again`), whose `clear wait_for` would erase the new wait;
-clearing it, as the item asks, leaves the item to the chief's answer, and a `wait_for` set on a request, which fires on its `when` alone, leaves it and its arming too.
+A request's `when`, or a task's `wait_for`, set again closes the task's FIRED item still open (`superseded: <field> set again`), whose command names the old wait;
+clearing it with that command leaves the item to the chief's answer, and a `wait_for` set on a request, which fires on its `when` alone, leaves it and its arming too.
 An open item keyed `fired:<task>` that is not on the task from `cos` to the driver (on another task, or a human's or chief's ask on it) is no FIRED item: a set leaves it open and it consumes no arming,
 and while it is open a trigger otherwise due gets `key_conflict` from `ledger fire`,
 and the pass prints `not fired: <why>` each pass until that item is answered and fires the ledger's others;
