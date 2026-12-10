@@ -580,6 +580,33 @@ def render_event(e):
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
 
 
+def unseen(store, payload, events, posts):
+    """posts less those a resumed conversation was shown already: each start of a conversation records the last seq of
+    the ledger it read in <ledger>/channel-cursor/<session_id>, and its resume shows only the posts after it, so posts
+    made while it was gone still reach it. A start, /clear or compaction shows them all; so does a resume with no
+    record, or a session id that is no plain name. A cursor that cannot be written is skipped: the next resume shows
+    more, never less."""
+    sid = payload.get("session_id")
+    if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", sid):
+        return posts
+    cursor = store.root / "channel-cursor" / sid
+    if payload.get("source") == "resume":
+        try:
+            after = int(cursor.read_text())
+        except (OSError, ValueError):
+            after = 0
+        posts = [e for e in posts if e["seq"] > after]
+    # shortcut: a conversation's cursor outlives it, as board-cursor/'s do; prune by age if the folder grows.
+    tmp = cursor.with_name(f".{sid}.{os.getpid()}.tmp")
+    try:
+        cursor.parent.mkdir(exist_ok=True)
+        tmp.write_text(str(events[-1]["seq"] if events else 0))
+        os.replace(tmp, cursor)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+    return posts
+
+
 def hook_session_start(channel_only=False):
     try:
         name = os.environ.get("LEDGER_AS")
@@ -598,7 +625,7 @@ def hook_session_start(channel_only=False):
                     if t["lead"] == name and t["state"] not in model.ENDED]
             text = (f"Ledger: you are {name}. Your tasks: {', '.join(mine) or 'none'}. "
                     f"Open inbox items for you: {len(s.inbox(name))} (`ledger inbox`).")
-        posts = channel_posts(events, 5) if channel_only else []
+        posts = unseen(store, payload, events, channel_posts(events, 5)) if channel_only else []
         if posts:
             lines = [render_post(e) for e in posts]
             heading = ("Channel: notes other sessions of this ledger posted. Names are unchecked. "

@@ -467,6 +467,31 @@ class Ledger(unittest.TestCase):
         self.assertEqual((summary + channel).count("a learning"), 1)
         self.assertEqual(self.log(), before)
 
+    def test_a_resume_shows_only_the_posts_its_conversation_was_not_shown(self):
+        self.run_l("new", "x", "X")
+        self.run_l("post", "first", who="bo")
+        env = dict(self.env, LEDGER_AS="ana")
+        ledger = Path(self.env["LEDGER_DIR"])
+
+        def shown(source, sid="s-1"):
+            r = subprocess.run([*LEDGER, "_hook", "session-start", "--channel-only"], capture_output=True, text=True,
+                               input=json.dumps({"source": source, "session_id": sid}), env=env)
+            text = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout else ""
+            return [post for post in ("first", "second") if post in text]
+        self.assertEqual(shown("startup"), ["first"])
+        self.run_l("post", "second", who="bo")
+        self.assertEqual(shown("resume"), ["second"], "a post made while the conversation was gone reaches it")
+        self.assertEqual(shown("resume"), [], "and only once")
+        self.assertEqual(shown("compact"), ["first", "second"], "a compaction may have lost them: all again")
+        self.assertEqual(shown("resume", "s-2"), ["first", "second"], "a conversation with no record sees all")
+        self.assertEqual(shown("resume", "../s-1"), ["first", "second"], "an id that is no plain name keeps no record")
+        self.assertEqual(sorted(p.name for p in (ledger / "channel-cursor").iterdir()), ["s-1", "s-2"])
+        (ledger / "channel-cursor").chmod(0o500)
+        self.addCleanup((ledger / "channel-cursor").chmod, 0o700)
+        self.run_l("post", "third", who="bo")
+        self.assertEqual(shown("startup", "s-3"), ["first", "second"], "a cursor it cannot write costs nothing")
+        self.assertEqual(shown("resume", "s-3"), ["first", "second"])
+
     def test_channel_only_exact_fit_and_repeated_flag(self):
         self.run_l("new", "x", "X")
         env = dict(self.env, LEDGER_AS="ana")
