@@ -27,7 +27,7 @@ FRAGMENT = """fragment pr on PullRequest{
     replies: comments(last:5){nodes{id author{login} body}}}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount nodes{
     ... on CheckRun{name status conclusion detailsUrl annotations(first:2){nodes{message}}} ... on StatusContext{context state targetUrl}}}}}}}}"""
-# A branch's open PRs are read only far enough to match one to a push (watches.find_pr): at the full fragment
+# A branch's open PRs are read only far enough to match one to a push (find_pr): at the full fragment
 # ten of them cost 21 points a read.
 HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
 # shortcut: 20 PRs per query keeps each well under GitHub's node limit (~1k nodes per PR);
@@ -58,7 +58,7 @@ MAX_THREADS = 10
 SINCE_S = 24 * 3600
 NO_CHECKS_S = int(os.environ.get("COS_NO_CHECKS_S") or 120)
 SETTLE_MAX_S = float(os.environ.get("COS_SETTLE_MAX_MIN") or 10) * 60
-POLL_S = max(1, int(os.environ.get("COS_POLL_S") or 330))  # seconds between the poller's reads of an owner's PRs
+POLL_S = max(1, int(os.environ.get("COS_POLL_S") or 330))  # seconds between the wakes loop's reads of a PR
 PR_STATES = ("OPEN", "CLOSED", "MERGED")
 CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
 OSC = r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)"
@@ -181,7 +181,7 @@ def known(row):
 
 def check_facts(facts):
     """facts as FACTS alone, when they are a change's: an object holding every FACTS key, known (a lifecycle and a
-    head); else ValueError. Every source of facts, PR.observe and change.read ask it, so derive trusts its input and
+    head); else ValueError. Every source of facts, the loop's read and change.read ask it, so derive trusts its input and
     no derived field an envelope carries (ready, no_checks_since, flags_since) reaches it."""
     if not isinstance(facts, dict) or any(k not in facts for k in FACTS):
         raise ValueError(f"no change's facts in {facts!r}")
@@ -191,9 +191,9 @@ def check_facts(facts):
 
 
 def superseded(last, read):
-    """Whether last, a PR object's stored last read (None for none), supersedes read, a later read's facts or state:
+    """Whether last, a PR doc's stored last read (None for none), supersedes read, a later read's facts or state:
     last found it merged and read does not. A merged PR never reopens, so such a read was taken before the merge and
-    landed after it (a poll racing cos queue's read); PR.observe stores nothing for it, and cos board --live shows
+    landed after it (a poll racing cos queue's read); wakes.observe stores nothing for it, and cos board --live shows
     last."""
     return (last or {}).get("state") == "MERGED" and read["state"] != "MERGED"
 
@@ -201,7 +201,7 @@ def superseded(last, read):
 def prior(last=None, no_checks=None, acks=None):
     """derive's prior: what a change's object keeps for it, as stored, under its state keys' names: last, its last
     state (for flags_since; an earlier build's lifecycle-only read with no sha included), no_checks, its no-checks
-    wait ({sha, no_checks_since}, for the grace), and acks, PR.ack's rows (for the comments they answered); {} or []
+    wait ({sha, no_checks_since}, for the grace), and acks, wakes.ack's rows (for the comments they answered); {} or []
     for each when it is none or no object."""
     return {"last": last if isinstance(last, dict) else {},
             "no_checks": no_checks if isinstance(no_checks, dict) else {},
@@ -209,9 +209,8 @@ def prior(last=None, no_checks=None, acks=None):
 
 
 def object_prior(o):
-    """derive's prior from o, a PR object's state as read (PR.get's, or the admin query's; {} for none): what
-    PR.observe derives with, so a fresh read of the PR (cos board --live, cos pr) reads its flags, ready and next as
-    the object does."""
+    """derive's prior from o, a PR doc as wakes.read reads it ({} for none): what the loop derives with, so a fresh
+    read of the PR (cos board --live, cos pr) reads its flags, ready and next as the loop does."""
     o = o if isinstance(o, dict) else {}
     return prior(o.get("last"), o.get("no_checks"), o.get("acks"))
 
@@ -480,8 +479,8 @@ def ago(seconds):
 
 
 def stale(s, now):
-    """Why a PR's last read s (its PR object's last as stored; None for none) is not current: "never read" (a
-    lifecycle-only read, with no sha, is no full read), or "not read <age>" once it is two of the poller's reads
+    """Why a PR's last read s (its PR doc's last as stored; None for none) is not current: "never read" (a
+    lifecycle-only read, with no sha, is no full read), or "not read <age>" once it is two of the loop's reads
     (POLL_S) old; None while current or once a read, a lifecycle-only one included, found it merged or closed."""
     if (s or {}).get("state") in ("MERGED", "CLOSED"):
         return None
@@ -491,10 +490,18 @@ def stale(s, now):
     return f"not read {ago(now - at)}" if now - at >= 2 * POLL_S else None
 
 
-def owner_marks(state, url):
-    prs = state.get("prs") if isinstance(state, dict) else None
-    e = prs.get(keys.change_key(url)) if isinstance(prs, dict) else None
-    return e if isinstance(e, dict) else {}
+def repo_of(url):
+    ref = keys.change_ref(url)
+    return "{}/{}".format(*ref[1][:2]) if ref else ""
+
+
+def find_pr(snaps, repo, branch, sha):
+    """A branch's PR: the last read of it at the pushed sha, else the newest open one.
+    An ended PR at another sha is an older PR on a reused branch."""
+    hits = [s for s in snaps if s.get("branch") == branch and (s.get("head_repo") or repo_of(s.get("url"))).lower() == repo
+            and (s.get("sha") == sha or s.get("state") == "OPEN")]
+    hits.sort(key=lambda s: (s.get("sha") == sha, s.get("state") == "OPEN", s.get("read_at") or ""))
+    return hits[-1] if hits else None
 
 
 def log_tail(url, check_url, budget):
@@ -578,7 +585,7 @@ def wake_key(s, last=None):
     (ci:, then 12 hex digits of the SHA-256 of each one's name and URL) and each comment no ack answered. A run that
     fails again at one head is a new key, since GitHub's rollup holds each check's latest run alone and a job run again
     has a URL of its own; a read of the same failed run again is the same key.
-    With last, the state stored before s (a PR object's last), s keeps the key last was stored with when today's key of
+    With last, the state stored before s (a PR doc's last), s keeps the key last was stored with when today's key of
     last is s's: a key an earlier build wrote in another form stands for as long as its state does, so the stored keys
     it is compared with (delivered, pending, missed) still match and an upgrade wakes nobody again."""
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
@@ -610,7 +617,7 @@ def token(c):
 
 
 def answered(acks, sha):
-    """{token: reason} for each comment an ack answered at head sha: an ack (PR.ack's row, as stored, with a reason)
+    """{token: reason} for each comment an ack answered at head sha: an ack (wakes.ack's row, as stored, with a reason)
     answers the comments its wake's key names when the key is one wake_key writes for a pr-comments state at sha
     (ACKED); nothing else."""
     found = {}

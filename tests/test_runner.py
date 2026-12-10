@@ -121,7 +121,7 @@ class RunnerTests(unittest.TestCase):
         uv = shutil.which("uv")
         for seen in imports:
             self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
-                             sorted(["BUMP", "COS_REQUIRE_DURABLE", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS",
+                             sorted(["BUMP", "COS_RESTATE_ADMIN",
                                      "COS_ROLE", "HOME",
                                      "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK",
                                      *(["UV_CACHE_DIR"] if uv else [])]))
@@ -130,21 +130,13 @@ class RunnerTests(unittest.TestCase):
                               "/nonexistent/leaked-reason-network"))
             self.assertNotIn(str(Path.home()), seen["HOME"])
             self.assertFalse(Path(seen["HOME"]).exists(), "a temp HOME outlived its process")
-            # The packages and cache the runner's HOME holds stay in reach, so no unit downloads restate-sdk again.
+            # The packages and cache the runner's HOME holds stay in reach, so no unit downloads a package again.
             self.assertEqual(seen["PYTHONUSERBASE"], subprocess.run(
                 [sys.executable, "-c", "import site; print(site.getuserbase())"], env=env, text=True,
                 capture_output=True).stdout.strip())
             if uv:
                 self.assertEqual(seen["UV_CACHE_DIR"], subprocess.run([uv, "cache", "dir"], env=env, text=True,
                                                                       capture_output=True).stdout.strip())
-
-    def test_each_workflow_line_running_make_test_requires_the_durable_tests(self):
-        workflows = sorted((RUNNER.parents[1] / ".github" / "workflows").glob("*.yml"))
-        lines = [(wf.name, line.strip()) for wf in workflows for line in wf.read_text().splitlines()
-                 if re.search(r"\bmake test\b", line) and not line.lstrip().startswith("#")]
-        self.assertTrue(lines, "no workflow runs make test")
-        for name, line in lines:
-            self.assertTrue(line.startswith("COS_REQUIRE_DURABLE=1 make test"), f"{name}: {line}")
 
     def test_a_unit_starts_only_once_a_slot_of_the_machine_s_budget_is_free(self):
         # As another runner whose units hold every slot, one per core.
@@ -164,13 +156,12 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(runner.wait(30), 0)
         self.assertTrue((root / "ran.txt").exists())
 
-    def test_sh_files_and_durable_classes_start_first_then_classes_by_their_test_count(self):
-        root = self.tree({"z.sh": "true\n", "test_durable_x.py": module("DurableTests", 1),
-                          "test_few.py": module("FewTests", 1), "test_many.py": module("ManyTests", 3)})
+    def test_sh_files_start_first_then_classes_by_their_test_count(self):
+        root = self.tree({"z.sh": "true\n", "test_few.py": module("FewTests", 1), "test_many.py": module("ManyTests", 3)})
         run = subprocess.run([sys.executable, "scripts/test.py", "-j", "1"], cwd=root, capture_output=True,
                              text=True, timeout=60)
         self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", run.stdout, re.M),
-                         ["test_durable_x.DurableTests", "z.sh", "test_many.ManyTests", "test_few.FewTests"])
+                         ["z.sh", "test_many.ManyTests", "test_few.FewTests"])
 
     def test_a_filter_naming_a_unit_runs_that_unit_alone_and_another_runs_each_unit_holding_it(self):
         root = self.tree({"claim.sh": "true\n", "xclaim.sh": "true\n"})

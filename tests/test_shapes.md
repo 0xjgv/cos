@@ -1,3 +1,3 @@
-`python3.13 -m unittest tests.test_shapes`: a stored subscriber entry against `ingress.Subscriber`, with no `restate-server`: a full entry reads back as written;
-an entry lacking any one field but `conv` reads back with every field at its declared type, its `owner` its conversation, its `person` its address's machine and its `cwd` its worktree;
-and the writer, `objects.subscriber()`, run under the harness's Python (uv when this one lacks `restate-sdk`, skipped with neither), writes exactly the type's fields at their types.
+`tests/test_shapes.py`: a stored subscriber entry against `wakes.DEFAULTS`, the one list of a subscriber's fields `wakes.subscribers()` fills: a full entry reads back as written;
+an entry lacking any one field but `conv` reads back with that field at its default and the rest as written;
+and the writer, `wakes.subscriber()`, writes exactly `conv` and the fields `DEFAULTS` names, so a field it gains without a default fails here.

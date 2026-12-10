@@ -175,8 +175,8 @@ class Report(unittest.TestCase):
         ledger = bin_dir / "ledger"
         ledger.write_text(f"#!/bin/sh\nexport PYTHONPYCACHEPREFIX={shlex.quote(str(self.state / 'pycache'))}\nexec {shlex.quote(sys.executable)} -c {shlex.quote(code)} \"$@\"\n")
         ledger.chmod(0o755)
-        # The runner's closed Restate ports, Reason path and TMPDIR stay, so a network call would fail here too.
-        kept = ("TMPDIR", "COS_RESTATE_INGRESS", "COS_RESTATE_ADMIN", "REASON_NETWORK")
+        # The runner's Reason path and TMPDIR stay, so a network call would fail here too.
+        kept = ("TMPDIR", "REASON_NETWORK")
         self.env = {**{k: os.environ[k] for k in kept if k in os.environ}, "PATH": f"{bin_dir}:{os.environ['PATH']}",
                     "HOME": str(self.home), "LEDGER_DIR": str(self.led), "COS_STATE": str(self.state)}
         now = time.time()

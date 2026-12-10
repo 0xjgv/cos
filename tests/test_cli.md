@@ -4,17 +4,23 @@ no line over 80 columns and each row holding its command,
 tags and every word of its summary in order,
 `cos help <command>` with its usage and at least two hints,
 a script's usage line matching the script's own,
-`cos help env`),
+`cos help env`,
+and no topic or `cos help env` naming Restate,
+its ingress or admin API,
+the orchestrator,
+`cos durable` or a handler of the objects that ran on it),
 `cos <command> -h` and `--help` alone printing `cos help <command>` for every command `cos help` lists but `ledger` and running no script or handler (`cos tell --help` sends nothing, and a list or a tuple of arguments alike),
 while `cos tell x --help`,
 `cos ledger -h` and `cos ledger --help` reach the command unchanged,
-an unknown command (`bogus` and the removed `distill`, `improve`, `cost` and `retro`) exiting 2 with the index,
+an unknown command (`bogus` and the removed `distill`, `improve`, `cost`, `retro` and `durable`) exiting 2 with the index,
 `cos` and `ledger` as the installed commands,
 `cos ledger` running ledger's `main`,
 `cos board` running `board.py`,
-`cos pr` from one GraphQL call and its PR object's `PR.get` (a lead, a number, a PR URL, a PR URL in capitals or with no scheme, `GitHub.com/` and a trailing `/` too, and a PR URL with no ledger),
-the object's acks answering the comments they name at the head,
-and with Restate down or a `PR.get` reply that is not an object no ack applied and a note on stderr,
+`cos wakes` running `wakes.py`,
+its `cos help` usage the script's own (`usage: cos wakes`),
+`cos pr` from one GraphQL call and the PR's row in `<state root>/wakes.db` (a lead, a number, a PR URL, a PR URL in capitals or with no scheme, `GitHub.com/` and a trailing `/` too, and a PR URL with no ledger),
+the row's acks answering the comments they name at the head,
+and with a wakes.db that does not read (a directory, or a file that is no database) no ack applied and one stderr line naming the file and the cause,
 as the installed `cos` runs it (`cos.bin.change` and its siblings, with an unrelated top-level `keys` module loaded),
 a compare key,
 though its branch spells a PR's URL,
@@ -69,16 +75,16 @@ none for one filed with no ring,
 rung or answered,
 and a ledger whose inbox the ledger refuses (a log that is no ledger's) as `ledger inbox failed` with the ledger's own `corrupt_log` refusal,
 none of them a problem;
-this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
-`com.0xjgv.cos` and `com.0xjgv.cos-doctor` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
-a still-loaded retired job (distill, cos-durable, cos-teammates, heartbeat) a problem naming `install-launchd --refresh` or,
+the launchd jobs loaded as LaunchAgents or as LaunchDaemons,
+`com.0xjgv.cos` and `com.0xjgv.cos-doctor` on every machine,
+whatever an old `machine.json` names as orchestrator,
+with no Restate check and no line naming Restate or the orchestrator,
+a still-loaded retired job (distill, cos-durable, cos-teammates, heartbeat, restate-server) a problem naming `install-launchd --refresh` or,
 for a LaunchDaemon,
-its `sudo launchctl bootout`;
+its `sudo launchctl bootout`,
+a restate-server LaunchDaemon only once `wakes.db` holds its import,
+the cutover before;
 a loaded LaunchDaemon that differs from the job `cos install-launchd` staged in `<state root>/boot/` a problem naming the admin's commands, one that only lacks a variable staged empty none;
-on the orchestrator alone `restate-server` on PATH,
-the Restate admin API answering,
-each registered endpoint answering its `/health` (a down one, or no deployment serving `PR`, a problem line),
-each `paused` or `backing-off` invocation from a stub admin `/query` a problem line naming its `restate inv resume` and `kill` commands,
 more interactive `claude` or `codex` processes in a terminal (from a stub `ps`) than `reason-network who --json` lists on this machine (the `is_me` entry's, else the top-level one) a problem line with each kind's counts,
 equal counts none,
 `-p`,
@@ -87,18 +93,25 @@ equal counts none,
 `codex exec`,
 `codex app-server` and a process with no terminal not counted and no `who` read with none left,
 a failed `who` its own line,
-a `machine.json` with no orchestrator or none at all and no `reason-network listen --as cos-actions` process each a problem line,
-on another machine an orchestrator ingress (`COS_RESTATE_INGRESS`) not answering `/restate/health` a problem line,
-popped up once by `--alert`,
-and none on the orchestrator,
-the build the stub ingress's `/restate/call/Cos/version` returns compared by commit with this cos's (the same commit no line on either machine;
-another commit a problem line and a pop-up, on another machine naming both builds and on the orchestrator naming `cos install-launchd --refresh`;
-a 404 on the orchestrator an endpoint older than the version probe;
-a reply that is not an object, or an ingress that does not answer, no line),
-`ledger` on PATH the one installed beside `cos`),
-`cos doctor --alert` (on the orchestrator the same Restate problems but a backing-off invocation,
-none on another machine with the admin API down,
-and the sessions missing from Reason and those two machine problems popped up once and again after they clear,
+no `reason-network listen --as cos-actions` process a problem line,
+popped up once by `--alert` and cleared once one runs,
+while a `machine.json` with no orchestrator,
+or none at all,
+is none,
+`ledger` on PATH the one installed beside `cos`;
+and from this machine's wakes.db, the loop: a fresh pass (the `("Loop", "pass")` row `cos wakes` stamps with its start and end) with nothing past due no problem;
+no pass for 2 × COS_POLL_S, or none yet with `cos serve` started longer ago, while PR or branch reads wait one `loop-lag` problem naming how many wait and the last pass, popped up once over two runs, and none once no read waits;
+no lag and no stuck PR when the machine slept since the last pass, or `cos serve` started since, until the bound passes again on `serve.uptime()`;
+a case that seeds a pass or a `cos serve` start 12 or more minutes old by that clock skips itself on a machine up less than 13 minutes by the OS clock, as a fresh CI runner is, since the doctor counts a stamp from before the boot from the boot and may not give the answer the case asserts;
+with a fresh pass, a PR whose ack or retry timer is 13 minutes past due one `loop-stuck:<hash of its kind and key>` problem naming the PR and the timer, popped up once, one 5 minutes past due none, a branch whose key holds control and format characters named escaped, and an old pass the lag instead;
+an ended PR's close 49 minutes past due the lag with a pass 50 minutes old, and with a fresh pass one `loop-stuck` naming its close, then its unsent end notice, and a PR's stuck next read named though a missed wake's pop-up is owed;
+an end notice 1,000 s past due named though its PR's next read is due at 0;
+a reject whose send lock another process holds not named, its PR's newer overdue read named instead, and named again once the lock is free;
+a read due a minute after the last pass began, which ended 14 minutes later, none, and one due 13 minutes before that start one `loop-stuck`;
+a PR subscribed since the last pass none;
+a wakes.db that does not read (a directory) one `wakes` problem naming the file and the cause;
+and no wakes.db made where none is),
+`cos doctor --alert` (a wakes.db that does not read and the sessions missing from Reason popped up once and again after they clear,
 one line each and exit 1,
 one `reason-network send --notify` per problem to `machine.json`'s notify person's `cos-actions` session (no `who` read),
 else to `who`'s: a problem that persists not sent again,
@@ -113,100 +126,93 @@ not again when a third loop goes late,
 and printed by plain `cos doctor` too;
 a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
 a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
-on the orchestrator,
-from the real ledger's open tasks and the PR objects in the admin stub's `state` rows,
-today's lag replayed: open tasks' PRs last read 22 and 12 minutes ago,
-the Poller's reads 330 s apart,
+from the real ledger's open tasks and the PR rows in wakes.db,
+a lag replayed: open tasks' PRs last read 22 and 12 minutes ago,
+the loop's reads 330 s apart,
 one `poller-lag` problem naming the count,
 the bound,
 the stalest PR and its age and the load on the cores,
 filed once for the cos ledger and printed by plain `cos doctor` too,
-while a read 5 minutes ago,
-a PR never read and another machine are none;
+while a read 5 minutes ago and a PR never read are none,
+and a machine an old `machine.json` calls another than the orchestrator reads its own wakes.db alike;
 with no cos ledger yet, `--alert` prints the lag, writes one stderr line naming the flag's failure and no record, so the run after the cos ledger appears files the item once, with no pop-up;
-in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the Poller is not reading;
-from the Poller objects' `keys` and `unread` in the same rows,
-a PR no object has read,
+in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the loop is not reading them;
+from the PR and Branch rows' `unread` in wakes.db,
+each counted while its doc is due a read (a branch's while a session pushed it),
+a PR no read has stored,
 unread for 10 minutes,
 is no lag,
 and for 12 minutes is one `poller-lag` problem naming it as gone unread for 12m and quoting the newest failed read with its key,
 age and cause,
 filed once and printed by plain `cos doctor`,
-while an unread key the Poller no longer holds,
+while an unread PR the loop reads no more,
+an unread branch no session pushed,
 an entry with no dates and one that is no object count for nothing;
-a pushed branch unread for 30 minutes is counted beside two PRs (`2 open PRs and 1 pushed branch`) and named the stalest, its cause, `x`, a newline, `ESC[2J` and U+061C, shown quoted and escaped on the one line as `"x\n\u001b[2J\u061c"`;
-a PR read 22 minutes ago whose reads fail is late once, by its last read, and a failed read 14 minutes old leaves the advice at the Poller not reading, or at the load when it is over the cores;
+a pushed branch unread for 30 minutes is counted beside two PRs (`2 open PRs and 1 pushed branch`) and named the stalest by its tree URL, its cause, `x`, a newline, `ESC[2J` and U+061C, shown quoted and escaped on the one line as `"x\n\u001b[2J\u061c"`;
+a PR read 22 minutes ago whose reads fail is late once, by its last read, and a failed read 14 minutes old leaves the advice at the loop not reading them, or at the load when it is over the cores;
 a key holding a bidirectional format character is shown escaped too;
-A #212-like PR flagged `conflict` for 33 minutes with no push since and a `cos verify` record of 1587 s at its head is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the Poller's lag;
+A #212-like PR flagged `conflict` for 33 minutes with no push since and a `cos verify` record of 1587 s at its head is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the loop's lag;
 past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;
 once the task's lead is cleared (the chief's own), it names no pane and tells the chief what to do on the PR, not to revive a lead;
 a PR past its bound is no problem while its lead's `cos teammate ask` (held by the test) is under an hour old, and is filed once it is older, while the PR of the task named like that lead (task `ana`, the chief's own, beside task `login`, led by `ana`) is filed at once;
-the lag's item answered, a run with Restate's admin down only a `restate admin` problem, `poller-lag` kept in `.doctor-alerted.json`, so the lag still standing once the admin answers files no second item;
+the lag's item answered, a run whose wakes.db does not read only a `wakes` problem, `poller-lag` kept in `.doctor-alerted.json`, so the lag still standing once it reads files no second item;
+a `loop-stuck:` key kept alike, so a stuck PR still standing once it reads pops up once;
 two open PRs of one GitHub owner (one of them in two tasks) reading CI blocked for billing are one `ci-blocked:<owner>` problem naming the count and the first PR, popped up once over two runs, no chief's item, printed by plain `cos doctor` too, and cleared once the PRs read green;
-an item filed under the state root `LEDGER_DIR` names, the one its ledgers were read from, even with `COS_STATE` elsewhere;
+an item filed under the state root `LEDGER_DIR` names, the one its ledgers were read from, even with `COS_STATE` elsewhere, where the PR's read in wakes.db stays;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
 only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
-`cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),
-`cos install-launchd` against a stub `launchctl` and a temp `/Library/LaunchDaemons` (the orchestrator's restate-server,
-`cos serve` and doctor jobs,
-every other machine's `cos serve --host-only` and doctor jobs,
-the doctor job `cos doctor --alert` every 900 s (StartInterval, no KeepAlive or RunAtLoad) with PATH,
-REX_SERVER and COS_RESTATE_INGRESS and its own log,
-`machine.json` missing included,
-`com.0xjgv.cos` with PATH,
-REX_SERVER and COS_RESTATE_INGRESS,
-restate-server's binary,
-ports and state dir;
-restate-server missing from PATH failing only its job;
-a loaded job with the same file not reloaded, an unloaded one reloaded, and `--refresh` restarting `com.0xjgv.cos` with `launchctl kickstart -k`;
+`cos install-launchd` against a stub `launchctl` and a temp `/Library/LaunchDaemons` (every machine's `cos serve` and doctor jobs and no restate-server job,
+whatever an old `machine.json` names or with none,
+though restate-server is on PATH and COS_RESTATE_INGRESS in the shell: no `--host-only`,
+no `RESTATE` variable and no `.restate` dir;
+the doctor job `cos doctor --alert` every 900 s (StartInterval, no KeepAlive or RunAtLoad) with PATH and REX_SERVER and its own log, `com.0xjgv.cos` with PATH and REX_SERVER;
+a loaded job with the same file not reloaded, an unloaded one reloaded, and `--refresh` restarting `com.0xjgv.cos` with `launchctl kickstart -k` at once;
 a disabled job skipped and a failed bootstrap not stopping the next;
-a laptop's `--refresh` removing the retired distill,
+a `--refresh` removing the retired distill,
 heartbeat,
-teammate host and durable jobs and one this cos never shipped,
-keeping restate-server and another program's,
+durable and restate-server jobs (restate-server's loaded LaunchAgent booted out first once `wakes.db` holds its `("Cutover", "restate")` row, its state dir kept) and one this cos never shipped,
+keeping another program's and a retired teammate host job another install runs,
 rewriting its old doctor job in place,
-and installing `com.0xjgv.cos` with PATH,
-REX_SERVER and COS_RESTATE_INGRESS from the retired jobs (the distill job's PATH never winning, a durable job without REX_SERVER getting the teammate host's);
+and installing `com.0xjgv.cos` with PATH and REX_SERVER from the retired jobs (the distill job's PATH never winning, a durable job without REX_SERVER getting the heartbeat job's);
 another cos's refresh calling no `launchctl`;
-with no gui domain the role's jobs staged in `<state root>/boot/` as daemons running as this user with its HOME,
-USER and LOGNAME (and the shell's SSH_AUTH_SOCK for `com.0xjgv.cos` alone, beside its COS_RESTATE_INGRESS),
-the restate-server daemon's state dir kept,
+a loaded restate-server LaunchAgent kept while `wakes.db` holds no such row,
+or cannot be read: its file left and no `bootout` of it,
+the other jobs refreshed,
+no `wakes.db` made,
+and exit 1 with one stderr line naming why and the fix (`python3 scripts/restate_cutover.py` from a cos checkout, then `cos install-launchd --refresh`);
+with the import there, the job kept too, with exit 1 and one line naming the cause, while `launchctl print` fails for it or its `bootout` fails and leaves it loaded;
+`launchctl print` exiting 112 (no such domain) read as no job, as 113 is, and any other exit as unknown;
+with no gui domain the two jobs staged in `<state root>/boot/` as daemons running as this user with its HOME,
+USER and LOGNAME (and the shell's SSH_AUTH_SOCK for `com.0xjgv.cos` alone),
 a staged retired job removed,
 nothing written to `/Library/LaunchDaemons` and no launchctl call but `print`,
-and the admin's commands printed in order (bootout and rm of each loaded retired daemon, then bootout of a loaded changed one, install and bootstrap);
+and the admin's commands printed in order (bootout and rm of each loaded retired daemon, restate-server's among them once `wakes.db` holds its import, rm alone for a restate-server daemon not loaded, then bootout of a loaded changed one, install and bootstrap);
 a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names and an unchanged doctor daemon left alone, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
 a plain install from a shell with no SSH_AUTH_SOCK keeping the installed daemon's and reporting it unchanged, with no admin commands;
 this install's retired commands and heartbeat loops stopped, `--once`, `--owned`, other installs' and checkouts' kept),
-`cos watch` against a stub ingress (`PR.get`,
-then `PR.subscribe` with the session's conversation,
+`cos watch` against a scratch state root's wakes.db (the session's entry stored with its conversation,
 Reason address,
 cwd as its worktree,
-`person` (its address's first part),
-`pane` (`REX_BLOCK`) and real `cwd`,
-keyed `watch:<url>:<conv>:<take>:<id>` with a fresh id per run,
-then `PR.get`: this session first,
-another session first naming it,
-`--take`;
-a session that declined refused with exit 1;
-a failed call exit 1 with the reason;
-refusals with no conversation or Reason session sending nothing) and `cos unwatch` (`PR.decline` of this session keyed `decline:<url>:<conv>:<id>`,
-of everyone keyed `decline:<url>:*:<id>` outside a session,
-after each subscriber still on the PR's branch (read with one `gh` call) by conversation,
-already declined,
-nobody active,
-a failed call or `gh` read exit 1 with nothing declined),
-`cos ack` (`PR.ack` with the session's conversation, the reason as every word after the URL and `ask`, keyed `ack:<url>:<conv>:<id>` with a fresh id per run;
-its line for an ack, and for `--ask` before or after the reason with the pop-up sent or failed, a `/files` URL sent as the PR's;
-exit 1 with nothing on stdout when nothing was acked (its line naming the usual cause, a newer state of the PR that replaced the wake), on HTTP 500, and with no conversation id, then sending nothing;
+`pane` (`REX_BLOCK`),
+real `cwd` and `via` `watch`,
+and a read due at once: this session first,
+another session that took the PR first naming it,
+`--take` putting this session first as the owner;
+a session that declined refused with exit 1 until `--take`;
+refusals with no conversation or Reason session writing no wakes.db) and `cos unwatch` (this session declined, though no entry held it, beside another left active;
+already declined;
+outside a session, each subscriber still on the PR's pushed branch (read with one `gh` call) declined, then everyone;
+nobody active;
+a failed `gh` read exit 1 with nothing written),
+`cos ack` (the wake this session holds answered: its row in the PR's acks with the key, the conversation, the reason as every word after the URL and `ask`, the wake no longer pending;
+its line for an ack, and for `--ask` before or after the reason with the pop-up sent (`reason-network send --notify` to `who`'s person, naming the session's address, the question and its resume line) or failed, a `/files` URL taken as the PR's;
+with the pop-up's record failing after it went or failed, that line, with no ask another way, then one on stderr naming the cause and the pass's pop-up 10 minutes on, and exit 1;
+with its send lock's folder not made (a file in its place), the ack's line alone, then one on stderr saying the question did not go, naming the cause and the pass's pop-up 10 minutes on, nothing sent, and exit 1;
+exit 1 with nothing on stdout and nothing written when this session holds no delivered wake (its line naming the usual cause, a newer state of the PR that replaced the wake), and with no conversation id;
 usage refused with no reason, a blank one, `--ask` and a URL alone, or an issue URL),
+`cos watch`,
+`cos unwatch` and `cos ack` each exiting 1 with `cos <command>: <wakes.db>: database is locked` and nothing written while another writer holds wakes.db past the 5 s timeout,
+and with `unable to open database file` when wakes.db is a directory (`cos unwatch` outside a session failing on its read of the branch first),
 `cos update` running the bundled installer with `COS_VERSION`,
 every `cos/bin/*.py` parsing as Python 3.9 (the system `python3` runs them).
-`cos durable status` printing one `stale <rule>: <count>` line per upgrade rule, each 0 when the stub admin `/query` holds no state rows.
-`cos install-launchd --refresh` on the orchestrator against a stub admin `/query`: waiting while an invocation is running,
-suspended or backing-off and `launchctl kickstart -k` only after the read that finds none,
-with `Waited <n> s` on stdout and a paused invocation named on stderr and not waited for;
-at the cap (`COS_DELIVER_S=1`, so 2 s) the invocation still in flight named and the restart made;
-an admin API that does not answer restarting with no drain after the cap;
-and on another machine no read at all.
-One commit that two clones abbreviate to different lengths read as the same build, and a clean and a dirty build of it, or a stamped and an unstamped one, as different.
 `cos watch` from an agy session subscribes `antigravity:<id>` with the address Reason gives it when told its agent and conversation.

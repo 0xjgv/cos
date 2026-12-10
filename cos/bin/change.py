@@ -1,5 +1,5 @@
 """The one live read of a change's state: its facts from their source (prstate.states, GitHub's), then
-prstate.derive, the one derivation the PR object's observe runs too.
+prstate.derive, the one derivation the wakes loop's observe runs too.
 
   python3 change.py read <key> [--timeout N]   print the key's state as JSON; exit 1 with one line on stderr when it
                                                cannot be read (no change key, or a compare key: nothing reads one
@@ -31,7 +31,7 @@ def read(keys, priors=None, now=None, timeout=60):
     got = {}
     for key, facts in found.items():
         try:
-            # Beside the state, as PR.observe stores it: the login that read it (states' viewer).
+            # Beside the state, as wakes.observed stores it: the login that read it (states' viewer).
             got[key] = facts and dict(prstate.derive(prstate.check_facts(facts), (priors or {}).get(key) or {}, now),
                                       **({"viewer": facts["viewer"]} if "viewer" in facts else {}))
         except Exception as exc:
