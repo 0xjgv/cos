@@ -1781,6 +1781,8 @@ A task `cos start` did not set `evidence_shape=2` on,
 whose lead started before cos ran proofs,
 needs neither: its criteria may keep the older shape (`exit_code`, `output_tail`, `pass`),
 read as on the lead's word,
+one whose `pass` is false failing as `fails: <criterion> (exit <exit_code>): <command>`,
+as before,
 and with a brief and a `check` and no red-green proof it prints the label `red-green: not required: <task> was started before cos ran proofs`.
 `cos queue` ends a ready PR's ask with the labels, each after `; `, so its listing, `--next` and `--serve` show them, and the merge question names them after the rules ([The asker](#the-asker)).
 After its verdict,
@@ -1944,7 +1946,16 @@ on a task without it, no proof runs then and nothing is added.
 When the task's PR head is that SHA, it posts the commit status after the whys and prints its line (above).
 The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`, `merge_base`, `merged`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `proofs`, `wall_s`, `load`, `log` and `at`;
 a record an older cos wrote holds `units` and `skipped` too, which nothing reads, and no `proofs`, which reads as none.
-`proofs` holds, in order, one entry per criterion the run reached (none when the check failed): a run proof's `criterion`, `command`, `tests`, `exit` (null past 600 s), `tail` (its output's last 20 lines, at most 2000 characters) and `wall_s`, with `base`, the same three, for a red-green run;
+`proofs` holds,
+in order,
+one entry per criterion the run reached (none when the check failed): a run proof's `criterion`,
+`command`,
+`tests`,
+`exit` (null past 600 s, or for one refused unrun, whose `tail` then reads `not run: it names the lead's worktree`),
+`tail` (its output's last 20 lines, at most 2000 characters) and `wall_s`,
+with `base`,
+the same three,
+for a red-green run;
 a claimed criterion's `criterion`, `command` and `claimed`.
 `wall_s` covers the check and every proof.
 `sha` is the head, the record's key, `base` the tip, `default_branch` its name, and `merged` the commit the check ran on (null on a conflict).

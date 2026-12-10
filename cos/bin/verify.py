@@ -278,7 +278,7 @@ def read_evidence(ev, legacy):
             if not (legacy and isinstance(old, (int, float)) and not isinstance(old, bool)
                     and isinstance(c.get("output_tail"), str) and isinstance(c.get("pass"), bool)):
                 return lacks
-            found.append(dict(kept, claimed={"exit": old, "tail": c["output_tail"]}))
+            found.append({**kept, "claimed": {"exit": old, "tail": c["output_tail"]}, "pass": c["pass"]})
         elif "run" in c or "claimed" in c:
             if not (c.get("run") is False and isinstance(said, dict) and type(said.get("exit")) is int
                     and isinstance(said.get("tail"), str)):
@@ -324,6 +324,8 @@ def verdict(t, pr):
     problems = []
     if len(sha) < 7 or not head.startswith(sha):
         problems.append(f"stale: evidence at {sha}, PR head {head}")
+    problems += [f"fails: {c['criterion']} (exit {c['claimed']['exit']}): {c['command']}" for c in doc["criteria"]
+                 if c.get("pass") is False]  # a legacy criterion its lead said fails
     review = doc.get("review")
     if not (isinstance(review, list) and 1 <= len(review) <= 3 and all(
             isinstance(p, dict) and all(isinstance(p.get(k), str) and re.search(r"\S", p[k]) for k in ("where", "why"))

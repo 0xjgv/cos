@@ -18,6 +18,8 @@ ready once its evidence,
 a reviewer's answer and a passing record are there,
 its ask ending `; 1 criterion on the lead's word: c` (its evidence in the older shape, on a task with no `evidence_shape`),
 its label kept whole in the ask and the listing when a 250-character title fills the ask's 200 characters and is cut,
+and escaped (`caf\xe9`) when the listing runs with `LC_ALL=C` and Python's UTF-8 mode off,
+stalled `fails: c (exit 0): true` when its one criterion says `pass: false`,
 its merge question's title plain,
 its judge posting no commit status (`gh` asked neither `auth status` nor for `statuses`);
 with a `brief` field: the counted review's answer logged before cos read its `## Rules` section,

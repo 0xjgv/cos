@@ -782,9 +782,9 @@ PROVEN = dict(CRITERIA[0], tests=[], exit=0, tail="x: ok", wall_s=1)
 OK, WORD = f"ok a: 2 criteria at {HEAD} (2 on the lead's word)", "2 criteria on the lead's word: suite passes; syntax"
 LACKS = ("cos-evidence: a: {} lacks pr, sha, criteria[{{criterion, command, optional tests}} or {{criterion, command, "
          "run: false, claimed: {{exit, tail}}}}], assumptions or open_risks")
-# The criteria a lead wrote before cos ran proofs, the second failing by its own word.
+# The criteria a lead wrote before cos ran proofs, the second passing by its own word though it exited 1.
 OLD = [{"criterion": "suite passes", "command": "bash test/x.sh", "exit_code": 0, "output_tail": "x: ok", "pass": True},
-       {"criterion": "syntax", "command": "bash -n bin/x", "exit_code": 1, "output_tail": "", "pass": False}]
+       {"criterion": "syntax", "command": "bash -n bin/x", "exit_code": 1, "output_tail": "", "pass": True}]
 # A pass as main's cos verify wrote it, before it ran proofs.
 MAIN_RECORD = {"sha": HEAD, "base": BASE, "default_branch": "main", "merge_base": BASE, "merged": HEAD,
                "verifier": "0.4.0@abc", "command": "make test", "exit": 0, "verdict": "pass", "why": [], "units": None,
@@ -1329,6 +1329,9 @@ class Evidence(Fixture, unittest.TestCase):
                 OK, f"verify: make test passed at 1111111 ({rec})", "review waived by driver: doc-only",
                 "unverified: rules: review waived", WORD, "red-green: not required: a was started before cos ran proofs",
                 "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+        # One its lead said fails fails the verdict, as main's cos evidence failed it.
+        self.evidence(criteria=[OLD[0], dict(OLD[1], **{"pass": False})])
+        self.refuses("cos-evidence: a: fails: syntax (exit 1): bash -n bin/x")
         self.retask(evidence_shape="2")
         self.refuses(LACKS.format(self.ev))
 

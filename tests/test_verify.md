@@ -196,6 +196,7 @@ a malformed older entry,
 one lacking `pass`,
 and an entry that is no object are refused on both.
 A lead started before cos ran proofs (no `evidence_shape`), with the older shape, a brief and a check, passes on a record as main wrote it (no `proofs`, and one with `units` and `skipped`): its criteria on the lead's word, then `red-green: not required: a was started before cos ran proofs`;
+one whose `pass` is false fails `fails: syntax (exit 1): bash -n bin/x`, as main failed it;
 the same file with `evidence_shape=2` is refused by the shape.
 On a task with a brief and a check, a pass needs a proof red on the base and green at the head, `red-green: suite passes: exit 0 at the head, exit 1 on the base: bash test/x.sh`, or the brief's `red-green: none, <reason>` line under `## Done criteria`, printed after the lead's-word label;
 with neither it refuses `red-green: no proof went red on the base and green at the head; ...`, and so it does for that line inside a fenced block or with a blank reason, and with `(brief <path>: [Errno 2] ...)` at its end when the brief is gone;

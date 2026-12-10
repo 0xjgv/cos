@@ -904,7 +904,7 @@ HELP = (
             "`{criterion, command, run: false, claimed: {exit, tail}}`, one it cannot run, with the lead's exit and "
             "output; else it fails as `<file> lacks pr, sha, criteria[...], assumptions or open_risks`; on a task `cos "
             "start` did not set `evidence_shape=2` on, the older `{criterion, command, exit_code, output_tail, pass}` "
-            "reads as claimed",
+            "reads as claimed, and one whose pass is false fails as `fails: <criterion> (exit <exit_code>): <command>`",
             "on a pass it prints `ok <task>: <n> criteria at <sha> (<r> run, <g> red-green, <c> on the lead's word)`, "
             "naming only the parts not 0, and after the verify line `ran: <criterion>: <command>` per proof, or "
             "`red-green: <criterion>: exit 0 at the head, exit <code> on the base: <command>`",

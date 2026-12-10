@@ -386,6 +386,18 @@ class Queue(unittest.TestCase):
         self.assertEqual(items()["cos-x:ready:r"]["ask"], cut + WORD)
         listed, = (x for x in self.cos("queue").stdout.splitlines() if "cos-x:ready:r " in x)
         self.assertTrue(listed.endswith(cut + WORD), listed)
+        # In a C locale with Python's UTF-8 mode off, a label the locale cannot encode is listed escaped.
+        crit = {"criterion": "caf\u00e9", "command": "true", "exit_code": 0, "output_tail": "", "pass": True}
+        self.verified(self.tmp / "wt r", ev, criteria=[crit])
+        got = self.cos("queue", env=dict(self.env, LC_ALL="C", LANG="C", PYTHONUTF8="0", PYTHONIOENCODING=""))
+        listed, = (x for x in got.stdout.splitlines() if "cos-x:ready:r " in x)
+        self.assertTrue(listed.endswith(cut + "; 1 criterion on the lead's word: caf\\xe9"), (listed, got.stderr))
+        # One its lead said fails stalls it, as main's queue did.
+        self.verified(self.tmp / "wt r", ev, criteria=[dict(crit, criterion="c", **{"pass": False})])
+        self.assertEqual(rows()["cos-x:stalled:r"],
+                         prstate.one_line(f"not verified at 1111111: fails: c (exit 0): true: #1 {'t' * 250} "
+                                          "(review APPROVED, checks SUCCESS)"))
+        self.verified(self.tmp / "wt r", ev)
         self.prs["r"]["title"] = "PR 1"
         self.sync()
         # Its judge posts no commit status: gh is asked neither who is logged in nor to post.

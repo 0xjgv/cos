@@ -298,8 +298,8 @@ class LeadRuleTests(Fixture):
                        "error fails too).",
                        "A criterion the check proves names the check's command.",
                        "Give a criterion that proves the change its `tests`, the repo-relative test files that prove "
-                       "it: cos runs its command at your head, where it must pass, and on the base with your version of "
-                       "them laid over, where it must fail.",
+                       "it, each changed in the PR: cos runs its command at your head, where it must pass, and on the "
+                       "base with your version of them laid over, where it must fail.",
                        "When no test can show the change, the brief says `red-green: none, <reason>` under `## Done "
                        "criteria`; ask for that line in a `QUESTION:` when it does not.",
                        "Mark `\"run\": false`, with your own exit and output in `claimed`, only a criterion cos cannot "
@@ -375,7 +375,7 @@ class ChiefRuleTests(Fixture):
 
     def test_the_chief_checks_a_criterion_on_the_leads_word_and_reads_red_green_at_a_done(self):
         for phrase in ("checks the lead's evidence file against the PR head and against the record of `cos verify`, "
-                       "which ran each criterion's command there",
+                       "which ran there the command of each criterion not on the lead's word",
                        "A criterion on the lead's word is one cos did not run, such as a live session or a capture: "
                        "its output is the lead's own, so check it yourself.",
                        "A `red-green:` line names a test cos saw fail on the base and pass at the head; `red-green: "

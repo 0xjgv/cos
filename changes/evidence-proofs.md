@@ -11,7 +11,7 @@ After the rules it prints labels, such as `1 criterion on the lead's word: <crit
 `cos evidence`, and `cos verify` when its head is the PR's, post the verdict as a commit status named `cos` on the PR head, once per verdict and repo, only in a repo whose owner is a GitHub login `gh auth status` lists on the machine.
 In any other repo they post nothing, a failed post, or a failed `gh auth status` in any repo, prints `status: not posted: <why>` and changes no verdict, and `cos queue` posts none.
 `cos check` is removed: `cos verify` is the one runner of a task's check.
-A lead started before this release does nothing new: its task lacks `evidence_shape=2`, so its criteria in the older shape read as on the lead's word, an evidence file it writes after `cos verify` adds no reason, and it needs no red-green proof.
+A lead started before this release does nothing new: its task lacks `evidence_shape=2`, so its criteria in the older shape read as on the lead's word (one whose `pass` is false still fails), an evidence file it writes after `cos verify` adds no reason, and it needs no red-green proof.
 With a brief and a check, its `cos evidence` prints `red-green: not required: <task> was started before cos ran proofs` instead.
 `cos start` sets `evidence_shape=2` and renders the new terms on a new task and on a `--recover` that starts a new session, so a lead it starts writes the new shape, and the older one is refused;
 a `--recover` that reopens the lead's old conversation (`rex-agents resume`) sets nothing, so that lead keeps the shape its task already had.

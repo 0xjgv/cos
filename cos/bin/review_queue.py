@@ -1556,6 +1556,7 @@ def serve(port):
 
 
 def main(argv):
+    sys.stdout.reconfigure(errors="backslashreplace")  # a field the locale cannot encode prints escaped
     if argv[:1] == ["decide"]:
         p = argparse.ArgumentParser(prog="cos decide", description=__doc__,
                                     formatter_class=argparse.RawDescriptionHelpFormatter)
