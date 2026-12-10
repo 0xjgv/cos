@@ -21,11 +21,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 try:
-    import ingress
     from identities import HARNESSES, conversation, owner_hash
     from prstate import now_iso
 except ImportError:
-    from . import ingress
     from .identities import HARNESSES, conversation, owner_hash
     from .prstate import now_iso
 
@@ -389,46 +387,9 @@ def log(line):
         f.write(f"{now_iso()} {line}\n")
 
 
-def person():
-    """This machine's Reason person: machine.json's, else reason-network who's, else ""."""
-    try:
-        found = json.loads((Path(state_root()) / "machine.json").read_text()).get("person")
-    except (OSError, ValueError, AttributeError):
-        found = None
-    if not (isinstance(found, str) and found):
-        reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
-        try:
-            found = json.loads(subprocess.run([reason, "who", "--json"], capture_output=True, text=True, timeout=10,
-                                               stdin=subprocess.DEVNULL).stdout).get("person")
-        except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
-            found = None
-    return found if isinstance(found, str) else ""
-
-
 def where(cwd):
-    """This session's machine (its Reason person), its Rex pane (REX_BLOCK) and its real cwd, for its PR entries: the
-    orchestrator delivers each wake through that machine's cos-actions."""
-    return {"person": person(), "pane": os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(cwd)}
-
-
-def subscribed(conv, statuses, timeout):
-    found = []
-    for row in ingress.query("SELECT service_key, value_utf8 FROM state WHERE service_name = 'PR' AND key = 'subscribers' "
-                             f"AND strpos(value_utf8, {ingress.lit(json.dumps(conv))}) > 0", timeout=timeout):
-        try:
-            subs = json.loads(row["value_utf8"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if any(s["conv"] == conv and s["status"] in statuses for s in ingress.subscribers({"subscribers": subs})):
-            found.append(row["service_key"])
-    return found
-
-
-def ended(conv):
-    stop = STARTED + END_S
-    left = lambda: max(stop - time.monotonic(), 0.01)
-    for key in subscribed(conv, ("active",), left()):
-        ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
+    """This session's Rex pane (REX_BLOCK) and its real cwd, for its PR entries: deliver finds the session there."""
+    return {"pane": os.environ.get("REX_BLOCK") or "", "cwd": os.path.realpath(cwd)}
 
 
 def antigravity(hook):
@@ -703,10 +664,11 @@ def chiefs_own(pids, rows=None):
 
 
 def stopped(conv, decision="block"):
-    """Owner.stop names each wake the session leaves unanswered and its stops.jsonl rows do not: one row each, written
+    """wakes.stop names each wake the session leaves unanswered and its stops.jsonl rows do not: one row each, written
     once its reason is out, and with that reason the stop is refused. A hook that gave up waiting writes no row, so the
     next stop names the wake again; the session's lock makes a second hook on the same stop wait for the first one's
     rows, within its own budget."""
+    import wakes
     left = lambda: STARTED + STOP_S - time.monotonic()
     path = Path(state_root()) / ".sessions" / "stops.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -718,16 +680,13 @@ def stopped(conv, decision="block"):
             except BlockingIOError:
                 wait = left()
                 if wait <= 0:
-                    raise ingress.Error("another Stop hook of this session held its lock past the budget")
+                    raise TimeoutError("another Stop hook of this session held its lock past the budget")
                 time.sleep(min(0.05, wait))
         seen = named(path, conv)
         if left() <= 0:
-            raise ingress.Error("the hook's budget ran out before Owner.stop")
-        got = ingress.call("Owner", conv, "stop", {"seen": seen}, timeout=left())
-        owed = got.get("owed") if isinstance(got, dict) else None
-        if not isinstance(owed, list):
-            raise ingress.Error(f"Owner.stop answered {str(got)[:300]}")
-        reason = got["reason"] if isinstance(got.get("reason"), str) else None
+            raise TimeoutError("the hook's budget ran out before its wakes.db read")
+        got = wakes.stop(conv, seen, timeout=left())
+        owed, reason = got["owed"], got["reason"]
         if reason:
             print(json.dumps({"decision": decision, "reason": reason}), flush=True)
         if owed:
@@ -833,7 +792,7 @@ def cleared(kind, conv, hook):
     import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
     # Whole: a swapped description or a multiSelect would show the human another question than cos's. A ledger read
     # that failed (None) lists none, so each is denied before asked below is pruned.
-    objects = review_queue.restate()
+    objects = review_queue.wake_docs()
     live = [q for i in review_queue.waiting(ledger, objects) or [] for q in review_queue.questions([i])]
     if any(q not in live for q in given["questions"]):
         return EDITED
@@ -852,9 +811,9 @@ def cleared(kind, conv, hook):
 
 
 def still_asked(asked, live, objects):
-    """Each of asked that still waits (in live, the questions waiting by objects, review_queue.restate's), so the asker
-    hands every one before any again, and one that left the queue and came back is asked again; with Restate down
-    (None), which hides the ready PRs, every one."""
+    """Each of asked that still waits (in live, the questions waiting by objects, as review_queue.wake_docs reads
+    them), so the asker hands every one before any again, and one that left the queue and came back is asked again;
+    with wakes.db unread (None), which hides the ready PRs, every one."""
     return [q for q in asked if objects is None or q in live]
 
 
@@ -978,14 +937,6 @@ def answered(kind, conv, hook):
     return "\n".join(lines) or None
 
 
-def resumed(conv, cwd):
-    at = where(cwd)
-    for key in subscribed(conv, ("active", "offline"), 5):
-        got = ingress.call("PR", key, "session", {"conv": conv, "live": True, **at})
-        if isinstance(got, dict) and isinstance(got.get("packet"), str):
-            print(f"cos: a WAKE for {key} came while this session was closed:\n{got['packet']}")
-
-
 def main(kind=None):
     """kind: the harness that runs this hook, as --harness names it; a bare `cos claim-hook` (the user's own Claude
     Code settings, an agy chief from before --harness) reads it from the payload."""
@@ -1047,14 +998,21 @@ def main(kind=None):
             except OSError as e:
                 log(f"{conv} {event}: {e}")
         if conversation(conv) and wanted:
+            import wakes
             try:
                 if event == "Stop":
                     stopped(conv, harness["stop"])
                 elif event == "SessionEnd":
-                    ended(conv)
+                    # A clean SessionEnd: the session goes offline on each PR it is listed on in wakes.db and hands
+                    # on a wake it holds, which the loop's next pass offers; the file's lock is waited for within
+                    # END_S of the hook's start.
+                    list(wakes.session(conv, False, timeout=max(STARTED + END_S - time.monotonic(), 0.01)))
                 else:
-                    resumed(conv, hook.get("cwd") or os.getcwd())
-            except (ingress.Error, OSError) as e:
+                    # A SessionStart resume: the session is active again on each PR it is listed on in wakes.db, and
+                    # each wake it takes there is printed, one PR at a time, before the next PR's is taken.
+                    for url, packet in wakes.session(conv, True, **where(hook.get("cwd") or os.getcwd())):
+                        print(f"cos: a WAKE for {url} came while this session was closed:\n{packet}", flush=True)
+            except (wakes.Error, OSError) as e:
                 log(f"{conv} {event}: {e}")
         return
     if kind == "antigravity" and (event != "PostToolUse" or hook.get("tool_name") != "run_command"):
@@ -1064,6 +1022,7 @@ def main(kind=None):
         return
     if not conversation(conv):
         return
+    import wakes
     root, at = state_root(), None
     for here, remote, refspecs in pushes(command, cwd):
         worktree = git(here, "rev-parse", "--show-toplevel")
@@ -1076,9 +1035,8 @@ def main(kind=None):
             at = at or where(cwd)
             sub = {"conv": conv, "worktree": worktree, "via": "push", "push": {"sha": sha, "at": pushed}, **at}
             try:
-                ingress.send("Branch", f"{repo} {branch}", "subscribe", {"sub": sub},
-                             idem=f"sub:{repo}:{branch}:{conv}:{sha}:{pushed}")
-            except ingress.Error as e:
+                wakes.push(repo, branch, sub)
+            except (wakes.Error, ValueError) as e:
                 log(f"{conv} {repo} {branch} {sha}: {e}")
 
 

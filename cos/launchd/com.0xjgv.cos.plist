@@ -7,7 +7,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>__COS__</string>
-    <string>serve</string>__HOST_ONLY__
+    <string>serve</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -21,8 +21,6 @@
     <string>__PATH__</string>
     <key>REX_SERVER</key>
     <string>__REX_SERVER__</string>
-    <key>COS_RESTATE_INGRESS</key>
-    <string>__RESTATE_INGRESS__</string>
   </dict>
   <key>StandardOutPath</key>
   <string>__HOME__/.local/state/cos/cos-launchd.log</string>

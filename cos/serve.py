@@ -7,28 +7,21 @@ import time
 from pathlib import Path
 
 from . import teammate
-from .bin import ingress
 from .bin import profiles
+from .bin.wakes import uptime
 
 USAGE = "usage: cos serve [--host-only]"
 DOCTOR_S = 900
-# The first check waits for the endpoint and the host's listeners to come up, so a restart pops up nothing.
+# The first check waits for the host's listeners and the loops' first pass, so a restart pops up nothing.
 DOCTOR_FIRST_S = 60
 REVIVE_S = 60
 # How long after a loop's last completed pass `cos doctor` calls cos serve hung: a minute loop's pass may resume or
 # restart several sessions, and the doctor's runs 15 minutes apart.
 SWEEP_DEADLINE_S, DOCTOR_DEADLINE_S = 900, 2700
-# One clock for every process here that stops while the machine sleeps and restarts at boot (macOS; Linux's
-# CLOCK_MONOTONIC skips suspend), so a stamp's age counts only time cos serve could run.
-CLOCK = getattr(time, "CLOCK_UPTIME_RAW", time.CLOCK_MONOTONIC)
 
 
 def cos(*args):
     return subprocess.run([sys.executable, "-m", "cos.cli", *args], stdin=subprocess.DEVNULL).returncode
-
-
-def uptime():
-    return time.clock_gettime(CLOCK)
 
 
 def stamp(name, deadline):
@@ -73,15 +66,18 @@ def supervised(key, env=os.environ):
 
 
 def supervise(key, *args):
-    """Run a cos command each minute while `supervised(key)` says on, read at each tick, so a switch needs no restart.
-    Each tick stamps the command's name, on or off, and so does the start: the stamp says the loop runs."""
+    """Run a cos command each minute while `supervised(key)` says on, read at each tick, so a switch needs no restart;
+    with key None, always (the wakes loop has no switch). A tick starts REVIVE_S after the last one started, or as soon
+    as it ends when it ran longer. Each tick stamps the command's name, on or off, and so does the start: the stamp says
+    the loop runs."""
     stamp(args[0], SWEEP_DEADLINE_S)
     time.sleep(DOCTOR_FIRST_S)
     while True:
-        if supervised(key)[0]:
+        began = time.monotonic()
+        if key is None or supervised(key)[0]:
             cos(*args)
         stamp(args[0], SWEEP_DEADLINE_S)
-        time.sleep(REVIVE_S)
+        time.sleep(max(0, began + REVIVE_S - time.monotonic()))
 
 
 def keep(name, target):
@@ -108,6 +104,8 @@ def main(args):
     except BlockingIOError:
         print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
         return 1
+    lock.truncate(0)  # its start, by uptime(), from which cos doctor counts the wakes loop's lag
+    print(uptime(), file=lock, flush=True)
     # Stamps no loop here renews, from loops older cos serves ran. One it cannot remove costs a line, not the start.
     for name in ("canary", "merge-verified", "failover", "revive"):
         try:
@@ -116,15 +114,12 @@ def main(args):
             print(f"cos serve: no stamp removed for {name}: {e}", file=sys.stderr, flush=True)
     keep("host", teammate.host)
     keep("doctor", doctor)
+    keep("wakes", lambda: supervise(None, "wakes"))
     # On unless switched off: `cos machine --write --auto-restart off` (restart-stale types into agent panes),
     # `--auto-watchdog off` (it subscribes leads to their PRs and rings chiefs with orphaned PR wakes) or
     # `--auto-promises off` (it rings chiefs with their promises that fired).
     keep("restart", lambda: supervise("auto_restart", "restart-stale", "--auto"))
     keep("watchdog", lambda: supervise("auto_watchdog", "watchdog", "--auto"))
     keep("promises", lambda: supervise("auto_promises", "promises", "--auto"))
-    if args:
-        threading.Event().wait()
-    from .durable.app import serve
-    # In the main thread, where uvicorn handles SIGTERM: in-flight invocations wind down before the process exits.
-    print(f"cos serve: endpoint stopped (exit {serve(ingress.PORT)})", file=sys.stderr, flush=True)
-    return 1
+    # --host-only, which an older com.0xjgv.cos passes, changes nothing.
+    threading.Event().wait()

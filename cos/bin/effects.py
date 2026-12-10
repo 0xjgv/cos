@@ -1,5 +1,5 @@
 """Subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, shared by
-cos/durable and the CLI's scripts; it imports neither."""
+the wakes loop (wakes.py) and the CLI's scripts; it imports neither."""
 import fcntl
 import json
 import os

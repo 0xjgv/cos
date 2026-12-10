@@ -90,8 +90,7 @@ if os.environ.get("STUB_HOLD"):
 """)
         self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_AS", "COS_ROLE", "STUB_HOLD")}
         self.env.update(INHERITED, PATH=f"{self.bin}:{os.environ['PATH']}", PYTHONPATH=str(ROOT),
-                        LEDGER_DIR=str(self.ledger), REX_BLOCK="block:a",
-                        COS_RESTATE_ADMIN="http://127.0.0.1:9", COS_RESTATE_INGRESS="http://127.0.0.1:9")
+                        LEDGER_DIR=str(self.ledger), REX_BLOCK="block:a")
 
     def script(self, name, source):
         path = self.bin / name
@@ -282,20 +281,20 @@ if os.environ.get("STUB_HOLD"):
     def calls_of(self, *verb):
         return [a for a in json.loads((self.root / "rex.json").read_text())["log"] if a[:len(verb)] == list(verb)]
 
-    def test_wait_reads_restate_once_a_minute_however_often_the_ledger_changes(self):
+    def test_wait_reads_wakes_db_once_a_minute_however_often_the_ledger_changes(self):
         reads = self.root / "reads"
-        # board.read counts its calls and finds Restate down, as the asks need no Restate.
-        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, board, ingress\n"
-                "def read():\n"
+        # wakes.read counts its calls and finds wakes.db unreadable, as the asks need no PR read.
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, wakes\n"
+                "def read(timeout=5):\n"
                 f"    open({str(reads)!r}, 'a').write('read\\n')\n"
-                "    raise ingress.Error('down')\n"
-                "board.read, asker.TICK_S = read, 0.05\n"
+                "    raise wakes.Error('down')\n"
+                "wakes.read, asker.TICK_S = read, 0.05\n"
                 "sys.exit(asker.main(['--wait']))")
         waiting = subprocess.Popen([sys.executable, "-c", code], env=dict(self.env, CLAUDE_CODE_SESSION_ID="s1"),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(lambda: waiting.poll() is None and waiting.kill())
         events = self.ledger / "events.jsonl"
-        for n in range(1, 6):  # events that hold no decision: each one read again, Restate not
+        for n in range(1, 6):  # events that hold no decision: each one read again, wakes.db not
             with events.open("a") as f:
                 f.write(json.dumps({"seq": n, "v": 3, "at": "2026-12-01T00:00:00Z", "actor": "driver",
                                     "kind": "seen", "items": []}) + "\n")

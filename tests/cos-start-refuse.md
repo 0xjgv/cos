@@ -65,7 +65,7 @@ one that exists nowhere and a route named in brackets (`app/[id]/page.tsx`),
 after a fenced block whose `files:` line is no list;
 such a brief with no `repairs:` line records none, and one whose `repairs:` line outside a fenced block, after one inside it, names a backticked PR URL records it as `repairs=`.
 `COS_QUEUE_MAX` PRs waiting on the human in `cos queue`,
-read from a stub admin `/query`,
+read from the state root's `wakes.db`,
 refuse the start,
 under `--dry-run` too,
 ending with the promise to file,

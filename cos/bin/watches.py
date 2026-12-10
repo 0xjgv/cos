@@ -5,25 +5,24 @@ cos sent.
   cos watches [--json]                  print one line per watched PR
   cos watches --serve [--port N]        serve the rows and an event feed as a local page
 
-One row per PR, from the ledgers and Restate; no gh call and no write. How it is watched:
+One row per PR, from the ledgers and this machine's wakes.db; no gh call and no write. How it is watched:
   ledger task  an open task with a pr field in a ledger (its lead is woken; a task with no lead, the chief's own,
                reads chief and is not woken)
-  restate      a subscriber in Restate's PR object (or its Branch object before the PR exists), from cos watch
-               or a push (cos claim-hook): restate:<how it subscribed>, the owner marked, each subscriber's
-               subscription (active, declined, offline) and session liveness, the pending wake, and a link to
-               the object's invocation timeline in the Restate UI; each subscriber's own Owner object (keyed by
-               its conversation) adds its timeline link and the last wake it got for that PR
-The owner is the session woken: the PR object's owner. A subscriber is woken when the walk reaches it: the first
+  wakes        a subscriber in wakes.db's PR doc (or its branch's doc before the PR exists), from cos watch
+               or a push (cos claim-hook): wakes:<how it subscribed>, the owner marked, each subscriber's
+               subscription (active, declined, offline) and session liveness, the pending wake, and the last
+               wake that subscriber got for that PR
+The owner is the session woken: the PR doc's owner. A subscriber is woken when the walk reaches it: the first
 candidate, or one behind offline ones only. A lead is a session like any other: its push subscribes its
 conversation.
-The Restate rows and each PR's state (its PR object's last read) come from one query to the admin SQL API
-(COS_RESTATE_ADMIN, default http://127.0.0.1:19070); when it does not answer they are left out, the JSON `restate`
-field says "unreachable: <reason>", and the exit is 1, as for any other failed read.
+The subscriber rows and each PR's state (its PR doc's last read) come from one read of wakes.db (wakes.read); when
+it cannot be read they are left out, the JSON `wakes` field says "unread: <reason>", and the exit is 1, as for any
+other failed read.
 Live or gone comes from rex-agents status --all for a lead's pane and reason-network who as the conversation
 for its address; a failed read shows unknown.
 A PR row is flagged when a session woken for it, open or unread, is gone or unknown, or is a lead whose pane is
 live with no Reason session (cos cannot reach it), and when a ledger task or a subscriber that has not declined
-follows it, open or unread, and its PR object's last read is missing (never read) or two polls (COS_POLL_S) old
+follows it, open or unread, and its PR doc's last read is missing (never read) or two polls (COS_POLL_S) old
 (not read <age>). A pushed branch with no PR wakes no one, so its row is never flagged.
 
 Events, newest first: each ledger's wakes.jsonl line (wakes and their outcomes) and each
@@ -33,7 +32,7 @@ inbox item cos opened as `heartbeat` (alerts such as no-worker:, waiting:, and r
 needs the token printed in its URL and a Host of 127.0.0.1:<port> or localhost:<port>, else 403.
 The page only reads, so it runs inside an agent too.
 
-Not shown: a PR with no task and no Restate subscriber.
+Not shown: a PR with no task and no subscriber in wakes.db.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -50,10 +49,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import board
 import effects
-import ingress
 import keys
 import prstate
 import review_queue
+import wakes
 from effects import READ_FAILED, read_json
 from identities import owner_hash, worker_conversation
 
@@ -75,11 +74,6 @@ def jsonl(path):
         if isinstance(r, dict):
             out.append(r)
     return out
-
-
-def repo_of(url):
-    ref = keys.change_ref(url)
-    return "{}/{}".format(*ref[1][:2]) if ref else ""
 
 
 class Contacts:
@@ -178,20 +172,20 @@ def outcome_text(r):
 
 
 def new_row(key, url):
-    return {"key": key, "url": url, "watch": [], "snapshot": None, "durable": []}
+    return {"key": key, "url": url, "watch": [], "snapshot": None, "docs": []}
 
 
 def walked_to_first_active(subs, owner):
-    order = ingress.walk(subs, owner)
+    order = wakes.walk(subs, owner)
     stop = next((i + 1 for i, s in enumerate(order) if s["status"] == "active"), len(order))
-    return {s["owner"] for s in order[:stop]}
+    return {s["conv"] for s in order[:stop]}
 
 
-def read_restate(rows, snaps, contacts, objects):
+def read_docs(rows, snaps, contacts, objects):
     for (kind, key), state in sorted(objects.items()):
         if kind not in ("PR", "Branch"):
             continue
-        subs = ingress.subscribers(state)
+        subs = wakes.subscribers(state)
         if not subs:
             continue
         reached = walked_to_first_active(subs, state.get("owner"))
@@ -199,37 +193,24 @@ def read_restate(rows, snaps, contacts, objects):
         if kind == "PR":
             url, snap = key, next((s for s in snaps if keys.change_key(s.get("url")) == key), None)
         else:
-            pushes = [s["push"] for s in subs if isinstance(s.get("push"), dict) and isinstance(s["push"].get("at"), int)]
-            snap = find_pr(snaps, repo, branch, max(pushes, key=lambda p: p["at"]).get("sha") if pushes else None)
-            url = f"https://github.com/{repo}/tree/{branch}"
+            pushes = [s["push"] for s in subs if s["push"]]
+            snap = prstate.find_pr(snaps, repo, branch, max(pushes, key=lambda p: p["at"]).get("sha") if pushes else None)
+            url = wakes.tree(key)
         row_key = key if kind == "PR" else (keys.change_key(snap["url"]) if snap else None) or url
         if row_key not in rows and ((snap or {}).get("state") in ("CLOSED", "MERGED") or state.get("ended")):
             continue
         row = rows.setdefault(row_key, new_row(row_key, snap["url"] if snap and kind == "Branch" else url))
         row["snapshot"] = row["snapshot"] or snap
-        row["durable"].append(dict({k: state[k] for k in ("owner", "pending", "ended", "missed") if k in state},
-                                   object=kind, key=key, timeline=ingress.timeline(kind, key)))
+        row["docs"].append(dict({k: state[k] for k in ("owner", "pending", "ended", "missed") if k in state},
+                                object=kind, key=key))
         for s in subs:
-            via, subscription = s.get("via"), s.get("status") if isinstance(s.get("status"), str) else "unknown"
-            mine = objects.get(("Owner", s["owner"]))
-            wake = prstate.owner_marks(mine, key).get("wake") if kind == "PR" else None
-            row["watch"].append(dict(contacts.session(s["conv"]), how=f"restate:{via}" if isinstance(via, str) and via
-                                     else "restate", subscription=subscription, conv=s["conv"],
-                                     worktree=s.get("worktree") if isinstance(s.get("worktree"), str) else "",
-                                     owner=s["owner"] == state.get("owner"),
-                                     woken=s["owner"] in reached if kind == "PR" else subscription == "active",
-                                     since=s.get("since"), push=s.get("push"), offline=s.get("offline"),
-                                     **({"timeline": ingress.timeline("Owner", s["owner"]),
-                                         "owner_wake": wake if isinstance(wake, dict) else None} if mine else {})))
-
-
-def find_pr(snaps, repo, branch, sha):
-    """A branch's PR: the last read of it at the pushed sha, else the newest open one.
-    An ended PR at another sha is an older PR on a reused branch."""
-    hits = [s for s in snaps if s.get("branch") == branch and (s.get("head_repo") or repo_of(s.get("url"))).lower() == repo
-            and (s.get("sha") == sha or s.get("state") == "OPEN")]
-    hits.sort(key=lambda s: (s.get("sha") == sha, s.get("state") == "OPEN", s.get("read_at") or ""))
-    return hits[-1] if hits else None
+            mine = (state.get("sessions") or {}).get(s["conv"])
+            row["watch"].append(dict(contacts.session(s["conv"]), how=f"wakes:{s['via']}" if s["via"] else "wakes",
+                                     subscription=s["status"], conv=s["conv"], worktree=s["worktree"],
+                                     owner=s["conv"] == state.get("owner"),
+                                     woken=s["conv"] in reached if kind == "PR" else s["status"] == "active",
+                                     since=s["since"], push=s["push"], offline=s["offline"],
+                                     **({"owner_wake": mine.get("wake")} if mine else {})))
 
 
 def report():
@@ -239,16 +220,16 @@ def report():
     if live is None:
         problems.append("rex-agents status --all failed: leads show unknown")
     try:
-        objects, restate = board.read(), "ok"
-    except ingress.Error as exc:
-        objects, restate = None, f"unreachable: {exc}"
-        problems.append(f"restate {restate}: its subscribers and PR states are not shown")
+        objects, wakes_read = wakes.read(), "ok"
+    except wakes.Error as exc:
+        objects, wakes_read = None, f"unread: {exc}"
+        problems.append(f"{exc}: its subscribers and PR states are not shown")
     contacts = Contacts(live, problems)
     for ledger in found:
         read_ledger(ledger, contacts, rows, events, problems, objects)
     if objects is not None:
         snaps = [s for kind, key in objects if kind == "PR" and (s := board.last(objects, key))]
-        read_restate(rows, snaps, contacts, objects)
+        read_docs(rows, snaps, contacts, objects)
     last = {}
     outcomes = {e["wake"]: e for e in events if e["kind"] == "outcome"}
     for e in events:
@@ -263,11 +244,11 @@ def report():
         out.append(finish(row, last.get(key), alerts.get(key) or [], objects))
     out.sort(key=lambda r: (not r["flags"], not r["state"], r["label"].lower()))
     events.sort(key=lambda e: e["at"], reverse=True)
-    return out, events, problems, restate
+    return out, events, problems, wakes_read
 
 
 def finish(row, wake, alerts, objects):
-    """The row's JSON; objects is the Restate read, None when it failed (its PR reads are unknown)."""
+    """The row's JSON; objects is the wakes read, None when it failed (its PR reads are unknown)."""
     s, read = row["snapshot"] or {}, board.raw_last(objects or {}, row["key"])
     ref = keys.change_ref(row["url"])
     m = ref[1] if ref and ref[0] == "pr" else None
@@ -290,7 +271,7 @@ def finish(row, wake, alerts, objects):
         "sha": s.get("sha") or "", "state": s.get("state") or "", "checked_at": s.get("read_at") or "",
         "checks": (s.get("checks") or {}).get("rollup") or "", "review": s.get("review") or "",
         "mergeable": s.get("mergeable") or "", "flags_pr": s.get("flags") or [], "threads": len(s.get("threads") or []),
-        "watch": row["watch"], "durable": row["durable"], "how": " + ".join(dict.fromkeys(hows)),
+        "watch": row["watch"], "docs": row["docs"], "how": " + ".join(dict.fromkeys(hows)),
         "push": {"sha": s.get("sha") or "", "at": s.get("committed_at") or ""},
         "wake": wake, "alerts": alerts, "flags": flags,
     }
@@ -311,10 +292,8 @@ def line(r):
     if r["wake"]:
         parts.append(f"last {r['wake']['text']} at {r['wake']['at']} ({r['wake']['outcome']})")
     parts += [f"alert {a}" for a in r["alerts"]]
-    for d in r["durable"]:
-        p = d.get("pending")
-        parts.append(f"{d['object']} timeline {d['timeline']}" + (
-            f" pending {p.get('key') or '-'} to {p.get('to') or '-'}" if isinstance(p, dict) else ""))
+    parts += [f"{d['object']} pending {d['pending']['key']} to {d['pending']['to']}" for d in r["docs"]
+              if d.get("pending")]
     return "  ".join(parts)
 
 
@@ -370,7 +349,6 @@ function rowEl(r) {
   const tr = el("tr"); if (r.flags.length) tr.className = "bad";
   const pr = el("div");
   pr.append(/^https:\\/\\//.test(r.url) ? link(r.url, r.label) : el("strong", r.label));
-  r.durable.forEach(d => { pr.append(" "); pr.append(link(d.timeline, d.object + " invocations")); });
   const w = r.wake;
   const flags = r.flags.length ? el("span", r.flags.join(" · "), "flag") : null;
   const owners = el("td");
@@ -379,7 +357,6 @@ function rowEl(r) {
     head.append(el("strong", x.how), " " + (x.task ? x.ledger + "/" + x.task + " (" + x.state + ") " : ""),
                 x.owner ? el("span", " owner", "meta") : "", x.subscription ? el("span", " " + x.subscription, "meta") : "", el("span", " " + (x.status || "-"), x.status || ""), (x.address ? " " + x.address : "") + (x.detail ? " (" + x.detail + ")" : ""),
                 x.woken ? "" : el("span", " not woken", "meta"));
-    if (x.timeline) { head.append(" "); head.append(link(x.timeline, "Owner invocations")); }
     div.append(head);
     [x.conv ? el("code", x.conv) : null, meta(x.worktree)].filter(p => p).forEach(p => { const d = el("div"); d.append(p); div.append(d); });
     div.style.marginBottom = ".35rem";
@@ -441,10 +418,10 @@ class Page(review_queue.Page):
             return self.reply(200, PAGE.replace("(INTERVAL)", str(INTERVAL_S)).encode(), "text/html; charset=utf-8")
         if url.path == "/data":
             try:
-                rows, events, problems, restate = report()
+                rows, events, problems, wakes_read = report()
             except Exception as exc:  # bad state must show on the page, not drop the connection
                 return self.reply(500, {"ok": False, "message": f"cos watches failed: {exc!r}"})
-            return self.reply(200, {"rows": rows, "events": events, "problems": problems, "restate": restate,
+            return self.reply(200, {"rows": rows, "events": events, "problems": problems, "wakes": wakes_read,
                                     "interval": INTERVAL_S})
         self.reply(404, {"ok": False, "message": "not found"})
 
@@ -472,9 +449,9 @@ def main(argv):
     a = p.parse_args(argv)
     if a.serve:
         return serve(a.port)
-    rows, events, problems, restate = report()
+    rows, events, problems, wakes_read = report()
     if a.json:
-        print(json.dumps({"rows": rows, "events": events, "problems": problems, "restate": restate}, indent=2))
+        print(json.dumps({"rows": rows, "events": events, "problems": problems, "wakes": wakes_read}, indent=2))
     else:
         print("\n".join(line(r) for r in rows) or "no watched PRs")
     for problem in problems:
