@@ -443,6 +443,22 @@ so a call left cleared (the asker died, or you dismissed the dialog) records not
 nor does one a killed hook left answering in an earlier asker's conversation;
 its `PreToolUse` hook also refuses a Bash command that names `ledger decide` or `cos decide`, though a model set on forging one still can (a script file that runs it).
 
+### Lead harness per repo
+
+A lead started without `--harness`, and `cos profile` without one, runs on the harness `${XDG_CONFIG_HOME:-~/.config}/cos/leads.json` names for its repo, else on `claude:opus:high`.
+The file is yours: cos never writes it, and a chief or lead never edits it.
+
+```json
+{"version": 1, "harness": {"0xjgv/cos": "claude:opus:high", "Corgea/*": "claude:opus:medium", "*": "claude:opus:high"}}
+```
+
+Each key is an `fnmatch` pattern on the repo's `<owner>/<repo>`, read from its `origin` remote, in either case, and its value a harness spec, as `--harness` takes it.
+The first pattern in the file that matches wins; a pattern that is exactly `*` matches only a repo no other pattern matches, or one with no `origin` remote that names an owner and a repo.
+The harness it picks is recorded on the task, so `--recover` keeps it whatever the file says later, and the limits (Model limits) still apply to it.
+A file cos cannot read, or a malformed one (bad JSON, a `version` other than 1, `harness` missing or not an object, a value that is no harness spec), refuses every launch without `--harness`, naming its path, and `cos doctor` reports it.
+A teammate's harness is its `PROFILE.md`'s, never this file's.
+It lives in your config and not in a repo, since cos builds in repos other people write, whose text grants no authority.
+
 ### Model limits
 
 `cos start`, `cos profile` and every teammate refuse a model at an effort over the limits in `${XDG_CONFIG_HOME:-~/.config}/cos/limits.json`.
@@ -954,7 +970,7 @@ A step that raises costs only itself: one stderr line naming its PR or branch, w
 A `wakes.db` that cannot be opened, read or written ends the pass instead, before any further effect and with no stamp.
 `cos wakes` runs one pass by hand, and exits 1 on a `wakes.db` it cannot open, read or write, naming the file and the cause.
 
-There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks, else `claude:opus:high` (`cos help profile` has its shape).
+There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks, else its repo's in `leads.json` (Lead harness per repo), else `claude:opus:high` (`cos help profile` has its shape).
 A lead is for work that ends in a PR.
 `cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text>` creates the task, the worktree, the terms and the launch in one step that is safe to rerun, and `--dry-run` shows what it would do.
 `--harness <spec> --why <reason>` runs one lead on another model and effort within the limits (Model limits),
