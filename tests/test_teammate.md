@@ -19,18 +19,18 @@ An answer waits while another writer holds the log's flock, and once that writer
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
 An answer of `reviewer` or `reviewer-x` prints as any answer and logs the rows of its `## Rules` section,
-between its last `<<<cos-rules>>>` line and the `<<<end-cos-rules>>>` line that ends it (to its `## Writers`, trailing blanks and CR and blank lines aside),
+between the one `<<<cos-rules>>>` line after any earlier end marker and the `<<<end-cos-rules>>>` line that ends it (to its `## Writers`, trailing blanks and CR and blank lines aside),
 as `rules`,
 each `asked`,
 `unasked` or `deletes data`,
 `(none)` as `[]`,
 and 200 rows of 300-character rules with four-digit ids all kept.
-A finding's own headings and rows before the markers are not read, nor a marked heading that names no section outside the Rules: a finding's `### Rules engine` before `## Rules`, a `### Scheduled jobs` under `## Writers`, and a `# Writers of the draft` after `## Deleting paths`.
+A finding's own headings and rows before the markers are not read, nor a marked heading that names no section after the Rules: a `### Scheduled jobs` under `## Writers`, and a `# Writers of the draft` after `## Deleting paths`.
 Only the last marked section is read,
 in each answer of #307's review rounds 7 to 10 ending with its real section marked under the exact headings,
 and blank lines after it: a sample before it,
 quoted bare,
-between markers of its own or after a start marker alone,
+between markers of its own,
 under an exact `## Rules`,
 a mistyped `## Rules:` or a bold `**Rules**`,
 with no Writers or Deleting paths of its own,
@@ -56,6 +56,10 @@ A bad section is still an answered entry with no `rules`, and its `rules_error` 
 the stderr line says the answer was logged, how to end one (`<<<cos-rules>>>`, the three headings, `<<<end-cos-rules>>>`) and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
 An answer with no `<<<cos-rules>>>` line is refused with its own sentence: no marker at all, a bold `**Rules**`, the three sections unmarked, a sample's three sections quoted with no marker, an end marker alone, and a start marker indented, quoted or with text after it, each of which counts as none.
 An answer whose last nonblank line is not `<<<end-cos-rules>>>` is refused with its own sentence: text after the end marker, a fenced sample after it, the end before the start, no end, an indented end, and a fenced marked sample's `(none)` followed by the real deleting `R7` unmarked.
+A block that more than one start marker opens is refused with its own sentence: a deleting `R7` whose `## Deleting paths` quote a marked `(none)` sample left open, and a sample left open before the real block.
+So is a block that no start marker opens: that `R7` whose quoted sample closes with its own end marker.
+A block whose first nonblank line is not `## Rules` is refused with its own sentence: a mistyped `## Rules:` over `R7`, then a quoted `## Rules` and `(none)` before the real `## Writers`, and a finding's `### Rules engine` over the Rules.
+Each logs no rows, and the open sample's closed twin before the real block still logs `R7`.
 Each wrong set of marked lines equal to a section heading is refused naming them,
 so a mistyped heading leaves its section missing: `## Rules:`,
 `### Rules`,

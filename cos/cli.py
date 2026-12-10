@@ -503,7 +503,8 @@ HELP = (
             "profile's `thread_effort: <effort>` runs a `--thread` continuation at that effort",
             "a question to a reviewer that carries a brief or ticket asks it to end with a line `<<<cos-rules>>>`, three "
             "sections, in order, then a line `<<<end-cos-rules>>>` as its last, each marker whole and unindented; cos "
-            "reads only what sits between the end and the last `<<<cos-rules>>>` before it: "
+            "reads only what sits between the end and the one `<<<cos-rules>>>` after any end before it, `## Rules` "
+            "first: "
             "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), each "
             "rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: <rule> | asked by: "
             "\"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or ticket line, nor a decision "

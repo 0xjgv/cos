@@ -1706,15 +1706,21 @@ An `asked by` quotes the brief or ticket, or a decision the question marks as th
 It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
 `cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
 The answer's last nonblank line is `<<<end-cos-rules>>>`,
-and cos reads only the lines from the last `<<<cos-rules>>>` line before it,
+and cos reads only the lines from the one `<<<cos-rules>>>` line between it and the end marker before it,
+if any,
 each marker whole and unindented,
 which no Markdown heading,
 list,
 quote or fence produces,
 so a reviewer quotes a sample report,
-marked or not,
+unmarked or marked and closed,
 or fenced code before its own section and it is never read.
 An answer with no `<<<cos-rules>>>` line refuses the section (`the answer holds no <<<cos-rules>>> line`), and so does one whose last nonblank line is not the end marker (`the answer's last line is not <<<end-cos-rules>>>`), such as one with text after it.
+So does a block that more than one start marker opens (`more than one <<<cos-rules>>> line opens the block that ends the answer`),
+such as a sample left open before the real section or quoted inside it,
+or that none opens (`no <<<cos-rules>>> line opens the block that ends the answer`),
+such as one whose quoted sample's own end marker comes last but one.
+So does a block whose first nonblank line is not `## Rules` (`the block's first line is not ## Rules`), such as a mistyped `## Rules:` over a row and a quoted `## Rules` below it.
 Between the markers,
 the lines that equal `## Rules`,
 `## Writers` or `## Deleting paths` must read exactly those three,
