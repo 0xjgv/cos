@@ -4,6 +4,8 @@
 
 ## 0.21.0
 
+- A lead started without `--harness` now runs on `claude:opus:high`, not `claude:opus:medium`: in a live sweep of Opus 5.5 at low, medium and high, three runs each, only high stopped after a review every time (3 of 3, against 1 of 3), at about 2% more cost than medium.
+  A teammate's default harness stays `claude:opus:medium`.
 - A lead asks a `QUESTION:` with the options and its pick before it codes a behaviour the brief or ticket does not state (a status transition, a default, who or what may change a value, what gets cleared or deleted), and waits;
   it asks about any other choice only when a wrong guess is costly to undo or leaves our systems.
 - A resumed lead or chief now gets the channel posts made since its last recorded start, up to the hook's five, and not the ones that start showed it: the channel hook keeps a cursor per conversation in `<ledger>/channel-cursor/`.
