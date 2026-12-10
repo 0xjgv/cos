@@ -10,10 +10,10 @@ nothing and exits 0.
 
 This machine's entries: an old entry is this machine's when its person, read as ingress.py's UPGRADES read it (its
 person, else its address's machine), is machine.json's person, which each hook stamped on the entries it wrote; an
-entry that names no machine is not carried, but for a decline (cos unwatch records a stranger's with none), carried
-whatever its conversation. The other old rules hold too: one entry per conversation, the first, and none without one;
-owner, which UPGRADES reads as the conversation, is dropped, since wakes keys an entry by it; cwd is the worktree when
-unset.
+entry that names no machine is not carried, but for a decline (cos unwatch records a stranger's with none) whose
+conversation an entry of this machine holds on any PR or branch. The other old rules hold too: one entry per
+conversation, the first, and none without one; owner, which UPGRADES reads as the conversation, is dropped, since wakes
+keys an entry by it; cwd is the worktree when unset.
 
 Carried, for each PR not ended that has an entry of this machine (imported: prs, entries): those entries; its last,
 no_checks, acks, decisions (a reject's told null, which Restate kept for one that reached no one, as "", so no pass
@@ -142,9 +142,11 @@ def machine_of(s):
     return s.get("person") or str(s.get("address") or "").partition("/")[0]
 
 
-def entries(raw, me, tally):
+def entries(raw, me, tally, ours=()):
     """(the entries of this machine in raw, an old PR's or branch's subscribers, in wakes' shape; the persons of the
-    others), by the rules the module docstring names; tally counts the entries left out."""
+    others), by the rules the module docstring names; tally counts the entries left out. A decline that names no
+    machine, as cos unwatch records a stranger's, is this machine's when its conversation is one of ours, those an
+    entry of this machine holds."""
     mine, others, seen = [], [], set()
     for s in raw if isinstance(raw, list) else []:
         conv = s.get("conv") if isinstance(s, dict) else None
@@ -156,7 +158,7 @@ def entries(raw, me, tally):
         seen.add(conv)
         s = {**OLD_DEFAULTS, **s}
         person = machine_of(s)
-        if person != me and (person or s["status"] != "declined"):
+        if person != me and not (not person and s["status"] == "declined" and conv in ours):
             tally["other_machine" if person else "no_machine"] += 1
             others.append(person)
             continue
@@ -225,6 +227,9 @@ def convert(objects, me, now, held):
                     owned.setdefault(url, []).append((key, e))
     polled = {key for (service, _), state in objects.items() if service == "Poller"
               for key in (state.get("keys") if isinstance(state.get("keys"), list) else [])}
+    ours = {s.get("conv") for (service, _), state in objects.items() if service in ("PR", "Branch")
+            for s in (state.get("subscribers") if isinstance(state.get("subscribers"), list) else [])
+            if isinstance(s, dict) and machine_of(s) == me}
     for (service, url), old in sorted(objects.items()):
         if service != "PR":
             continue
@@ -237,7 +242,7 @@ def convert(objects, me, now, held):
         if old.get("ended") and not (end and now - end < wakes.PRUNE_S):
             tally["ended"] += 1
             continue
-        subs, others = entries(old.get("subscribers"), me, tally)
+        subs, others = entries(old.get("subscribers"), me, tally, ours)
         if not subs:
             tally["elsewhere"] += 1
             elsewhere.append((url, others))

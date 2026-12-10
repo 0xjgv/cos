@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wake_harness import ROOT, URL, Wakes, conv, pr_facts, pr_state, sub  # noqa: E402
+from wake_harness import ROOT, URL, Wakes, conv, pr_facts, pr_state  # noqa: E402
 
 import prstate  # noqa: E402
 import wakes  # noqa: E402
@@ -405,26 +405,6 @@ class CaseTests(Cutover, unittest.TestCase):
         self.run_pass({"https://github.com/o/r/tree/feat": pr_facts(28)})
         self.run_pass({u: pr_facts(28)})
         self.assertEqual(self.deliveries(28), [], "the push its branch carries to the PR wakes no session that declined it")
-
-    def test_a_strangers_decline_naming_no_machine_stays_so_the_prs_end_tells_and_closes_nobody_for_it(self):
-        # Session 2 ran cos unwatch on PR 29, which it was never on, so Restate recorded its decline with no machine, and
-        # no entry of this machine holds its conversation. Its push after the import keeps it declined, so the PR's end
-        # tells and closes session 1 alone.
-        u = URL.format(29)
-        got = self.imported({
-            ("PR", u): {"subscribers": [entry(29, 1), dict(entry(29, 2), person="", address="", status="declined")],
-                        "last": last(29)},
-            ("Poller", "o"): {"keys": [u]}})[0]
-        self.assertEqual([(s["conv"], s["status"]) for s in wakes.subscribers(got[("PR", u)])],
-                         [(conv(29, 1), "active"), (conv(29, 2), "declined")])
-        for k in (1, 2):
-            self.live(29, k)
-        self.call_subscribe(29, sub(29, 2, via="push"))
-        self.run_pass({u: pr_facts(29, state="MERGED", flags=())})
-        self.later(int(self.ACK_S) + 1)
-        self.assertEqual(([r["request"]["conv"] for r in self.deliveries(29)],
-                          [r["request"]["conv"] for r in self.deliveries(29, close=True)]),
-                         ([conv(29, 1)], [conv(29, 1)]), "the end goes to session 1 alone")
 
 
 class NoPersonTests(Cutover, unittest.TestCase):
