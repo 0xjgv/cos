@@ -2,6 +2,325 @@
 
 ## Unreleased
 
+## 0.21.0
+
+- A lead asks a `QUESTION:` with the options and its pick before it codes a behaviour the brief or ticket does not state (a status transition, a default, who or what may change a value, what gets cleared or deleted), and waits;
+  it asks about any other choice only when a wrong guess is costly to undo or leaves our systems.
+- A resumed lead or chief now gets the channel posts made since its last recorded start, up to the hook's five, and not the ones that start showed it: the channel hook keeps a cursor per conversation in `<ledger>/channel-cursor/`.
+  A resume with no cursor, or whose session id is not a plain name, shows the recent posts as a start does, and a post read with `ledger channel` mid-session can show again on the next resume.
+- The lead terms now say the ack delay is 15 minutes unless `cos serve` runs with `COS_ACK_MIN` or `COS_ACK_S`, which override it.
+- `cos memory prune <file>... --why "<reason>"` removes notes from the chiefs' shared memory and their `MEMORY.md` lines under a lock, posts the reason to the ledger, and refuses while another chief of the repo is live; the chief's terms now name it.
+- The live autonomy harness takes `COS_LIVE_EFFORT=<effort>`, which runs every session at that effort and records it in the report.
+- A teammate's `requests.jsonl` record now holds a claude run's token `usage` and marks a run cos stopped at its answer timeout with `timed_out: true`.
+- A WAKE that cuts a failed job's log now says how many lines it cut and names the `gh run view` command that prints the failed steps' log, and a log `gh` could not read says why instead of showing nothing.
+- `cos start --recover <lead> --account <name>|default` moves a lead to another Claude account,
+  for a lead whose account hit its usage cap: it relaunches the lead there as a new conversation from its brief,
+  ledger and worktree,
+  never a resume,
+  since Claude Code stamps a conversation with the account that started it.
+  A clean exit of the old conversation is no refusal for a move, and the task records the new `account=` only once the relaunch is launched, so a failed launch keeps the old one and a rerun is safe.
+  An `--account` naming the task's own folder, by its name or through a link, is a plain `--recover`; an unknown account and a live worker are refused before any change, the live worker naming `rex-agents cleanup --name <lead>`, and so is a Codex lead whose profile resolves.
+  The chief's brief rule now closes a capped lead's pane and relaunches it on an account with quota left, waiting for the reset only when none has.
+- `cos report` ends with an `outcomes:` section per repo: each PR a task of the ledger built and merged, whatever `--since` says, reads `escaped`, `to judge`, `none found`, `not on main` or `not scanned` (no clone it can read, the reason in the section header), with a count per mistake class.
+  An escape comes from the ledger alone: an `outcome: [<class>] <key> <what was wrong>` note on the task whose class is not `clean`, such a note anywhere keyed by the PR's URL (which also makes a row of a PR no task holds), or another task whose `repairs` names the PR.
+  A candidate to judge is a later commit on the local clone's default branch that reverts the PR's own commit or names `#N`; `cos report` reads the clone a task's `repo` names, only when its origin is that repo, and never fetches.
+  The chief records an escape as an `outcome:` note in place of a `lesson:`, and judges each `to judge` line into `outcome: [<class>] <sha> ...` or `outcome: [clean] <sha> ...`.
+- `ledger post "<text>" --replaces <seq>` (repeatable) names each earlier post a new one overtakes, and `ledger channel` and the SessionStart channel note skip a replaced post, so a session starts with only the posts still in force; `ledger channel --all` shows every post.
+  The chief's terms say to post a "main is X" fact replacing the last one, and a lasting rule in a post of its own.
+- A Claude lead and its subagents start with only the context their work uses: `cos start` turns off each of the account's skills and each bundled and claude.ai skill `skills_off` names, but how, why, blast-radius, benchmark-checklist, deslop, code-review, simplify and those `--requires` names;
+  the repo's own skills and MCP servers still load (one that shares an off name is off).
+  It turns off the claude.ai connectors (`disableClaudeAiConnectors`) and disallows `ListAgents`.
+  On a haiku probe of this repo a lead's first call dropped from 55,016 to 45,364 tokens and a subagent's from 34,794 to 26,102.
+- Once the check passes, `cos verify` runs each criterion's `command` from the evidence file the task's `evidence` field names, written at the head, in the same checkout of the head merged onto the default branch, each ended past 600 s.
+  The record's new `proofs` holds each one's command, exit, output tail and wall seconds, and `wall_s` covers the check and every proof.
+  A proof that exits non-zero, runs past 600 s, moves HEAD or changes a tracked file fails the head with a reason naming the criterion, and one whose command names the lead's worktree fails unrun.
+  The lead writes the evidence file before `cos verify`, and its criteria take a new shape.
+  Each is `{criterion, command, tests}`, a proof cos runs, with `tests` optional, or `{criterion, command, run: false, claimed: {exit, tail}}`, one cos cannot run, such as a live session or a capture, with the lead's own exit and output.
+  `exit_code`, `output_tail` and `pass` are gone.
+  A proof with `tests` is red-green: each path must change in the PR, and cos runs the proof again in a checkout of its own of the merge-base with the head's version of those paths laid over, where it must exit other than 0, 126 or 127 within 600 s.
+  On a task with a brief and a check, `cos evidence` fails unless a proof went red on the base and green at the head, or the brief states `red-green: none, <reason>` under `## Done criteria`, a line `cos start` does not require, whose reason `cos evidence` and the merge question show.
+  `cos evidence` prints `ok <task>: <n> criteria at <sha> (<r> run, <g> red-green, <c> on the lead's word)`, naming only the counts that are not 0, in place of `ok <task>: <n> criteria pass at <sha>`, then one `ran:` or `red-green:` line per proof.
+  After the rules it prints labels, such as `1 criterion on the lead's word: <criterion>` for a criterion cos did not run, which also end the PR's ask in `cos queue` and follow the rules in the merge question.
+  `cos evidence`, and `cos verify` when its head is the PR's, post the verdict as a commit status named `cos` on the PR head, once per verdict and repo, only in a repo whose owner is a GitHub login `gh auth status` lists on the machine.
+  In any other repo they post nothing, a failed post, or a failed `gh auth status` in any repo, prints `status: not posted: <why>` and changes no verdict, and `cos queue` posts none.
+  `cos check` is removed: `cos verify` is the one runner of a task's check.
+  A lead started before this release does nothing new: its task lacks `evidence_shape=2`, so its criteria in the older shape read as on the lead's word (one whose `pass` is false still fails), an evidence file it writes after `cos verify` adds no reason, and it needs no red-green proof.
+  With a brief and a check, its `cos evidence` prints `red-green: not required: <task> was started before cos ran proofs` instead.
+  `cos start` sets `evidence_shape=2` and renders the new terms on a new task and on a `--recover` that starts a new session, so a lead it starts writes the new shape, and the older one is refused;
+  a `--recover` that reopens the lead's old conversation (`rex-agents resume`) sets nothing, so that lead keeps the shape its task already had.
+- A Claude Code session's preface names `$CLAUDE_CONFIG_DIR` as its agent config beside `~/.claude`, so a lead or chief on another account guards the config it runs on.
+  A lead hands code-writing to `pstack:poteto-agent` only when the work splits into sizeable, independent pieces, and does small work itself.
+- `cos teammate ask` tells every run its clock: the question ends with the minutes left (29) and the UTC time cos stops it, so a codex or Claude reviewer answers with what it has found instead of returning nothing at 30 minutes.
+  A teammate profile's `thread_effort: <effort>` runs a `--thread` continuation at that effort; the packaged `reviewer` runs a new thread (the full review) at max and a fix-delta round at high.
+  A reviewer's rules list now sits between a `<<<cos-rules>>>` line and a `<<<end-cos-rules>>>` line,
+  the answer's last,
+  with `## Rules` first,
+  each once in the answer,
+  and `cos teammate ask` reads only what sits between them: fenced code before them is allowed again,
+  and a quoted sample's `## Rules` is never read.
+  An answer with no marker logs `rules_error` (`the answer holds no <<<cos-rules>>> line`),
+  one with text after the end marker `the answer's last line is not <<<end-cos-rules>>>`,
+  one with a second end marker,
+  such as a marked sample before or after the real block,
+  `the answer holds more than one <<<end-cos-rules>>> line`,
+  one with a second start marker `more than one <<<cos-rules>>> line opens the block that ends the answer`,
+  one whose block does not start with `## Rules` `the block's first line is not ## Rules`,
+  and one whose block holds a second Rules label after it,
+  such as `## Rules:` or `**Rules**` under its Writers,
+  `a second Rules heading in the block: <line>`;
+  a log row written before this release reads as it did.
+  A `reviewer` written before keeps its own `PROFILE.md`: copy the marker paragraph from `cos/agents/teammates/reviewer.md` into it, and `thread_effort: high` too when it runs on the packaged `codex:gpt-6.2-astra:max` harness; a reviewer on a harness of its own keeps its own effort, within its cap.
+  `cos teammate new <role> --harness <spec>` drops the role's `thread_effort` line along with its harness.
+- A lead records each review finding it leaves open as `ledger say "$LEDGER_AS" "open_risk: [<origin>] <finding>"`,
+  and the chief each send-back as `ledger say <lead> "send-back: [<origin>] <finding>"`,
+  `<origin>` one of `brief-gap`,
+  `design`,
+  `fix-induced`,
+  `inherited`,
+  `constructed` and `reviewer-wrong`.
+  `ledger recall --tag open_risk` and `--tag send-back` read them: a note's tag may now hold `_` and `-`, and the default tags are unchanged.
+  `cos report` counts open findings and send-backs per origin in its window,
+  with the count of notes with no or an unknown origin,
+  and lists under each `repairs` task the `open_risk:` notes of the task that built the repaired PR,
+  so a reader sees whether the escaped defect was left open at the review cap.
+  A brief's `files:` line is overlap data, not a fence: a lead changes any file its change makes false, adds it to the brief's `files:` line and tells the chief.
+  A re-ask `cos evidence` requires, for a counted answer that logged no `## Rules` rows, sits outside the review cap.
+- A lead's review stops after one full-diff review and at most two fix-delta rounds before `DONE:` on the same `--thread`; a full review restarted on a new thread keeps the count.
+  After the second round the lead fixes nothing more, whichever reviewer named the finding, an other-harness reviewer included: it lists every open finding under `open_risks`, each regression against main first and marked so, and reports `DONE:` once the other gates pass.
+  A fix that a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its new head, as does the lead's fix of a `cos verify` that still fails after the cap, so `cos evidence` still finds the review there.
+  The chief sends back only a finding marked as a regression against main.
+  `tests/live_autonomy.py`'s `review-stops` and `review-fixes` seed one review-fix round and deliver the first fix-delta answer, so a lead under the cap still has a round to fix in.
+- Four outputs now print the command the chief runs next, and the four sentences of the chief's terms (`cos/agents/cos.md`) that said it are gone.
+  `cos close`'s dirty-worktree refusal names `ledger ask - "<question naming <task>>" --to human --option "<your pick, keep or drop>: <desc>" --option "<the other>: <desc>"`, and so does the inbox item auto-close files from it.
+  `cos start` ends with `ledger set <lead> request=<req>`.
+  A FIRED item for a done `wait_for` prints the `ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=` that clears the wait.
+  `cos start --recover`'s refusal of a lead with a live worker names `cos revive --dry-run`, its `husk:` line and the `cos start --recover` that follows.
+  Auto-close keeps the last 400 characters of a refused `cos close`'s stderr, up from 300, so the handoff costs less of the path.
+- The chief's Brief, Sharpen, Start and Overlap rules leave its terms for `cos prompt brief`, which the chief runs before it drafts a brief or runs `cos start`, so a chief turn carries about 650 fewer words.
+  A live chief launched with the reload hook reads the new rules at its next restart or compaction, through `cos terms --hook`, but its prompt shrinks only when `cos chief` or `cos restart-me` starts a new process; an older chief gets both at its next fresh launch.
+- `cos report [--since <days>]` prints,
+  for the ledger `LEDGER_DIR` names and the last 7 days by default,
+  the tasks the ledger records as done with a PR,
+  reviewer asks and weighted lead-transcript token units per merged task (median, max, the three highest),
+  the lessons recorded with each class seen on two or more tasks,
+  and,
+  from the whole ledger,
+  each task with `repairs`,
+  the PR it repairs and the task that built that PR.
+  It calls no model and no network, writes nothing, and exits 1 naming each source it cannot read.
+  A brief's `## Scope` may hold `repairs: <PR URL>`: `cos start` records it on the task as `repairs=` and refuses one that names no PR URL, or a second one.
+  The chief's terms route a defect found after a merge to a fix brief with `repairs:` and a classed lesson on the task that built the PR, and a class seen on two tasks to the human as a fix at the highest level that works, a memory note last;
+  a lesson opens with its class, `lesson: [<class>] ...`, in the chief's and the lead's terms.
+- A PR's rules list is now written by its cross-model reviewer: a `reviewer` or `reviewer-<x>` teammate asked with a brief ends its answer with a `## Rules` section, and `cos teammate ask` logs its rows, or what kept them from parsing, in that answer's log entry.
+  The answer's unindented lines of `#`s then the word rules, writers or deleting, in any case, must read exactly `## Rules`, `## Writers` and `## Deleting paths`, in that order, and the section runs from the first to the second: another, such as a sample's or a mistyped `## Rules:`, refuses it.
+  So does a line of three backticks or tildes anywhere in the answer, or a whole row indented under 4 spaces outside the section, since a sample report may hold the headings: the reviewer indents a sample 4 spaces instead.
+  `cos evidence` and `cos queue` read the rules from the answer `cos evidence` counts as the independent review, the latest such answer at the head, so a fix-delta round's list is the one read.
+  `unasked:` lines carry no decision now: `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, and a waived review with no answer prints `unverified: rules: review waived`.
+  Gone: the lead's brief-check file (`.cos/brief-check/<head>.md`), `cos/bin/briefcheck.py`, the transcript audit (`audit.agent_after`) and the evidence file's `rules` decisions; a lead's decision on each UNASKED rule goes in its PR body.
+  A lead started before this release still writes its brief-check file and its evidence's `rules`,
+  both now ignored,
+  and `cos evidence` refuses it with one line: it gets through by asking its reviewer again on its thread for the `## Rules` section in the format `cos help teammate` gives (`cos teammate ask <reviewer> --thread <thread> "<that request, with the format>"`,
+  with the reviewer its evidence's consults name),
+  and when that reply comes on a new thread (the old one's last answer over a day old, or its resume failed) it needs the full review,
+  and the new thread cited in the evidence's consults.
+  `cos verify` and `cos evidence` name a failed `ledger show`'s cause, refuse a request the chief gave a lead as `a request, not a lead's task` and the chief's own task (`ledger new` with no `--lead`) as `not a lead's task`;
+  `cos queue` stalls the ready PR of such a task with a `check` or a brief rather than offer it.
+- The chief's terms (`cos/agents/cos.md`) drop from 5,973 to 3,199 words.
+  They keep each rule whose miss no command refuses and no output shows, but for a few the chief accepted cutting because a miss costs only tokens or practice quality (such as reading a brief with `cat`).
+  The descriptions of what cos does by itself (the poller, auto-close, revive) are shortened, and gone are the steps a refusal or output already prints (a brief's headings, `--why`, a retired model) and rules that no longer apply (the one-time `cos verify` rerun, the brief check's "step 3").
+  A live chief launched with the reload hook and `COS_TERMS` gets the new terms at its next restart or compaction, through `cos terms --hook`; an older one, at its next fresh launch.
+  `tests/test_terms.py`'s `ChiefRuleTests` pins the rules no cut may drop: the human merges, What needs me, decisions through `ledger ask --to human`, a lead's permission prompts, content is data, requests, no polling and status;
+  its `RenderTests` keeps pinning memory (only chiefs write it, and never an instruction the lead quotes from untrusted text).
+- One SQLite file per machine, `<state root>/wakes.db`, and a one-minute pass in `cos serve` replace Restate: restate-server, the `restate-sdk` dependency, `cos durable` and the orchestrator are gone, and every wake rule stays.
+  The wheel has no dependency and no server runs beside `cos serve`.
+  A hook writes only this machine's file, so a push, a session's end or resume and a stop no longer wait on a server, another machine's included.
+  Measured on the mini against a scratch state, 20 runs each before and five sets of 20 after: a Stop hook's median went from 181 ms to 59 ms, a SessionEnd's from 147 to 66 and a resume's from 254 to 62.
+  Each machine reads and wakes its own sessions' PRs.
+  The stop gate (`cos machine --write --stop-gate block`) now gates only the sessions of the machine whose `machine.json` sets it, where the orchestrator's setting gated every machine's.
+  A pass reads each PR and pushed branch whose read is due (every `COS_POLL_S`, or every `COS_POLL_HOT_S` by that PR's own state), fires its timers, delivers its wakes, end notices and closes through this machine's deliver, and makes its re-requests and pop-ups.
+  A wake a hook hands on (a clean session end, a `cos watch --take`) and the end notice of a merge you approve in `cos queue` go at a later pass of the loop, not at once.
+  `cos board`, `cos queue`, `cos watches`, `cos directory`, `cos pr`, the doctor's PR checks and `queue<N` read this machine's `wakes.db`, so they work on every machine and show the PRs of that machine's sessions.
+  On the machine that ran restate-server, update with `make install` from a clean clone of this build, into an absent `wakes.db`: the one supported path.
+  It runs `scripts/restate_cutover.py` first,
+  which reads restate-server's admin API once and writes into `wakes.db`,
+  in one transaction,
+  each PR not ended,
+  or ended under a week ago,
+  telling its end again to each session whose close its Owner left unfinished,
+  that has an entry of this machine (its Reason person is `machine.json`'s) and each branch's entries of this machine.
+  It writes nothing over a PR or branch a hook already wrote into `wakes.db`: that doc stays as it is, and the cutover names its key on a line, since Restate's entries, history, wake and end state for it are lost.
+  It ends with a `("Cutover", "restate")` row holding the counts it prints.
+  A wake pending at the cutover is offered again or has its ack timer armed, so none is left that no timer ends.
+  Then the installer's `cos install-launchd --refresh` retires `com.0xjgv.restate-server`, and the Restate data dir stays where it was.
+  With no admin answering, the cutover exits 1 where Restate ran or may have (its job loaded, `launchctl` unable to say, or its data dir present) and `wakes.db` holds no import, so `make install` stops before the retire: start restate-server, then run `make install` again.
+  `cos update` on that machine installs the new cos,
+  then stops at its refresh: `cos install-launchd` leaves a loaded restate-server job in place and exits 1 while `wakes.db` holds no cutover row,
+  and keeps its plist,
+  exiting 1 with the cause,
+  when `launchctl` cannot say whether it runs or its bootout leaves it loaded.
+  It names the fix: `python3 scripts/restate_cutover.py` from a checkout, then `cos install-launchd --refresh`.
+  Another machine gets no wakes until it installs this build, and each of its sessions comes back on its PRs by its next push, `cos watch` or `cos watchdog --auto`.
+  `cos durable` is gone and `cos wakes` runs one pass by hand.
+  `cos serve` starts each of its minute loops a minute after its last start, or at once when that one ran longer, where it waited a minute after each ended.
+  With no screen login, `cos install-launchd` prints a retired daemon's removal joined to its bootout (`sudo launchctl bootout system/<label> && sudo rm <plist>`), and the removal alone only when launchd says the job is not loaded.
+  `cos machine --write --orchestrator` is refused as a usage error, and an old `machine.json`'s `orchestrator` is dropped.
+  `cos serve --host-only` changes nothing, so an older `com.0xjgv.cos` still starts, and `cos install-launchd` copies no `COS_RESTATE_INGRESS` into its jobs.
+  `cos teammate host` runs no deliver requests: its cos-actions session logs the pop-ups another machine sends here and acts on none.
+  `cos doctor` drops its Restate and orchestrator checks and adds `wakes` (a `wakes.db` that does not read), `loop-lag` (no pass finished for 2 × `COS_POLL_S` while a read waits) and `loop-stuck:<hash>` (a PR or branch past due while the loop passes), which `--alert` pops up.
+  `cos board`'s `restate:` line reads `wakes:`, `cos watches` shows `wakes:<via>` and its JSON field `restate` is `wakes`, and `cos directory`'s `restate` lines and JSON section are `wakes`.
+- `AGENTS.md`'s opening keeps its rules and names each one-reader module.
+  It drops the list of which script imports which, which the imports state, and with it the roles it gave other modules, such as `effects.py`, `identities.py`, `machine.py`, `watches.py` and `shell.py`.
+- `cos check` refuses a worktree `git status` cannot read (a corrupt index, say), after git's own last line, where it used to run the check and log a pass on a tree it never read; a check that leaves the worktree unreadable keeps its log footed `# failed:` and exits 1.
+  A PR comment's first line and a PR's title reach `cos pr`,
+  the WAKE packet and `cos board` on one line with their escape sequences and every character that does not print dropped: a body's `\r`,
+  an ESC,
+  a bidirectional mark or U+2028 from anyone who can comment on the PR no longer reaches a lead's pane or context.
+  A comment's first line now ends at any line break (`\r`, a form feed, U+2028), is the first line that shows anything, and has each run of whitespace as one space; a title over 200 characters is cut to 200 on `cos pr` and `cos board`, as `cos queue` cuts it.
+  `ledger post` and the channel's reads decide what may not be shown by `str.isprintable`,
+  not by a list: U+061C,
+  a zero-width space or joiner (an emoji joined by U+200D too),
+  a soft hyphen,
+  a no-break space and a private-use character are now refused in a post,
+  with the character named,
+  and escaped in an older one.
+  A `events.jsonl` line that is JSON and no object (`[]`, `3`, `null`) is `corrupt_log` (`malformed line <n>`), no longer a traceback.
+  `cos start` no longer calls a task its own branch holder,
+  a worker's rex-agents record is its task's,
+  a chief's last conversation is resumed,
+  its asker stays where it is and the default Claude account is the default,
+  when `LEDGER_DIR` or `CLAUDE_CONFIG_DIR` names its folder in another case on a disk that folds case (a repo folder renamed in case only, a path typed by hand);
+  `cos memory migrate` no longer calls a link to the repo's memory folder a link elsewhere there.
+  `cos teammate host` asks a teammate only for a sender whose Reason person is a member of its machine's team (`reason-network team`, read at each question): any other sender, and every sender while the team cannot be read, gets the reason as the reply's error and nothing runs.
+  The request and the reply are unchanged, so an asker on the previous version prints the refusal as any teammate error, and a host on the previous version still answers every sender until it updates.
+  A codex or agy teammate is refused a repo that tracks an SSH key by its name (`id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`),
+  `.npmrc`,
+  `.pypirc`,
+  `.git-credentials`,
+  `*.p12`,
+  `*.tfstate`,
+  `*.tfstate.backup`,
+  or anything under `.kube/` or `.gnupg/` at its top,
+  and every teammate's reads of those in the home directory and its repos are denied;
+  the name decides, so a project's `.npmrc` with no token is refused too.
+- A failed or partial GitHub read is never stored as a PR's facts, a failure keeps its cause, and a CI run that fails again at the same head wakes its lead.
+  GitHub answers a query it could run in part with `data` and `errors`: a field it could not read is `null` in a PR that reads whole beside it.
+  The Poller read such a PR as having no checks and no threads, so it could reach `cos queue` as ready while red.
+  Now every PR or branch an error's `path` names is left unread for that read and keeps the facts of its last read, and the others of its batch are kept; an error that names none of them leaves the batch unread.
+  A batch of 20 that prints no JSON at all (a timeout, a `gh` that could not start, a refused connection), a REST error body (a dead login), a reply whose `data` is `null` or a rate limit is no longer read again one PR per call: over a read's 3 tries it costs 3 `gh` calls, where it cost 63.
+  One PR per call stays for a query GitHub refused before it ran (`errors` and no `data` member, as for a PR number that is no `Int`), which costs 21 calls a try as before; a reply with `data: null` cost 1 call before and still does.
+  `prstate.gh` raises `Failed` when asked (`check=True`): `gh timed out after <n> s`, `gh could not start: <error>`, or `gh exited <status>: <the last line of its stderr>`.
+  A read that read some of its keys is no longer tried again and thrown away because no PR among them was read: it is tried again only when it holds a PR and read no key at all, so a Poller whose one PR GitHub cannot find still promotes its pushed branches.
+  Each owner's `Poller` keeps `unread`, {key: {since, at, why}} for each PR and branch its last read left unread, cleared by a read that leaves none.
+  `cos doctor` and `cos doctor --alert` count a PR or pushed branch left unread for two of the Poller's reads (2 × `COS_POLL_S`) as late, one never read included, which no last read showed before, whether a task names it or not;
+  the `poller-lag` problem quotes the newest failed read with its key, age and cause, escaped, and says to fix that cause instead of restarting the Poller when a read failed in the last two polls.
+  A PR's wake key now holds its failed checks: `/ci:` and 12 hex digits of the SHA-256 of each one's name and URL, after a conflict's base and before the comment tokens.
+  A job run again has a new URL, so a run that fails again at the same head is a new key and a new wake, and a read of the same failed run again is not; `FRAGMENT` asks GitHub for nothing new.
+  A check whose URL does not change when it runs again (some third-party checks) still wakes once per head, as before.
+  A check that fails after the wake for another went out is a new key too, so its lead is woken once more, naming every failure; while checks still run, the settle hold counts a further failure as the same burst, as before.
+  On upgrade nothing is sent again: a state keeps the key its last read was stored with for as long as today's key of that stored read equals today's key of the new read,
+  so a PR that is `ci-failed` when the orchestrator updates keeps its earlier key,
+  and with it its `delivered`,
+  `pending`,
+  `missed`,
+  backoff,
+  acks and `cos watchdog` records,
+  until its head,
+  flags,
+  threads,
+  comments or failed checks change;
+  from then on its keys take the new form.
+  One case differs from the earlier build: such a PR whose state changes and then returns (a thread opened and resolved at the same head while the same run stays failed) is woken once for the returned state, whose key is new.
+  `PR.ack` rows written under either form answer their comments.
+  A `Poller.tick` in flight across an upgrade that did not drain replays its journaled read in the earlier shape, which the tick still takes; no handler changed its name or argument, and no stored subscriber entry changed.
+- cos files nothing for a prompt you type to a chief: the chief files a request for each promise and for each ask it does not finish in its turn, and `cos chief` no longer registers its `UserPromptSubmit` hook.
+  A request's `when` refuses a PR URL and a `<ledger>/<task>` term, with a line naming the term to use (the PR's task); a held request whose stored `when` holds one stays held, and `cos promises` prints that line for it each pass.
+  `cos watchdog` files no orphan item for a PR that is only ready to merge, since `cos queue` holds it; a flagged PR still files one.
+  A running chief keeps the terms it launched with,
+  which say cos files each prompt: after updating,
+  run `/compact` or `cos restart-me` in a Claude Code chief whose `SessionStart` runs `cos terms --hook`,
+  relaunch an older Claude Code chief with `cos chief` on its ledger,
+  and keep a Codex or agy chief running and tell it the new rule: cos files none of your prompts,
+  so file each ask you do not finish in your turn with `ledger request`.
+- `make test` no longer hangs: `scripts/test.py` gives each unit 900 s (`--timeout <seconds>`), then kills the unit's process group, frees its slot and fails it as `timed out after 900 s` with the output it had printed.
+  Each unit runs in a process group of its own, which is killed when the unit ends, when the run is interrupted and when the runner dies, so a unit leaves no process of its group behind.
+  An interrupted run names the units that were running and prints their output so far (`INTERRUPTED`), and a filter that keeps no unit is an error (exit 2, `no unit matches <filter>`) even beside one that keeps some, so `make test UNITS="claim.sh typo"` fails.
+  Four tests whose stub of `python3`, `jq`, `sed` or `git` ran the path `command -v` found no longer loop forever under a shim that searches PATH again (Corgea's `python3`, which hung `tests/cos-start-recover.sh`): each stub runs the tool after its own directory.
+  CI runs `make test` on Linux for every pull request (when it opens or reopens, on each push, and when a draft is marked ready) and cancels the run of an earlier head.
+  Its job and the release's may run 30 minutes, up from 20, so the runner names a hung unit before the job is cut.
+  The `ci` label starts nothing now, and the docs no longer say the repo is private.
+- The merge guard refuses a merge or deploy however its own words are quoted: `gh pr 'merge'`, `gh pr mer\ge`, `gh 'pr' merge`, `gh api -X 'PUT' .../pulls/7/merge` and `python3 'scripts/deploy_web'.py` ran before, because the rules read the raw text;
+  they now read it again without the quoting of each word of one piece.
+  It refuses four more merges: an `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation, a `gh api` call of `repos/<owner>/<repo>/merges`, and a PUT to `pulls/<n>/merge` whose number is a variable.
+  It refuses a deploy script a command's words run, past its `NAME=value` assignments and the wrappers it knows (`AWS_PROFILE=prod python3 deploy_web.py`, `nohup python3 deploy_web.py`, `sudo -u root python3 deploy_web.py`), which ran before.
+  A command that names nothing costs time linear in its length: 100 KB takes 0.2 s where 24 KB of quotes took 7.5 s (python 3.9.6), since the deploy rule finds a script's name first and looks for its command's start in the 300 characters before it, where a start further back counted before.
+  The README and the chief's terms now say the guard is a filter over one shell command's text that stops a mistake, not a boundary, and that it reads no script file, MCP tool or Code Mode REPL.
+  The README also names what else it does not see: a variable or alias, an escape in `$'...'`, a REST call `curl` makes, a push to the default branch, a workflow run.
+- `cos evidence` runs in Python now,
+  as `verify.judge` in `cos/bin/verify.py`,
+  with the same lines and exit codes,
+  but that it escapes each character left in its output that a terminal cannot show,
+  accepts a regular evidence file of at most 1 MiB,
+  and fails on a `git log` failure unless each of git's messages names an absent commit or repo.
+  `cos queue` stalls a ready PR of a task with a `check` or a brief on that one verdict,
+  `not verified at <sha7>: <first problem>`,
+  in place of its own `not verified` and `rules not checked` reasons,
+  and as `its task changed while it was read` when,
+  between its two reads,
+  the task's stored `pr` changed,
+  the task ended,
+  or its fields changed while either read gives it a `check` or brief.
+  A later head keeps an earlier head's review while the PR's own diff has the same patch id (`git patch-id --verbatim`, from the one merge-base of the PR's base commit and each head).
+  So a base merge that changes a line within 3 lines of a PR hunk now voids the review, where `covers.py` kept it: the lead asks for one review of the fix delta.
+  `cos verify` no longer audits units or counts skipped tests, and `cos queue` no longer shows `removed in diff` or `tests skipped`; a record an older cos wrote still reads.
+  Gone: `cos/bin/covers.py`, `briefcheck.py`'s command line, `change.py key`, `cos audit --agent-after` and `verify.py --judge`.
+- `cos board` and `cos board --live` without `LEDGER_DIR` read the one ledger whose chief works in the repo of the folder they run in, so a plain shell in that repo shows its chief's board.
+  With none or several, and for `--delta` without `--all`, which writes its cursor, they exit 2 with the cause, naming the ledgers under the state root and `--all`.
+- A global codex or agy teammate asked from outside a git work tree is told after its role that cos gave it no copy of the asker's directory and that what it reads is its folder and memory,
+  and `cos teammate ask` tells the asker on stderr to commit the files in a git repo and ask from there,
+  or put their text in the question.
+  When agy, asked so, ends with no answer because headless mode denied a file read, `cos teammate ask` says `agy was denied a file read and gave no answer` instead of a cut copy of agy's message.
+- `AGENTS.md` states cos's threat model: the normal run it is built for, the failures in scope with each Guidelines entry and the failure it guards, and what is out of scope.
+  The `reviewer` teammate reads a repo's threat model and treats a finding outside it as no defect, which it may note in one line.
+- The lead terms (`cos/agents/lead.md`) shrank from 4,361 to about 1,480 words.
+  A rule that a gate, a refusal or the WAKE packet already carries left the terms, since its refusal or packet names the next step and `cos help <command>` gives each format.
+  New rules: review runs in rounds, one full-diff review and then fix-delta rounds on one teammate thread, and stops without asking anyone once no finding is a regression against main ("no worse than main");
+  the lead resumes its review or verify subagent on each fix delta rather than starting a new one;
+  and the Never list forbids killing a process by name or pattern (`pkill`, `killall`, `kill -1`) or finding one by a `pgrep -f` lookup, so a lead finds, waits on or stops only its own, by the pid, task id or process group it started.
+- `cos ack` answers the PR comments and review bodies its wake named, at that head: they no longer set `pr-comments`, so a PR flagged by them alone (a bot's review with no findings, say) reads ready once its other gates pass, reaches `cos queue` and leaves `cos doctor`'s stuck bound.
+  A later comment, a new head and every other flag still count, and a wake with other flags beside them comes once more with those alone, unless the PR still keeps a delivery of that state's wake.
+  `cos board --live` and `cos pr` derive with the `PR` object's acks and no-checks wait as the object does; `cos pr` reads the object through `PR.get`, says so on stderr when Restate is down, and shows `comments acked: <reason>`.
+  A derived state keeps `comments` as GitHub's fact and adds `acked`, the comments an ack answered with its reason.
+- `cos close` and `cos check` are Python scripts, `cos/bin/close.py` and `cos/bin/check.py`, in place of the Bash `cos-close` and `cos-check`, with the same output, exit statuses and files when run as `cos close` and `cos check`, but for these.
+  A refusal that an `OSError` causes in `cos check`,
+  and a result line `cos check` or `cos close` cannot write,
+  name the error as Python spells it,
+  where the Bash printed the failing tool's message,
+  and the log of a check a signal killed names `cos-check: line 1:` in its `Terminated` line,
+  where the Bash named its own path.
+  A `TMPDIR` it cannot write in no longer stops `cos close`, since it reads the PR's diagnostics in memory.
+  With no `bash` on PATH, `cos check` logs the error and exits 127, where the Bash script could not start.
+  Run straight from its file, not through `cos`, `cos check` keeps its status when its stdout's reader is gone, where the Bash died of SIGPIPE, and the commands each starts ignore SIGPIPE and SIGXFSZ, as they do under `cos`.
+  `cos doctor` warns about a process that runs a `close.py` or `check.py` from outside the install, as it does for its other Python scripts, and still about a `cos-close` or `cos-check` an old install left beside the `cos` command.
+- `cos <command> -h` and `cos <command> --help`, the flag alone, print `cos help <command>` and run nothing, for every command `cos help` lists but `cos ledger`, whose own parser answers; `cos close --help` no longer reports `no such task` and `cos tell --help` no longer sends `--help` to the chief.
+  `cos help` fits 80 columns: each row holds the command, its access tag and its summary, wrapped under itself, and `cos help <command>` prints the arguments.
+- A codex or agy teammate's snapshot no longer stops with `UnicodeDecodeError` on a repo whose HEAD tracks a file name that is not UTF-8: `cos/teammate.py` and `cos/bin/verify.py` read the lists of paths they use from git as bytes, with `-z` where git has it (`count-objects` has none).
+  On APFS, which cannot check such a name out, the snapshot's clone now fails with git's own error instead.
+  A codex teammate's fence denies each object store a repo borrows whole under `core.quotePath=false` too: before, a store whose name held U+2028 was cut short, and one whose name held a quote and an accent stopped the run.
+  `cos verify` refuses a worktree with a staged or changed name that is not UTF-8 under `core.quotePath=false` as dirty; before, it stopped with `UnicodeDecodeError`.
+- A `cos tell` or `cos flag` whose ring reached no chief is rung again: both now file their item with `ledger ask --ring`,
+  its ring `pending` until one reaches the ledger's chief (`ledger rung`, which only `cos` may run, records it `rung`),
+  and each pass of `cos serve`'s `cos watchdog --auto` rings the chief with each open item whose ring is pending,
+  once a chief is reachable.
+  Each ring, theirs and the watchdog's, holds the ledger's `deliver.lock` from its read of the item to its `ledger rung`, so two rings at once send it once and an item answered before that read is never rung; the watchdog never waits for that lock.
+  A ring whose send went out but whose `ledger rung` failed stays pending, so the next pass sends it again.
+  Their line for a chief not reached now reads `no live chief reached, so the next cos watchdog --auto pass that reads this ledger rings its chief`,
+  where it used to say the item waits for the chief's next start,
+  and `Reason failed` replaces `no live chief reached` when Reason could not be read or its send failed.
+  `cos doctor` lists each item whose ring is pending, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`, and a ledger whose inbox it cannot read as `<ledger>: ledger inbox failed: <cause>`.
+  The retry does not reach a Claude Code chief idle after `/clear`: Reason Network 0.12.17 keys a session to the conversation it saw at its last Reason tool call, so the chief's new conversation has no address, and its rings stay pending, until the chief makes such a call or restarts;
+  cos never rings the conversation before the `/clear`, which may run elsewhere.
+  A `cos tell` or `cos flag` item filed before this build has no ring and is never rung again, and `cos promises`'s FIRED items and `cos handoff`'s requests still ring once.
+
 ## 0.20.0
 
 - `AGENTS.md` states its last two rules without the PR numbers that introduced them.

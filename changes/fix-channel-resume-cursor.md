@@ -1,2 +1,0 @@
-A resumed lead or chief now gets the channel posts made since its last recorded start, up to the hook's five, and not the ones that start showed it: the channel hook keeps a cursor per conversation in `<ledger>/channel-cursor/`.
-A resume with no cursor, or whose session id is not a plain name, shows the recent posts as a start does, and a post read with `ledger channel` mid-session can show again on the next resume.
