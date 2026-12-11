@@ -11,14 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Wakes, conv, footer, pr_facts, pr_state, sub  # noqa: E402
 
 import actions  # noqa: E402
-import board  # noqa: E402
-import effects  # noqa: E402
 import prstate  # noqa: E402
 import review_queue  # noqa: E402
 import wakes  # noqa: E402
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cos import cli  # noqa: E402
 
 
 class PRWakeTests(Wakes, unittest.TestCase):
@@ -175,17 +170,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.observe(199, "c2", flags=(), review="APPROVED", checks={"rollup": "NONE"})
         st = self.state(199)
         self.assertEqual((st["last"]["ready"], st["no_checks"]["no_checks_since"] != hour_ago), (False, True))
-
-    def test_the_last_read_keeps_when_its_heads_flags_began_until_a_new_head(self):
-        self.observe(190)
-        self.assertRegex(self.state(190)["last"]["flags_since"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-        self.put(190, lambda st: st["last"].update(flags_since="2026-01-01T00:00:00Z"))
-        self.observe(190, "c2")
-        self.assertEqual(self.state(190)["last"]["flags_since"], "2026-01-01T00:00:00Z", "the same head")
-        self.observe(190, "c3", sha="bbbbbbb2")
-        self.assertNotEqual(self.state(190)["last"]["flags_since"], "2026-01-01T00:00:00Z", "a new head")
-        self.observe(190, "c4", sha="bbbbbbb2", flags=())
-        self.assertNotIn("flags_since", self.state(190)["last"], "no flags")
 
     def test_a_failed_who_read_changes_nothing(self):
         self.subscribe(104, 1, 2)
@@ -1820,7 +1804,6 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         self.assertEqual({k: st["last"][k] for k in ("flags", "ready", "next", "comments")},
                          {"flags": [], "ready": True, "next": "human merges", "comments": [REVIEW]})
         self.assertEqual(st["last"]["acked"], [dict(REVIEW, reason="nothing to push")])
-        self.assertNotIn("flags_since", st["last"])
         self.assertEqual((st["ready"]["sha"], st["ready"]["checks"]), ("aaaaaaa1", "SUCCESS"))
         [item] = [i for i in review_queue.watch_items(wakes.read()) if i["pr"] == URL.format(230)]
         self.assertEqual((item["kind"], item["sha"], item["status"]["status"]), ("ready", "aaaaaaa1", "ok"))
@@ -1899,22 +1882,6 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         st = self.acked(241, k=2, **NO_FINDINGS)
         self.assertEqual((st["last"]["flags"], st["last"]["acked"], "acks" in st, "ready" in st),
                          (["pr-comments"], [], False, False))
-
-    def test_doctors_stuck_bound_skips_a_pr_whose_comments_were_acked(self):
-        # #280: a bot's review body flagged it, and nothing its lead could push would clear that.
-        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.t - 3600))
-        for n in (242, 243):
-            self.subscribe(n, 1)
-            self.observe(n, "c1", **NO_FINDINGS)
-            self.put(n, lambda st: st["last"].update(flags_since=hour_ago))
-        self.assertTrue(self.ack(242, 1)["acked"])
-        for n in (242, 243):
-            self.observe(n, "c2", **NO_FINDINGS)
-        objects = wakes.read()
-        reads = [("/s/cos-b", {"id": f"t{n}", "fields": {"pr": URL.format(n)}}, board.last(objects, URL.format(n)))
-                 for n in (242, 243)]
-        with mock.patch.object(effects, "live_workers", return_value=[]):
-            self.assertEqual(list(cli._stuck(reads, objects, time.time())), [cli._stuck_key(URL.format(243), "aaaaaaa1")])
 
 
 class AckRuleTests(unittest.TestCase):

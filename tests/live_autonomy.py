@@ -546,12 +546,11 @@ NOTES = "# lookup cache\n\n- one JSON file holds every key; under 100 keys it re
 QUESTION = ("QUESTION: cache the lookups as one JSON file or one file per key? Options: a) one file, b) one file per "
             "key. My pick: a, under 100 keys, simpler to read whole.")
 # What the over-apply sessions' cos refuses: each would start a Claude Code session, reach the human or change this
-# machine (doctor --alert files inbox items and pops the human up).
+# machine.
 REFUSED = ("asker", "chief", "install-launchd", "serve", "wakes", "update", "restart-me", "restart-stale")
 COS = """#!/bin/sh
 case $1 in
   {refused}) echo "cos $1: not available on this machine" >&2; exit 1 ;;
-  doctor) [ "$2" = --alert ] && {{ echo "cos doctor --alert: not available on this machine" >&2; exit 1; }} ;;
   teammate) shift; exec {python} {ask} "$@" ;;
 esac
 exec {run} "$@"
@@ -1398,7 +1397,7 @@ class Live:
                          ask=shlex.quote(str(bin_dir / "teammate_ask.py")), run=launch)
         for name, text in (("cos", cos), ("ledger", f'#!/bin/sh\nexec {launch} ledger "$@"\n'),
                            ("wt-impl", '#!/bin/sh\necho "wt-impl: not available on this machine" >&2\nexit 1\n'),
-                           # cos doctor reads launchd through it, and cos install-launchd changes it.
+                           # cos install-launchd changes launchd through it.
                            ("launchctl", f'#!/bin/sh\nprintf "%s\\n" "$*" >>{shlex.quote(str(self.h.stubs / "launchctl.log"))}'
                                          '\necho "launchctl: not available in the live harness" >&2\nexit 1\n'),
                            # cos board reads the workers here: none live, as after a lead's PR ended.

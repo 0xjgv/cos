@@ -72,7 +72,7 @@ One reader per format, in `cos/bin/`:
   and never let a test call the real `launchctl` or write `/Library/LaunchDaemons` (stub `launchctl` and patch `cli.LAUNCH_DAEMONS`, as `tests/test_cli.py` does): a pass on the real `wakes.db` wakes real sessions,
   leads included,
   and re-request reviewers on real PRs.
-  `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either); `cos doctor --alert` alone writes, filing the faults a chief owns (the loop's lag, a stuck PR) as inbox items with `cos flag`.
+  `cos board` and `cos pr` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
   `cos board --delta` writes one file, its conversation's cursor under the ledger dir (`<ledger>/board-cursor/<hash>.json`), and nothing else.
 - A probe or live proof you run by hand inherits your session's environment, and a lead's names its real ledger (`LEDGER_DIR`, `LEDGER_AS`), so a script that runs `claim.py` or `cos chief` writes there.
   Point its `LEDGER_DIR` at a ledger and its `COS_STATE` at a state root, both under a scratch directory, unset `LEDGER_AS` and `COS_ROLE`, set `COS_RESTATE_ADMIN` to `http://127.0.0.1:9` as `scripts/test.py` does, and send what it sends over Reason to a scratch session, never to the chief's address.

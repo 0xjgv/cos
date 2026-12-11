@@ -1,6 +1,3 @@
-import contextlib
-import fcntl
-import hashlib
 import json
 import os
 import platform
@@ -19,7 +16,7 @@ from pathlib import Path
 from . import __commit__, __version__
 from . import serve as serve_loop
 from . import teammate as teammate_loop
-from .bin import change, keys, prstate, waiting
+from .bin import change, keys, prstate
 from .bin import profiles as profile_config
 from .bin import identities
 from . import memory as chief_memory
@@ -40,107 +37,19 @@ SCRIPTS = {"close": "close.py", "start": "cos-start", "verify": "verify.py",
 OLD_SCRIPTS = {"close": "cos-close", "evidence": "cos-evidence"}
 PROMPTS = ("cos", "brief", "lead", "lead-codemode")
 COS_LABEL = "com.0xjgv.cos"
-DOCTOR_JOB = ("com.0xjgv.cos-doctor", "cos doctor --alert every 15 minutes, outside cos serve, so a hung or dead cos "
-                                      "serve is seen")
-JOBS = (DOCTOR_JOB, (COS_LABEL, "cos serve: the wakes loop, the host, doctor and minute loops"))
+JOBS = ((COS_LABEL, "cos serve: the wakes loop, the host and minute loops"),)
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
-# --alert calls no launchctl, so a hint that restarts cos serve names both domains: a LaunchAgent, or an admin's
-# LaunchDaemon.
-KICK = (f"`launchctl kickstart -k gui/{os.getuid()}/{COS_LABEL}` "
-        f"(a LaunchDaemon: `sudo launchctl kickstart -k system/{COS_LABEL}`)")
 # Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
 RESTATE_LABEL = "com.0xjgv.restate-server"
 RETIRED_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.cos-teammates", "com.0xjgv.cos-durable",
-                  RESTATE_LABEL)
+                  "com.0xjgv.cos-doctor", RESTATE_LABEL)
 # The help, one entry per command under the stage of work it serves:
 # (name, arguments shown in the index, summary, tags, usage lines, hints).
 # Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
 HELP = (
     ("SET UP", (
-        ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
-            "run it after every install or update; it prints the cos and s1r versions, and whether `cos serve` runs "
-            "`cos restart-stale --auto`, `cos watchdog --auto` "
-            "and `cos promises --auto`, and why: "
-            "COS_AUTO_RESTART, COS_AUTO_WATCHDOG or COS_AUTO_PROMISES "
-            "in its installed com.0xjgv.cos "
-            "job, else machine.json, else on",
-            "each open inbox item whose ring to its chief is pending (`cos tell` and `cos flag` items no chief took "
-            "yet), in each ledger here, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`, and a ledger whose "
-            "inbox it cannot read as `<ledger>: ledger inbox failed: <cause>`; neither is a problem",
-            "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
-            "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
-            "Claude Code or Codex sessions running here than `reason-network who` lists on this machine, no "
-            "`reason-network listen --as cos-actions` here, a wakes.db that does not read, a wakes loop that finished "
-            "no pass for 2 × COS_POLL_S or a PR stuck in it, an open task's PR the loop has not read for two of its "
-            "reads, a PR or branch its reads have left unread that long, a PR whose flags have stood with no push "
-            "past its bound",
-            "gh: an account whose login gh reports as anything but `success` on a host is a problem naming the host, "
-            "`gh auth status` and `gh auth login`",
-            "jobs: com.0xjgv.cos and com.0xjgv.cos-doctor, loaded as LaunchAgents or LaunchDaemons; a retired job "
-            "still loaded (com.0xjgv.restate-server among them) names its removal: `cos install-launchd --refresh` "
-            "for a LaunchAgent, the admin's `sudo launchctl bootout` for a LaunchDaemon, after the cutover for a "
-            "restate-server LaunchDaemon whose state wakes.db holds no import of",
-            "the wakes loop (`cos help wakes`): a <state root>/wakes.db that does not read is a problem naming the "
-            "file and the cause (wakes); no pass finished (its (\"Loop\", \"pass\") row) for 2 × COS_POLL_S while a "
-            "PR or branch waits on a read is one (loop-lag), counted, on a clock that stops in sleep, from the later "
-            "of that pass and cos serve's start; while the loop passes, each PR or branch whose next read, or a PR "
-            "whose ack or retry timer or a send or close it owes (an offer, an end notice, a close, an ack's question "
-            "or a reject, but one whose send lock another process holds while it sends), was that far past due when "
-            "the last pass began is one (loop-stuck:<hash of its kind and key>): a step of it fails each pass, and "
-            "`cos wakes` prints it",
-            "every ledger's open tasks with a PR against their rows in wakes.db, and each PR or pushed branch the "
-            "loop reads whose doc keeps an `unread`: PRs not read in full for two reads (2 × COS_POLL_S), and PRs "
-            "and pushed branches the loop's reads have left unread that long, one never read included, are one "
-            "poller-lag problem naming the stalest, the newest failed read with its age and its cause (gh's or "
-            "GitHub's text, shown escaped) and the load on the cores (at or over them: shed load; under: fix what "
-            "a recent failure names, else look at the loop); a PR read on time whose flags "
-            "have stood with no push for 2 × COS_POLL_S plus the wall time of the `cos verify` run at its head is "
-            "stuck, named with its lead's pane and what to do, unless its lead has waited under an hour on a `cos "
-            "teammate ask`",
-            "no `reason-network listen --as cos-actions` here is a problem: a pop-up another machine sends here (its "
-            "machine.json's notify names this machine's person) rides to that session, which `cos serve`'s host "
-            "runs",
-            "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
-            "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
-            "run `reason-network setup` from that shell",
-            "what a lead launch needs: the poteto lead resolving on its default harness (a problem when it does "
-            "not, since every `cos start` without `--harness` runs it and refuses), each `skills_on` name with a "
-            "SKILL.md in the lead config's skills/ and the lead on each other harness kind (else a plain line), and "
-            "rex-agents on PATH with `launch --help` naming `--settings` and `--append-system-prompt-file`",
-            "each Claude Code config cos launches into (CLAUDE_CONFIG_DIR else ~/.claude, COS_LEAD_CONFIG and each "
-            "~/.claude-* holding .claude.json), when it exists, runs `cos claim-hook` on each event README's hooks "
-            "block names (a missing Stop is a plain line unless machine.json's stop_gate is block); each but the "
-            "first is an account a lead can run on (README's Lead accounts), a problem when not logged in (no "
-            "oauthAccount in its .claude.json), or without the reason-network MCP server or the pstack@cursor-plugins "
-            "plugin a Claude lead needs",
-            "a session Reason does not list cannot be woken, since cos sends every WAKE over Reason: in it run `/mcp` "
-            "and reconnect reason-network, or restart it; `reason-network doctor` checks the daemon; `claude -p`, "
-            "`codex exec`, `claude mcp` and daemons with no terminal are not sessions",
-            "it checks that `cos` and `ledger` on PATH are this install's, and warns about a process that runs a cos "
-            "script from outside this install and about an old command still on PATH",
-            "`--alert`, which `cos serve` runs every 15 minutes, checks wakes.db and its loop (wakes, loop-lag, "
-            "loop-stuck:<hash>), "
-            "the GitHub owners whose open PRs read CI blocked: billing (ci-blocked:<owner>, one per "
-            "owner, however many PRs), "
-            "the sessions missing from Reason and the cos-actions listener, and pops you up (`reason-network send "
-            "--notify` to machine.json's notify person, else this machine's) "
-            "once per problem, again only once it has cleared and come back",
-            "the loop's lag on the open tasks' PRs and stuck PRs are a chief's to act on, so `--alert` files each "
-            "once, with `cos "
-            "flag`, in a chief's inbox (the cos ledger's, `cos flag cos`, for the loop's lag, the task's "
-            "ledger's for a stuck PR), keyed poller-lag or "
-            "stuck:<hash of the PR and head>, instead of popping you up; a wakes.db that does not read keeps the "
-            "poller-lag, stuck, ci-blocked and loop- keys",
-            "`--alert` writes only <state root>/.doctor-alerted.json, under a lock beside it, since "
-            "com.0xjgv.cos-doctor runs it too, and those inbox items",
-            "the com.0xjgv.cos-doctor job runs `--alert` every 15 minutes outside `cos serve`, so a hung or dead "
-            "`cos serve` is seen: each `cos serve` loop stamps <state root>/.sweeps/<name> at start and after each "
-            "pass, and one older than the deadline it holds is a problem, its age on a clock that stops in sleep and "
-            "restarts at boot (counted from the boot when the machine booted since)",
-            "both forms report the late loops as one problem naming the `launchctl kickstart -k` line for both "
-            "domains, so one hung `cos serve` pops up once")),
         ("machine", "[--write [--notify|--stop-gate|--auto-restart|--auto-watchdog|"
                     "--auto-promises <value>]...]",
          "print this machine's name and Rex address", "w",
@@ -150,7 +59,7 @@ HELP = (
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos serve` read "
             "with no network call, and keeps the notify person, stop gate and auto switches",
-            "`--notify <person>` names the Reason person that gets the human's pop-ups and `cos doctor --alert`'s "
+            "`--notify <person>` names the Reason person that gets the human's pop-ups "
             "(the laptop's, on a machine with no screen), sent to that person's cos-actions session since Reason "
             "takes a bare person only as your own name; a later `--write` keeps it. With none, this machine's own",
             "`--stop-gate block` has the Stop hook of a session here refuse its stop once while it holds a "
@@ -162,17 +71,14 @@ HELP = (
             "`cos watchdog --auto` and `cos promises --auto` here from its next minute, with "
             "no restart; `on`, as with none, runs them. COS_AUTO_RESTART, COS_AUTO_WATCHDOG "
             "or COS_AUTO_PROMISES at 1 or 0 in `cos serve`'s environment overrides its switch")),
-        ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve and its doctor",
+        ("install-launchd", "[--refresh]", "install the launchd job that runs cos serve",
          "w", ("install-launchd [--refresh]",), (
-            "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running, with this shell's "
-            "PATH and REX_SERVER, since its parts run gh, rex and reason-network; com.0xjgv.cos-doctor runs "
-            "`cos doctor --alert` every 15 minutes outside it, with the same environment, logging to "
-            "~/.local/state/cos/doctor-launchd.log",
-            "run it again when PATH or REX_SERVER changes: com.0xjgv.cos and "
-            "com.0xjgv.cos-doctor keep this shell's values",
+            "macOS only, the job kept running from login: com.0xjgv.cos keeps `cos serve` running, with this shell's "
+            "PATH and REX_SERVER, since its parts run gh, rex and reason-network",
+            "run it again when PATH or REX_SERVER changes: com.0xjgv.cos keeps this shell's values",
             "first stops this install's heartbeat loops and retired commands, and boots out and removes each job "
-            "file that runs this cos and is not one of these (com.0xjgv.distill, cos-durable, cos-teammates and "
-            "cos-heartbeat), and restate-server's whatever it runs, whose state dir stays; "
+            "file that runs this cos and is not this one (com.0xjgv.distill, cos-durable, cos-teammates, "
+            "cos-heartbeat and cos-doctor), and restate-server's whatever it runs, whose state dir stays; "
             "a job loaded with the same file keeps running, a disabled one stays off",
             "a loaded restate-server stays while <state root>/wakes.db holds no import of its state: the other jobs "
             "are refreshed and it exits 1 naming the fix, `python3 scripts/restate_cutover.py` from a cos checkout, "
@@ -187,21 +93,14 @@ HELP = (
             "`--refresh` restarts `cos serve` with no sudo while its daemon file is unchanged")),
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
-            "its parts run in threads: `cos teammate host`, `cos doctor --alert` "
-            "a minute after start, once its other parts are up, and every 15 minutes, `cos wakes` (the wakes loop, "
-            "`cos help wakes`) each minute after that first wait, and "
+            "its parts run in threads: `cos teammate host`, and, from a minute after start, `cos wakes` (the "
+            "wakes loop, `cos help wakes`) each minute, and "
             "`cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto` "
-            "each minute after it unless switched off, a switch read anew each minute (see "
+            "each minute unless switched off, a switch read anew each minute (see "
             "`cos machine`; README's Stale sessions, PR tasks and Promise triggers)",
             "`--host-only` is accepted and changes nothing",
-            "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: its "
-            "deadline in seconds (900; the doctor's 2700) and the uptime at the pass, on a clock "
-            "that stops in sleep and restarts at boot (macOS CLOCK_UPTIME_RAW, else CLOCK_MONOTONIC); "
-            "`cos doctor` reports one late past its deadline",
-            "exits 1 when any part stops, so launchd (com.0xjgv.cos) starts it again, at most every 10 s; launchd "
-            "leaves one that "
-            "hangs alone, so com.0xjgv.cos-doctor checks the stamps from outside; `cos install-launchd` installs "
-            "both jobs",
+            "exits 1 when any part stops, so launchd (com.0xjgv.cos, which `cos install-launchd` installs) starts it "
+            "again, at most every 10 s; launchd leaves one that hangs alone",
             "logs to ~/.local/state/cos/cos-launchd.log")),
         ("wakes", "", "run one pass of the loop that wakes sessions for their PRs", "w", ("wakes",), (
             "`cos serve` runs it each minute; by hand it runs one pass and prints each step that fails, naming its "
@@ -209,8 +108,7 @@ HELP = (
             "this machine's wakes live in <state root>/wakes.db (SQLite; the state root COS_STATE, else "
             "$XDG_STATE_HOME/cos, else ~/.local/state/cos, whatever LEDGER_DIR names), written by the hooks of the "
             "sessions here, `cos watch`, `cos unwatch`, `cos ack`, `cos decide` and each pass; a pass holds "
-            "<state root>/wakes.lock, so a second one at once does nothing and says so, and stamps its start and end "
-            "in the file's (\"Loop\", \"pass\") row, which `cos doctor` reads",
+            "<state root>/wakes.lock, so a second one at once does nothing and says so",
             "a pass reads from GitHub each PR and pushed branch whose read is due, 20 PRs to a `gh api graphql` "
             "call: every COS_POLL_S seconds (330), or COS_POLL_HOT_S (60) while a PR has checks running, a head "
             "committed in the last 30 minutes or a wake waiting for its confirming read, or while a branch was "
@@ -271,8 +169,7 @@ HELP = (
             "after installing, runs `cos install-launchd --refresh`")),
         ("version", "", "print the cos version and the commit it was built from", "r", ("version",), (
             "as `0.9.0 (16002b9)`; the commit ends in -dirty when the build had uncommitted changes",
-            "`cos --version` prints the same",
-            "`cos doctor` prints it with the install path")),
+            "`cos --version` prints the same")),
     )),
     ("RUN", (
         ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger",
@@ -1117,7 +1014,7 @@ ENV = """the environment cos reads
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
-  REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos and cos-doctor jobs
+  REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
   COS_POLL_S              seconds between the wakes loop's GitHub reads of a PR (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a wake waits for its confirming read at most (10)
@@ -1491,626 +1388,6 @@ def _processes():
     return procs
 
 
-def _loop_problems():
-    """What this machine's wakes.db says of the loop (`cos wakes`, which `cos serve` runs each minute), as {key: text}:
-    the file unread (wakes); no pass finished, its ("Loop", "pass") stamp, for 2 x COS_POLL_S while a key waits on
-    one (loop-lag); and, while the loop passes, each PR or branch whose next read, or a PR whose ack or retry timer or
-    an effect it owes (wakes.owed: a send or a close) but a send another process holds the lock of
-    (wakes.sent_elsewhere), which the pass leaves to it, was that far past due when the last pass began (its start, else
-    its at as an older cos stamped it), so that pass was to run it (loop-stuck:<hash of its kind and key>), a step of it
-    failing each pass, the oldest of its deadlines but 0. A key written due at 0, never
-    read yet, counts toward the lag alone: the next pass reads it, and it hides no other deadline of its key; a missed
-    wake's pop-up, owed at 0 too, counts as its PR's next read. The lag counts by
-    serve.uptime(), as _sweep_problems does, from the later of the last pass and cos serve's start (its serve.lock), so
-    neither a sleep nor a restart is a lag before the next pass; a stamp from before a boot counts from the boot."""
-    wakes = _wakes()
-    try:
-        docs = wakes.read()
-    except wakes.Error as e:
-        return {"wakes": f"wakes.db does not read ({e}), so no wake goes out here and each hook logs its write to "
-                         ".sessions/hook.log; `cos wakes` runs one pass and names the cause"}
-    now, bound = time.time(), 2 * prstate.POLL_S
-    dues = {}
-    for (kind, key), doc in docs.items():
-        pending = doc.get("pending") or {}
-        found = [("next read", doc["due"])] if "due" in doc and (kind == "PR" or doc.get("subscribers")) else []
-        if kind == "PR" and pending.get("phase") in ("delivered", "retry"):
-            found.append((f"{'ack' if pending['phase'] == 'delivered' else 'retry'} timer", pending["due"]))
-        if kind == "PR":
-            found += [(what, due) for what, due, job in wakes.owed(doc) if due and not wakes.sent_elsewhere(key, job)]
-        if kind in ("PR", "Branch") and found:
-            dues[(kind, key)] = min(found, key=lambda what: (not what[1], what[1]))  # a 0 only when all are
-    stamp, up = docs.get(("Loop", "pass")) or {}, serve_loop.uptime()
-    try:
-        started = float((profile_config.state_root() / "serve.lock").read_text())
-    except (OSError, ValueError):
-        started = 0
-    at = stamp.get("at")
-    began = stamp.get("start", at)
-    if up - max(x if isinstance(x, (int, float)) and x <= up else 0 for x in (stamp.get("up"), started)) > bound:
-        if not dues:
-            return {}
-        last = f"its last {prstate.ago(now - at)} ago" if isinstance(at, (int, float)) else "none yet"
-        return {"loop-lag": f"the wakes loop finished no pass for 2 x COS_POLL_S ({prstate.ago(bound)}; {last}) while "
-                            f"{len(dues)} PR or branch read{'s wait' if len(dues) > 1 else ' waits'}, so no wake goes "
-                            "out here: `cos wakes` runs one pass and prints why it stops; `cos serve` runs it each "
-                            f"minute, and {KICK} restarts it"}
-    return {"loop-stuck:" + hashlib.sha256(f"{kind} {key}".encode()).hexdigest()[:16]: (
-        f"{kind} {_shown(key)}: its {what} was due {prstate.ago(now - due)} ago while the wakes loop passes, so a step "
-        "of it fails each pass: `cos wakes` prints it, and `cos serve` logs it to ~/.local/state/cos/cos-launchd.log")
-        for (kind, key), (what, due) in sorted(dues.items()) if due and began and began - due > bound}
-
-
-def _reason(*command):
-    """reason-network's stdout, or None when it fails."""
-    reason = os.environ.get("REASON_NETWORK") or str(Path.home() / ".reason/bin/reason-network")
-    try:
-        done = subprocess.run([reason, *command], capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return done.stdout if done.returncode == 0 else None
-
-
-# Each agent command's Reason kind, its subcommands that start no session, and its flags that start none: Claude's
-# `-p`/`--print` (cos's teammate asks among them); Codex's `-p` is `--profile`, an interactive session.
-# A process with no terminal is a daemon (`codex app-server`).
-AGENTS = {"claude": ("claude-code", {"mcp"}, {"-p", "--print"}),
-          "codex": ("codex", {"exec", "e", "mcp", "mcp-server", "app-server"}, set())}
-
-
-def _session_problems(procs):
-    """Interactive Claude Code and Codex sessions on this machine beyond those Reason Network lists here, as
-    {key: text}: cos sends every WAKE over Reason, so a session it does not list cannot be woken."""
-    running = {"claude-code": 0, "codex": 0}
-    for _, tty, argv in procs:
-        kind, subcommands, batch = AGENTS.get(Path(argv[0]).name, (None, set(), set()))
-        if kind and not tty.startswith("?") and not set(argv[1:2]) & subcommands and not batch & set(argv):
-            running[kind] += 1
-    if not any(running.values()):
-        return {}
-    try:
-        who = json.loads(_reason("who", "--json"))
-        sessions = [s for s in who["sessions"] if isinstance(s, dict)]
-        here = next((s.get("machine") for s in sessions if s.get("is_me") is True), who.get("machine"))
-    except (TypeError, ValueError, KeyError, AttributeError):
-        return {"reason-who": "reason-network who --json failed, so no agent session here is known to be on "
-                              "Reason Network; `reason-network doctor` checks the daemon"}
-    short = []
-    for kind, count in running.items():
-        listed = sum(s.get("machine") == here and s.get("agent") == kind for s in sessions)
-        if count > listed:
-            short.append(f"{count} {kind} running, {listed} on Reason")
-    if not short:
-        return {}
-    return {"reason-sessions": f"agent sessions here missing from Reason Network ({'; '.join(short)}): cos sends "
-                               "every WAKE over Reason, so they cannot be woken; in each session run `/mcp` and "
-                               "reconnect reason-network, or restart the session; `reason-network doctor` checks "
-                               "the daemon"}
-
-
-def _notify_to():
-    return serve_loop.machine().notify_to()
-
-
-def _machine_problems(procs):
-    """No `reason-network listen --as cos-actions` running, as {key: text}: the human's pop-ups another machine sends
-    here (its machine.json's notify names this machine's person) ride to that session, which `cos teammate host`
-    runs."""
-    if any(Path(argv[0]).name == "reason-network" and argv[1:4] == ["listen", "--as", "cos-actions"]
-           for _, _, argv in procs):
-        return {}
-    return {"cos-actions": ("no `reason-network listen --as cos-actions` runs here, so a pop-up another machine sends "
-                            "here does not land: `cos serve` runs it; `cos install-launchd` loads its job, and "
-                            f"`launchctl kickstart -k gui/{os.getuid()}/{COS_LABEL}` restarts it")}
-
-
-def _sweep_problems():
-    """The `cos serve` loops late, as one problem {"sweep": text}, since one hung cos serve stalls them all: a loop is
-    late when its <state root>/.sweeps/<name> stamp (`serve.stamp`) is older than the deadline it holds by
-    `serve.uptime()`, which stops while the machine sleeps and restarts at boot, since a machine asleep or off runs no
-    loop. A stamp that holds no deadline and uptime is skipped, and no stamp (cos serve never ran here) is no
-    problem."""
-    late, now = [], serve_loop.uptime()
-    for found in sorted((profile_config.state_root() / ".sweeps").glob("*")):
-        try:
-            deadline, at = found.read_text().split()
-            deadline, at, done = int(deadline), float(at), found.stat().st_mtime
-        except (OSError, ValueError):
-            continue
-        # An uptime past now's means a boot since the stamp: count from the boot.
-        if (now - at if at <= now else now) > deadline:
-            late.append(f"{found.name} (last pass {time.strftime('%Y-%m-%d %H:%M', time.localtime(done))}, "
-                        f"deadline {deadline} s)")
-    if not late:
-        return {}
-    loops = " and ".join([", ".join(late[:-1]), late[-1]] if len(late) > 1 else late)
-    return {"sweep": f"cos serve is hung or down here: its loop{'s' if len(late) > 1 else ''} {loops} "
-                     f"{'are' if len(late) > 1 else 'is'} late; its log is ~/.local/state/cos/cos-launchd.log; "
-                     f"restart it with {KICK}"}
-
-
-def _pr_problems():
-    """What wakes.db (each PR's last read and its subscribers) says about the open tasks' PRs in every ledger here, as
-    (problems for a chief, problems for the human): {key: (flag target, text)} for the loop behind on them or on a key
-    its reads leave unread (poller-lag, for the cos ledger's chief) and each PR whose flags stand with no push past its
-    bound, its lead not waiting on a teammate's answer (stuck:<hash of the PR and head>, for its task's chief), and
-    {key: text} for GitHub Actions starting no job on an owner's PRs (ci-blocked:<owner>). None when wakes.db does not
-    read, which _loop_problems names: this run read no PR."""
-    wakes = _wakes()
-    import board
-    import effects
-    tasks = []
-    for ledger in effects.ledgers()[1]:
-        found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
-        for t, *_ in effects.open_rows(found) if found else []:
-            if keys.change_key((t.get("fields") or {}).get("pr")):
-                tasks.append((ledger, t))
-    try:
-        objects = wakes.read()
-    except wakes.Error:
-        return None
-    reads, now = [(ledger, t, board.last(objects, t["fields"]["pr"])) for ledger, t in tasks], time.time()
-    return {**_poller_lag(reads, objects, now), **_stuck(reads, objects, now)}, _ci_blocked(reads)
-
-
-def _ci_blocked(reads):
-    """One problem per GitHub owner whose open PRs' last reads hold a check GitHub never started for the account's
-    billing (prstate.BILLING), keyed ci-blocked:<owner>: the account is the human's to fix, and no lead can."""
-    owners = {}
-    for _, t, s in reads:
-        if (s or {}).get("state") == "OPEN" and prstate.blocked(s):
-            url = keys.change_key(s.get("url")) or keys.change_key(t["fields"]["pr"])
-            urls = owners.setdefault(keys.change_ref(url)[1][0], [])
-            urls += [] if url in urls else [url]
-    return {f"ci-blocked:{owner}": (
-        f"GitHub Actions starts no job on {owner}'s PRs (CI blocked: billing, \"recent account payments have failed or "
-        f"your spending limit needs to be increased\"); {len(urls)} open PR{'s' if len(urls) > 1 else ''} read it, "
-        f"first {urls[0]}; cos wakes no lead for it; fix {owner}'s billing on GitHub (Billing & plans) to run CI again")
-        for owner, urls in sorted(owners.items())}
-
-
-def _shown(text):
-    """text, which came from outside, on one line: quoted and escaped, as JSON, when it holds a character that is not
-    printable (a control or bidirectional format character)."""
-    text = str(text)
-    return text if text.isprintable() else json.dumps(text)
-
-
-def _poller_lag(reads, docs, now):
-    """The loop behind, as one problem for the cos ledger's chief: each open task's PR read in full but not for two
-    COS_POLL_S (prstate.stale), and each PR or pushed branch the loop reads (docs: wakes.read()) whose doc's unread
-    says its reads have left it unread that long, one never read included, which no last read shows. It names the
-    stalest, quotes the newest failed read of a key the loop reads, with its age and its cause, which is outside text
-    and so shown escaped, and says why by the load: over the cores, the machine; else the failure while the loop still
-    reads, else the loop. A PR no one has subscribed has no doc and is not counted."""
-    late, failed, bound = {}, [], 2 * prstate.POLL_S
-    for _, t, s in reads:
-        at = prstate.epoch((s or {}).get("read_at") or "")
-        if at is not None and prstate.stale(s, now):
-            late[keys.change_key(t["fields"]["pr"])] = (at, "was read {} ago")
-    tree = _wakes().tree
-    for (kind, key), doc in docs.items():
-        e = doc.get("unread")
-        if kind not in ("PR", "Branch") or "due" not in doc or kind == "Branch" and not doc.get("subscribers") \
-                or not isinstance(e, dict):
-            continue
-        key = key if kind == "PR" else tree(key)
-        since, at = prstate.epoch(e.get("since")), prstate.epoch(e.get("at"))
-        if at is not None:
-            failed.append((at, key, e.get("why")))
-        if since is not None and now - since >= bound:
-            late.setdefault(key, (since, "has gone unread for {}"))
-    if not late:
-        return {}
-    url, (at, stalest) = min(late.items(), key=lambda read: read[1][0])
-    load, cores = _load(), os.cpu_count() or 1
-    quote, failing = "", False
-    if failed:
-        failed_at, key, cause = max(failed, key=lambda f: f[0])
-        quote = (f"the loop's last failed read, of {_shown(key)} {prstate.ago(now - failed_at)} ago: "
-                 f"{_shown(cause or 'no cause kept')}; ")
-        failing = now - failed_at < bound
-    why = (f"the machine is overloaded (load {load} on {cores} cores): reads queue behind it; shed load (fewer "
-           "leads or checks) first; reads still behind once load is under the cores are the loop's: look for its "
-           "lag or a stuck PR (`cos doctor`)" if load >= cores else
-           "the loop reads and its reads fail: fix what the failure names (`gh auth status` shows a dead login, and "
-           f"a rate limit ends by itself) (load {load} on {cores} cores)" if failing else
-           "the loop is not reading them: look for its lag "
-           "or a stuck PR (`cos doctor`); with neither, `cos wakes` runs one pass and prints each read or step that "
-           f"fails (load {load} on {cores} cores)")
-    branches = sum(1 for key in late if prstate.TREE.fullmatch(key))
-    counted = ((len(late) - branches, "open PR", "s"), (branches, "pushed branch", "es"))
-    what = " and ".join(f"{n} {name}{more if n > 1 else ''}" for n, name, more in counted if n)
-    return {"poller-lag": ("cos", (
-        f"the wakes loop is behind: {what} unread for two of its reads "
-        f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {_shown(url)}, "
-        f"{stalest.format(prstate.ago(now - at))}; {quote}{why}"))}
-
-
-def _load():
-    """This machine's load average over the last minute."""
-    return round(os.getloadavg()[0], 2)
-
-
-def _check_seconds(sha):
-    """The wall seconds of the `cos verify` run at sha (its record's wall_s), else 0."""
-    import verify
-    wall = (verify.read(sha) or {}).get("wall_s")
-    return wall if isinstance(wall, int) and wall > 0 else 0
-
-
-def _stuck(reads, objects, now):
-    """Each open task's PR read open whose flags have stood, with no push since (its subscribers' newest), past two
-    COS_POLL_S plus the wall time of the `cos verify` run at its head, as a problem for its ledger's chief naming the
-    lead's pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do. A read that is not
-    current (prstate.stale) is none: the loop's lag says so, and only a fresh read past the bound confirms the flags.
-    Nor is a PR whose lead has a `cos teammate ask` in flight under waiting.WAIT_S: it sits in that ask, as many minutes
-    as the teammate's queue takes."""
-    wakes = _wakes()
-    import board
-    import effects
-    found, workers = {}, False
-    for ledger, t, s in reads:
-        since = prstate.epoch((s or {}).get("flags_since") or "")
-        if not s or s.get("state") != "OPEN" or not s.get("flags") or since is None or prstate.stale(s, now):
-            continue
-        url = t["fields"]["pr"]
-        pushes = [p["push"]["at"] for p in wakes.subscribers(objects.get(("PR", keys.change_key(url))) or {})
-                  if p["push"]]
-        check = _check_seconds(s["sha"])
-        age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
-        if age <= bound or prstate.has_lead(t) and waiting.current(waiting.live(Path(ledger).parent), ledger,
-                                                                   t["lead"], now):
-            continue
-        workers = effects.live_workers() if workers is False else workers
-        _, mine = effects.lead_panes(t, workers or [])
-        records = effects.pane_records(mine[0]) if len(mine) == 1 else None
-        pane = "unknown (Rex did not answer)" if workers is None else "gone (no Rex pane)" if not mine else \
-            "up, its state unread" if records is None else board.pane_line(effects.classify(records, now))
-        todo = "; ".join(prstate.todo(s))
-        do = f"resume the lead (`cos revive`) or reassign {t['id']}, then have it {todo}" if workers is not None \
-            and not mine else f"tell the lead to {todo}, then push: it got one WAKE for this head"
-        measured = f"plus {check} s, the `cos verify` run at {s['sha'][:7]}" if check else "and no `cos verify` record"
-        found[_stuck_key(url, s["sha"])] = (Path(ledger).name, (
-            f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
-            f"bound of {prstate.ago(bound)} (2 reads of {prstate.POLL_S} s {measured}); "
-            + (f"lead {t['lead']}'s pane: {pane}; do: {do}" if prstate.has_lead(t) else
-               f"no lead, the chief owns it; do: {todo}, then push")))
-    return found
-
-
-def _stuck_key(url, sha):
-    """stuck:<hash of the PR and its head>: an item key holds 128 characters, which a long owner and repo outgrow."""
-    return "stuck:" + hashlib.sha256(f"{keys.change_key(url)} {sha}".encode()).hexdigest()[:16]
-
-
-def _flag(target, text, key):
-    """`cos flag` of text, keyed key, into the inbox of target's chief, as cos-doctor, run in / so target names a
-    ledger, never a directory in this cwd (the cos repo holds cos/); LEDGER_DIR stays, so flag finds ledgers under the
-    state root doctor read them from: None once the item is filed or found open, else why not."""
-    argv = [str(PKG / "bin" / "flag.py"), target, text, "--key", key]
-    try:
-        done = subprocess.run(argv, env=dict(os.environ, LEDGER_AS="cos-doctor"), capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, timeout=120, cwd="/")
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return str(e)
-    return None if done.returncode == 0 else done.stderr.strip() or f"exit {done.returncode}"
-
-
-def _alert(problems, routed, unread=()):
-    """One line per problem. A problem the chief owns (routed: {key: (target, text)}) is filed
-    once, with `cos flag`, in the inbox of the chief of target's ledger, which rings that chief; each other one pops up
-    the human once, sent to the person machine.json names as notify (its cos-actions session), else to this
-    machine's own. .doctor-alerted.json under the state root keeps the keys filed or popped up: a problem that clears
-    leaves it, so its return files or pops up again, and a failed one is never kept, so the next run tries again; a
-    key that starts with one of unread, a problem this run could not read, stays. cos
-    serve's doctor and the com.0xjgv.cos-doctor job both run this, so a lock beside the record holds its read to its
-    write: two runs at once file or pop a problem up once. A lock it cannot take (an unwritable state root) costs one
-    line, not the problems."""
-    record = profile_config.state_root() / ".doctor-alerted.json"
-    with contextlib.ExitStack() as held:
-        try:
-            record.parent.mkdir(parents=True, exist_ok=True)
-            fcntl.flock(held.enter_context(record.with_suffix(".lock").open("a")), fcntl.LOCK_EX)
-        except OSError as e:
-            # The problems still print, and pop up, unlocked: two runs at once may pop one up twice.
-            print(f"cos doctor --alert: no lock ({e}); going on without it", file=sys.stderr)
-        try:
-            alerted = {key for key in json.loads(record.read_text()) if isinstance(key, str)}
-        except (OSError, ValueError, TypeError):
-            alerted = set()
-        try:
-            person = (_notify_to() or json.loads(_reason("who", "--json")).get("person")) \
-                if set(problems) - alerted else None
-        except (TypeError, ValueError, AttributeError):
-            person = None
-        kept = {key for key in alerted if key in problems or key in routed or key.startswith(unread)}
-        for key, text in problems.items():
-            print(f"PROBLEM {text}")
-            if key in alerted:
-                continue
-            if isinstance(person, str) and person \
-                    and _reason("send", "--notify", person, f"cos doctor: {text}") is not None:
-                kept.add(key)
-            else:
-                print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
-        for key, (target, text) in routed.items():
-            print(f"PROBLEM {text}")
-            if key in alerted:
-                continue
-            why = _flag(target, text, key)
-            if why is None:
-                kept.add(key)
-            else:
-                print(f"cos doctor --alert: no inbox item for {key} ({why}); the next run tries again", file=sys.stderr)
-        if kept != alerted:
-            tmp = record.with_name(record.name + ".tmp")
-            try:
-                tmp.write_text(json.dumps(sorted(kept)) + "\n")
-                os.replace(tmp, record)
-            except OSError as e:
-                print(f"cos doctor --alert: {e}", file=sys.stderr)
-    return 1 if problems or routed else 0
-
-
-def _launchd_domain(label):
-    """Where launchd has label loaded: gui (a LaunchAgent `cos install-launchd` wrote), system (a LaunchDaemon an
-    admin installed, as on a machine that runs cos with no screen login), or None."""
-    for domain in (f"gui/{os.getuid()}", "system"):
-        if _output("launchctl", "print", f"{domain}/{label}") is not None:
-            return domain.split("/")[0]
-    return None
-
-
-CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
-PSTACK = "pstack@cursor-plugins"  # the plugin the poteto lead runs on Claude Code
-
-
-def _account_lines(config):
-    """(text, problem) per line on the Claude Code account config: its login, Reason and pstack, which a lead there
-    needs."""
-    def read(path):
-        try:
-            found = json.loads(path.read_text())
-        except (OSError, ValueError):
-            return {}
-        return found if isinstance(found, dict) else {}
-
-    state, q = read(config / ".claude.json"), shlex.quote(str(config))
-    servers, plugins = state.get("mcpServers"), read(config / "plugins/installed_plugins.json").get("plugins")
-    checks = ((state.get("oauthAccount"), "logged in",
-               f"not logged in, so a lead there stops at its first turn; run `CLAUDE_CONFIG_DIR={q} claude` and /login"),
-              (isinstance(servers, dict) and "reason-network" in servers, "on Reason Network",
-               "no reason-network MCP server, so cos cannot wake a lead there; run "
-               f"`CLAUDE_CONFIG_DIR={q} reason-network setup`"),
-              (isinstance(plugins, dict) and PSTACK in plugins, f"{PSTACK} installed",
-               f"no {PSTACK} plugin, so `cos start` refuses a Claude lead there; run "
-               f"`CLAUDE_CONFIG_DIR={q} claude plugin install {PSTACK}`"))
-    return [(f"account {config}: {good if ok else bad}", not ok) for ok, good, bad in checks]
-
-
-def _launch_lines():
-    """(text, problem) per line on what a lead launch needs: the poteto lead on its default harness and on each other
-    harness kind, rex-agents and the claim hooks."""
-    out, seen, want = [], "", profile_config.LEAD_HARNESS
-    skills = profile_config.config_dir() / "skills"
-    try:
-        specs = profile_config.lead_harnesses()
-    except profile_config.Error as e:
-        specs = {}
-        out.append((f"leads.json: {e}", True))
-    # A repo's entry is resolved as its launch resolves it; the default's line below covers `*`.
-    for pattern, entry in specs.items():
-        try:
-            if pattern != "*":
-                profile_config.resolve(entry)
-        except (profile_config.Error, OSError, ValueError) as e:
-            out.append((f"leads.json {pattern}: {e}; every `cos start` in its repos without --harness refuses", True))
-    try:
-        want = specs.get("*", want)
-        spec = profile_config.resolve(want)
-    except (profile_config.Error, OSError, ValueError) as e:
-        spec, seen = None, str(e)
-        out.append((f"lead on {want}: {e}; every `cos start` that runs it without --harness refuses", True))
-    else:
-        out.append((f"lead: resolves on {spec['harness']}", False))
-        missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
-                   if on == "on" and not (skills / skill / "SKILL.md").is_file()]
-        if missing:
-            out.append((f"lead: skills_on names no skill in {skills}: {', '.join(missing)}", False))
-    # A `cos start --harness` of another kind: what it would refuse. The default harness's own refusal is not repeated.
-    for kind in profile_config.KINDS:
-        if spec and kind == spec["kind"]:
-            continue
-        try:
-            profile_config.fit(kind)
-        except (profile_config.Error, OSError, ValueError) as e:
-            if str(e) != seen:
-                out.append((f"lead on {kind}: {e} (unavailable here)", False))
-
-    if not shutil.which("rex-agents"):
-        out.append(("rex-agents: not on PATH, so `cos start` cannot launch a lead", True))
-    else:
-        launch = _output("rex-agents", "launch", "--help") or ""
-        lacks = {"--settings": "a Claude lead keeps its own skills and plugins, not the poteto lead's, and writes "
-                               "its own memory",
-                 "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex lead refuses "
-                                                "to start"}
-        gaps = [flag for flag in lacks if flag not in launch]
-        out += [(f"rex-agents launch lacks {flag}: {lacks[flag]}; update rex-agents", True) for flag in gaps]
-        if not gaps:
-            out.append((f"rex-agents launch: {', '.join(lacks)}", False))
-
-    # Besides this shell's config, each account a lead can run on: COS_LEAD_CONFIG and each of actions.accounts(),
-    # which cos start --account <name> takes.
-    sys.path.insert(0, str(PKG / "bin"))
-    import actions
-    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    lead = os.environ.get("COS_LEAD_CONFIG")
-    accounts = ([Path(lead)] if lead else []) + [Path(d) for d in actions.accounts()]
-    for config in dict.fromkeys([home, *accounts]):
-        if not config.is_dir():
-            continue
-        if config != home:
-            out += _account_lines(config)
-        settings = config / "settings.json"
-        try:
-            hooks = json.loads(settings.read_text()).get("hooks") or {}
-        except (OSError, ValueError, AttributeError):
-            hooks = {}
-        # shortcut: a match anywhere in the event's entries counts; parse the hook entries if a near miss shows up.
-        missing = [event for event in CLAIM_HOOK_EVENTS
-                   if not isinstance(hooks, dict) or "cos claim-hook" not in json.dumps(hooks.get(event))]
-        if not missing:
-            out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS)}", False))
-            continue
-        if missing == ["Stop"] and (serve_loop.machine().read() or {}).get("stop_gate") != "block":
-            out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS[:3])}; none on Stop, so the stop gate "
-                        "misses sessions there", False))
-            continue
-        then = "a push from a session there subscribes it to nothing" if "PostToolUse" in missing else \
-            "cos does not see them from sessions there"
-        out.append((f"claim hooks {settings}: no `cos claim-hook` on {', '.join(missing)}, so {then}; README's hooks "
-                    "block lists them", True))
-    return out
-
-
-def _pending_rings():
-    """A line for each open inbox item whose ring to its chief is pending (`ledger ask --ring`, as cos tell and cos
-    flag file theirs, with no chief reached since) in each ledger here, so a message that waits for its chief stays in
-    view, and one with its cause for a ledger whose inbox cannot be read."""
-    sys.path.insert(0, str(PKG / "bin"))
-    import effects
-    lines = []
-    for ledger in effects.ledgers()[1]:
-        name = Path(ledger).name
-        ok, out, err = effects.run("ledger", "inbox", "--all", "--json", env=dict(os.environ, LEDGER_DIR=ledger))
-        try:
-            inbox = json.loads(out) if ok else None
-        except ValueError:
-            inbox = None
-        if inbox is None:
-            lines.append(f"{name}: ledger inbox failed: {(err.strip().splitlines() or ['no output'])[-1]}")
-            continue
-        lines += [f"{name}: inbox #{i['n']} not rung yet (filed {prstate.ago(time.time() - prstate.epoch(i['at']))} "
-                  f"ago)" for i in inbox if i.get("ring") == "pending"]
-    return lines
-
-
-def doctor(args):
-    if args not in ([], ["--alert"]):
-        print(usage("doctor"), file=sys.stderr)
-        return 2
-    if args:
-        procs, prs, loop = _processes(), _pr_problems(), _loop_problems()
-        routed, human = prs or ({}, {})
-        # A key this run could not read stays in the record, so an item answered meanwhile is not filed again.
-        unread = (("poller-lag", "stuck:", "ci-blocked:") if prs is None else ()) \
-            + (("loop-",) if "wakes" in loop else ())
-        return _alert({**loop, **_session_problems(procs), **_machine_problems(procs), **_sweep_problems(), **human},
-                      routed, unread)
-    problems = []
-
-    def line(text, problem=False):
-        print(("PROBLEM " if problem else "") + text)
-        if problem:
-            problems.append(text)
-
-    def on_path(name, want, other):
-        found = shutil.which(name)
-        if found and os.path.realpath(found) == want:
-            line(f"{name}: {found}")
-        else:
-            line(f"{name}: {found or 'not on PATH'}, {other} {want}", problem=True)
-
-    installed = os.path.realpath(sys.argv[0])
-    line(f"cos {__version__} ({PKG})")
-    on_path("ledger", os.path.join(os.path.dirname(installed), "ledger"), "not this install's")
-    s1r = _output("s1r", "version")
-    line(f"s1r {s1r}" if s1r else "s1r: not installed")
-
-    names = {*SCRIPTS.values(), *OLD_SCRIPTS.values()}
-    procs = _processes()
-    for pid, _, argv in procs:
-        script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
-        if script and not os.path.realpath(script).startswith(str(PKG) + os.sep):
-            print(f"warning: pid {pid} runs {Path(script).name} from outside cos: {' '.join(argv)}")
-
-    # shortcut: a gh too old for --json falls back to the text, which exits 1, and so reads as no accounts, when
-    # any login failed; drop the fallback once every machine's gh has --json.
-    try:
-        hosts = json.loads(_output("gh", "auth", "status", "--json", "hosts"))["hosts"]
-        logins = [(host, a["login"], a.get("state")) for host, found in hosts.items() for a in found]
-    except (TypeError, ValueError, KeyError, AttributeError):
-        logins = [("", name, "success") for name in re.findall(r"account (\S+)", _output("gh", "auth", "status") or "")]
-    accounts = list(dict.fromkeys(account for _, account, _ in logins))
-    line(f"gh accounts: {', '.join(accounts)}" if accounts else "gh accounts: none logged in", problem=not accounts)
-    for host, account, state in logins:
-        if state != "success":
-            line(f"gh account {account} on {host}: gh reports its login as {state}; `gh auth status` says why, and "
-                 "`gh auth login` renews a dead token", problem=True)
-    if shutil.which("launchctl"):
-        for label, _ in JOBS:
-            domain = _launchd_domain(label)
-            line(f"launchd {label}: loaded" + (" (system)" if domain == "system" else "") if domain else
-                 f"launchd {label}: not loaded; run `cos install-launchd`", problem=not domain)
-            daemon, boot = LAUNCH_DAEMONS / f"{label}.plist", profile_config.state_root() / "boot"
-            staged = _plist(boot / f"{label}.plist")
-            if domain == "system" and staged and _unset_dropped(_plist(daemon)) != _unset_dropped(staged):
-                line(f"launchd {label}: {daemon} differs from the job `cos install-launchd` staged in {boot}; "
-                     "as an admin, run the commands `cos install-launchd` prints", problem=True)
-        for label in RETIRED_LABELS:
-            domain = _launchd_domain(label)
-            if domain == "gui":
-                line(f"launchd {label}: loaded, but cos no longer ships it; run `cos install-launchd --refresh`",
-                     problem=True)
-            elif domain == "system":
-                kept = label == RESTATE_LABEL and _unimported_restate(domain)
-                line(f"launchd {label}: loaded as a LaunchDaemon, but cos no longer ships it; " + (kept or "as an admin, "
-                     f"run `sudo launchctl bootout system/{label}` and remove /Library/LaunchDaemons/{label}.plist"),
-                     problem=True)
-    # cos serve's environment is its installed job's, not this shell's.
-    job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
-    serve_env = (job or {}).get("EnvironmentVariables") or {}
-    loops = {"auto_restart": "cos restart-stale --auto",
-             "auto_watchdog": "cos watchdog --auto", "auto_promises": "cos promises --auto"}
-    for key, what in loops.items():
-        on, why = serve_loop.supervised(key, serve_env)
-        line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
-    for text in _pending_rings():
-        line(text)
-    rex = shutil.which("rex")
-    line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
-    reason = Path.home() / ".reason/bin/reason-network"
-    ok = os.access(reason, os.X_OK)
-    line(f"reason-network: {reason}" if ok else f"reason-network: missing {reason}", problem=not ok)
-    # A session gets a Reason address, which every WAKE is sent to, only from the MCP server in its config.
-    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
-    try:
-        servers = json.loads(claude.read_text()).get("mcpServers") or {}
-    except (OSError, ValueError, AttributeError):
-        servers = None
-    if servers is not None:
-        on = isinstance(servers, dict) and "reason-network" in servers
-        line(f"claude code {claude}: on Reason Network" if on else
-             f"claude code {claude}: no reason-network MCP server, so cos cannot wake its sessions; "
-             "run `reason-network setup` from this shell", problem=not on)
-    for text, problem in _launch_lines():
-        line(text, problem)
-    for text in {**_loop_problems(), **_session_problems(procs), **_machine_problems(procs),
-                 **_sweep_problems()}.values():
-        line(text, problem=True)
-    routed, human = _pr_problems() or ({}, {})
-    for text in [text for _, text in routed.values()] + list(human.values()):
-        line(text, problem=True)
-
-    on_path("cos", installed, "not the installed cos")
-    for sub, name in {**SCRIPTS, **OLD_SCRIPTS}.items():
-        if (old := Path(sys.argv[0]).parent / Path(name).stem).exists():
-            print(f"warning: {old} is an old cos command; use `cos {sub}`")
-    return 1 if problems else 0
-
-
 def _stale_processes():
     """This install's processes that must not outlive an install: a retired command, or a loop of the
     retired heartbeat (a `--once` run ends by itself). Another install's or checkout's are left alone."""
@@ -2355,7 +1632,7 @@ def install_launchd(args):
 
 HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr": pr,
             "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
-            "teammate": teammate, "teammates": teammates, "doctor": doctor,
+            "teammate": teammate, "teammates": teammates,
             "install-launchd": install_launchd, "serve": serve_loop.main, "ledger": ledger_main,
             "update": update}
 

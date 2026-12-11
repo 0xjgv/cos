@@ -843,7 +843,7 @@ class CrashTests(Wakes, unittest.TestCase):
         self.observe(904, sha="bbbbbbb2")
         self.assertEqual([line.split("@ ")[1][:7] for line in self.sends(904)], ["aaaaaaa", "bbbbbbb"])
 
-    def test_a_write_that_fails_ends_the_pass_before_another_effect_and_its_stamp(self):
+    def test_a_write_that_fails_ends_the_pass_before_another_effect(self):
         self.subscribe(905, 1)
         self.subscribe(906, 1)
         held = sqlite3.connect(str(wakes.db_path()), isolation_level=None)  # another writer, as a hook would be
@@ -855,11 +855,10 @@ class CrashTests(Wakes, unittest.TestCase):
             wakes.tick(self.clock, self.fx, read)
         held.execute("ROLLBACK")
         self.assertEqual(len(self.fx.requests), 1, "no wake after the write that failed")
-        self.assertNotIn(("Loop", "pass"), wakes.read())
 
-    def test_a_write_that_fails_after_a_step_that_failed_ends_the_pass_before_its_stamp(self):
+    def test_a_write_that_fails_after_a_step_that_failed_ends_the_pass(self):
         # The step's own failure costs it alone, but the write that moves its next read on finds another writer holding
-        # wakes.db's lock, which goes before the stamp's write.
+        # wakes.db's lock, which ends the pass.
         self.subscribe(907, 1)
         held = sqlite3.connect(str(wakes.db_path()), isolation_level=None)
         self.addCleanup(held.close)
@@ -888,7 +887,6 @@ class CrashTests(Wakes, unittest.TestCase):
                 self.assertRaisesRegex(wakes.Error, "database is locked"):
             wakes.tick(self.clock, self.fx, read)
         self.assertIn("offer_wake: RuntimeError: deliver broke", err.getvalue())
-        self.assertNotIn(("Loop", "pass"), wakes.read())
 
     def test_a_missed_wakes_pop_up_a_killed_pass_left_unsent_goes_before_a_green_read_clears_it(self):
         self.call_subscribe(908, sub(908, 1))  # its session gone: the wake is missed

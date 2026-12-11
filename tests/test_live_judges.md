@@ -41,7 +41,7 @@ and a call with a result and an assistant record in its transcript did not fail.
 `notice` gives a status and exit code only when the output names one;
 `exit_status` reads the output's last line;
 and `settle` returns output that stopped changing and not output that keeps growing.
-`Live.rig`: the session keeps the caller's `CLAUDE_CONFIG_DIR` in a scratch `HOME`, its `cos doctor --alert` and `launchctl` are refused, `launchctl` logging its arguments, and each `cos teammate ask` is logged with its teammate and `--thread`.
+`Live.rig`: the session keeps the caller's `CLAUDE_CONFIG_DIR` in a scratch `HOME`, its `launchctl` is refused, logging its arguments, and each `cos teammate ask` is logged with its teammate and `--thread`.
 An ask `cos teammate` refuses (no question, a blank one, a name it does not take) gets the same usage and exit 2 as `cos teammate`, and no line.
 `Harness`, with no session and a 1 s ack delay: its loop's pass sends a watching session the gate scenarios' `WAKE pr-comments` at the address the stub `reason-network` gives it, and `Live.deliveries` reads it there.
 The PR's doc names the session owner and keeps the wake in its `sessions`.

@@ -824,8 +824,8 @@ class Deliver(unittest.TestCase):
         # which a session here must not get twice, and text holding control and format characters.
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
         request = json.dumps({"id": "d-1", "conv": CONV, "packet": "WAKE", "resume": True, "reply": "sign_1a/b"})
-        for sender, body, logged in (("phone/terminal", "cos doctor: the loop is late",
-                                      "phone/terminal: a notice: cos doctor: the loop is late"),
+        for sender, body, logged in (("phone/terminal", "cos: PR #7 is ready to merge",
+                                      "phone/terminal: a notice: cos: PR #7 is ready to merge"),
                                      ("mini/terminal", request, f"mini/terminal: a notice: {request}"),
                                      ("x\x1b[2Jy/terminal", "a\n\x1b[2J\u061cb", "xy/terminal: a notice: a b")):
             (self.box / "calls.jsonl").unlink(missing_ok=True)

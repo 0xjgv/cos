@@ -43,7 +43,7 @@ It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a 
 fail, 2 when it refuses or cannot run, 130 when interrupted (no record, unless one was published right before the
 interrupt). Then, when GitHub reads the task's PR (change.live) at H, it posts judge's verdict there (post).
 
-read is the one reader of a record file, for checked, which judge asks, and cos/cli.py's doctor, which reads wall_s.
+read is the one reader of a record file, for checked, which judge asks.
 
 cos evidence <task> prints judge's lines on the open task's PR head, read from GitHub (change.read), exit 0, else
 each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a refused task or no PR read;

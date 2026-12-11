@@ -50,9 +50,6 @@ ENDS = ("ended", "told", "telling")  # a PR doc's fields of its end, which a reo
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
-# One clock for cos serve's stamps and the pass's that stops while the machine sleeps and restarts at boot (macOS;
-# Linux's CLOCK_MONOTONIC skips suspend), so a stamp's age counts only time cos serve could run.
-CLOCK = getattr(time, "CLOCK_UPTIME_RAW", time.CLOCK_MONOTONIC)
 SCHEMA = ("CREATE TABLE IF NOT EXISTS docs (kind TEXT NOT NULL, key TEXT NOT NULL, doc TEXT NOT NULL, "
           "PRIMARY KEY (kind, key)); PRAGMA user_version = 1;")
 
@@ -154,10 +151,6 @@ def editing(kind, key):
         doc = tx.get(kind, key)
         yield doc
         tx.put(kind, key, doc)
-
-
-def uptime():
-    return time.clock_gettime(CLOCK)
 
 
 def iso(seconds):
@@ -825,9 +818,8 @@ def decide(url, sha, verdict, reason, fx=None, now=None):
 
 
 def tick(clock=time.time, fx=None, github=prstate.read):
-    """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes), then
-    the ("Loop", "pass") row's start, at and uptime() stamped, which cos doctor reads. False when another pass runs: one
-    pass at a time holds <state root>/wakes.lock."""
+    """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes). False
+    when another pass runs: one pass at a time holds <state root>/wakes.lock."""
     root = db_path().parent
     root.mkdir(parents=True, exist_ok=True)
     with open(root / "wakes.lock", "a") as fh:
@@ -838,8 +830,6 @@ def tick(clock=time.time, fx=None, github=prstate.read):
         start = clock()
         got, why, seen = due_reads(start, github)
         apply(got, why, clock, fx or Effects(), seen, start)
-        with editing("Loop", "pass") as doc:
-            doc["start"], doc["at"], doc["up"] = start, clock(), uptime()
     return True
 
 
@@ -1249,24 +1239,6 @@ def sends(url):
 def send_lock(url, rows, row):
     """The send lock of row, of url's doc's rows (acks or decisions) as written (sending)."""
     return sends(url) / (hashlib.sha256(json.dumps([rows, row], sort_keys=True).encode()).hexdigest()[:32] + ".lock")
-
-
-def sent_elsewhere(url, job):
-    """Whether job, a question or rejection url's doc owes (owed), is being sent: another process holds its send lock,
-    so a pass leaves it be. It makes no file."""
-    rows = {ask_human: "acks", tell_reject: "decisions"}.get(job[0])
-    if not rows:
-        return False
-    try:
-        fh = open(send_lock(url, rows, job[1]))
-    except OSError:  # never made: nobody holds it
-        return False
-    with fh:
-        try:
-            fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-    return False
 
 
 @contextlib.contextmanager
