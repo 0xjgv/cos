@@ -3,17 +3,17 @@
 Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as `cos serve`'s loop reads it, through `prstate.read`, `cos-gh` and a stub `gh` that answers its batched GraphQL from fixtures (and GitHub's errors beside a reply, or gh's stderr), and the pass killed mid-wake.
 
 - `PollerTests`: each due PR read once a pass and stored as `prstate.derive` makes it from `github_facts` with the viewer,
-  a pass whose every read fails (it changes no doc but each key's next read and the cause it keeps, promotes no branch, runs no duty of a read, and says so on stderr with the cause),
-  a `gh` that exits 1 with two stderr lines leaving each of two PRs and a pushed branch with `unread` holding the last line as its cause (`gh exited 1: <the last line>`),
-  `since` kept from the first read that left it unread while `at` moves on,
+  a pass whose every read fails (it changes no doc but each key's next read, promotes no branch, runs no duty of a read, and says so on stderr with the cause),
+  a `gh` that exits 1 with two stderr lines naming the last line as the cause on stderr (`gh exited 1: <the last line>`) and leaving each of two PRs and a pushed branch with only its next read moved on,
+  no cause stored,
   no call reading a later key alone,
   nothing stored,
-  and `unread` gone once a read works;
-  a PR whose node reads whole but for a null rollup that GitHub's error names left unread with the error as its cause and no `last` in its doc, the other PR of the batch read, then read once the error is gone;
-  a branch read in the same call as the pass's one PR, which GitHub's error names, promoted to its PR and that PR read, the unread one alone keeping `unread`;
+  until a read works;
+  a PR whose node reads whole but for a null rollup that GitHub's error names left with no `last` in its doc, the other PR of the batch read, then read once the error is gone;
+  a branch read in the same call as the pass's one PR, which GitHub's error names, promoted to its PR and that PR read, the PR the error names storing no `last`;
   a branch whose read step raises named on stderr by its own key, its next read a poll on, not the next pass;
   a failed read applied to a doc no longer due a read writing no row;
-  a failed read of a PR whose stored `last` an earlier build wrote with no checks keeping its cause;
+  a failed read of a PR whose stored `last` an earlier build wrote with no checks read again at the poll, with nothing on stderr;
   a branch promoted to the PR at its push,
   the new PR on a reused branch,
   a merged PR at its push,

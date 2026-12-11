@@ -335,7 +335,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         def reopen(r):  # the PR reopens while its end notice is out
             if r.get("fyi") and "telling" in self.state(293):
                 self.fx.during = None
-                wakes.observed(url, pr_facts(293), None, None, self.t, self.clock, self.fx)
+                wakes.observed(url, pr_facts(293), None, self.t, self.clock, self.fx)
         self.fx.during = reopen
         self.observe(293, "c1", state="CLOSED", flags=())
         st = self.state(293)

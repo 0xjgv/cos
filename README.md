@@ -943,11 +943,8 @@ So every PR or branch an error names is unread, and the others of its batch are 
 A batch left unread whole is read again one PR or branch per call only when GitHub refused the query before it ran (`errors` and no `data` member) and not for a rate limit, since one PR can cause that (a number that is no `Int`);
 no JSON at all (a timeout, a `gh` that could not start, a refused connection), a REST error body (a dead login), a query that failed as it ran (`data` `null`) and a rate limit fail each of them alike, so they cost that one call.
 A read of keys that hold a PR in which a failure left every key unread is tried 3 times, so a batch of 20 that prints no JSON costs 3 `gh` calls a read, where it cost 63; a read that read any key is kept, so a branch read beside PRs GitHub cannot find is still promoted.
-Each failure keeps its cause (`gh timed out after 60 s`, `gh could not start: …`, `gh exited 1: <the last line of its stderr>`, or GitHub's error, its type then its message): the PR's or branch's doc holds `unread`,
-since when (the first failed read since one that worked),
-when its last read failed and why (cut to 200 characters),
-and cleared by a read of it that works.
-A failed read changes nothing in the doc but its `unread` and its next read, so the PR's `last` stays as it was.
+Each failure has a cause (`gh timed out after 60 s`, `gh could not start: …`, `gh exited 1: <the last line of its stderr>`, or GitHub's error, its type then its message): when no PR read of a pass works, the pass prints the cause most of them share on stderr.
+A failed read changes nothing in the doc but its next read, so the PR's `last` stays as it was.
 A pass holds `<state root>/wakes.lock`, so a second one at once does nothing and says so.
 In order, it first runs each effect a doc already asks for (one an earlier pass left unsent before a newer read can replace it) but an end notice or close of a PR it reads, applies each PR's read, then each branch's, which moves the branch's subscribers onto the PR it finds among this pass's reads;
 fires each timer due (an ack or retry timer, an ended PR's row a week after its end, whatever its reads, once no ack's question or reject it holds is left to send and no close is left to run or pop up, a branch's a week after its last push);

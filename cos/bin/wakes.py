@@ -884,7 +884,7 @@ def apply(reads, why, clock, fx, seen, start):
     drain(clock, fx, ran, reads)
     prs = [facts for key, facts in reads.items() if is_pr(key) and facts]
     stored = {key for key, facts in reads.items() if is_pr(key) and guarded(
-        "PR", key, clock, observed, key, facts, why.get(key), seen.get(key), start, clock, fx)}
+        "PR", key, clock, observed, key, facts, seen.get(key), start, clock, fx)}
     for url, facts in reads.items():
         m = not is_pr(url) and prstate.TREE.fullmatch(url)
         if m:
@@ -899,20 +899,10 @@ def apply(reads, why, clock, fx, seen, start):
             guarded("PR", url, clock, duties, url, url in stored, clock, fx)
 
 
-def unread(doc, why, now):
-    """doc's unread, while it is due a read: since when (the first of the failed reads since one that worked), when its
-    last read failed and why, cut to 200 characters (outside text, stored as given); none once a read works."""
-    if why is None or "due" not in doc:
-        doc.pop("unread", None)
-    else:
-        doc["unread"] = {"since": (doc.get("unread") or {}).get("since") or iso(now), "at": iso(now),
-                         "why": str(why)[:200]}
-
-
-def observed(key, facts, why, seen, start, clock, fx):
+def observed(key, facts, seen, start, clock, fx):
     """Applies a read of PR key begun at start (observe), its packet built first from the doc as read and used while
-    that doc's prior holds; its next read is due HOT or POLL after start (hot), facts None too, and why, the cause of a
-    failed read, is kept (unread). A due asked for since the read began (hurry: a hurried count other than seen, the
+    that doc's prior holds; its next read is due HOT or POLL after start (hot), facts None (a failed read) too. A due
+    asked for since the read began (hurry: a hurried count other than seen, the
     one it was read at) stands. True when it stored a read."""
     doc = read_pr(key)
     for _ in range(3):
@@ -934,7 +924,6 @@ def observed(key, facts, why, seen, start, clock, fx):
                 observe(fresh, s, base, now)
             if "due" in fresh and asked is not None and seen is not None and hurried != seen:
                 fresh["due"] = min(fresh["due"], asked)
-            unread(fresh, why, now)
             tx.put("PR", key, fresh)
             return bool(s)
     raise RuntimeError("its doc changed under each of 3 reads")
@@ -943,7 +932,7 @@ def observed(key, facts, why, seen, start, clock, fx):
 def branch_read(key, facts, why, start, clock, prs):
     """A read of the branch key ("owner/repo branch"; facts: its first open PR's head, or None), begun at start,
     promotes the branch to the PR of its repo find_pr picks at its newest push among prs, this pass's PR reads, and
-    facts; a read that failed (why, kept as its unread) promotes nothing, so no branch moves on what an earlier read
+    facts; a read that failed (why) promotes nothing, so no branch moves on what an earlier read
     left. It adds the branch's entries to that PR and leaves it due, and changes no end: the PR's own next read tells
     them an end not yet recorded, or reopens it (observe)."""
     (repo, branch), now = key.split(" ", 1), clock()
@@ -954,7 +943,6 @@ def branch_read(key, facts, why, start, clock, prs):
             return
         newest = max((s["push"] for s in subs if s["push"]), key=lambda p: p["at"], default=None)
         b["due"] = start + (HOT if now - (newest["at"] if newest else 0) < FRESH_S else POLL)
-        unread(b, why, now)
         # A PR of another repo whose head is this branch (a fork's) is no PR of this branch.
         mine = [p for p in [*prs, facts] if p and is_pr(p.get("url")) and prstate.repo_of(p["url"]).lower() == repo]
         found = why is None and prstate.find_pr(mine, repo, branch, newest and newest["sha"])
