@@ -861,8 +861,8 @@ def due_reads(now, github):
 
 def guarded(kind, key, clock, step, *args):
     """step(*args)'s value; an exception costs that step alone: a stderr line naming key, whose next read moves on, and
-    None. An Error (wakes.db locked or unwritable), from step or from that write, ends the pass, before another effect
-    and its stamp."""
+    None. An Error (wakes.db locked or unwritable), from step or from that write, ends the pass, before another
+    effect."""
     try:
         return step(*args)
     except Error:
