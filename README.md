@@ -58,7 +58,9 @@ After an update, stop each one and start it again.
 Each machine updates on its own, since no wake crosses machines.
 An install into other directories (`COS_BIN_DIR`, `UV_TOOL_DIR`, `COS_HOME`) needs the same variables on `cos update`.
 Uninstalling leaves the launchd jobs,
-the hook block and the skill links: first run `launchctl bootout gui/$(id -u)/com.0xjgv.cos` and delete its file in `~/Library/LaunchAgents` (for a LaunchDaemon an admin runs `sudo launchctl bootout system/<label>` and removes `/Library/LaunchDaemons/<label>.plist`),
+the hook block and the skill links: first run `launchctl bootout gui/$(id -u)/com.0xjgv.cos`,
+and the same for `com.0xjgv.cos-doctor` where an older install left it,
+and delete their files in `~/Library/LaunchAgents` (for a LaunchDaemon an admin runs `sudo launchctl bootout system/<label>` and removes `/Library/LaunchDaemons/<label>.plist`),
 the `cos claim-hook` entries in each Claude Code config's `settings.json`,
 and each `skills/teammates` and `skills/handoff` link there and in `~/.agents` that points into the cos install.
 Then run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept wheels.
