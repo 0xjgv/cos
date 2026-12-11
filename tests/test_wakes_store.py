@@ -88,7 +88,6 @@ class Store(unittest.TestCase):
         self.assertEqual({s["conv"]: (s["status"], s["cwd"]) for s in docs[("PR", URL)]["subscribers"]},
                          {c: ("active", str(self.root / f"w{i}")) for i, c in enumerate(convs)}, "each resume")
         self.assertGreater(docs[("PR", URL)]["due"], 0, "the pass's failed read moved the PR's next read on")
-        self.assertIn("at", docs[("Loop", "pass")], "the pass's stamp")
         for url, conv in watched.items():
             self.assertEqual([s["conv"] for s in docs[("PR", url)]["subscribers"]], [conv], url)
 
@@ -139,16 +138,21 @@ class Store(unittest.TestCase):
                               env=dict(self.env, **ledger))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual([s["conv"] for s in self.docs()[("PR", URL)]["subscribers"]], ["claude-code:w-1"])
-        self.assertIn(("Loop", "pass"), self.docs())
+        self.assertGreater(self.docs()[("PR", URL)]["due"], 0, "the pass's failed read moved the PR's next read on")
         self.assertTrue((self.state / "wakes.lock").exists())
         self.assertFalse((self.root / "elsewhere").exists())
 
     def test_cos_wakes_on_a_file_it_cannot_use_exits_1_naming_the_file_and_the_cause(self):
-        self.seed(["Loop", "pass", {"at": 0}])  # nothing due a read: the pass writes its stamp alone
+        # A PR due a read whose gh fails: the pass writes its next read, after a line naming gh's failure.
+        self.seed(["PR", URL, {"due": 0}])
+        (self.root / "bin").mkdir()
+        (self.root / "bin/gh").write_text("#!/bin/sh\necho 'gh: offline' >&2\nexit 1\n")
+        (self.root / "bin/gh").chmod(0o755)
+        env = dict(self.env, PATH=f"{self.root / 'bin'}{os.pathsep}{self.env['PATH']}")
         with self.locked():
-            done = subprocess.run([sys.executable, "-m", "cos.cli", "wakes"], env=self.env, capture_output=True,
+            done = subprocess.run([sys.executable, "-m", "cos.cli", "wakes"], env=env, capture_output=True,
                                   text=True, timeout=60)
-        self.assertEqual((done.returncode, done.stderr), (1, f"cos wakes: {self.db}: database is locked\n"))
+        self.assertEqual((done.returncode, done.stderr.splitlines()[-1:]), (1, [f"cos wakes: {self.db}: database is locked"]))
         for name in ("wakes.db", "wakes.db-wal", "wakes.db-shm"):
             (self.state / name).unlink(missing_ok=True)
         self.db.mkdir()

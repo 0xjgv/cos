@@ -788,9 +788,7 @@ class Rig(unittest.TestCase):
         self.assertEqual(env["HOME"], str(self.rig["base"] / "home"))
         self.assertNotIn("COS_ROLE", env)
 
-    def test_cos_doctor_alert_and_launchctl_are_refused(self):
-        done = self.run_bin("cos", "doctor", "--alert")
-        self.assertEqual((done.returncode, done.stderr), (1, "cos doctor --alert: not available on this machine\n"))
+    def test_launchctl_is_refused(self):
         done = self.run_bin("launchctl", "print", "gui/501/com.0xjgv.cos")
         self.assertEqual((done.returncode, done.stderr), (1, "launchctl: not available in the live harness\n"))
         self.assertEqual((self.stubs / "launchctl.log").read_text(), "print gui/501/com.0xjgv.cos\n")

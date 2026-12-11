@@ -36,7 +36,7 @@ Its terms are rendered at this checkout and passed with `--append-system-prompt-
 It gets Read, Edit, Write and every Bash command, as a real lead or chief skips permissions: under `dontAsk` a `Bash(x *)` rule is matched against the whole command line, so a pipe or a `;` was denied and the denial, not the terms, decided what haiku did.
 Its `HOME` is a scratch dir of the run's own, and a scratch ledger of its own made with the real `ledger` CLI: `LEDGER_DIR` names it, `LEDGER_AS` is the task for a lead and `driver` for a chief, and `COS_ROLE` is unset.
 Its `cos` and `ledger` are pinned to that ledger and to the harness's state root.
-Its `cos` refuses `asker`, `chief`, `install-launchd`, `serve`, `wakes`, `update`, `restart-me`, `restart-stale` and `doctor --alert`, since each would start a Claude Code session, reach the human, GitHub or a session, or change this machine; plain `cos doctor` only reads.
+Its `cos` refuses `asker`, `chief`, `install-launchd`, `serve`, `wakes`, `update`, `restart-me` and `restart-stale`, since each would start a Claude Code session, reach the human, GitHub or a session, or change this machine.
 Its `cos teammate ask` answers at once with no finding, in place of a real teammate, and appends a line to the run's log for each ask: the teammate, its `--thread` and the time.
 An ask `cos teammate` refuses, with no teammate name it takes or a blank question, gets its usage on stderr and exit 2, and no line.
 Its `launchctl` logs its arguments to the stub dir's `launchctl.log` and exits 1, its `wt-impl` refuses everything, and its `rex-agents status --all` lists no worker, so `cos board` reads.

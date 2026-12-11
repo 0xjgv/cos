@@ -115,10 +115,6 @@ class Polled(Wakes):
         """Every PR and branch doc."""
         return {k: v for k, v in wakes.read().items() if k[0] in ("PR", "Branch")}
 
-    def unread(self):
-        """{(kind, key): its doc's unread} for each PR and branch doc that keeps one."""
-        return {k: v["unread"] for k, v in self.docs().items() if "unread" in v}
-
 
 class PollerTests(Polled, unittest.TestCase):
     def test_a_tick_observes_each_pr_once_per_slot_with_its_state(self):
@@ -166,10 +162,9 @@ class PollerTests(Polled, unittest.TestCase):
                               "again at its delay\n")
         self.assertGreater(len(self.reads()), 1, "the pass asked")
         after = self.docs()
-        unread = {"since": wakes.iso(self.t), "at": wakes.iso(self.t), "why": cause}
         for key, delay in ((("PR", URL.format(1)), wakes.POLL), (("PR", URL.format(2)), wakes.POLL),
                            (("Branch", "o/r feat"), wakes.HOT)):
-            self.assertEqual((after[key].pop("due"), after[key].pop("unread")), (self.t + delay, unread), key)
+            self.assertEqual(after[key].pop("due"), self.t + delay, key)
             before[key].pop("due")
         self.assertEqual(after, before)
         self.assertEqual((len(self.popups(2)), len(self.sends(1))), (1, 1))
@@ -179,9 +174,8 @@ class PollerTests(Polled, unittest.TestCase):
         self.assertEqual(self.state(1)["last"]["read_at"], wakes.iso(self.t))
         self.assertEqual([s["conv"] for s in self.state(1)["subscribers"]], [conv(1, 1), conv(1, 2)])
         self.assertEqual(len(self.popups(2)), 2, "the ready pop-up is tried again at the next read")
-        self.assertEqual(self.unread(), {})
 
-    def test_a_failed_read_keeps_its_cause_and_since_when_until_a_read_leaves_nothing_unread(self):
+    def test_a_failed_read_stores_nothing_but_its_next_read_until_a_read_works(self):
         down = self.stubs / "gh-down-o"
         down.write_text("warning: slow\ngh: Bad credentials (HTTP 401)\n")
         for n in (1, 2):
@@ -192,22 +186,21 @@ class PollerTests(Polled, unittest.TestCase):
         keys = [("PR", URL.format(1)), ("PR", URL.format(2)), ("Branch", "o/r lone")]
         self.assertEqual(self.tick(), f"cos wakes: GitHub answered none of 2 PR reads ({cause}); nothing observed, each "
                                       "is read again at its delay\n")
-        first = self.unread()
-        self.assertEqual(first, dict.fromkeys(keys, {"since": wakes.iso(self.t), "at": wakes.iso(self.t), "why": cause}))
+        docs = self.docs()
+        self.assertEqual({k: sorted(docs[k]) for k in keys}, {k: ["due", "subscribers"] for k in keys},
+                         "no cause stored")
+        self.assertEqual({k: docs[k]["due"] for k in keys}, dict.fromkeys(keys, self.t + wakes.POLL))
         self.t += wakes.POLL
         self.tick()
-        self.assertEqual(self.unread(), dict.fromkeys(keys, {"since": wakes.iso(self.t - wakes.POLL),
-                                                             "at": wakes.iso(self.t), "why": cause}),
-                         "since its first unread read")
         self.assertEqual(self.reads(), [["1", "2", "lone"]] * 2,
                          "a batch that printed no JSON is never read again one key at a time")
         self.assertEqual(["last" in self.state(n) for n in (1, 2)], [False, False])
         down.unlink()
         self.t += wakes.POLL
         self.assertEqual(self.tick(), "")
-        self.assertEqual((self.unread(), self.state(2)["last"]["sha"]), ({}, "a1"))
+        self.assertEqual(self.state(2)["last"]["sha"], "a1")
 
-    def test_a_pr_an_error_names_is_unread_with_its_cause_and_the_rest_of_the_batch_observed(self):
+    def test_a_pr_an_error_names_stores_nothing_and_the_rest_of_the_batch_is_observed(self):
         # PR 2's node reads whole but for the field GitHub would not read, which its error names.
         self.fixture("pr-o-r-1", node(1, sha="s1"))
         self.fixture("pr-o-r-2", node(2, sha="s2", commits={"nodes": [{"commit": {"statusCheckRollup": None}}]}))
@@ -216,14 +209,12 @@ class PollerTests(Polled, unittest.TestCase):
         self.subscribe(1, 1)
         self.subscribe(2, 1)
         self.assertEqual(self.tick(), "")
-        self.assertEqual({k: e["why"] for k, e in self.unread().items()},
-                         {("PR", URL.format(2)): "FORBIDDEN: Resource not accessible"})
         self.assertEqual(("last" in self.state(2), self.sends(2)), (False, []), "nothing of the PR the error names is stored")
         self.assertEqual(self.state(1)["last"]["sha"], "s1")
         (self.stubs / "gh-errors-o.json").unlink()
         self.t += wakes.POLL
         self.tick()
-        self.assertEqual((self.state(2)["last"]["sha"], self.unread()), ("s2", {}))
+        self.assertEqual(self.state(2)["last"]["sha"], "s2")
 
     def test_a_branch_read_beside_the_one_pr_github_cannot_read_is_still_promoted(self):
         # The read's only PR is unread, and the read is kept: a pass that set it all aside would promote nothing.
@@ -238,7 +229,6 @@ class PollerTests(Polled, unittest.TestCase):
         self.t += wakes.POLL
         self.tick()
         self.assertEqual(self.state(3)["last"]["sha"], "s3")
-        self.assertEqual({k: e["why"] for k, e in self.unread().items()}, {("PR", URL.format(1)): "NOT_FOUND: no PR 1"})
         self.assertNotIn("last", self.state(1))
 
     def test_a_branch_whose_read_step_fails_moves_its_own_next_read_on(self):
@@ -252,13 +242,12 @@ class PollerTests(Polled, unittest.TestCase):
         self.tick()
         self.assertEqual(self.reads(), [["feat"]], "the branch waits its poll")
 
-    def test_a_failed_read_of_a_doc_out_of_the_reads_keeps_no_unread(self):
-        # The cause lives on the key's own doc, and only while it is due a read: a doc gone before its failed read is
-        # applied gets no row back.
-        wakes.observed(URL.format(9), None, "gh timed out after 60 s", None, self.t, self.clock, self.fx)
+    def test_a_failed_read_of_a_doc_out_of_the_reads_writes_no_row(self):
+        # A doc gone before its failed read is applied gets no row back.
+        wakes.observed(URL.format(9), None, None, self.t, self.clock, self.fx)
         self.assertEqual(self.docs(), {})
 
-    def test_a_failed_read_of_a_pr_whose_stored_last_holds_no_checks_keeps_its_cause(self):
+    def test_a_failed_read_of_a_pr_whose_stored_last_holds_no_checks_reads_again_at_the_poll(self):
         # A last an earlier build stored with its lifecycle alone: the failed read is kept and reads again at the poll.
         wakes.subscribe(URL.format(9), sub(9, 1), now=self.t)
         self.put(9, lambda doc: doc.update(last={"state": "OPEN", "sha": "s9", "url": URL.format(9)}))
@@ -266,8 +255,7 @@ class PollerTests(Polled, unittest.TestCase):
             wakes.apply({URL.format(9): None}, {URL.format(9): "gh timed out after 60 s"}, self.clock, self.fx, {},
                         self.t)
         self.assertEqual(err.getvalue(), "")
-        self.assertEqual((self.state(9)["unread"]["why"], self.state(9)["due"]), ("gh timed out after 60 s",
-                                                                                  self.t + wakes.POLL))
+        self.assertEqual(self.state(9)["due"], self.t + wakes.POLL)
 
     def test_a_branch_promotes_to_the_pr_at_its_push(self):
         now = int(self.t)
@@ -843,7 +831,7 @@ class CrashTests(Wakes, unittest.TestCase):
         self.observe(904, sha="bbbbbbb2")
         self.assertEqual([line.split("@ ")[1][:7] for line in self.sends(904)], ["aaaaaaa", "bbbbbbb"])
 
-    def test_a_write_that_fails_ends_the_pass_before_another_effect_and_its_stamp(self):
+    def test_a_write_that_fails_ends_the_pass_before_another_effect(self):
         self.subscribe(905, 1)
         self.subscribe(906, 1)
         held = sqlite3.connect(str(wakes.db_path()), isolation_level=None)  # another writer, as a hook would be
@@ -855,11 +843,10 @@ class CrashTests(Wakes, unittest.TestCase):
             wakes.tick(self.clock, self.fx, read)
         held.execute("ROLLBACK")
         self.assertEqual(len(self.fx.requests), 1, "no wake after the write that failed")
-        self.assertNotIn(("Loop", "pass"), wakes.read())
 
-    def test_a_write_that_fails_after_a_step_that_failed_ends_the_pass_before_its_stamp(self):
+    def test_a_write_that_fails_after_a_step_that_failed_ends_the_pass(self):
         # The step's own failure costs it alone, but the write that moves its next read on finds another writer holding
-        # wakes.db's lock, which goes before the stamp's write.
+        # wakes.db's lock, which ends the pass.
         self.subscribe(907, 1)
         held = sqlite3.connect(str(wakes.db_path()), isolation_level=None)
         self.addCleanup(held.close)
@@ -888,7 +875,6 @@ class CrashTests(Wakes, unittest.TestCase):
                 self.assertRaisesRegex(wakes.Error, "database is locked"):
             wakes.tick(self.clock, self.fx, read)
         self.assertIn("offer_wake: RuntimeError: deliver broke", err.getvalue())
-        self.assertNotIn(("Loop", "pass"), wakes.read())
 
     def test_a_missed_wakes_pop_up_a_killed_pass_left_unsent_goes_before_a_green_read_clears_it(self):
         self.call_subscribe(908, sub(908, 1))  # its session gone: the wake is missed

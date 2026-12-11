@@ -50,9 +50,6 @@ ENDS = ("ended", "told", "telling")  # a PR doc's fields of its end, which a reo
 REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
             "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
-# One clock for cos serve's stamps and the pass's that stops while the machine sleeps and restarts at boot (macOS;
-# Linux's CLOCK_MONOTONIC skips suspend), so a stamp's age counts only time cos serve could run.
-CLOCK = getattr(time, "CLOCK_UPTIME_RAW", time.CLOCK_MONOTONIC)
 SCHEMA = ("CREATE TABLE IF NOT EXISTS docs (kind TEXT NOT NULL, key TEXT NOT NULL, doc TEXT NOT NULL, "
           "PRIMARY KEY (kind, key)); PRAGMA user_version = 1;")
 
@@ -154,10 +151,6 @@ def editing(kind, key):
         doc = tx.get(kind, key)
         yield doc
         tx.put(kind, key, doc)
-
-
-def uptime():
-    return time.clock_gettime(CLOCK)
 
 
 def iso(seconds):
@@ -825,9 +818,8 @@ def decide(url, sha, verdict, reason, fx=None, now=None):
 
 
 def tick(clock=time.time, fx=None, github=prstate.read):
-    """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes), then
-    the ("Loop", "pass") row's start, at and uptime() stamped, which cos doctor reads. False when another pass runs: one
-    pass at a time holds <state root>/wakes.lock."""
+    """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes). False
+    when another pass runs: one pass at a time holds <state root>/wakes.lock."""
     root = db_path().parent
     root.mkdir(parents=True, exist_ok=True)
     with open(root / "wakes.lock", "a") as fh:
@@ -838,8 +830,6 @@ def tick(clock=time.time, fx=None, github=prstate.read):
         start = clock()
         got, why, seen = due_reads(start, github)
         apply(got, why, clock, fx or Effects(), seen, start)
-        with editing("Loop", "pass") as doc:
-            doc["start"], doc["at"], doc["up"] = start, clock(), uptime()
     return True
 
 
@@ -871,8 +861,8 @@ def due_reads(now, github):
 
 def guarded(kind, key, clock, step, *args):
     """step(*args)'s value; an exception costs that step alone: a stderr line naming key, whose next read moves on, and
-    None. An Error (wakes.db locked or unwritable), from step or from that write, ends the pass, before another effect
-    and its stamp."""
+    None. An Error (wakes.db locked or unwritable), from step or from that write, ends the pass, before another
+    effect."""
     try:
         return step(*args)
     except Error:
@@ -894,7 +884,7 @@ def apply(reads, why, clock, fx, seen, start):
     drain(clock, fx, ran, reads)
     prs = [facts for key, facts in reads.items() if is_pr(key) and facts]
     stored = {key for key, facts in reads.items() if is_pr(key) and guarded(
-        "PR", key, clock, observed, key, facts, why.get(key), seen.get(key), start, clock, fx)}
+        "PR", key, clock, observed, key, facts, seen.get(key), start, clock, fx)}
     for url, facts in reads.items():
         m = not is_pr(url) and prstate.TREE.fullmatch(url)
         if m:
@@ -909,20 +899,10 @@ def apply(reads, why, clock, fx, seen, start):
             guarded("PR", url, clock, duties, url, url in stored, clock, fx)
 
 
-def unread(doc, why, now):
-    """doc's unread, while it is due a read: since when (the first of the failed reads since one that worked), when its
-    last read failed and why, cut to 200 characters (outside text, stored as given); none once a read works."""
-    if why is None or "due" not in doc:
-        doc.pop("unread", None)
-    else:
-        doc["unread"] = {"since": (doc.get("unread") or {}).get("since") or iso(now), "at": iso(now),
-                         "why": str(why)[:200]}
-
-
-def observed(key, facts, why, seen, start, clock, fx):
+def observed(key, facts, seen, start, clock, fx):
     """Applies a read of PR key begun at start (observe), its packet built first from the doc as read and used while
-    that doc's prior holds; its next read is due HOT or POLL after start (hot), facts None too, and why, the cause of a
-    failed read, is kept (unread). A due asked for since the read began (hurry: a hurried count other than seen, the
+    that doc's prior holds; its next read is due HOT or POLL after start (hot), facts None (a failed read) too. A due
+    asked for since the read began (hurry: a hurried count other than seen, the
     one it was read at) stands. True when it stored a read."""
     doc = read_pr(key)
     for _ in range(3):
@@ -944,7 +924,6 @@ def observed(key, facts, why, seen, start, clock, fx):
                 observe(fresh, s, base, now)
             if "due" in fresh and asked is not None and seen is not None and hurried != seen:
                 fresh["due"] = min(fresh["due"], asked)
-            unread(fresh, why, now)
             tx.put("PR", key, fresh)
             return bool(s)
     raise RuntimeError("its doc changed under each of 3 reads")
@@ -953,7 +932,7 @@ def observed(key, facts, why, seen, start, clock, fx):
 def branch_read(key, facts, why, start, clock, prs):
     """A read of the branch key ("owner/repo branch"; facts: its first open PR's head, or None), begun at start,
     promotes the branch to the PR of its repo find_pr picks at its newest push among prs, this pass's PR reads, and
-    facts; a read that failed (why, kept as its unread) promotes nothing, so no branch moves on what an earlier read
+    facts; a read that failed (why) promotes nothing, so no branch moves on what an earlier read
     left. It adds the branch's entries to that PR and leaves it due, and changes no end: the PR's own next read tells
     them an end not yet recorded, or reopens it (observe)."""
     (repo, branch), now = key.split(" ", 1), clock()
@@ -964,7 +943,6 @@ def branch_read(key, facts, why, start, clock, prs):
             return
         newest = max((s["push"] for s in subs if s["push"]), key=lambda p: p["at"], default=None)
         b["due"] = start + (HOT if now - (newest["at"] if newest else 0) < FRESH_S else POLL)
-        unread(b, why, now)
         # A PR of another repo whose head is this branch (a fork's) is no PR of this branch.
         mine = [p for p in [*prs, facts] if p and is_pr(p.get("url")) and prstate.repo_of(p["url"]).lower() == repo]
         found = why is None and prstate.find_pr(mine, repo, branch, newest and newest["sha"])
@@ -1249,24 +1227,6 @@ def sends(url):
 def send_lock(url, rows, row):
     """The send lock of row, of url's doc's rows (acks or decisions) as written (sending)."""
     return sends(url) / (hashlib.sha256(json.dumps([rows, row], sort_keys=True).encode()).hexdigest()[:32] + ".lock")
-
-
-def sent_elsewhere(url, job):
-    """Whether job, a question or rejection url's doc owes (owed), is being sent: another process holds its send lock,
-    so a pass leaves it be. It makes no file."""
-    rows = {ask_human: "acks", tell_reject: "decisions"}.get(job[0])
-    if not rows:
-        return False
-    try:
-        fh = open(send_lock(url, rows, job[1]))
-    except OSError:  # never made: nobody holds it
-        return False
-    with fh:
-        try:
-            fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-    return False
 
 
 @contextlib.contextmanager

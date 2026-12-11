@@ -42,12 +42,9 @@ or beside a passing `cos`,
 still fails.
 `prstate.derive(facts, prior, now)`, its prior `prstate.prior(last, no_checks)`, what the PR object keeps: a head with no checks waits `NO_CHECKS_S` from its first read so (no wait), still waits a second before, is ready at it, waits again at a new head, and a head with checks waits not;
 the wait is the object's own whatever its last read (none, an earlier build's with no sha, a closed read of another head, a merged read), resuming at the open head it waited on, while a last read's `no_checks_since` is no wait and a wait on another head starts over;
-a lifecycle-only last read (no sha) carries no `flags_since`;
 only checks GitHub never started for billing (`BLOCKED`) count as none;
 the grace is an open change's alone (merged and closed, past a wait on their head: `close`, not ready, and no `no_checks_since`);
 the grace changes no `wake_key`, of a clean, a conflicting and a threaded head;
-`flags_since` is kept while one head stays flagged, more flags included, and starts over at a new head, at flags new on a clean head and for an earlier build's read with none;
-none with no flags.
 Its `wake_key` (`WakeKey`): a failed check's key holds `/ci:` and 12 hex digits (its last part with no comment to answer),
 the same for a read of the same failed run again,
 another for a run that failed again at the same head (its job's URL new) and for a second check,

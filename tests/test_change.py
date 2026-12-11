@@ -280,12 +280,6 @@ class Derive(unittest.TestCase):
         s = derive(node(**NO_CHECKS), {}, T, wait(at(T - 3600), sha="s0"))
         self.assertEqual((s["no_checks_since"], s["ready"]), (at(T), False), "a wait on another head")
 
-    def test_a_lifecycle_only_prior_with_no_sha_carries_no_flags_since(self):
-        prior = {"state": "OPEN", "read_at": at(T), "no_checks_since": at(T), "flags": ["conflict"],
-                 "flags_since": at(T)}
-        s = derive(node(mergeable="CONFLICTING", **NO_CHECKS), prior, T + 1000)
-        self.assertEqual((s["no_checks_since"], s["flags_since"]), (at(T + 1000), at(T + 1000)))
-
     def test_only_checks_github_never_started_count_as_none(self):
         first = derive(node(**BILLING))
         self.assertEqual((first["checks"]["rollup"], first["flags"], first["next"]), ("BLOCKED", [], "CI blocked: billing"))
@@ -310,22 +304,6 @@ class Derive(unittest.TestCase):
                 self.assertEqual((waiting["ready"], graced["ready"]), (False, ready))
                 self.assertEqual(graced["wake_key"], waiting["wake_key"])
                 self.assertEqual(graced["wake_key"], prstate.wake_key(graced))
-
-    def test_flags_since_holds_while_one_head_stays_flagged_and_starts_over_at_a_new_head_or_new_flags(self):
-        first = derive(node(mergeable="CONFLICTING"), {}, 1000)
-        self.assertEqual(first["flags_since"], at(1000), "first read")
-        self.assertEqual(derive(node(mergeable="CONFLICTING"), first, 2000)["flags_since"], at(1000), "the same head")
-        red = derive(node(mergeable="CONFLICTING", reviewDecision="CHANGES_REQUESTED"), first, 2000)
-        self.assertEqual(red["flags_since"], at(1000), "more flags on the same head")
-        pushed = derive(node(mergeable="CONFLICTING", headRefOid="s2"), first, 2000)
-        self.assertEqual(pushed["flags_since"], at(2000), "a new head starts over")
-        clean = derive(node(), first, 2000)
-        self.assertNotIn("flags_since", clean, "no flags, none")
-        self.assertEqual(derive(node(mergeable="CONFLICTING"), clean, 3000)["flags_since"], at(3000),
-                         "flags that appear on a clean head")
-        unkept = {k: v for k, v in first.items() if k != "flags_since"}
-        self.assertEqual(derive(node(mergeable="CONFLICTING"), unkept, 3000)["flags_since"], at(3000),
-                         "an earlier build's read: none kept")
 
 
 class WakeKey(unittest.TestCase):

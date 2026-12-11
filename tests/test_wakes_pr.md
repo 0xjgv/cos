@@ -68,7 +68,7 @@ A wait is a pass at a later clock (`later`).
   An ack row answers a `ci-failed` key with its `ci:` part, after a conflict's base too, or one an earlier build wrote without it, but not a `ci:` part with no `ci-failed` flag, in capitals or before a conflict's base.
 - `SettleTests`, `SettleAckTests`: the settle across reads, the settle kept after a failed send even while a check reruns, the hot delay for a held wake or a running check and the cold one for an idle PR, and a settling key retiring the pending wake.
 - `BranchPushTests`: a branch's pushes kept per conversation until a tree read promotes them to the PR, later pushes forwarded to it until it ends, and the branch pruned a week after its last push.
-- `AckAnswersCommentsTests`: an ack answers the comments its key named at its head, so the PR reads ready and is a `cos queue` item, and `cos doctor`'s stuck bound skips it; an ack that lands while a read's packet is built outside the transaction is read with that read.
+- `AckAnswersCommentsTests`: an ack answers the comments its key named at its head, so the PR reads ready and is a `cos queue` item; an ack that lands while a read's packet is built outside the transaction is read with that read.
 - `StoreTests`: a write that raises writes nothing,
   a file that is no database raises `wakes.Error` naming it,
   a read of a file a first create left empty writes nothing and the next writer makes its shape,

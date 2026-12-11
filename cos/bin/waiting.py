@@ -5,7 +5,7 @@ LEDGER_AS, "since": its start}, under an exclusive flock for as long as it runs;
 nothing. It is the asker's record, kept in its own ledger, so its waits move with the ledger and go with it, and out
 of teammates/<teammate>/, which an ask of a teammate on another machine never writes. The kernel drops the lock when the
 ask ends or dies, SIGKILL included, so a file whose lock no one holds is a dead ask's: no reader counts it, and the
-next ask on that teammate from that ledger removes it. cos watchdog, cos doctor and cos board read the live ones of
+next ask on that teammate from that ledger removes it. cos watchdog and cos board read the live ones of
 every ledger beside theirs.
 
 entries is the one reader of a teammate's log, <state root>/teammates/<name>/requests.jsonl, for cos teammate and

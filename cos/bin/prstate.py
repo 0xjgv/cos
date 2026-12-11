@@ -204,7 +204,7 @@ def superseded(last, read):
 
 def prior(last=None, no_checks=None, acks=None):
     """derive's prior: what a change's object keeps for it, as stored, under its state keys' names: last, its last
-    state (for flags_since; an earlier build's lifecycle-only read with no sha included), no_checks, its no-checks
+    state (for the wake key; an earlier build's lifecycle-only read with no sha included), no_checks, its no-checks
     wait ({sha, no_checks_since}, for the grace), and acks, wakes.ack's rows (for the comments they answered); {} or []
     for each when it is none or no object."""
     return {"last": last if isinstance(last, dict) else {},
@@ -221,11 +221,10 @@ def object_prior(o):
 
 def derive(facts, prior, now):
     """A change's state from its facts (as check_facts passes them), prior (prior()'s, or {} for none) and now, the
-    read's time in epoch seconds: its flags, settle's ready and next, the no-checks grace, flags_since and wake_key.
+    read's time in epoch seconds: its flags, settle's ready and next, the no-checks grace and wake_key.
     The grace: an open change whose head has no checks, or only checks GitHub never started (BLOCKED), counts as green
     NO_CHECKS_S after that head was first read so; no_checks_since holds when, the wait's own when it waited on this
-    head, else now. flags_since holds when the head was first read with flags, kept while its last state, of this
-    head, had flags; neither is set without its condition. acked holds each of comments an ack answered (answered),
+    head, else now; it is not set without its condition. acked holds each of comments an ack answered (answered),
     with the ack's reason; only the rest (unacked) set pr-comments and enter the wake key."""
     last, wait = prior.get("last") or {}, prior.get("no_checks") or {}
     s, at = dict(facts), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
@@ -241,8 +240,6 @@ def derive(facts, prior, now):
         s["no_checks_since"] = (wait.get("sha") == s["sha"] and wait.get("no_checks_since")) or at
         if now - (epoch(s["no_checks_since"]) or now) >= NO_CHECKS_S:
             settle(s, True)
-    if s["flags"]:
-        s["flags_since"] = (last.get("sha") == s["sha"] and last.get("flags") and last.get("flags_since")) or at
     s["wake_key"] = wake_key(s, last)
     return s
 

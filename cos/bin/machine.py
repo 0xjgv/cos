@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """This machine's identity, {"reason": <its Reason machine name>, "person": <its Reason person, or null>,
-"rex": <its Rex tailnet URL, or null>, "notify": <the Reason person the human's pop-ups and doctor alerts go to, or
-null for this machine's own>, "stop_gate": <block: the Stop hook of a session on this machine refuses a stop that
+"rex": <its Rex tailnet URL, or null>, "notify": <the Reason person the human's pop-ups go to, or null for this
+machine's own>, "stop_gate": <block: the Stop hook of a session on this machine refuses a stop that
 leaves a wake unanswered; else off>, "auto_restart", "auto_watchdog" and "auto_promises": <off: `cos serve` stops
 running `cos restart-stale --auto`, `cos watchdog --auto` or `cos promises --auto`; else on>}, kept in
 <state root>/machine.json so the hooks and `cos serve` read it with no network call. A read keeps only
