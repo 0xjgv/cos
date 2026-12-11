@@ -33,8 +33,6 @@ SCRIPTS = {"close": "close.py", "start": "cos-start", "verify": "verify.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py", "wakes": "wakes.py",
            "report": "report.py"}
-# The names an old install put on PATH for a command whose script has another name now.
-OLD_SCRIPTS = {"close": "cos-close", "evidence": "cos-evidence"}
 PROMPTS = ("cos", "brief", "lead", "lead-codemode")
 COS_LABEL = "com.0xjgv.cos"
 JOBS = ((COS_LABEL, "cos serve: the wakes loop, the host and minute loops"),)
@@ -114,9 +112,8 @@ HELP = (
             "committed in the last 30 minutes or a wake waiting for its confirming read, or while a branch was "
             "pushed in the last 30 minutes with no PR yet; a failed read moves that key's next read on",
             "a read that fails is never stored: a PR or branch GitHub's reply names in an error, or whose batch "
-            "printed no reply, is left unread for that read with what its doc last read standing, and its doc keeps "
-            "`unread` with since when, when and why (gh timed out, could not start, or its exit status and the last "
-            "line of its stderr; else GitHub's error) until a read of it works; a branch left unread moves to no PR "
+            "printed no reply, is left unread for that read with what its doc last read standing; a branch left "
+            "unread moves to no PR "
             "that pass; a batch that failed whole is read again one key per call only when GitHub refused the query "
             "before running it, not for a rate limit; a pass that reads no key of a read holding a PR says so on "
             "stderr",

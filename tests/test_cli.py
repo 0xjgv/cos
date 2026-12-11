@@ -12,6 +12,7 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import plistlib
 import pwd
 import re
@@ -605,6 +606,7 @@ OLD_MINI = '{"reason": "mini", "person": "mini-person", "orchestrator": "mini-pe
 OLD_LAPTOP = '{"reason": "laptop", "person": "laptop-person", "orchestrator": "mini-person"}'
 
 
+@unittest.skipUnless(platform.system() == "Darwin", "launchd is macOS only")
 class LaunchdTests(unittest.TestCase):
     SERVE = "cos serve: the wakes loop, the host and minute loops"
 
