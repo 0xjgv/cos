@@ -1188,7 +1188,8 @@ A wake with other flags beside `pr-comments` comes once more with those alone, s
 The ack moves the PR's next read up to `COS_POLL_HOT_S` from now, and the stored state changes on the next read that succeeds.
 Only an ack row of the head, with `pr-comments` in its key's flags, that names a comment answers it, so a row trimmed past the last 20 answers nothing and the flag returns.
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
-A push of another head than the missed wake's from the session it was delivered to, as `cos claim-hook` sends it through the branch (not one a branch's move onto its PR carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
+A push of another head than the missed wake's, from whichever session, as `cos claim-hook` sends it through the branch (not one a branch's move onto its PR carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
+The pusher is sent nothing, and the PR's next read is due at once, so the next wake is the new head's.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line,
 after its row is written (`popped` null until then),
