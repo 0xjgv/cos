@@ -784,13 +784,29 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual([e.split(" · ")[0] for e in self.woken(177)],
                          ["send a177/s1 WAKE ci-failed", "send a177/s1 WAKE ci-failed+review-threads"])
 
-    def test_a_push_from_a_session_the_missed_wake_never_went_to_or_of_its_own_head_gets_the_missed_packet(self):
-        for n, k, sha in ((178, 2, "bbbbbbb2"), (179, 1, "aaaaaaa1")):
-            with self.subTest(k=k, sha=sha):
+    def test_a_push_of_another_head_by_a_session_the_missed_wake_never_went_to_answers_it_and_hurries_the_read(self):
+        s = self.missed(178, 1)
+        self.put(178, lambda st: st.update(due=self.t + 330))  # the PR's next read, a cold poll away
+        self.push(178, 2, "bbbbbbb2")
+        st = self.state(178)
+        self.assertEqual((len(self.woken(178)), "missed" in st, "pending" in st, st["due"]), (1, False, False, self.t),
+                         "the pusher is sent nothing of the old head, and the PR is read again now")
+        self.assertEqual(st["delivered"], {s["wake_key"]: conv(178, 1)})
+        self.live(178, 1, False)  # the session the missed wake went to has ended: the next wake fails over to s2
+        new = self.observe(178, "c2", sha="bbbbbbb2")
+        self.assertEqual([e.split("\n")[0] for e in self.woken(178)],
+                         ["send a178/s1 WAKE ci-failed · PR #178 @ aaaaaaa",
+                          "send a178/s2 WAKE ci-failed · PR #178 @ bbbbbbb"])
+        self.assertEqual(self.state(178)["delivered"].get(new["wake_key"]), conv(178, 2))
+
+    def test_a_push_of_the_missed_wakes_own_head_gets_the_missed_packet_whoever_pushes(self):
+        for n, k in ((179, 1), (180, 2)):
+            with self.subTest(k=k):
                 self.missed(n, 1)
-                self.push(n, k, sha)
-                self.assertEqual([e.split(" · ")[0] for e in self.woken(n)[:2]],
-                                 [f"send a{n}/s1 WAKE ci-failed", f"send a{n}/s{k} WAKE ci-failed"])
+                self.push(n, k, "aaaaaaa1")
+                self.assertEqual([e.split("\n")[0] for e in self.woken(n)],
+                                 [f"send a{n}/s1 WAKE ci-failed · PR #{n} @ aaaaaaa",
+                                  f"send a{n}/s{k} WAKE ci-failed · PR #{n} @ aaaaaaa"])
 
     def test_a_push_branch_promote_carries_leaves_the_missed_wake_to_its_session(self):
         # A promotion carries each push its branch kept, which may predate the wake.
