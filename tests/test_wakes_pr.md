@@ -38,7 +38,7 @@ A wait is a pass at a later clock (`later`).
 - `BackoffTests`, `BackoffFailoverTests`: an unreachable or unread target's doubling backoff from the hot delay to the cap, per wake key, reset by a push, a resume or an ack;
   an unread target holds the wake, a failed one is skipped, a failover reaches either, and the human gets one pop-up per head, one that fails tried once a pass.
 - `AckTests`: the ack timer's failover and its retry when the deliver cannot be read, the owner's push answering, nobody left (missed, one pop-up per head), a late `cos ack`, and a push of another head answering the missed wake, whoever pushes it.
-  That push sends the pusher nothing and hurries the PR's next read to now, while a push of the missed wake's own head gets its packet.
+  That push sends the pusher nothing, makes it the owner unless it declined and hurries the PR's next read to now, while a push of the missed wake's own head gets its packet.
 - `PRAckTests`: only the session holding a delivered wake acks it, once, with its optional pop-up, and bad arguments raise `ValueError` and write nothing;
   an ack whose pop-up's record fails returns the ack and the pop-up's outcome with the cause apart (`unmarked`);
   a pass while `cos ack` still pops its question up, past the 10 minutes a pass waits, popping up none (the question's send lock);

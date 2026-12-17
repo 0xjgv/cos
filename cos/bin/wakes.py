@@ -499,7 +499,7 @@ def subscribed(doc, new, take, branch, now):
     before = next((s["push"]["at"] for s in subs if s["conv"] == me and s["push"]), -1)
     pushed = bool(new["push"]) and new["push"]["at"] > before
     acks = pushed and owner == me and pending is not None and pending["phase"] != "offered"
-    # A push of another head answers the missed wake, whoever pushes; the PR is read now for the new head's wake.
+    # A push of another head answers the missed wake: its session, unless declined, owns the PR, which is read now.
     # Only the push a hook sends as it happens (a branch's forward) counts; one a promote carries may predate the wake.
     answered = pushed and branch and bool(missed) and missed["key"].split("/", 1)[0] != new["push"]["sha"]
     if merged is not None:
@@ -512,7 +512,7 @@ def subscribed(doc, new, take, branch, now):
             doc.pop("pending")
             pending = None
         missed = None
-    if owns:
+    if owns or answered and sub_of(doc, me)["status"] == "active":
         doc["owner"] = me
     if acks or owns and pending is not None and pending["to"] != me:
         doc.pop("pending", None)
