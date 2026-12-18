@@ -760,9 +760,9 @@ class AckTests(Wakes, unittest.TestCase):
         s = self.missed(176, 1)
         self.push(176, 1, "bbbbbbb2")
         st = self.state(176)
-        self.assertEqual((len(self.woken(176)), "missed" in st, "owner" in st, self.statuses(176)),
-                         (1, False, False, [("1", "active", None)]),
-                         "the missed wake is not offered again, and the push takes no ownership")
+        self.assertEqual((len(self.woken(176)), "missed" in st, st.get("owner"), self.statuses(176)),
+                         (1, False, conv(176, 1), [("1", "active", None)]),
+                         "the missed wake is not offered again, and the pusher owns the PR")
         self.assertEqual(st["delivered"], {s["wake_key"]: conv(176, 1)})
         new = self.observe(176, "c2", sha="bbbbbbb2")
         self.assertEqual(len(self.woken(176)), 2)
@@ -780,17 +780,44 @@ class AckTests(Wakes, unittest.TestCase):
                 seen.update(self.state(177))
         self.fx.during = pushes
         self.observe(177, "c2", flags=("ci-failed", "review-threads"), threads=[THREAD])
-        self.assertEqual((seen["pending"]["phase"], "missed" in seen, seen.get("owner")), ("offered", False, None))
+        self.assertEqual((seen["pending"]["phase"], "missed" in seen, seen.get("owner")),
+                         ("offered", False, conv(177, 1)))
         self.assertEqual([e.split(" · ")[0] for e in self.woken(177)],
                          ["send a177/s1 WAKE ci-failed", "send a177/s1 WAKE ci-failed+review-threads"])
 
-    def test_a_push_from_a_session_the_missed_wake_never_went_to_or_of_its_own_head_gets_the_missed_packet(self):
-        for n, k, sha in ((178, 2, "bbbbbbb2"), (179, 1, "aaaaaaa1")):
-            with self.subTest(k=k, sha=sha):
+    def test_a_push_of_another_head_by_a_session_the_missed_wake_never_went_to_answers_it_and_hurries_the_read(self):
+        s = self.missed(178, 1)
+        self.put(178, lambda st: st.update(due=self.t + 330))  # the PR's next read, a cold poll away
+        self.push(178, 2, "bbbbbbb2")
+        st = self.state(178)
+        self.assertEqual((len(self.woken(178)), "missed" in st, "pending" in st, st["due"], st.get("owner")),
+                         (1, False, False, self.t, conv(178, 2)),
+                         "the pusher is sent nothing of the old head and owns the PR, which is read again now")
+        self.assertEqual(st["delivered"], {s["wake_key"]: conv(178, 1)})
+        new = self.observe(178, "c2", sha="bbbbbbb2")  # s1, first in line, can still be reached: the owner comes first
+        self.assertEqual([e.split("\n")[0] for e in self.woken(178)],
+                         ["send a178/s1 WAKE ci-failed · PR #178 @ aaaaaaa",
+                          "send a178/s2 WAKE ci-failed · PR #178 @ bbbbbbb"])
+        self.assertEqual(self.state(178)["delivered"].get(new["wake_key"]), conv(178, 2))
+
+    def test_a_declined_sessions_push_of_another_head_answers_the_missed_wake_and_owns_nothing(self):
+        self.subscribe(184, 1, 2)
+        self.decline(184, 2)
+        self.observe(184)
+        self.later(1)  # s1 acks nothing and the declined s2 is offered nothing: missed
+        self.assertIn("missed", self.state(184))
+        self.push(184, 2, "bbbbbbb2")
+        st = self.state(184)
+        self.assertEqual(("missed" in st, "owner" in st, self.statuses(184)[1][:2]), (False, False, ("2", "declined")))
+
+    def test_a_push_of_the_missed_wakes_own_head_gets_the_missed_packet_whoever_pushes(self):
+        for n, k in ((179, 1), (180, 2)):
+            with self.subTest(k=k):
                 self.missed(n, 1)
-                self.push(n, k, sha)
-                self.assertEqual([e.split(" · ")[0] for e in self.woken(n)[:2]],
-                                 [f"send a{n}/s1 WAKE ci-failed", f"send a{n}/s{k} WAKE ci-failed"])
+                self.push(n, k, "aaaaaaa1")
+                self.assertEqual([e.split("\n")[0] for e in self.woken(n)],
+                                 [f"send a{n}/s1 WAKE ci-failed · PR #{n} @ aaaaaaa",
+                                  f"send a{n}/s{k} WAKE ci-failed · PR #{n} @ aaaaaaa"])
 
     def test_a_push_branch_promote_carries_leaves_the_missed_wake_to_its_session(self):
         # A promotion carries each push its branch kept, which may predate the wake.
@@ -811,9 +838,9 @@ class AckTests(Wakes, unittest.TestCase):
         self.fx.during = pushes
         self.call_subscribe(183, sub(183, 2))
         st = self.state(183)
-        self.assertEqual(([e.split(" · ")[0] for e in self.woken(183)], "pending" in st, "missed" in st, "owner" in st),
-                         (["send a183/s1 WAKE ci-failed", "send a183/s2 WAKE ci-failed"], False, False, False),
-                         "the failed offer's answer hands the answered wake to nobody")
+        self.assertEqual(([e.split(" · ")[0] for e in self.woken(183)], "pending" in st, "missed" in st, st.get("owner")),
+                         (["send a183/s1 WAKE ci-failed", "send a183/s2 WAKE ci-failed"], False, False, conv(183, 1)),
+                         "the failed offer's answer hands the answered wake to nobody, and the pusher owns the PR")
 
     def test_a_late_ack_with_ask_pops_the_human_up(self):
         s = self.missed(171, 1)

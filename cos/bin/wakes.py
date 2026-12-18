@@ -485,8 +485,8 @@ def duty_session(doc):
 
 
 def subscribed(doc, new, take, branch, now):
-    """new joins or updates its entry (merge); its push may answer the wake it holds or, forwarded by a branch, the
-    missed one it was given; a take hands it the wake. {"changed"}."""
+    """new joins or updates its entry (merge); its push may answer the wake it holds or, forwarded by a branch, a missed
+    one of another head; a take hands it the wake. {"changed"}."""
     subs, ended, me = subscribers(doc), doc.get("ended"), new["conv"]
     if branch and (not subs or ended):
         return {"changed": False}
@@ -499,20 +499,20 @@ def subscribed(doc, new, take, branch, now):
     before = next((s["push"]["at"] for s in subs if s["conv"] == me and s["push"]), -1)
     pushed = bool(new["push"]) and new["push"]["at"] > before
     acks = pushed and owner == me and pending is not None and pending["phase"] != "offered"
-    # The session the missed wake went to answers it with a push of another head: it worked on it past its ack timer.
+    # A push of another head answers the missed wake: its session, unless declined, owns the PR, which is read now.
     # Only the push a hook sends as it happens (a branch's forward) counts; one a promote carries may predate the wake.
-    answered = pushed and branch and bool(missed) and missed["key"].split("/", 1)[0] != new["push"]["sha"] \
-        and (doc.get("delivered") or {}).get(missed["key"]) == me
+    answered = pushed and branch and bool(missed) and missed["key"].split("/", 1)[0] != new["push"]["sha"]
     if merged is not None:
         doc["subscribers"] = merged
     if answered:
         doc.pop("missed")
+        hurry(doc, now)
         # An offer of the answered wake to another subscriber goes too, so its answer hands it to nobody.
         if pending is not None and pending["key"] == missed["key"]:
             doc.pop("pending")
             pending = None
         missed = None
-    if owns:
+    if owns or answered and sub_of(doc, me)["status"] == "active":
         doc["owner"] = me
     if acks or owns and pending is not None and pending["to"] != me:
         doc.pop("pending", None)
