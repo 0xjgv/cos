@@ -411,8 +411,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                     rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
                            if x["kind"] != "asked"], labels=labels)
             elif problems:
-                add("stalled", t["id"], t, s.get("updated_at"),
-                    f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])
+                if not problems[0].startswith("base moved: "):  # its lead's alone to clear: the next pass flags it
+                    add("stalled", t["id"], t, s.get("updated_at"),
+                        f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:

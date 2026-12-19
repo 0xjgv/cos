@@ -294,38 +294,48 @@ def read_evidence(ev, legacy):
     return (dict(doc, criteria=found), None) if found else lacks
 
 
+@functools.lru_cache(maxsize=None)
+def fetched(clone, tip):
+    """Why a fetch of commit tip into clone, onto no ref, failed, else "": tried once a process, so once a wakes pass."""
+    try:
+        git("-C", clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", tip, extra=QUIET, timeout=FETCH_S)
+        return ""
+    except (Refused, subprocess.TimeoutExpired) as e:
+        return str(e) if isinstance(e, Refused) else f"git fetch ran past {FETCH_S} s"
+
+
 def moved(r, pr, fetch=False):
     """None for no rule: r, the head's record, is no pass, its base is pr's base's tip, pr's base is another branch or r
-    names no clone (an older cos's); else {sha, base, branch, tip, paths, digest, why}: paths what both the head, from
-    where it forked, and the branch, since base, change, compared as bytes, shown escaped, digest of the branch's changes
-    to them, why what failed. pr's own moved of these commits stands. fetch gets a tip the clone lacks, on no ref."""
+    names no clone (an older cos's); else {sha, base, branch, tip, paths, change, why}: paths what both the head, from
+    where it forked, and the branch, since base, change, compared as bytes, shown escaped, change the branch's newest
+    commit to one of them, why what failed. pr's own moved of these commits stands, a failed one until this one does
+    not. fetch gets a tip the clone lacks."""
     m = {"sha": r.get("sha"), "base": r.get("base"), "branch": r.get("default_branch"), "tip": pr.get("base_sha")}
     if r.get("verdict") != "pass" or not r.get("clone") or m["branch"] != pr.get("base") or m["tip"] == m["base"]:
         return None
-    if pr.get("moved") and m.items() <= pr["moved"].items():
-        return pr["moved"]
-    run = functools.partial(git, "-C", r["clone"], extra=QUIET, raw=True)
+    had = pr.get("moved") if m.items() <= (pr.get("moved") or {}).items() else None
+    if had and not had["why"]:
+        return had
+    run = functools.partial(git, "-C", r["clone"], extra={**QUIET, "GIT_LITERAL_PATHSPECS": "1"}, raw=True)
 
-    def changed(*trees):  # {path: its modes, blobs and status}
-        out = run("diff-tree", "-r", "-z", "--no-renames", "--ignore-submodules=none", *trees).split(b"\0")
-        return dict(zip(out[1::2], out[::2]))
+    def changed(*trees):
+        out = run("diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none", *trees)
+        return set(filter(None, out.split(b"\0")))
     try:
         if not SHA.fullmatch(m["tip"] or ""):
             raise Refused(f"GitHub named no tip of {m['branch']}")
         try:
             run("cat-file", "-e", m["tip"] + "^{commit}")
-        except Refused:
-            if not fetch:
-                raise
-            run("fetch", "-q", "--no-write-fetch-head", "origin", m["tip"], timeout=FETCH_S)
+        except Refused as lacks:
+            why = fetched(r["clone"], m["tip"]) if fetch else str(lacks)
+            if why:
+                raise Refused(why) from None
         # From their merge-base, so a tip GitHub read before base, an ancestor of it, changed nothing.
-        mine, theirs = changed(r["merge_base"], r["sha"]), changed("--merge-base", m["base"], m["tip"])
-        both = sorted(mine.keys() & theirs.keys())
-        digest = hashlib.sha256(b"\0".join(x for p in both for x in (p, theirs[p]))).hexdigest()[:12]
-        return dict(m, paths=[escaped(p.decode(errors="backslashreplace")) for p in both], digest=digest, why="")
-    except (Refused, OSError, subprocess.TimeoutExpired) as e:
-        why = f"git fetch ran past {FETCH_S} s" if isinstance(e, subprocess.TimeoutExpired) else escaped(str(e))
-        return dict(m, paths=[], digest="", why=why)
+        both = sorted(changed(r["merge_base"], r["sha"]) & changed("--merge-base", m["base"], m["tip"]))
+        last = both and run("rev-list", "-1", "--first-parent", f"{m['base']}..{m['tip']}", "--", *both).decode()
+        return dict(m, paths=[escaped(p.decode(errors="backslashreplace")) for p in both], change=(last or "")[:12], why="")
+    except (Refused, OSError) as e:
+        return had or dict(m, paths=[], change="", why=escaped(str(e)))
 
 
 def judge(t, pr, fetch=False):
@@ -388,8 +398,6 @@ def verdict(t, pr, fetch):
         else:
             problems.append(f"verify: {why}; run cos verify")
     over = moved(record or {}, pr, fetch) or {}
-    if over.get("paths"):
-        problems.append(prstate.moved_line(over) + f"; run cos verify; if it fails, merge origin/{pr['base']}, fix, push")
     red = [p for p in proven if "base" in p]  # in a passing record, red on the base
     if record and briefed and not legacy and not red:
         try:
@@ -471,6 +479,8 @@ def verdict(t, pr, fetch):
                         f"consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and "
                         f"<<<end-cos-rules>>>; its answer at {at[:7]} parsed none: "
                         f"{e.get('rules_error') or 'it was logged before cos read one'}")
+    if over.get("paths"):
+        problems.append(prstate.moved_line(over) + f"; run cos verify; if it fails, merge origin/{pr['base']}, fix, push")
     if problems:
         return [escaped(p) for p in problems], [], None, rows, [], ""
 

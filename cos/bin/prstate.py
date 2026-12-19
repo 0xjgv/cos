@@ -243,7 +243,8 @@ def derive(facts, prior, now):
         if now - (epoch(s["no_checks_since"]) or now) >= NO_CHECKS_S:
             settle(s, True)
     moved = prior.get("moved", last.get("moved")) or {}
-    if s["state"] == "OPEN" and s["ready"] and (moved.get("sha"), moved.get("tip")) == (s["sha"], s["base_sha"]):
+    if s["state"] == "OPEN" and s["ready"] and [moved.get(k) for k in ("sha", "tip", "branch")] == [
+            s["sha"], s["base_sha"], s["base"]]:
         s["moved"] = moved
         if moved["paths"]:
             s["flags"] = ["base-moved"]
@@ -554,7 +555,7 @@ def todo(s):
 def moved_line(m, most=None):
     """What verify.moved's m found, on one line: at most `most` of its paths, then how many more."""
     paths, n = m["paths"][:most], len(m["paths"])
-    return (f"base moved: {m['branch']} @ {m['tip'][:7]} changed {n} file{'s' * (n > 1)} this PR changes since cos "
+    return (f"base moved: {one_line(m['branch'])} @ {m['tip'][:7]} changed {n} file{'s' * (n > 1)} this PR changes since cos "
             f"verify ran on {m['base'][:7]}: {', '.join(paths)}" + f" and {n - len(paths)} more" * (n > len(paths)))
 
 
@@ -584,7 +585,7 @@ def packet(s, ci_round=0):
     if "base-moved" in s["flags"]:  # acked first: a re-check that passes pushes nothing, and may outlast the ack delay
         return "\n".join([*lines, moved_line(s["moved"], DIFF_TOP), 'do: cos ack <url> "re-checking", then cos '
                           "verify, which checks your head merged onto that tip; if it passes, end your turn with no "
-                          f"push; if it fails, merge {s['base']} in, fix, cos verify, push once."])
+                          f"push; if it fails, merge {one_line(s['base'])} in, fix, cos verify, push once."])
     lines.append(f"do: {'; '.join(todo(s))}; push once, end your turn.")
     return "\n".join(lines)
 
@@ -617,7 +618,7 @@ CI_PART = re.compile(r"/ci:[0-9a-f]{12}(?=/|$)")  # a wake key's failed checks, 
 
 def wake_key(s, last=None):
     """State s's wake key, which names what a wake is about, so the state a wake went out for gets no second one: its
-    head, its flags, its open threads with each one's last reviewer reply, a conflict's base, a moved base's digest (m:,
+    head, its flags, its open threads with each one's last reviewer reply, a conflict's base, a moved base's change (m:,
     verify.moved's, so a tip that changes no shared file further is no new key), the checks that failed
     (ci:, then 12 hex digits of the SHA-256 of each one's name and URL) and each comment no ack answered. A run that
     fails again at one head is a new key, since GitHub's rollup holds each check's latest run alone and a job run again
@@ -627,7 +628,7 @@ def wake_key(s, last=None):
     it is compared with (delivered, pending, missed) still match and an upgrade wakes nobody again."""
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
     key += f"/{s['base_sha']}" if "conflict" in s["flags"] else ""
-    key += f"/m:{s['moved']['digest']}" if "base-moved" in s["flags"] else ""
+    key += f"/m:{s['moved']['change']}" if "base-moved" in s["flags"] else ""
     if "ci-failed" in s["flags"]:
         runs = sorted(f"{c.get('name')} {c.get('url')}" for c in s["checks"]["failed"])
         key += "/ci:" + hashlib.sha256("\n".join(runs).encode()).hexdigest()[:12]

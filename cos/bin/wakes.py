@@ -450,6 +450,9 @@ def observe(doc, s, base, now):
     if (doc.get("backoff") or {}).get("key", key) != key:
         doc.pop("backoff")
     if key in (doc.get("delivered") or {}):
+        for k in ("pending", "missed"):  # a wake of another state, which ended as this one came back
+            if (doc.get(k) or {}).get("key", key) != key:
+                doc.pop(k)
         return
     pending = doc.get("pending")
     same = pending is not None and pending["key"] == key
