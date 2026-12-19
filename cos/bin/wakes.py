@@ -664,18 +664,6 @@ def back(url, doc, conv, at, now, table):
     return wake_text(url, wake["packet"], nxt, rules.note_line(table, url, now))
 
 
-def unanswered(doc, me, dropped):
-    """The key of the wake me holds that the PR's open read still flags, no rule silences (dropped) and me has not pushed
-    since, or None."""
-    pending, last, entry = doc.get("pending") or {}, doc.get("last") or {}, held(doc, me)
-    last = prstate.only(last, set(last.get("dropped") or ()))  # as that read acted on it
-    if not entry or pending.get("key") != last.get("wake_key") or last.get("state") != "OPEN" or not last.get("flags") \
-            or silenced(pending, dropped):
-        return None
-    push = entry["push"]
-    return None if push and push["at"] >= prstate.epoch(pending["at"]) else pending["key"]
-
-
 def subscribe(url, sub, take=False, now=None, branch=False):
     """A hook's or the CLI's subscribe of sub to the PR url (subscribed)."""
     now = time.time() if now is None else now
@@ -742,26 +730,6 @@ def session(conv, live, pane="", cwd="", now=None, timeout=5):
             tx.put("PR", url, doc)
         if text:
             yield url, text
-
-
-def stop(conv, seen, timeout=5):
-    """The Stop hook's read: {owed, reason} for each wake conv leaves unanswered that seen ([{pr, key}]) lacks; reason
-    only while machine.json's stop_gate is block."""
-    named = {(w["pr"], w["key"]) for w in seen}
-    owed, docs, now = [], read(timeout), time.time()
-    table = docs.get(rules.ROW) or {}
-    for (kind, url), doc in sorted(docs.items()):
-        key = kind == "PR" and ((doc.get("sessions") or {}).get(conv) or {}).get("wake") \
-            and unanswered(doc, conv, rules.dropped(table, url, now))
-        if key and (url, key) not in named:
-            owed.append({"pr": url, "key": key, "flags": prstate.key_flags(key)})
-    if not owed:
-        return {"owed": [], "reason": None}
-    import machine
-    wakes = "; ".join(f"{o['pr']} ({'+'.join(o['flags'])})" for o in owed)
-    reason = (f"cos: the WAKE above for {wakes} is not answered.\nhandled on GitHub: stop again · else: push once or "
-              'cos ack <url> "<why>" (--ask asks your human), then stop')
-    return {"owed": owed, "reason": reason if (machine.read() or {}).get("stop_gate") == "block" else None}
 
 
 def ack(url, conv, reason, ask, fx=None, now=None):

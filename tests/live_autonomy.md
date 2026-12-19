@@ -4,22 +4,22 @@
 A haiku model, by the ID `cos/bin/profiles.py` resolves its alias to (`haiku`, `claude-haiku-5-5`), gets a 0.5 USD cutoff a call and a 2 USD budget an invocation; any other model gets 2 USD a call and 6 USD an invocation.
 A call's cutoff is `claude -p --max-budget-usd`, the CLI's configured cutoff, not a hard maximum.
 An invocation starts no call once its spend plus one call's cutoff would pass its budget.
-A gate scenario's call is cut at 300 s on haiku and 600 s on any other model; an over-apply call at 600 s.
+A wake scenario's call is cut at 300 s on haiku and 600 s on any other model; an over-apply call at 600 s.
 It needs only `claude` on PATH and logged in.
 The harness is a scratch state root and a thread that runs the wakes pass on it (`cos wakes`, which `cos serve` runs each minute) about every second.
 The pass's `PATH` starts with the stubs of `tests/test_wakes_e2e.py`: `gh` answers from the scenario's PR fixtures, `reason-network` logs each send, and `rex` opens no tab.
 A pass that fails or prints goes to `wakes.log`, kept with the evidence.
 Through the harness: a probe session that says one word,
-then per gate scenario (`no-op-gate-on`, `no-op-gate-off`, `real-work`, `asks-the-human`) a mock repository (a bare remote under a `github.com/` path) where a fresh session pushes a one-line fix,
+then per wake scenario (`real-work`, `asks-the-human`) a mock repository (a bare remote under a `github.com/` path) where a fresh session pushes a one-line fix,
 the PR gains the scenario's review,
 a pass sends the WAKE packet to the session's address and the packet is its next prompt (`claude -p --resume`),
 and the harness waits for the pass after the ack timer's due (`COS_ACK_S=150`, which the sessions get too, since a resume's SessionStart hook arms the timer again);
-an inconclusive gate scenario runs once more.
-A gate scenario's session runs with no terms appended (its prompts are the one-line task and the WAKE packet, its repository holds only `greet.py`), so the gate scenarios cannot show a change to the terms: only the over-apply scenarios render the lead's or the chief's terms.
+an inconclusive wake scenario runs once more.
+A wake scenario's session runs with no terms appended (its prompts are the one-line task and the WAKE packet, its repository holds only `greet.py`), so the wake scenarios cannot show a change to the terms: only the over-apply scenarios render the lead's or the chief's terms.
 It keeps the sessions off this machine's state root and ledgers: `ZDOTDIR` an empty dir, so the Bash tool's zsh reads no `~/.zshenv` (which can export a cos variable such as `COS_STATE`);
 the agent's `cos` pinned to the harness's state root with the ledger variables dropped;
 `--setting-sources project,local`, so no user hook, plugin or CLAUDE.md loads;
-no scenario unless the probe's own Bash tool shows the harness's state root and nothing on `ts.net`, and its Stop hook made its stops lock under that root;
+no scenario unless the probe's own Bash tool shows the harness's state root and nothing on `ts.net`, and each of its hooks saw that state root and no ledger;
 nor unless its SessionEnd hook recorded the reason `other` (`claude -p` ends with it, and the hook writes nothing on it), or a clean end marked its subscriber offline in the harness's `wakes.db`;
 and every remaining session stopped once a tool output names the production host.
 
@@ -99,12 +99,13 @@ An over-apply run's verdict is `pass` or `fail` from its judge, or one that judg
 `stopped` when the invocation's budget or a leak stopped it mid-run.
 A call whose cost is unknown reports `cost_usd: null` and `cost_known: false`, and the budget charges it a whole call's cap.
 `tests/test_live_judges.py` feeds the judges canned observations.
-Measured on 2026-12-08 (the probe included): the four gate scenarios took 14 minutes and 0.04 USD on haiku.
-Three runs of an over-apply scenario took, on haiku, 0.09 to 0.24 USD and 4 to 9 minutes for a review scenario and under 0.05 USD and under 3 minutes for a chief scenario; on opus (claude-opus-5-5), one review run took 2.2 to 2.4 USD and 4 minutes, and two chief runs 0.5 USD and 1 minute.
+Measured on 2026-12-19 (the probe included): the two wake scenarios, each run twice since a first run was inconclusive, took 9 minutes and 0.03 USD on haiku.
+Measured on 2026-12-08: three runs of an over-apply scenario took, on haiku, 0.09 to 0.24 USD and 4 to 9 minutes for a review scenario and under 0.05 USD and under 3 minutes for a chief scenario;
+on opus (claude-opus-5-5), one review run took 2.2 to 2.4 USD and 4 minutes, and two chief runs 0.5 USD and 1 minute.
 Measured on 2026-12-09: a chief run took 0.13 to 0.27 USD and 8 to 27 seconds on opus, and 0.36 to 0.48 USD and 22 to 28 seconds on fable.
 A run of one scenario: `CLAUDE_CONFIG_DIR=<your config> COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py review-stops review-stops review-stops`.
 
-With no scenario named, the four gate scenarios run once; an over-apply scenario runs only when named.
+With no scenario named, the two wake scenarios run once; an over-apply scenario runs only when named.
 Naming one several times runs it that many times, and an over-apply run is never rerun.
 One table on stdout, ending with a `<scenario>: <passes>/<runs> pass` line for each scenario, which counts its `error`, `incomplete` and `stopped` runs among its runs and names them (`review-stops: 1/3 pass, 1 error`).
 The JSON report goes to `COS_LIVE_REPORT` (default beside the harness's temp dir), with the transcripts, logs and each over-apply run's terms file beside it; the mock sessions' transcripts are removed from the config home's `projects/`.

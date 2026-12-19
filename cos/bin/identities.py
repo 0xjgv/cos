@@ -19,16 +19,14 @@ SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPO
 # inherits its id). env: the variable that carries its conversation id in the session's shell. cli: its command, the
 # name a chief.json an earlier cos's Codex or agy chief wrote records. preset_id: cos names a new conversation at
 # launch; without it the session's SessionStart hook records it (on every harness the hook records a new one, as after
-# a /clear). stop: the decision a Stop hook answers to refuse a stop.
+# a /clear).
 # unclean_end: the SessionEnd reasons that are no clean exit (a closed Claude Code pane gives other; Codex fires
 # SessionEnd, with other, only on /quit and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane). README's Harnesses
 # has the rest of the contract; tests/test_harness_contract.py runs over this.
 HARNESSES = {
-    "codex": {"env": "CODEX_THREAD_ID", "cli": "codex", "preset_id": False, "stop": "block", "unclean_end": ()},
-    "claude-code": {"env": "CLAUDE_CODE_SESSION_ID", "cli": "claude", "preset_id": True, "stop": "block",
-                    "unclean_end": ("other",)},
-    "antigravity": {"env": "ANTIGRAVITY_CONVERSATION_ID", "cli": "agy", "preset_id": False, "stop": "continue",
-                    "unclean_end": ()},
+    "codex": {"env": "CODEX_THREAD_ID", "cli": "codex", "preset_id": False, "unclean_end": ()},
+    "claude-code": {"env": "CLAUDE_CODE_SESSION_ID", "cli": "claude", "preset_id": True, "unclean_end": ("other",)},
+    "antigravity": {"env": "ANTIGRAVITY_CONVERSATION_ID", "cli": "agy", "preset_id": False, "unclean_end": ()},
 }
 ID_ENV = tuple(h["env"] for h in HARNESSES.values())
 OWNER = re.compile(rf"({'|'.join(HARNESSES)}):([^\s:]+)")

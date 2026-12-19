@@ -261,10 +261,6 @@ class ImportTests(Cutover, unittest.TestCase):
             f"restate_cutover: not carried, no entry of this machine: {u(4)} ({OTHER}, none)",
             "restate_cutover: the one supported path is make install from a clean clone into an absent wakes.db"])
 
-    def test_the_stop_gate_still_owes_the_held_wake(self):
-        self.assertEqual(wakes.stop(conv(1, 1), [])["owed"],
-                         [{"pr": URL.format(1), "key": last(1)["wake_key"], "flags": last(1)["flags"]}])
-
     def test_the_first_passes_end_each_imported_wake(self):
         for n, k in ((1, 2), (2, 1), (5, 2)):
             self.live(n, k)
