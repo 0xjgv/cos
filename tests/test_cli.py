@@ -253,6 +253,15 @@ class HelpTests(unittest.TestCase):
         for flag in ("--repo", "--branch", "--title", "--brief", "--done", "--recover", "--dry-run"):
             self.assertIn(flag, start)
 
+    def test_set_and_rules_print_on_bad_input_the_usage_their_help_and_the_readme_show(self):
+        readme = (ROOT / "README.md").read_text()
+        for name, bad, want in (("set", ["o/r", "nope", "x"], "cos set <scope> <key> [<value>] [--for <duration>]"),
+                                ("rules", ["o/r"], "cos rules [<PR url>]")):
+            got, shown = cos([name, *bad]), cos(["help", name])
+            self.assertEqual((got.returncode, got.stdout, got.stderr.splitlines()[-1]), (2, "", f"usage: {want}"))
+            self.assertEqual(shown.stdout.splitlines()[0], f"usage: {want}")
+            self.assertIn(f"| `{want}` |", readme)
+
     def test_help_env_and_an_unknown_topic(self):
         env = cos(["help", "env"])
         self.assertEqual(env.returncode, 0)

@@ -1,0 +1,3 @@
+`cos set <scope> <key> [<value>] [--for <duration>]` sets a rule that holds from the wakes loop's next pass, for one PR, a repo, an owner or every PR, and `cos rules [<PR url>]` lists the rules with who set each and when, or says which hold for a PR.
+`note` adds a line to each wake, and `kinds`, such as `-review-threads`, names the kinds of event that wake nobody, so a session can stop answering review threads and still hear of a conflict; until now `cos unwatch` declined the PR whole.
+`cos queue`, `cos board`, `cos watches` and `cos pr` keep showing a dropped kind, and once the rule ends a PR that still has it open gets its wake.

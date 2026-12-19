@@ -69,7 +69,6 @@ A wait is a pass at a later clock (`later`).
   a newer read that is not stored runs none of the older read's duties;
   a re-request whose last subscriber declines while it fails pops up nothing and is asked again once a new subscriber's read is stored;
   and a missed wake answered while another PR's pop-up goes pops up nothing.
-- `StopGateTests`, `StopRecordTests`: `wakes.stop`, a read, owes each delivered wake the session holds unanswered and the hook has not named, and gives a reason only while `machine.json`'s `stop_gate` is `block`.
 - `SettleRuleTests`, `AckRuleTests`: `prstate`'s settle and ack rules.
   A check that fails as the others finish counts as the same burst, though which checks failed is in the key.
   An ack row answers a `ci-failed` key with its `ci:` part, after a conflict's base too, or one an earlier build wrote without it, but not a `ci:` part with no `ci-failed` flag, in capitals or before a conflict's base.

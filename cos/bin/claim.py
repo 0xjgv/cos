@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import time
 
-# SessionEnd's and Stop's budgets count from here, before the imports: on a loaded machine
+# SessionEnd's budget counts from here, before the imports: on a loaded machine
 # the hook took 0.5-1 s to send its first request.
 STARTED = time.monotonic()
 
@@ -21,17 +21,14 @@ from pathlib import Path
 from urllib.parse import quote
 
 try:
-    from identities import HARNESSES, conversation, owner_hash
+    from identities import HARNESSES, conversation
     from prstate import now_iso
 except ImportError:
-    from .identities import HARNESSES, conversation, owner_hash
+    from .identities import HARNESSES, conversation
     from .prstate import now_iso
 
 FRESH_S = 600
 END_S = 0.8
-# Stop's budget from the hook's start, under Codex's 10 s hook cap; a wake whose reply came too late is named again at
-# the next stop.
-STOP_S = 5
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?)(?:\.git)?/*$")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
@@ -399,18 +396,11 @@ def where(cwd):
 
 def antigravity(hook):
     """An Antigravity hook payload (camelCase, the conversation in conversationId) in the shape main reads.
-    Its Stop fires on every loop end: one the human canceled or a hook already continued is not a stop to gate.
-    agy 1.5.21 sends the stop after a continued one with continuationActive false; its executionNum, the stops a
-    hook continued this turn (0 again at the next turn), says so. Its cwd is where its commands run: its first
-    workspace folder in path order."""
+    Its cwd is where its commands run: its first workspace folder in path order."""
     call = hook.get("toolCall") if isinstance(hook.get("toolCall"), dict) else {}
     args = call.get("args") if isinstance(call.get("args"), dict) else {}
-    continued = hook.get("executionNum")
-    continued = isinstance(continued, int) and not isinstance(continued, bool) and continued > 0
     return {"hook_event_name": hook.get("hookEventName"), "session_id": hook.get("conversationId"),
-            "cwd": hook.get("cwd"), "tool_name": call.get("name"), "tool_input": {"command": args.get("CommandLine")},
-            "stop_hook_active": bool(hook.get("continuationActive")) or continued
-            or hook.get("terminationReason") not in (None, "NO_TOOL_CALL")}
+            "cwd": hook.get("cwd"), "tool_name": call.get("name"), "tool_input": {"command": args.get("CommandLine")}}
 
 
 def program(words):
@@ -666,64 +656,6 @@ def chiefs_own(pids, rows=None):
             return not (between and rows[p][2] in human.AGENTS)
         between = between or rows[p][2] in human.AGENTS
     return False
-
-
-def stopped(conv, decision="block"):
-    """wakes.stop names each wake the session leaves unanswered and its stops.jsonl rows do not: one row each, written
-    once its reason is out, and with that reason the stop is refused. A hook that gave up waiting writes no row, so the
-    next stop names the wake again; the session's lock makes a second hook on the same stop wait for the first one's
-    rows, within its own budget."""
-    import wakes
-    left = lambda: STARTED + STOP_S - time.monotonic()
-    path = Path(state_root()) / ".sessions" / "stops.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path.with_name(f"stops-{owner_hash(conv)}.lock"), "a") as lock:
-        while True:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                wait = left()
-                if wait <= 0:
-                    raise TimeoutError("another Stop hook of this session held its lock past the budget")
-                time.sleep(min(0.05, wait))
-        seen = named(path, conv)
-        if left() <= 0:
-            raise TimeoutError("the hook's budget ran out before its wakes.db read")
-        got = wakes.stop(conv, seen, timeout=left())
-        owed, reason = got["owed"], got["reason"]
-        if reason:
-            print(json.dumps({"decision": decision, "reason": reason}), flush=True)
-        if owed:
-            torn = False
-            try:  # a row a killed hook cut short would swallow the next one
-                with open(path, "rb") as f:
-                    f.seek(-1, os.SEEK_END)
-                    torn = f.read(1) != b"\n"
-            except OSError:  # no file, or an empty one
-                pass
-            with open(path, "a") as f:
-                f.write(("\n" if torn else "") + "".join(json.dumps(
-                    {"v": 1, "at": now_iso(), "conv": conv, "pr": o["pr"], "key": o["key"], "flags": o["flags"],
-                     "blocked": bool(reason)}) + "\n" for o in owed))
-
-
-def named(path, conv):
-    """The wakes ({pr, key}) stops.jsonl records as named to the session conv."""
-    try:
-        lines = path.read_bytes().decode(errors="replace").splitlines()
-    except FileNotFoundError:
-        return []
-    seen = []
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        wake = {"pr": row.get("pr"), "key": row.get("key")} if isinstance(row, dict) and row.get("conv") == conv else {}
-        if all(isinstance(v, str) for v in wake.values()) and wake and wake not in seen:
-            seen.append(wake)
-    return seen
 
 
 def asker(kind, conv):
@@ -984,15 +916,13 @@ def main(kind=None):
         return
     if event == "SessionStart" and conversation(conv):
         record_chief(kind, hook["session_id"])
-    if event in ("SessionStart", "SessionEnd", "Stop"):
-        # A stop the gate refused comes back with stop_hook_active: it stands. An unclean end (a SIGTERM, which a
-        # restart sends first, or a closed pane) hands no wake on, as a SIGKILL sends no SessionEnd: a resume (cos revive
-        # by hand, or deliver for its next wake) gets the wake again at its SessionStart, and else its ack timer hands
-        # it on.
+    if event in ("SessionStart", "SessionEnd"):
+        # An unclean end (a SIGTERM, which a restart sends first, or a closed pane) hands no wake on, as a SIGKILL sends
+        # no SessionEnd: a resume (cos revive by hand, or deliver for its next wake) gets the wake again at its
+        # SessionStart, and else its ack timer hands it on.
         clean = hook.get("reason") not in harness["unclean_end"]
-        wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": clean,
-                  "Stop": not hook.get("stop_hook_active")}[event]
-        if conversation(conv) and event != "Stop":
+        wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": clean}[event]
+        if conversation(conv):
             mark = end_mark(conv)
             try:
                 if event == "SessionEnd" and clean:
@@ -1005,9 +935,7 @@ def main(kind=None):
         if conversation(conv) and wanted:
             import wakes
             try:
-                if event == "Stop":
-                    stopped(conv, harness["stop"])
-                elif event == "SessionEnd":
+                if event == "SessionEnd":
                     # A clean SessionEnd: the session goes offline on each PR it is listed on in wakes.db and hands
                     # on a wake it holds, which the loop's next pass offers; the file's lock is waited for within
                     # END_S of the hook's start.
