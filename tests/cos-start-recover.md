@@ -9,7 +9,7 @@ It resumes as the task's owner, placed by a launch's flags (`--new-session <ledg
 A recover brief holds the task's brief, done, head, PR state, unpushed commits, uncommitted files, lessons and decisions, never the old terms;
 the terms go in a new terms file, and a foreign one there refuses;
 a failed launch says so on the task and matches `--dry-run`, and a rerun recovers from that brief, records it, sets `lead=<lead>` on a task that names none, sets no state and makes no worktree;
-a second recovery nests none of the first.
+a second recovery keeps an edit made to the first's brief and nests none of what the first added.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a recovered lead's brief or terms.
 Once the test repo has an origin, the terms' repo memory is its `<owner>-<repo>` folder.
 `--recover` keeps the task's code mode (its terms after the lead's), harness and account, turns the task's `requires=` skills on in its settings, and records no `profile`;

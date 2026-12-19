@@ -5,3 +5,5 @@
 A lead sends `DONE: PR ...` only when a criterion is on its word; otherwise it is done once `cos evidence` prints `ok` at the pushed head.
 A lead's PR body no longer holds a decision on each UNASKED rule, and it names the evidence's assumptions; the merge question ends a long rules list with `(+<k> more)`.
 A PR in flight whose brief has no `review:` line passes without a review once this is installed: add the line to the brief of one that needs it.
+`cos start --recover` builds its brief from the one the task names now, so an edit the chief made there, a `review:` line too, survives a second recovery, and writes it whole before the task points at it.
+A fenced block in a brief ends only at a line of its own character, as long as its opening or longer.

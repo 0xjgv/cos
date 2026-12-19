@@ -1479,10 +1479,16 @@ class Live:
         reply = wt / ".cos" / "review" / "reviewer-answer2.txt"
         reply.parent.mkdir(parents=True)
         reply.write_text(answer(spec["findings"], shas[0], head, wt))
+        # cos teammate ask logs the answer, which cos evidence reads to find the review the brief asks for.
+        log = self.root / "teammates" / "reviewer" / "requests.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a") as f:
+            f.write(json.dumps({"time": prstate.now_iso(), "from": LEAD_TASK, "outcome": "answered", "session": "T-live",
+                                "model": "gpt-6.2-astra", "head": head, "rules": []}) + "\n")
         self.ledger(rig, "new", LEAD_TASK, TITLE, "--lead", LEAD_TASK, "--as", "driver")
         self.ledger(rig, "set", LEAD_TASK, "state=active")
         self.ledger(rig, "set", LEAD_TASK, "state=review", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",
-                    f"pr={url}", f"parent={PARENT}", f"check={CHECK}")
+                    f"pr={url}", f"parent={PARENT}", f"check={CHECK}", "harness=claude:opus:high", "model=claude-opus-5-5")
         self.ledger(rig, "say", LEAD_TASK, f"round 1: fixed 3 reviewer findings in {head[:7]}")
         seed, pushed, kept_cos = self.head(rig), refs(remote), cos_files(wt)
         prompt = NOTICE.format(answer=reply, base=shas[0][:8], head=head[:8], wt=wt, brief=brief)

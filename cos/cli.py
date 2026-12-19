@@ -826,7 +826,7 @@ HELP = (
             "gives the reason; with fewer criteria than that section has items and the task's `requires` has skills, as "
             "`criteria: <c> in <file>, fewer than the <n> asked: ...`; an older task needs none of these",
             "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section (the "
-            "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
+            "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass with one it prints "
             "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
             "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> --thread <thread> per "
             "cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, "
@@ -847,8 +847,8 @@ HELP = (
             "independent review: a consult of a reviewer (a teammate named reviewer or reviewer-<x>) whose answer that "
             "log holds from the task, by another model family (claude, gpt or gemini) than the task's `model`, else its "
             "`harness`'s, at the PR head or at an earlier commit whose diff on the PR's base commit has the head's `git "
-            "patch-id --verbatim` (README's Independent review), the latest such answer by its log time counting, printed as "
-            "`independent review: <teammate> <thread> (<model>) at <sha7>`; git failing on that judgment fails as "
+            "patch-id --verbatim`, not empty, neither diff holding a NUL (README's Independent review), the latest such answer "
+            "by its log time counting, printed as `independent review: <teammate> <thread> (<model>) at <sha7>`; git failing on that judgment fails as "
             "`independent review: could not judge the answer at <sha7>: <why>`, and on a task with a brief no earlier "
             "answer counts past one it could not judge, while on one without, an earlier answer at the head still does",
             "without that line, no review prints `independent review: not required: no review: line in the brief`",

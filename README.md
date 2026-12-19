@@ -1731,7 +1731,7 @@ It takes the owner from an https, scp-style or ssh-alias (`git@github.com-work:<
 A lead's `PATH` starts with `cos/shims`: its `git` refuses every `git stash` but `git stash list`, since every worktree of a repo shares one stash, and its `gh` (`cos/shims/gh`) runs as the account that owns the `-R`/`--repo` or `GH_REPO` repo, else the worktree's origin, through `cos-gh`;
 `gh auth`, a set `GH_TOKEN` or `GITHUB_TOKEN`, and a call that names no repo run plain gh.
 
-A lead sends its chief `DONE: PR ...` only when a criterion is on its word (below), for the chief to check; any other PR is done once `cos evidence` passes at its head, which is also when `cos queue` offers it to you.
+A lead sends its chief `DONE: PR ...` only when a criterion is on its word (below), for the chief to check; any other PR is done once `cos evidence` passes at its head, and until then `cos queue` offers it to you no merge.
 A lead reports done as data: `.cos/evidence.json` in its worktree (format in `cos prompt lead`) holds the PR,
 the head SHA it tested and,
 per done criterion,
@@ -1766,7 +1766,7 @@ an `independent review: <teammate> <thread> (<model>) at <sha7>` line,
 or with no review `independent review: not required: no review: line in the brief`,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
 a `rules: <n> asked, <m> unasked` line and one `unasked: <id>: <rule>` line per UNASKED rule,
-`unasked: <id> (deletes data): <rule>` for one that deletes data (or `unverified: rules: <task> has no brief`, or why a review the brief did not ask for logged none),
+`unasked: <id> (deletes data): <rule>` for one that deletes data (or `unverified: rules: <task> has no brief`, or why a review the brief did not ask for logged none, or no line when a task with a brief has no review),
 the labels (below),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else it exits 1 with one `cos-evidence: <task>: <problem>` line per problem on stderr.
@@ -1862,7 +1862,8 @@ The asker's merge question lists the UNASKED rules of the review `cos evidence` 
 
 **Independent review.** A line `review: <reason>` in the brief's `## Scope`, outside a fenced block, makes `cos evidence` refuse a PR head with no review by another model family than its lead's.
 The chief writes it for a change that can break silently where no test or proof of the brief would show it, such as a stored shape, a delivery or merge path or a migration, and adds or drops it in the brief later.
-With no such line, or no brief, a head with no review passes, and one a reviewer answered on still counts that review: its rules print and reach the merge question.
+With no such line, or no brief, a head with no review passes, with no line on rules when the task has a brief.
+A review a reviewer did answer there still counts: with a brief, its rules print and reach the merge question; with none, they do neither.
 A lead whose brief has no such line asks no reviewer: it sends a `QUESTION:` when it finds such a risk.
 `cos evidence` reads the review from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.

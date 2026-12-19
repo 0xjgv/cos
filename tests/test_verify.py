@@ -1131,14 +1131,18 @@ class Evidence(Fixture, unittest.TestCase):
         self.hosts(o="success")
         plain = "## Scope\nThis repo.\n"
         # No such line outside a fence in ## Scope: a head with no review passes, saying so here and in the status.
+        # A fence ends at its own character, as many or more: the four here hold a block of three.
         for text in (plain, f"{plain}```\nreview: it moves a merge gate\n```\n", f"{plain}A review: none.\n",
+                     f"{plain}````\n```\nx\n```\nreview: it moves a merge gate\n````\n",
                      "## Goal\nreview: it moves a merge gate\n" + plain):
             self.briefed(text)
             lines = self.passes()
             self.assertEqual(lines[:3], [OK, UNASKED, WORD], text)
         self.assertEqual(self.posts()[-1][-1], "description=no check · 2 claimed · no review")
         # With one, after a fence too, or with its reason gone since cos start: refused.
-        for text in (ASKS, f"{plain}```\nx\n```\nreview: it moves a merge gate\n", f"{plain}review:  \n"):
+        for text in (ASKS, f"{plain}```\nx\n```\nreview: it moves a merge gate\n", f"{plain}review:  \n",
+                     f"{plain}~~~\n```\n~~~\nreview: it moves a merge gate\n",
+                     f"{plain}```x```\nreview: it moves a merge gate\n"):
             self.briefed(text)
             code, _, err = self.cos()
             self.assertEqual((code, err), (1, none("claude", "1111111") + "\n"), text)
@@ -1173,7 +1177,7 @@ class Evidence(Fixture, unittest.TestCase):
         # A task started before cos set evidence_shape=2 is not counted, nor one with no brief.
         self.retask(drop=["evidence_shape"])
         self.assertEqual(self.passes()[0], OK)
-        self.retask(drop=["brief"], evidence_shape="2")
+        self.retask(drop=["brief"], evidence_shape="2", requires="blast-radius,deslop,no-comments")
         self.assertEqual(self.passes()[0], OK)
 
     def test_a_brief_it_cannot_read_is_refused_naming_why(self):

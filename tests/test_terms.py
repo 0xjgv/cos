@@ -228,8 +228,8 @@ class LeadRuleTests(Fixture):
                         "result the brief says another task waits on",
                         "`FAILED:` what blocks you"):
             self.assertIn(f"\n- {opening}", self.text)
-        self.assertIn("You are done once `cos evidence \"$LEDGER_AS\"` prints `ok` at the pushed head, since `cos queue` "
-                      "holds the PR until then: end your turn, with no message when no criterion is on your word.",
+        self.assertIn("A PR is done once `cos evidence \"$LEDGER_AS\"` prints `ok` at its pushed head, since `cos queue` "
+                      "holds it until then: end your turn, with no message when no criterion is on your word.",
                       self.text)
 
     def test_a_lead_asks_before_it_codes_a_behaviour_nobody_stated(self):
@@ -288,7 +288,7 @@ class LeadRuleTests(Fixture):
 
     def test_the_evidence_file_and_its_keys(self):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
-        example = self.text.partition("before you are done:\n  `")[2].partition("`")[0]
+        example = self.text.partition("before a PR is done:\n  `")[2].partition("`")[0]
         self.assertEqual(sorted(json.loads(example)), ["assumptions", "consults", "criteria", "open_risks", "pr",
                                                        "review", "sha"])
         shape = json.loads(example)
@@ -368,7 +368,7 @@ class LeadRuleTests(Fixture):
 
     def test_the_briefs_files_line_is_no_fence(self):
         self.assertIn("The brief's `files:` line is overlap data, not a fence: change any file your change makes false, "
-                      "add it to the brief's `files:` line, and name it to `me/x` in your next message.", self.text)
+                      "add it to the brief's `files:` line, and name it to `me/x` in your next message, or with `ledger say` when you send none.", self.text)
 
 class ChiefRuleTests(Fixture):
     """The rules cos.md must keep whatever a cut finds (the human merges, what needs the human, how a decision of the
@@ -430,7 +430,7 @@ class ChiefRuleTests(Fixture):
     def test_a_brief_says_its_files_line_is_no_fence(self):
         self.assertIn("every path the lead changes under `files:`, which is overlap data, not a fence: the lead also "
                       "changes any file the change makes false, adds it to the brief's `files:` line and tells you in its "
-                      "next message.",
+                      "next message, or with `ledger say`.",
                       terms.read("brief.md"))
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):

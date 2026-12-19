@@ -187,7 +187,11 @@ grep -qE '^ledger set r( .*)? state=' "$tmp/log" && fail "recover: set the task'
 [[ $(git -C "$repo" worktree list | grep -c feat-r) == 1 ]] || fail "recover: made a worktree"
 
 : >"$tmp/workers"
+# The chief edits the brief the task names now; the next recovery is built from it.
+printf 'review: it moves a merge gate\n' | cat - "$new1" >"$tmp/edited" && mv "$tmp/edited" "$new1"
 recover >/dev/null || fail "second recover: exited $?"
+[[ $(head -n 1 "$rbrief.recover-2.md") == "review: it moves a merge gate" ]] || fail "second recover: lost the edit to the first's brief"
+[[ $(grep -c '^## Recovery' "$rbrief.recover-2.md") == 1 && ! -e $rbrief.recover-2.md.tmp ]] || fail "second recover: $(cat "$rbrief.recover-2.md")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$rbrief.recover-2.md" ]] || fail "second recover: brief field"
 [[ $(grep -c '^## Where you are' "$rbrief.recover-2.md") == 1 ]] || fail "second recover: nested the first"
 grep -qF -- "- #99 T driver: recovered: $new1" "$rbrief.recover-2.md" || fail "second recover: lacks the first recovery"
