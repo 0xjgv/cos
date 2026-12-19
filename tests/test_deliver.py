@@ -681,6 +681,10 @@ class Deliver(unittest.TestCase):
         self.world({"boards": {"L1": {"tasks": [lead]}}})
         reply, calls = self.close(end="e2")
         self.assertEqual((reply["result"], [c["argv"] for c in calls]), ("delivered", [told("e2")]))
+        # The task's pr changed after deliver read it: the item names the PR that ended too.
+        other = f"closed a: {PR}1 MERGED, state=done"
+        self.world({"boards": {"L1": {"tasks": [lead]}}, "close_out": other})
+        self.assertEqual(self.close(end="e4")[1][1]["argv"][2], f"{PR} ended; cos {other} (lead lead-a)")
         # A refusal files its own item on the task and none saying it closed.
         self.world({"boards": {"L1": {"tasks": [lead]}}, "close_rc": 1, "close_err": "cos-close: a: dirty"})
         reply, calls = self.close(end="e3")

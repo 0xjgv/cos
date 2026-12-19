@@ -95,7 +95,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.observe(102, url=new, flags=("review-threads",), threads=[thread("a.py", 3, "x", new + "#discussion_r1")])
         self.assertEqual(self.sends(102)[0].split("\n")[:2], [
             f"send a102/s1 WAKE review-threads · {URL.format(102)} @ aaaaaaa",
-            "thread: a.py:3 corgea-security: x #discussion_r1"], "cos ack and cos unwatch take only that URL")
+            f"thread: a.py:3 corgea-security: x {new}#discussion_r1"],
+            "cos ack and cos unwatch take only the header's URL, which the thread's is not under")
 
     def test_the_first_subscriber_gets_one_send_naming_the_fallback(self):
         self.subscribe(101, 1, 2)

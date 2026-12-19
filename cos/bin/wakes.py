@@ -266,11 +266,6 @@ def appended(rows, row):
     return kept([*(rows or []), row])
 
 
-def pr_label(url):
-    ref = change_ref(url)
-    return "{}/{}#{}".format(*ref[1]) if ref and ref[0] == "pr" else url
-
-
 def footer_next(rest):
     return (rest[0]["address"] or rest[0]["conv"]) if rest else "none"
 
@@ -1128,7 +1123,7 @@ def duties(url, read, clock, fx):
     failure pops up while the PR still has an entry to do it for, and is marked only once it did, so a later read asks
     again) and pop up a ready watched PR; for any, pop up a close left unknown that the doc still asks for
     (close_popup)."""
-    label, doc = pr_label(url), read_pr(url)
+    label, doc = "{}/{}#{}".format(*change_ref(url)[1]), read_pr(url)
     last = doc.get("last") or {}
     if read and last.get("state") == "OPEN" and duty_session(doc):
         who = [r for r in last.get("rerequest") or [] if (doc.get("rerequested") or {}).get(r) != last["sha"]]

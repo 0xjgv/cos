@@ -531,8 +531,8 @@ def wake_header(s):
 
 
 def item_url(s, url):
-    """url as a wake's item prints it: its #<fragment> alone under s's PR URL, in any case, else whole."""
-    return url[len(s["url"]):] if url.lower().startswith(s["url"].lower() + "#") else url
+    """url as a wake's item prints it: its #<fragment> alone under s's key, the header's URL, in any case, else whole."""
+    return url[len(s["key"]):] if url.lower().startswith(s["key"].lower() + "#") else url
 
 
 def todo(s):

@@ -235,7 +235,8 @@ def closing(url, conv, notice, pane, idle):
             why = " ".join(out.split())
             if not why.startswith(f"closed {t['id']}:"):  # `<id> is already <state>`: a chief closed it meanwhile
                 return "delivered", why, None
-            return "delivered", why, [ledger, t["id"], f"cos {why} (lead {name})", "-"]
+            ended = "" if f"{url} " in why.lower() else f"{url} ended; "  # its pr can change after lead_task read it
+            return "delivered", why, [ledger, t["id"], f"{ended}cos {why} (lead {name})", "-"]
         why = " ".join(err.split())[-400:] or "cos close failed with no message"
     text = f"{url} ended, and cos close {t['id']} did not run or did not finish: {why}"
     return "failed", why, [ledger, t["id"], text, t["id"]]

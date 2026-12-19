@@ -1145,7 +1145,7 @@ next if you don't answer: me/other-session@mini
 no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>
 ```
 
-The header holds the PR's URL once, and an item under it prints its `#<fragment>` alone; any other URL prints whole.
+The header holds the PR's URL once, and an item under it prints its `#<fragment>` alone; any other URL prints whole, as does each item of a wake an older cos stored, which goes out with the URL added to its header.
 The `next if you don't answer:` line names the next candidate's Reason address, or its conversation id when it has none, and is left out when there is none.
 A log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`.
 Each wake key (`wake_key`, below) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, a check that fails again in a new run, or a new head of the base branch while the PR conflicts wakes again;
@@ -1251,7 +1251,11 @@ for a pane reading working or hung, an unreadable pane, a Rex or Reason read tha
 From the bound on, the close runs whatever the pane reads.
 The doc keeps that bound, so a changed `COS_ACK_MIN` moves none already set.
 deliver runs `cos close <task>`, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
-A close that ran files one open item for the task's driver in that task's ledger, on no task so it outlives the task, with no ring (`ledger ask - ... --to driver --as heartbeat --key auto-close:<task>:<end>`): `cos <cos close's line> (lead <lead>)`, whose line names the PR `MERGED` or `CLOSED`.
+A close that ran files one open item for the task's driver in that task's ledger,
+on no task so it outlives the task,
+with no ring (`ledger ask - ... --to driver --as heartbeat --key auto-close:<task>:<end>`): `cos <cos close's line> (lead <lead>)`,
+whose line names the PR `MERGED` or `CLOSED`,
+after `<pr> ended; ` when that line names another PR.
 A `cos close` that finds the task already ended, a chief having closed it since deliver read the board, stops what is left of its lead, prints `<task> is already <state>; ` and what it stopped (`stopped processes: <n>` or `no process of its lead runs`), and files no item.
 A lead sends nothing when its PR ends and records its lessons before the merge; one mid-turn then works on until the close, which a dirty worktree refuses as below.
 A subscriber that leads no task on the PR, such as a `cos watch` session, or a task a chief already closed (done or dropped, its worktree gone), closes nothing;
