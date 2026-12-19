@@ -54,7 +54,6 @@ Runs under the system python3 (3.9); stdlib only.
 """
 import fcntl
 import functools
-import hashlib
 import json
 import locale
 import os
