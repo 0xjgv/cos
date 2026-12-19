@@ -107,8 +107,7 @@ class Store(unittest.TestCase):
             time.sleep(1)
         first, second = sorted(p.communicate(timeout=60)[0] for p in procs)
         self.assertEqual(first, "")
-        self.assertTrue(second.startswith(f"cos: a WAKE for {URL} came while this session was closed:\nWAKE ci-failed"),
-                        second)
+        self.assertTrue(second.startswith("cos: came while this session was closed:\nWAKE ci-failed"), second)
         first, second = sorted(p.communicate(timeout=60)[0] for p in twice("Stop", stop_hook_active=False))
         self.assertEqual((first, json.loads(second)["decision"]), ("", "block"))
         rows = (self.state / ".sessions" / "stops.jsonl").read_text().splitlines()

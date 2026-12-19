@@ -236,11 +236,9 @@ docs | jq -e --slurpfile was "$tmp/docs" --arg u "$u" '
   fail "SessionEnd takes the session off only the PR where it is active, and gives up owning it: $(docs)"
 [[ $(cat "$ended" 2>/dev/null) == prompt_input_exit ]] || fail "SessionEnd records no clean end at $ended"
 session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume", "cwd": "'"$tmp/resumed-in"'"}' \
-  "cos: a WAKE for ${u}2 came while this session was closed:
-WAKE ci-failed · PR #2
-You own this wake. Next if you don't answer: none.
-Nothing to push? Answer with cos ack ${u}2 \"<why>\"; add --ask to put a question to your human.
-cos unwatch ${u}2 stops these."
+  "cos: came while this session was closed:
+WAKE ci-failed · PR #2 ${u}2
+no push: cos ack <url> \"<why>\" (--ask asks your human) · stop: cos unwatch <url>"
 docs | jq -e --arg u "$u" --arg cwd "$tmp/resumed-in" '
   def me(n): .["PR " + $u + n].subscribers[] | select(.conv == "claude-code:s-1");
   [me("1", "2", "6") | .status == "active" and .offline == null and .pane == "block:pane-1" and .cwd == $cwd]
@@ -321,8 +319,8 @@ row() {
 mkdir -p "${stops%/*}"
 printf '%s\n' "$(row s-1 0 0 '["conflict"]' true | jq -c '.at = "2026-01-01T00:00:00Z"')" \
   "$(row s-9 9 9 '["conflict"]' false | jq -c '.at = "2026-01-01T00:00:00Z"')" >"$stops"
-reason="cos: the WAKE packet above for ${u}1 (ci-failed); ${u}9 (conflict) is not answered.
-If you already handled it on GitHub, stop again; otherwise push once, or answer with cos ack <PR url> \"<why>\" (--ask to put a question to your human), then stop."
+reason="cos: the WAKE above for ${u}1 (ci-failed); ${u}9 (conflict) is not answered.
+handled on GitHub: stop again · else: push once or cos ack <url> \"<why>\" (--ask asks your human), then stop"
 out=$(payload s-1 | python3 "$root/bin/claim.py" 2>&1) || fail "Stop with a reason: hook exited $?"
 jq -se --arg r "$reason" '. == [{decision: "block", reason: $r}]' <<<"$out" >/dev/null ||
   fail "Stop with a reason: printed '$out', not one block decision"
@@ -673,8 +671,8 @@ kill -0 "$fake" 2>/dev/null || fail "kill -- -$pgid killed the fake session"
 kill "$fake"; wait "$fake" 2>/dev/null || true; procs=
 session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"
 unchanged "agy guard"
-reason="cos: the WAKE packet above for ${u}1 (ci-failed) is not answered.
-If you already handled it on GitHub, stop again; otherwise push once, or answer with cos ack <PR url> \"<why>\" (--ask to put a question to your human), then stop."
+reason="cos: the WAKE above for ${u}1 (ci-failed) is not answered.
+handled on GitHub: stop again · else: push once or cos ack <url> \"<why>\" (--ask asks your human), then stop"
 session "agy Stop with a reason" \
   "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 0}')" \
   "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"

@@ -15,7 +15,7 @@ one naming no machine,
 one with no conversation and a repeat are left out.
 A PR keeps its last, no_checks, acks, decisions, ready, delivered, missed, notified, wake and its owner while that is one of its entries carried, and is read at the first pass while Restate's Poller holds it; its settle and backoff go.
 A wake awaiting its ack, and one an earlier build stored with no phase, get their timers armed an ack delay on;
-an offer in flight is kept to be made again, its footer naming the next;
+an offer in flight is kept to be made again, its text naming the next;
 a wake another machine's session holds gets its timer due at once;
 a pending with no wake of its key is dropped, and its key leaves delivered.
 Each Owner's wake and CI round land in the PR doc's `sessions` for its entries carried only, and every Owner's re-requests and ready pop-ups, with the PR's own older marks, in `rerequested` (a mark at the head kept over an older one read later) and `popped`.

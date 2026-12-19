@@ -48,8 +48,8 @@ DEFAULTS = {"address": "", "worktree": "", "via": "", "pane": "", "cwd": "", "st
 CLOSE_REPLIES = {"close": ("delivered", "failed", "unknown"), "close_idle": ("delivered", "failed", "unknown", "busy")}
 VERDICTS = ("approve", "reject", "note")
 ENDS = ("ended", "told", "telling")  # a PR doc's fields of its end, which a reopen clears
-REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: {reason}\n"
-            "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
+REJECTED = ("cos decide: the human rejected {url} @ {sha}: {reason}\n"
+            "Treat it as changes requested: fix what it names, push once, end your turn.")
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 SCHEMA = ("CREATE TABLE IF NOT EXISTS docs (kind TEXT NOT NULL, key TEXT NOT NULL, doc TEXT NOT NULL, "
           "PRIMARY KEY (kind, key)); PRAGMA user_version = 1;")
@@ -267,19 +267,15 @@ def appended(rows, row):
     return kept([*(rows or []), row])
 
 
-def pr_label(url):
-    ref = change_ref(url)
-    return "{}/{}#{}".format(*ref[1]) if ref and ref[0] == "pr" else url
-
-
 def footer_next(rest):
     return (rest[0]["address"] or rest[0]["conv"]) if rest else "none"
 
 
 def wake_text(url, base, nxt, note=""):
-    return (f"{base}\n" + (f"{note}\n" if note else "") + f"You own this wake. Next if you don't answer: {nxt}.\n"
-            f'Nothing to push? Answer with cos ack {url} "<why>"; add --ask to put a question to your human.\n'
-            f"cos unwatch {url} stops these.")
+    head, nl, rest = base.partition("\n")
+    base = base if url in head else f"{head} {url}{nl}{rest}"  # an older cos stored packets whose header holds no URL
+    after = (f"{note}\n" if note else "") + ("" if nxt == "none" else f"next if you don't answer: {nxt}\n")
+    return f'{base}\n{after}no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>'
 
 
 def with_round(packet, ci):
@@ -764,9 +760,8 @@ def stop(conv, seen, timeout=5):
         return {"owed": [], "reason": None}
     import machine
     wakes = "; ".join(f"{o['pr']} ({'+'.join(o['flags'])})" for o in owed)
-    reason = (f"cos: the WAKE packet above for {wakes} is not answered.\n"
-              "If you already handled it on GitHub, stop again; otherwise push once, or answer with "
-              'cos ack <PR url> "<why>" (--ask to put a question to your human), then stop.')
+    reason = (f"cos: the WAKE above for {wakes} is not answered.\nhandled on GitHub: stop again · else: push once or "
+              'cos ack <url> "<why>" (--ask asks your human), then stop')
     return {"owed": owed, "reason": reason if (machine.read() or {}).get("stop_gate") == "block" else None}
 
 
@@ -944,7 +939,7 @@ def observed(key, facts, seen, start, clock, fx):
         if s and "viewer" in facts:
             s["viewer"] = facts["viewer"]
         told = s and silence(doc, dropped, s)
-        base = fx.packet(told, None) if s and needs_packet(doc, told) else None
+        base = fx.packet(dict(told, key=key), None) if s and needs_packet(doc, told) else None
         with write() as tx:
             fresh, drops = tx.get("PR", key), rules.dropped(tx.get(*rules.ROW), key, now)
             told = s and silence(fresh, drops, s)
@@ -1118,8 +1113,7 @@ def tell_end(url, doc, who, clock, fx):
     carried unfinished), which goes whatever its entry did since, as that close would have gone on."""
     at, entry, result, notice = doc["telling"][who], sub_of(doc, who) or {}, "declined", None
     if entry.get("status", "declined") != "declined" or who in (doc.get("told") or {}):
-        text = (f"cos: {pr_label(url)} {url} {doc['last']['state'].lower()}; nothing more comes for it. "
-                "Carry on with what waited on it, if anything.")
+        text = f"cos: {url} {doc['last']['state'].lower()}; nothing more comes. Carry on with what waited on it, if anything."
         result, _, *more = delivered(url, fx, "end notice", {"conv": who, "pane": entry.get("pane") or None,
                                                              "cwd": entry.get("cwd") or "", "packet": text,
                                                              "resume": False, "fyi": url})
@@ -1173,7 +1167,7 @@ def duties(url, read, clock, fx):
     failure pops up while the PR still has an entry to do it for, and is marked only once it did, so a later read asks
     again) and pop up a ready watched PR; for any, pop up a close left unknown that the doc still asks for
     (close_popup)."""
-    label, doc = pr_label(url), read_pr(url)
+    label, doc = "{}/{}#{}".format(*change_ref(url)[1]), read_pr(url)
     last = doc.get("last") or {}
     if read and last.get("state") == "OPEN" and duty_session(doc):
         who = [r for r in last.get("rerequest") or [] if (doc.get("rerequested") or {}).get(r) != last["sha"]]

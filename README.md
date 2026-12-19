@@ -1136,15 +1136,19 @@ gets one Reason message,
 the work packet:
 
 ```
-WAKE conflict+ci-failed+review-threads · PR #12 @ 03ffe30
+WAKE conflict+ci-failed+review-threads · https://github.com/o/r/pull/12 @ 03ffe30
 conflict: feat conflicts with main @ 9c1d2e4
 failed: tests https://github.com/o/r/actions/runs/1/job/2
   (<n> earlier lines cut; gh run view 1 --job 2 --log-failed -R o/r prints them)
   <the failed steps' last log lines: 15 lines at most across every failed check, this one included>
-thread: a.py:3 alice: rename this https://github.com/o/r/pull/12#discussion_r1
-do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, then end your turn.
+thread: a.py:3 alice: rename this #discussion_r1
+do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, end your turn.
+next if you don't answer: me/other-session@mini
+no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>
 ```
 
+The header holds the PR's URL once, and an item under it prints its `#<fragment>` alone; any other URL prints whole, as does each item of a wake an older cos stored, which goes out with the URL added to its header.
+The `next if you don't answer:` line names the next candidate's Reason address, or its conversation id when it has none, and is left out when there is none.
 A log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`.
 Each wake key (`wake_key`, below) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, a check that fails again in a new run, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.
@@ -1169,10 +1173,7 @@ A green read, another failing check or a new owner starts the count over; pendin
    Each push is subscribed once: the first hook to see a reflog entry marks it in `<state root>/.sessions/pushes`, so a later no-op or failed push of the same commit by another session sends nothing.
    The poller hands the branch's subscribers to the PR once it opens; each later push goes to that PR at once, so the owner's own push acks its pending wake.
    `cos watch <url>` subscribes a session directly, and `cos unwatch <url>` declines it for good: its later pushes and watches stay declined until `cos watch <url> --take`.
-   The packet ends with three lines,
-   `You own this wake. Next if you don't answer: <the next candidate's Reason address, or none>.`,
-   `Nothing to push? Answer with cos ack <url> "<why>"; add --ask to put a question to your human.` and `cos unwatch <url> stops these.` A lead is a subscriber like any session: its push subscribes it,
-   and a wake it does not answer with a push or `cos ack` within `COS_ACK_MIN` passes on as a session's does.
+   A lead is a subscriber like any session: its push subscribes it, and a wake it does not answer with a push or `cos ack` within `COS_ACK_MIN` passes on as a session's does.
 2. Nobody left: the PR keeps the wake as `missed`, and once per head pops you up with the resume line of each offline subscriber, a pop-up that does not go again at each pass while the wake stays missed, and a read that finds the PR needing nothing ends it;
    `cos watchdog --auto` files it for the chief (see PR tasks).
    A session on the PR's branch that never pushed it runs `cos watch <url>`.
@@ -1282,8 +1283,9 @@ The doc keeps that bound, so a changed `COS_ACK_MIN` moves none already set.
 deliver runs `cos close <task>`, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
 A close that ran files one open item for the task's driver in that task's ledger,
 on no task so it outlives the task,
-with no ring (`ledger ask - ... --to driver --as heartbeat --key auto-close:<task>:<end>`): `<pr> ended and cos closed its lead <lead> (<task>): <cos close's line>`,
-which names the PR `MERGED` or `CLOSED`.
+with no ring (`ledger ask - ... --to driver --as heartbeat --key auto-close:<task>:<end>`): `cos <cos close's line> (lead <lead>)`,
+whose line names the PR `MERGED` or `CLOSED`,
+after `<pr> ended; ` when that line names another PR.
 A `cos close` that finds the task already ended, a chief having closed it since deliver read the board, stops what is left of its lead, prints `<task> is already <state>; ` and what it stopped (`stopped processes: <n>` or `no process of its lead runs`), and files no item.
 A lead sends nothing when its PR ends and records its lessons before the merge; one mid-turn then works on until the close, which a dirty worktree refuses as below.
 A subscriber that leads no task on the PR, such as a `cos watch` session, or a task a chief already closed (done or dropped, its worktree gone), closes nothing;
@@ -1630,8 +1632,8 @@ A PR read open whose flagged wake no live session takes is `missed` (no subscrib
 a PR only ready to merge files nothing, since `cos queue` holds it for you;
 one that another active subscriber owns is not, since that session holds the wake, and neither is one whose lead has a `cos teammate ask` in flight that started under an hour ago.
 For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex digits of the SHA-256 of the PR and wake key (a wake key can outrun the 128 characters an item key holds), and rings the chief with the same text.
-A task with no lead, the chief's own, gets no subscribe, and its PR goes to the chief only on a `missed` wake, with `Take the PR: cos watch <PR> --take.` in place of a lead's resume line.
-The text names the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <PR> --take`.
+A task with no lead, the chief's own, gets no subscribe, and its PR goes to the chief only on a `missed` wake, with `Take it: cos watch <url> --take.` in place of a lead's resume line.
+The text names the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <url> --take`.
 A ring Reason fails goes again next pass, until Reason delivers it or finds none of the chief's conversations live, and the task's record keeps the item rung; an item answered first ends it too, read from `ledger show` since `ledger inbox` lists open items only.
 A new wake key is told again.
 A ring counts as delivered only when a chief conversation has a live Reason address and `reason-network send` exits 0 without `queued:` in its output (a send to an offline session is only queued);

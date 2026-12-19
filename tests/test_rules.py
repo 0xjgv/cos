@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wake_harness import ROOT, THREAD, URL, Wakes, conv, footer, pr_facts, sub  # noqa: E402
+from wake_harness import ROOT, THREAD, URL, Wakes, after_do, conv, footer, pr_facts, sub  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 import rules  # noqa: E402
@@ -154,14 +154,10 @@ class NoteTests(Ruled, unittest.TestCase):
     def test_a_wake_in_scope_carries_the_note_before_the_footer_and_one_out_of_scope_none(self):
         self.set("o/r#801", "note", "keep the diff small")
         for n in (801, 802):
-            self.subscribe(n, 1)
+            self.subscribe(n, 1, 2)
             self.observe(n)
-        with_note, without = (self.sends(n)[0].split("\n") for n in (801, 802))
-        foot = len(footer(801, "none"))
-        self.assertTrue(with_note[-foot - 2].startswith("do: "), with_note)
-        self.assertEqual(with_note[-foot - 1:], ["note: keep the diff small", *footer(801, "none")])
-        self.assertTrue(without[-foot - 1].startswith("do: "), without)
-        self.assertNotIn("note:", "\n".join(without))
+        self.assertEqual(after_do(self.sends(801)[0]), ["note: keep the diff small", *footer("a801/s2")])
+        self.assertEqual(after_do(self.sends(802)[0]), footer("a802/s2"))
 
     def test_the_note_is_read_at_the_send_and_a_changed_one_sends_nothing(self):
         self.set("*", "note", "first")
@@ -184,9 +180,7 @@ class NoteTests(Ruled, unittest.TestCase):
         self.set("o/r#804", "note", "read the brief again")
         [(_, with_note)] = self.session(804, 1, True)
         [(_, without)] = self.session(805, 1, True)
-        self.assertEqual(with_note.split("\n")[-len(footer(804, "none")) - 1:],
-                         ["note: read the brief again", *footer(804, "none")])
-        self.assertNotIn("note:", without)
+        self.assertEqual((after_do(with_note), after_do(without)), (["note: read the brief again", *footer()], footer()))
 
 
 class KindsTests(Ruled, unittest.TestCase):

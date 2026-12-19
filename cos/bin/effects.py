@@ -509,9 +509,8 @@ def packet(s, ci=None):
     try:
         return prstate.packet(s, k)
     except Exception:
-        return (f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}\n"
-                + (prstate.round_line(k) + "\n" if k >= 2 else "")
-                + 'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, then end your turn.')
+        return "\n".join([prstate.wake_header(s), *([prstate.round_line(k)] if k >= 2 else []),
+                          'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, end your turn.'])
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["holder"]:

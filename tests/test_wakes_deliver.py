@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wake_harness import REAL_EFFECTS, URL, Wakes, conv, footer, pr_facts  # noqa: E402
+from wake_harness import REAL_EFFECTS, URL, Wakes, after_do, conv, footer, pr_facts  # noqa: E402
 
 import effects  # noqa: E402
 
@@ -117,8 +117,8 @@ class RealOutsideTests(Wakes, unittest.TestCase):
 
     def assert_a_wake(self, text, n):
         lines = text.split("\n")
-        self.assertTrue(lines[0].startswith(f"WAKE ci-failed · PR #{n} @ aaaaaaa"), lines[0])
-        self.assertEqual(lines[-3:], footer(n, "none"))
+        self.assertTrue(lines[0].startswith(f"WAKE ci-failed · {URL.format(n)} @ aaaaaaa"), lines[0])
+        self.assertEqual(after_do(text), footer())
 
     def test_a_live_session_gets_its_wake_from_its_machines_deliver(self):
         self.live(701)
@@ -149,7 +149,7 @@ class RealOutsideTests(Wakes, unittest.TestCase):
         self.live(704)
         self.call_subscribe(704, self.entry(704))
         self.run_pass({url: pr_facts(704, state="MERGED", flags=())})
-        notice = f"cos: o/r#704 {url} merged; nothing more comes for it. Carry on with what waited on it, if anything."
+        notice = f"cos: {url} merged; nothing more comes. Carry on with what waited on it, if anything."
         self.assertEqual(self.arrived(704), [("me/s704", notice)])
         st = self.state(704)
         self.assertEqual((list(st["told"]), "ended" in st), ([conv(704, 1)], True))

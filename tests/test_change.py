@@ -192,7 +192,7 @@ class Facts(unittest.TestCase):
         def printed(s):
             task = {"id": "t1", "lead": "t1", "state": "review", "fields": {"pr": s["url"], "branch": s["branch"]}}
             closed = dict(s, state="MERGED", checked_at=at(time.time()))
-            return [prstate.show(s, None), prstate.packet(dict(s, url="")),
+            return [prstate.show(s, None), prstate.packet(dict(s, url="", key=PR)),
                     prstate.render(*prstate.board_rows({"t1": s, "t0": closed}, "t1", [[task, None, "-", "none"]]))]
 
         plain = pr("fix the parser: keep `a b` & [x](y)", "looks fine", "once more", "ship it?")
@@ -654,14 +654,14 @@ class LogTail(unittest.TestCase):
         self.assertEqual(self.tail(""), [])
 
     def test_the_packet_spends_one_budget_across_failed_checks(self):
-        s = {"number": 12, "sha": "s" * 40, "url": PR, "flags": ["ci-failed"], "branch": "b",
+        s = {"number": 12, "sha": "s" * 40, "url": PR, "key": PR, "flags": ["ci-failed"], "branch": "b",
              "checks": {"failed": [{"name": n, "url": self.JOB} for n in ("one", "two")]}}
         log = "".join(f"line {n}\n" for n in range(20))
         with mock.patch.object(prstate, "gh", lambda *a, **k: log):
             lines = prstate.packet(s).splitlines()
         self.assertEqual(lines[2], f"  (6 earlier lines cut; {self.READ} prints them)")
         self.assertEqual(lines[16:], ["  line 19", "failed: two " + self.JOB,
-                                      "do: fix the failed checks; push once, then end your turn."],
+                                      "do: fix the failed checks; push once, end your turn."],
                          "the first check's tail spends the budget: the second gets no log")
 
 if __name__ == "__main__":

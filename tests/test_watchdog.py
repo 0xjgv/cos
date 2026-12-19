@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -252,8 +253,9 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.items(), [("driver", self.orphan(missed), "open")])
         self.assertEqual(self.to(), [CHIEF_AT])
         text = self.sent()[0][1]
-        for part in (self.PR, "needs conflict", f"wake {missed}", "cos-x/a", f"claude --resume {SID}", f"cos watch {self.PR} --take"):
-            self.assertIn(part, text)
+        self.assertEqual(text, f"cos watchdog: {self.PR} needs conflict and no session can take its wake (task cos-x/a, wake "
+                               f"{missed}). Steer or reopen its lead (cos revive; by hand: cd {shlex.quote(str(self.tmp / 'wt'))} && claude "
+                               f"--resume {SID}), or take it: cos watch <url> --take.")
         self.tick(MIN)
         n = self.item_numbers()[0]
         subprocess.run(["ledger", "answer", str(n), "on it"], check=True, capture_output=True,
@@ -388,7 +390,7 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
         self.assertEqual(self.sent()[0][1], f"cos watchdog: {self.PR} needs conflict and no session can take its wake "
-                                            f"(task cos-x/a, wake {missed}). Take the PR: cos watch {self.PR} --take.")
+                                            f"(task cos-x/a, wake {missed}). Take it: cos watch <url> --take.")
 
     def test_a_wake_another_active_subscriber_owns_is_no_orphan(self):
         last, other = self.read(flags=("conflict",)), {"conv": "codex:other", "status": "active"}
