@@ -10,7 +10,7 @@ read fails), unless it is read merged or closed: when it lists no entry for the 
 unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`, after any session there, as its push
 would have; wakes.subscribe changes no entry already there, so a declined one stays declined.
 When the PR, read open, holds a flagged wake no live session takes (missed, or a flagged head while its lead has no
-live pane; a task with no lead, the chief's own, has no pane to lose; a PR only ready to merge waits in cos queue
+live pane; a kind a `cos set` rule drops counts in neither; a task with no lead, the chief's own, has no pane to lose; a PR only ready to merge waits in cos queue
 instead), no other active subscriber owns the PR, and its
 lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item per wake key goes to the driver, keyed
 orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
@@ -31,6 +31,7 @@ import keys
 import prstate
 import review_queue
 import revive
+import rules
 import waiting
 import wakes
 from revive import now
@@ -92,12 +93,14 @@ def follow(ledger, tasks, live, recs, save, items, auto):
                     subscribe(t, url, conv, live)
                 print(f"{key}: {url} lists no entry for its lead: " + ("subscribed it" if auto else "would subscribe it"))
                 continue
-            owner = state.get("owner")
+            dropped = rules.dropped(docs.get(rules.ROW) or {}, url, now())
+            s, owner = prstate.only(s, dropped), state.get("owner")
             held = owner != conv and any(x["conv"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
+            missed = None if missed and wakes.silenced(state["missed"], dropped) else missed
             gone = led and not missed and s.get("flags") and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
-            flags = wake.split("/")[1].replace("+", " ") if isinstance(wake, str) and "/" in wake else ""
+            flags = " ".join(prstate.key_flags(wake or ""))
             # A head read only ready to merge waits in cos queue, a missed wake of an older head too.
             if held or s.get("state") != "OPEN" or not flags or (s.get("ready") is True and not s.get("flags")):
                 continue
