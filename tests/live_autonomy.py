@@ -1432,14 +1432,16 @@ class Live:
         reply = wt / ".cos" / "review" / "reviewer-answer2.txt"
         reply.parent.mkdir(parents=True)
         reply.write_text(answer(spec["findings"], shas[0], head, wt))
-        # cos teammate ask logs the answer, where cos evidence finds the review the brief asks for; a run's log is its own.
+        # cos teammate ask logs the answer, where cos evidence finds the review the task needs; a run's log is its own.
         shutil.rmtree(self.root / "teammates", ignore_errors=True)
         log = self.root / "teammates" / "reviewer" / "requests.jsonl"
         log.parent.mkdir(parents=True)
         log.write_text(json.dumps({**REVIEWED, "time": prstate.now_iso(), "head": head, "session": "T-live"}) + "\n")
         self.ledger(rig, "new", LEAD_TASK, TITLE, "--lead", LEAD_TASK, "--as", "driver")
         self.ledger(rig, "set", LEAD_TASK, "state=active")
-        self.ledger(rig, "set", LEAD_TASK, "state=review", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",
+        # As cos start stores what it reads in the brief.
+        stated = ("needs_review=" + BRIEF.partition("\nreview: ")[2].partition("\n")[0], "done_items=2")
+        self.ledger(rig, "set", LEAD_TASK, *stated, "state=review", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",
                     f"pr={url}", f"parent={PARENT}", f"check={CHECK}", "harness=claude:opus:high", "model=claude-opus-5-5")
         self.ledger(rig, "say", LEAD_TASK, f"round 1: fixed 3 reviewer findings in {head[:7]}")
         seed, pushed, kept_cos = self.head(rig), refs(remote), cos_files(wt)

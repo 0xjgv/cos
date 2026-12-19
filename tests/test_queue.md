@@ -21,7 +21,7 @@ and escaped (`caf\xe9`) when the listing runs with `LC_ALL=C` and Python's UTF-8
 stalled `fails: c (exit 0): true` when its one criterion says `pass: false`,
 its merge question's title plain,
 its judge posting no commit status (`gh` asked neither `auth status` nor for `statuses`);
-with a `brief` whose `## Scope` has a `review:` line: the counted review's answer logged before cos read its `## Rules` section,
+with a `brief` and `needs_review`: the counted review's answer logged before cos read its `## Rules` section,
 or with a `rules_error` (the one `cos teammate ask` logs for a sample's three sections and deleting row with no `<<<cos-rules>>>` line among them, or after the real section's end marker),
 each naming the one step that gets it through (ask the reviewer again on its thread),
 the step,

@@ -442,12 +442,12 @@ class Queue(unittest.TestCase):
         self.assertEqual(rows(f'{bin_}/ledger-real set r state=dropped --as driver >/dev/null\n{plain}'),
                          changed)
 
-    def briefed(self, text):
-        """Task r's brief, holding text."""
+    def briefed(self, text, **fields):
+        """Task r's brief, holding text, and its other fields."""
         (self.tmp / "brief r.md").write_text(text)
-        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
+        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md"), **fields})
 
-    def test_a_ready_pr_whose_brief_asks_for_a_review_is_stalled_until_its_counted_review_logs_its_rules(self):
+    def test_a_ready_pr_that_needs_a_review_is_stalled_until_its_counted_review_logs_its_rules(self):
         def rows():
             return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
                     if i["task"] in ("r", "g") and i["kind"] in ("ready", "stalled")}
@@ -462,7 +462,7 @@ class Queue(unittest.TestCase):
 
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
         self.verified(wt)
-        self.briefed("## Scope\nreview: it moves a merge gate\n")
+        self.briefed("## Scope\nThis repo.\n", needs_review="it moves a merge gate")
         # g has no brief: ready as before. r has one, and its review logged no rules.
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled(unparsed("it was logged before cos read one")),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
@@ -1814,7 +1814,7 @@ class Queue(unittest.TestCase):
         # before the PR it shows, those that delete data first, each group in the review's order.
         wt, sha = self.tmp / "wt r", "1" * 40
         self.verified(wt)
-        self.briefed("## Scope\nThis repo.\n")  # it asks for no review, and one given still counts
+        self.briefed("## Scope\nThis repo.\n")  # it needs no review, and one given still counts
         tail = (f"https://github.com/o/r/pull/1 into main at {sha}. Type something to send it back to its lead with "
                 "your words as the reason. [cos cos-x:ready:r]")
         # The lead started before cos ran proofs, so its one criterion is its word, labelled after the rules.

@@ -91,11 +91,16 @@ done
 brief_of "$goal" "$done_ok" "$none" "$scope"$'\nrepairs: https://github.com/o/r/pull/4\nrepairs: x\e[2J' |
   spec_refuses "two repairs lines" '"repairs:" names "x\u001b[2J", not a PR URL: https://github.com/<owner>/<repo>/pull/<n>
 "## Scope" holds 2 "repairs:" lines: keep the one PR the work repairs'
-# A review: line asks for an independent review, so it says why, and it stands outside a fenced block; an indented one is none.
+# A review: line asks for an independent review, so it says why, and it stands in ## Scope outside a fenced block; an
+# indented one is none. A nested fence that ends ## Scope early for the reader hides none.
+review='"review:" needs its reason beside it, in "## Scope", unfenced: indent an example'
+brief_of "$goal"$'\nreview: a merge gate' "$done_ok" "$none" "$scope" | spec_refuses "a review line in another section" "$review"
+brief_of "$goal" "$done_ok" "$none" "$scope"$'\n````\n```\n# Example\n```\n````\nreview: a merge gate' |
+  spec_refuses "a review line after a nested fence" "$review"
 brief_of "$goal" "$done_ok" "$none" "$scope"$'\nreview:  ' |
-  spec_refuses "a review line with no reason" '"review:" needs its reason beside it, outside a fenced code block: indent an example'
+  spec_refuses "a review line with no reason" "$review"
 brief_of "$goal" "$done_ok" "$none" "$scope"$'\n```\nreview: a merge gate\n```' |
-  spec_refuses "a fenced review line" '"review:" needs its reason beside it, outside a fenced code block: indent an example'
+  spec_refuses "a fenced review line" "$review"
 [[ $(wc -l <<<"$template") -le 12 ]] || fail "the template is over 12 lines"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 && ! -e "$tmp/brief s.terms.md" ]] || fail "spec refusals changed state"
 # In the shape: a heading inside a fenced block, which is no section, numbered items, a proof on a continuation line,
@@ -108,12 +113,14 @@ brief_of $'Ship it, as this log shows:\n```\n## Done criteria\n```' $'1. It work
   $'This repo.\n```\nfiles: /etc/hosts\n```\nfiles: `cos/bin/`, ./README.md,docs\n\tnew/file.py app/[id]/page.tsx\n  cos/bin/spec.py docs/\nNot a path: this line ends the list.' >"$tmp/brief s.md"
 "$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief s.md" --done D --dry-run >"$tmp/out" 2>"$tmp/err" ||
   fail "a brief in the shape: $(cat "$tmp/err")"
-grep -q repairs= "$tmp/out" && fail "a brief with no repairs: line recorded one: $(cat "$tmp/out")"
+grep -qE 'repairs=|needs_review=' "$tmp/out" && fail "a brief with no repairs: or review: line recorded one: $(cat "$tmp/out")"
+grep -q '^ledger set s .* done_items=5 ' "$tmp/out" || fail "done_items: not recorded: $(cat "$tmp/out")"
 # A repairs: line outside a fenced block, after one inside it, goes on the task as repairs=, backticks dropped.
 { cat "$tmp/brief s.md"; printf '%s\n' '```' 'repairs: https://github.com/o/r/pull/1' '  review:' '```' 'repairs: `https://github.com/o/r/pull/7`' 'review: a merge gate'; } >"$tmp/brief r.md"
 "$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief r.md" --done D --dry-run >"$tmp/out" 2>"$tmp/err" ||
   fail "a brief with a repairs: line: $(cat "$tmp/err")"
 grep -q '^ledger set s .* repairs=https://github.com/o/r/pull/7 ' "$tmp/out" || fail "repairs: not recorded: $(cat "$tmp/out")"
+grep -qF ' needs_review=a\ merge\ gate ' "$tmp/out" || fail "review: not recorded: $(cat "$tmp/out")"
 rm "$tmp/brief s.md" "$tmp/brief r.md" "$tmp/out"
 for bad in list rm done prune; do
   refuses "branch $bad" "cos-start: branch name is a wt-impl subcommand: $bad" a --repo "$repo" --branch "$bad" --title T --brief "$tmp/brief a.md" --done D

@@ -271,11 +271,11 @@ class LeadRuleTests(Fixture):
         self.assertIn("`<state root>/verify/<sha>.running` stays after every run, so it never shows a run is live.",
                       self.text)
 
-    def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head_when_the_brief_asks(self):
-        self.assertIn("When the brief's `## Scope` has a `review: <reason>` line, have the answer of a `reviewer` "
-                      "teammate of another model family than yours", self.text)
-        self.assertIn("With no such line ask no reviewer: when the change can break silently where none of your proofs "
-                      "would show it, send a `QUESTION:` that says where, and `me/x` adds the line or answers no.",
+    def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head_when_the_task_needs_one(self):
+        self.assertIn("When your task has `needs_review` (from the brief's `review:` line, or set later), have the "
+                      "answer of a `reviewer` teammate of another model family than yours", self.text)
+        self.assertIn("Without it ask no reviewer: when the change can break silently where none of your proofs "
+                      "would show it, send a `QUESTION:` that says where, and `me/x` sets the field or answers no.",
                       self.text)
         self.assertIn("on the PR diff at your head before the PR opens", self.text)
         self.assertIn("and not your verdict", self.text)
@@ -400,14 +400,14 @@ class ChiefRuleTests(Fixture):
     def test_the_chief_checks_a_criterion_on_the_leads_word_and_reads_red_green_at_a_done(self):
         for phrase in ("A lead sends `DONE: PR ...` only for a criterion on its word; any other PR reaches me through "
                        "`cos queue` once `cos evidence` passes at its head, with nothing for you to check.",
-                       "checks the lead's evidence file against the PR head, against the number of done criteria in "
-                       "the brief and against the record of `cos verify`, which ran there the command of each criterion not on the lead's word",
+                       "checks the lead's evidence file against the PR head, against the number of done criteria `cos "
+                       "start` read in the brief and against the record of `cos verify`, which ran there the command of each criterion not on the lead's word",
                        "A criterion on the lead's word is one cos did not run, such as a live session or a capture: "
                        "its output is the lead's own, so check it yourself on the artifact, not the lead's summary: run the "
                        "command, or check a capture's command and open its artifacts. Never re-run a criterion cos ran.",
-                       "When the brief's `## Scope` has a `review: <reason>` line (add or drop it there to change your "
-                       "mind), `cos evidence` refuses a head with no independent review",
-                       "with no such line it passes one with none and prints `independent review: not required`.",
+                       "When the task has `needs_review` (from the brief's `review: <reason>` line, or your `ledger set "
+                       "<lead> needs_review=\"<reason>\"`), `cos evidence` refuses a head with no independent review",
+                       "with no such field it passes one with none and prints `independent review: not required`.",
                        "or a `cos queue` row `not verified at ...` whose lead is idle, is not done: send its lines back",
                        "A `red-green:` line names a test cos saw fail on the base and pass at the head; `red-green: "
                        "none, <reason>` is the brief's reason for none, which the merge question shows me."):
@@ -426,6 +426,8 @@ class ChiefRuleTests(Fixture):
         self.assertIn("For a change that can break silently where no test or proof of the brief would show it (a stored "
                       "shape, a delivery or merge path, a migration), and never for a doc-only or test-only one, add a "
                       "`## Scope` line `review: <reason>`", terms.read("brief.md"))
+        self.assertIn("After the start the brief changes neither that nor the count of done criteria: run `ledger set "
+                      "<lead> needs_review=\"<reason>\"` or `done_items=<n>`.", terms.read("brief.md"))
 
     def test_a_brief_says_its_files_line_is_no_fence(self):
         self.assertIn("every path the lead changes under `files:`, which is overlap data, not a fence: the lead also "

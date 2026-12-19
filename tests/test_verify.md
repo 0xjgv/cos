@@ -154,17 +154,16 @@ a description from outside text (an evidence `pr` holding ESC, a newline and U+0
 two judges run at once post once, the second waiting on the head's status file and reading the first's post;
 each consult prints, one this machine's teammate log never answered for `a` (another outcome, another asker, another teammate, a path as its name) marked `unverified`, a remote asker's `a via <sender>` counted;
 consults of another shape refused.
-On a task whose brief has a `review:` line, a head with no reviewer's answer is refused with the `none at <head7>` line, and so is one by the lead's family, an asker other than `a`, a model of no family (`auto`) or a `design-advisor`;
+On a task with `needs_review`, a head with no reviewer's answer is refused with the `none at <head7>` line, and so is one by the lead's family, an asker other than `a`, a model of no family (`auto`) or a `design-advisor`;
 an answer at another head in a worktree that is no repo is no verdict (`could not judge the answer at <at7>: git merge-base failed`);
 a `reviewer` of another family at the head passes, `independent review: reviewer th-9 (gpt-6.2-astra) at <head7>`, a torn last log line leaving it readable;
 the answer behind a UTF-8 BOM, a line `cos teammate` skips too, is no answer.
 A model of no family takes its harness's (`claude:`, `codex:`, `agy:gemini` in each spelling), a `reviewer-claude` reviews a codex lead, and an `agy` harness of another model names no family.
-A brief with no `review:` line, or with one indented inside a fenced block, in another section or not at the start of its line, requires no review: a head with none prints `independent review: not required: no review: line in the brief` and posts `no review`;
-one in `## Scope`, inside a fenced block or after one, however the fence is read (a tilde one that holds a backtick fence line, one that opens on a list item's line), or with a blank reason, is refused with the `none` line.
+A task with no `needs_review` requires no review, though its brief holds a `review:` line: a head with none prints `independent review: not required: no needs_review on the task` and posts `no review`;
+with the field a head with none is refused with the `none` line, though the brief holds no such line or is gone.
 A `review_waived` field an older cos stored, set by the chief or the lead or blank, changes neither verdict.
-On a task with a brief and `evidence_shape=2`, 2 criteria for 3 done criteria, or for 1 and 2 required skills, are refused as `criteria: 2 in <file>, fewer than the 3 asked: ...`;
-as many as asked passes, a list line in a fenced block being no item, and so do more, a task with no `evidence_shape` and one with no brief.
-A brief that is gone is refused alone as `could not read the brief: [Errno 2] ...`, with `evidence_shape=2` or another.
+With `done_items=3`, or `done_items=1` and 2 required skills, 2 criteria are refused as `criteria: 2 in <file>, fewer than the 3 asked: ...`, though the brief lists one item; as many as asked pass, and so do more, though the brief lists three items, and a task with no `done_items` is not counted.
+A `done_items` that is no number is refused as `done_items is <value>, not a number`.
 The evidence file is judged whole from one read: one swapped in while GitHub is read is judged alone (`stale`).
 The evidence SHA is 7 or more characters of the head; a stale one prints `stale: evidence at <sha>, PR head <head>`, beside a review of another shape.
 An absolute evidence path is read as is.
@@ -208,26 +207,26 @@ with neither it refuses `red-green: no proof went red on the base and green at t
 with no check no proof is required.
 An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
 With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr the one line `[Errno 32] Broken pipe`, no traceback; with its stderr such a pipe, its usage line and a report of two problems each exit 1 with nothing on stdout, where a traceback's exit is 120.
-`EvidenceRules`, for a task whose brief has a `review:` line: the rules are the rows (`{id, rule, kind}`) the counted review logged in the teammate log, the latest answer of a reviewer of another family that keeps the head.
+`EvidenceRules`, for a task with `needs_review` and a brief: the rules are the rows (`{id, rule, kind}`) the counted review logged in the teammate log, the latest answer of a reviewer of another family that keeps the head.
 A pass prints `rules: <n> asked, <n> unasked`, then `unasked: <id>: <rule>` for each unasked row in order, `unasked: <id> (deletes data): <rule>` for one that deletes data;
 `(none)`, logged as no rows, prints `rules: 0 asked, 0 unasked`, and a rule holding a terminal escape or a bidirectional control prints escaped.
 Of two answers at the head on the thread the later counts: by its log time, whatever its place in the log, else the later in the log; a later answer of `reviewer-gemini` on its own thread counts and names it, and a later answer by the lead's own family is no review, so the earlier one counts.
 Of two threads of one reviewer answered in one second, the later line of its log counts, and of two reviewers' answers in one second, each the first line of its log, `reviewer-gemini`, whose name sorts last; each with the evidence's consults in both orders.
-On a task with a brief, an earlier answer at the head never counts past a later one at another commit that cannot be judged (the worktree is no repo): the evidence fails `could not judge the answer at 2222222: git merge-base failed`, and an answer at the head later still counts.
+On a task with `needs_review` and a brief, an earlier answer at the head never counts past a later one at another commit that cannot be judged (the worktree is no repo): the evidence fails `could not judge the answer at 2222222: git merge-base failed`, and an answer at the head later still counts.
 On a task with no brief,
 whose rules hang on no answer,
 the earlier answer at the head counts past a later one the PR's missing base commit leaves unjudged,
 as before cos read rules,
-while the same answers on a task with a brief fail `could not judge the answer at 2222222: the PR names no base commit`.
+while the same answers on a task with `needs_review` and a brief fail `could not judge the answer at 2222222: the PR names no base commit`.
 A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
 `rules: ask reviewer --thread th-9 per cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <head7> parsed none: <why>`,
 its error escaped;
 with no answer at all, the `none` line alone.
-Where the brief has no `review:` line an answer still counts and prints its rules,
+With no `needs_review` an answer still counts and prints its rules,
 one that logged none passes with `unverified: rules: reviewer's answer at <head7> parsed none: <why>`,
 its error escaped,
 and one git cannot judge passes as `independent review: not required: ...; could not judge the answer at <sha7>: <why>`.
-A task with no brief, a brief stored as a number or an empty one, prints `unverified: rules: a has no brief` whatever the review logged, while a brief of one newline is a path that names no file, refused as a brief it cannot read.
+A task with no brief, a brief stored as a number or an empty one, prints `unverified: rules: a has no brief` whatever the review logged, while a brief of one newline holds the task to them.
 A codex lead (`harness` `codex:gpt-6.2-astra`) reviewed by `claude-opus-5-5` fails with the one rules line while the answer logged none, and passes with the rows logged.
 A lead started before the reviewer logged rules, with the evidence's old `rules` decisions and a brief check's file at the head (its folder's name built from parts, so a search for it finds no reader in cos), fails with the one rules line;
 once it asks again on th-9 and the answer logs rows, it passes: its evidence file is read and judged, while that file's `rules` and the brief check's file are not read.

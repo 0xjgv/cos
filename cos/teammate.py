@@ -1171,7 +1171,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
     if "rules_error" in found:
         print(f"cos teammate: logged {name}'s answer with no rules list that parses ({found['rules_error']}); end the "
               f"answer with {BEGIN}, then {', '.join(SECTIONS)}, each a line of its own, then {END}; cos evidence needs "
-              f"one when the brief has a review: line", file=sys.stderr)
+              f"one on a task with a brief and needs_review", file=sys.stderr)
     return 0
 
 

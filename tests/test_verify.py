@@ -790,9 +790,9 @@ MAIN_RECORD = {"sha": HEAD, "base": BASE, "default_branch": "main", "merge_base"
                "verifier": "0.4.0@abc", "command": "make test", "exit": 0, "verdict": "pass", "why": [], "units": None,
                "skipped": None, "wall_s": 9, "load": [1.0, 1.5], "log": "/x.log", "at": "2026-12-01T12:00:00Z"}
 BRIEF = "## Goal\nx\n## Done criteria\n- it works proof: make test\n"
-# The Scope of a brief that asks for an independent review, and the line of a pass on one that does not.
-ASKS = "## Scope\nreview: it moves a merge gate\n"
-UNASKED = "independent review: not required: no review: line in the brief"
+# What cos start stores for a brief that asks for an independent review, and the line of a pass on a task with none.
+ASKS = {"needs_review": "it moves a merge gate"}
+UNASKED = "independent review: not required: no needs_review on the task"
 RED_GREEN = ("red-green: no proof went red on the base and green at the head; give a criterion that proves the change "
              "its tests (cos help evidence), or the brief states red-green: none, <reason> under ## Done criteria")
 REVIEW = ("review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read "
@@ -805,7 +805,7 @@ def stub(path, body):
 
 
 def none(family, head7):
-    """cos evidence's refusal with no independent review of a change whose brief asks for one."""
+    """cos evidence's refusal with no independent review on a task that needs one."""
     return (f"cos-evidence: a: independent review: none at {head7}: no reviewer (a teammate named reviewer or "
             f"reviewer-<x>) of another model family than {family} answered a consult in this machine's teammate log, "
             "at that head or at an earlier one whose diff on the base has its patch id; ask one here "
@@ -890,11 +890,11 @@ class Fixture:
         self.t["fields"].update(fields)
         self.save()
 
-    def briefed(self, text):
-        """Task a's brief, holding text."""
+    def briefed(self, text="## Scope\nThis repo.\n", **fields):
+        """Task a's brief, holding text, and its other fields."""
         brief = self.tmp / "brief a.md"
         brief.write_text(text)
-        self.retask(brief=str(brief))
+        self.retask(brief=str(brief), **fields)
         return brief
 
     def evidence(self, **over):
@@ -964,14 +964,14 @@ class Evidence(Fixture, unittest.TestCase):
         # The same verdict again posts nothing and says nothing of it.
         self.assertEqual((self.passes(), len(self.posts())), (lines, 1))
         # A fail posts failure, described by its first problem cut to 139 characters.
-        self.briefed(ASKS)
+        self.briefed(**ASKS)
         refusal = none("claude", "1111111")
         failed = f"failed: {refusal[len('cos-evidence: a: '):]}"[:138] + "…"
         self.assertEqual(self.cos(), (1, f"status: posted failure: {failed}\n", f"{refusal}\n"))
         self.assertEqual(self.posts()[1], call[:6] + ["state=failure", "-f", "context=cos", "-f",
                                                       f"description={failed}"])
         # A post gh refuses is said, the verdict and exit standing, and the next judge posts it again.
-        self.retask(drop=["brief"])
+        self.retask(drop=["brief", "needs_review"])
         (self.tmp / "on-post").write_text("echo 'gh: Resource not accessible by integration (HTTP 403)' >&2; exit 1\n")
         self.assertEqual(self.passes(), lines + [
             "status: not posted: gh exited 1: gh: Resource not accessible by integration (HTTP 403)"])
@@ -1074,7 +1074,7 @@ class Evidence(Fixture, unittest.TestCase):
                          "string: the teammates the lead asked")
 
     def test_an_independent_review_is_a_reviewers_answer_here_by_another_family_at_the_head(self):
-        self.briefed(ASKS)
+        self.briefed(**ASKS)
         self.refuses(none("claude", "1111111"))
         self.evidence(consults=CITES)
         for fields in ({"model": "claude-fable-5-2", "head": HEAD}, {},
@@ -1104,7 +1104,7 @@ class Evidence(Fixture, unittest.TestCase):
         self.refuses(none("claude", "1111111"))
 
     def test_a_model_of_no_family_takes_its_harnesss(self):
-        self.briefed(ASKS)
+        self.briefed(**ASKS)
         self.evidence(consults=CITES)
         # claude:opus is claude, so claude-opus-5-5 is no review.
         self.retask(model="opus", harness="claude:opus:high")
@@ -1127,65 +1127,50 @@ class Evidence(Fixture, unittest.TestCase):
         self.refuses("cos-evidence: a: independent review: a's model and harness name no family (claude, gpt or "
                      "gemini) to tell another by")
 
-    def test_a_review_is_required_only_when_a_scope_line_of_the_brief_asks_for_one(self):
+    def test_a_review_is_required_only_when_the_task_has_needs_review(self):
         self.hosts(o="success")
-        plain = "## Scope\nThis repo.\n"
-        # No such line in ## Scope: a head with no review passes, saying so here and in the status.
-        for text in (plain, f"{plain}```\n  review: it moves a merge gate\n```\n", f"{plain}A review: none.\n",
-                     "## Goal\nreview: it moves a merge gate\n" + plain):
+        # Without the field a head with no review passes, saying so here and in the status, whatever the brief says now.
+        for text in ("## Scope\nThis repo.\n", "## Scope\nreview: it moves a merge gate\n"):
             self.briefed(text)
-            lines = self.passes()
-            self.assertEqual(lines[:3], [OK, UNASKED, WORD], text)
+            self.assertEqual(self.passes()[:3], [OK, UNASKED, WORD], text)
         self.assertEqual(self.posts()[-1][-1], "description=no check · 2 claimed · no review")
-        # With one, after a fence however it is read, in one, or with its reason gone since cos start: refused.
-        for text in (ASKS, f"{plain}```\nx\n```\nreview: it moves a merge gate\n", f"{plain}review:  \n",
-                     f"{plain}~~~\n```\n~~~\nreview: it moves a merge gate\n",
-                     f"{plain}- ~~~text\n  log\n  ~~~\nreview: it moves a merge gate\n",
-                     f"{plain}```\nreview: it moves a merge gate\n```\n"):
-            self.briefed(text)
+        # With it a head with none is refused, the brief saying nothing of a review or gone.
+        self.briefed(**ASKS)
+        for change in (lambda: None, (self.tmp / "brief a.md").unlink):
+            change()
             code, _, err = self.cos()
-            self.assertEqual((code, err), (1, none("claude", "1111111") + "\n"), text)
+            self.assertEqual((code, err), (1, none("claude", "1111111") + "\n"))
 
     def test_a_review_waived_an_older_cos_stored_changes_nothing(self):
         for actor, reason in (("driver", "doc-only"), ("a", "mine"), ("driver", " ")):
             self.task(review_waived=reason)
             self.t["history"] = [{"actor": actor, "kind": "set", "task": "a", "fields": {"review_waived": reason}}]
-            self.briefed("## Scope\nThis repo.\n")
+            self.briefed()
             self.assertEqual(self.passes()[1], UNASKED)
-            self.briefed(ASKS)
+            self.briefed(**ASKS)
             self.refuses(none("claude", "1111111"))
 
-    def test_an_evidence_file_with_fewer_criteria_than_the_brief_and_requires_ask_for_is_refused(self):
+    def test_an_evidence_file_with_fewer_criteria_than_done_items_and_requires_is_refused(self):
         def few(asked, done, skills):
-            return (f"cos-evidence: a: criteria: 2 in {self.ev}, fewer than the {asked} asked: {done} done criteria in "
-                    f"the brief and {skills} skills in requires; list one per done criterion, in order, then one skill "
-                    "<name> per skill")
+            return (f"cos-evidence: a: criteria: 2 in {self.ev}, fewer than the {asked} asked: one per done criterion, in "
+                    f"order ({done}, done_items), then one skill <name> per skill ({skills}, requires)")
 
-        item, fenced = "- it works proof: make test\n", "```\n- no item\n```\n"
-        self.briefed("## Done criteria\n" + item * 3)
+        # The count is the task's, whatever the brief holds now; as many pass, and so do more.
+        self.briefed("## Done criteria\n- it works proof: make test\n", done_items="3")
         self.refuses(few(3, 3, 0))
-        # As many as asked passes, a fenced line being no item, and so does more.
-        for n in (2, 1):
-            self.briefed("## Done criteria\n" + item * n + fenced)
+        for n in ("2", "1"):
+            self.briefed("## Done criteria\n" + "- it works proof: make test\n" * 3, done_items=n)
             self.assertEqual(self.passes()[0], OK)
         # One more per skill the task requires.
         self.retask(requires="blast-radius")
         self.assertEqual(self.passes()[0], OK)
         self.retask(requires="blast-radius,deslop")
         self.refuses(few(3, 1, 2))
-        # A task started before cos set evidence_shape=2 is not counted, nor one with no brief.
-        self.retask(drop=["evidence_shape"])
+        self.retask(done_items="3\x1b[2J", requires="")
+        self.refuses("cos-evidence: a: done_items is 3\\x1b[2J, not a number")
+        # A task an older cos started holds no count, so none of its brief's items or skills is counted.
+        self.retask(drop=["done_items"], requires="blast-radius,deslop,no-comments")
         self.assertEqual(self.passes()[0], OK)
-        self.retask(drop=["brief"], evidence_shape="2", requires="blast-radius,deslop,no-comments")
-        self.assertEqual(self.passes()[0], OK)
-
-    def test_a_brief_it_cannot_read_is_refused_naming_why(self):
-        # Whether it asks for a review is unknown, so a task an older cos started is refused too.
-        self.briefed(ASKS).unlink()
-        for shape in ("2", "1"):
-            self.retask(evidence_shape=shape)
-            self.refuses(f"cos-evidence: a: could not read the brief: [Errno 2] No such file or directory: "
-                         f"'{self.tmp / 'brief a.md'}'")
 
     def test_the_evidence_file_is_judged_whole_from_one_read(self):
         # A file at another head whose criteria pass, put in place while GitHub is read: every field is judged from
@@ -1424,7 +1409,7 @@ class EvidenceRules(Fixture, unittest.TestCase):
 
     def setUp(self):
         super().setUp()
-        self.briefed(ASKS)
+        self.briefed(**ASKS)
         self.evidence(consults=CITES)
 
     def answers(self, *entries, teammate="reviewer"):
@@ -1531,8 +1516,8 @@ class EvidenceRules(Fixture, unittest.TestCase):
         (self.teammates / "reviewer/requests.jsonl").unlink()
         self.refuses(none("claude", "1111111"))
 
-    def test_a_review_the_brief_did_not_ask_for_counts_and_one_with_no_rules_passes_unverified(self):
-        self.briefed("## Scope\nThis repo.\n")
+    def test_a_review_the_task_did_not_need_counts_and_one_with_no_rules_passes_unverified(self):
+        self.retask(drop=["needs_review"])
         self.answers({"rules": [R1, R2]})
         self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
         for logged, why in (({}, "it was logged before cos read one"), ({"rules_error": "no end\x1b[2J"}, "no end\\x1b[2J")):
@@ -1551,9 +1536,9 @@ class EvidenceRules(Fixture, unittest.TestCase):
             self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
         self.answers({})
         self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
-        # A brief of one newline is a path, which names no file.
+        # A brief of one newline holds the task.
         self.retask(brief="\n")
-        self.refuses("cos-evidence: a: could not read the brief: [Errno 2] No such file or directory: '\\n'")
+        self.refuses(unparsed("it was logged before cos read one"))
 
     def test_a_codex_leads_rules_are_checked_as_a_claude_leads(self):
         self.retask(model="gpt-6.2-astra", harness="codex:gpt-6.2-astra",
@@ -1601,7 +1586,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
     def test_a_rule_a_fix_delta_round_adds_is_read_from_that_rounds_answer(self):
         # The full review at the first head lists R1; a fix moves the head, and the fix-delta round on the thread
         # lists the whole PR's rules again, with R2 the fix added. The first answer keeps no head with the fix.
-        self.briefed(ASKS)
+        self.briefed(**ASKS)
         heads = []
         for text in ("first\n", "fixed\n"):
             (self.wt / "f").write_text(text)
@@ -1648,7 +1633,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
         self.assertEqual((lines[-1], len(self.posts())), ("unproven: not run on Linux", 1))
 
     def test_an_answer_at_an_earlier_head_stands_while_the_heads_change_on_the_base_keeps_its_patch_id(self):
-        self.briefed(ASKS)
+        self.briefed(**ASKS)
 
         def tree(f, g):
             entries = "".join(f"100644 blob {self.git('hash-object', '-w', '--stdin', data=text)}\t{name}\n"
@@ -1732,7 +1717,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
         self.assertEqual((code, err), (0, ""), out)
         self.assertTrue(out.splitlines()[1].startswith(f"{UNASKED}; could not judge the answer at {answered[:7]}: [Errno 20] "), out)
         # In a brief that asks for a review, the answer alone is no verdict, naming why.
-        self.briefed(ASKS)
+        self.briefed(**ASKS)
         code, out, err = cos()
         self.assertEqual((code, out), (1, ""), err)
         self.assertTrue(err.startswith(f"cos-evidence: a: independent review: could not judge the answer at "

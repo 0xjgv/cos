@@ -46,12 +46,12 @@ checking `git diff --stat origin/main HEAD` after,
 in that order,
 never `git merge -s ours origin/main`;
 when its task has a `check`, it runs `cos verify` before every push, told `<sha>.running` stays after every run;
-when the brief's `## Scope` has a `review:` line,
+when its task has `needs_review`,
 a `reviewer` of another model family answers on the PR diff at the head before the PR opens,
 given no verdict,
 its question copying the `## Rules`,
 `## Writers` and `## Deleting paths` format `cos help teammate` gives and asking for the whole PR's list on every round;
-with no such line the lead asks no reviewer, and sends a `QUESTION:` when the change can break silently where no proof of its own shows it;
+with no such field the lead asks no reviewer, and sends a `QUESTION:` when the change can break silently where no proof of its own shows it;
 the lead writes `.cos/evidence.json` before it runs `cos verify`,
 one criterion per done criterion of the brief,
 in order,
@@ -114,7 +114,7 @@ never re-running one cos ran,
 and a `red-green:` line names a test cos saw fail on the base and pass at the head,
 while `red-green: none, <reason>` is the brief's reason for none,
 which the merge question shows the human;
-`cos evidence` refuses a head with no independent review only when the brief has a `review:` line;
+`cos evidence` refuses a head with no independent review only when the task has `needs_review`;
 a `cos queue` row `not verified at ...` whose lead is idle goes back to the lead;
 and a fix for a defect found in a merged PR gets a brief with `repairs: <PR URL>` and a classed `outcome:` keyed by the fix task on the task that built that PR,
 each `to judge` line of `cos report` is judged from `git show <sha>`,
