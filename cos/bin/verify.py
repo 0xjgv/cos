@@ -361,18 +361,11 @@ def verdict(t, pr):
                             "proves the change its tests (cos help evidence), or the brief states red-green: none, "
                             f"<reason> under ## Done criteria{unread}")
 
-    waiver = None
-    if "review_waived" in f:
-        waived = f["review_waived"]
-        waived = line(waived.strip()) if isinstance(waived, str) else ""
-        by = next((e.get("actor") or "" for e in reversed(t.get("history") or [])
-                   if isinstance(e.get("fields"), dict) and "review_waived" in e["fields"]), "")
-        if not waived:
-            problems.append("review_waived is blank; the chief waives with a reason")
-        elif by != "driver":
-            problems.append(f"review_waived set by {by}; only the chief (driver) may waive")
-        else:
-            waiver = f"review waived by {by}: {waived}"
+    asked, skills = str(f.get("done_items") or ""), len([s for s in (f.get("requires") or "").split(",") if s])
+    asked = int(asked) if asked.isdecimal() else asked and problems.append(f"done_items is {line(asked)}, not a number")
+    if isinstance(asked, int) and len(doc["criteria"]) < asked + skills:  # an older cos set no done_items
+        problems.append(f"criteria: {len(doc['criteria'])} in {ev}, fewer than the {asked + skills} asked: one per done "
+                        f"criterion, in order ({asked}, done_items), then one skill <name> per skill ({skills}, requires)")
 
     # A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini one.
     harness = f.get("harness") if isinstance(f.get("harness"), str) else ""
@@ -404,18 +397,17 @@ def verdict(t, pr):
             unjudged = f"{at[:7]}: {why}"
             if briefed:  # its rules are the counted answer's; with no brief, an older answer at the head still counts
                 break
-    if not independent and not waiver:
+    if not independent and f.get("needs_review"):
         if unjudged:  # a git failure is no verdict on the review
             problems.append(f"independent review: could not judge the answer at {unjudged}")
         elif not mine:
             problems.append(f"independent review: {tid}'s model and harness name no family (claude, gpt or gemini) to "
-                            "tell another by; the chief sets review_waived=<reason>")
+                            "tell another by")
         else:
             problems.append(f"independent review: none at {head[:7]}: no reviewer (a teammate named reviewer or "
                             f"reviewer-<x>) of another model family than {mine} answered a consult in this machine's "
                             "teammate log, at that head or at an earlier one whose diff on the base has its patch id; "
-                            "ask one here (cos teammate ask reviewer, or reviewer-<x>) with the diff, "
-                            "or the chief sets review_waived=<reason>")
+                            "ask one here (cos teammate ask reviewer, or reviewer-<x>) with the diff")
     rows, rules = [], []
     if not briefed:
         rules = [f"unverified: rules: {tid} has no brief"]
@@ -424,13 +416,14 @@ def verdict(t, pr):
         unasked = [f"unasked: {r['id']}{' (deletes data)' * (r['kind'] == 'deletes data')}: {r['rule']}"
                    for r in rows if r["kind"] != "asked"]
         rules = [f"rules: {len(rows) - len(unasked)} asked, {len(unasked)} unasked", *unasked]
-    elif waiver:
-        rules = ["unverified: rules: review waived"]
     elif independent:
-        problems.append(f"rules: ask {name} --thread {thread} per cos help teammate (new thread: full review, add to "
-                        f"consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and "
-                        f"<<<end-cos-rules>>>; its answer at {at[:7]} parsed none: "
-                        f"{e.get('rules_error') or 'it was logged before cos read one'}")
+        none = f"answer at {at[:7]} parsed none: {e.get('rules_error') or 'it was logged before cos read one'}"
+        if f.get("needs_review"):
+            problems.append(f"rules: ask {name} --thread {thread} per cos help teammate (new thread: full review, add "
+                            f"to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting "
+                            f"paths and <<<end-cos-rules>>>; its {none}")
+        else:
+            rules = [f"unverified: rules: {name}'s {none}"]
     if problems:
         return [escaped(p) for p in problems], [], None, rows, [], ""
 
@@ -449,13 +442,15 @@ def verdict(t, pr):
         labels.append(f"red-green: none, {reason}")
     if legacy and briefed and f.get("check") and not red:
         labels.append(f"red-green: not required: {tid} was started before cos ran proofs")
+    skipped = "independent review: not required: no needs_review on the task" + (
+        f"; could not judge the answer at {unjudged}" if unjudged else "")
     lines = [f"ok {tid}: {count(len(doc['criteria']))} at {sha} ({', '.join(f'{n} {w}' for n, w in parts if n)})",
-             *filter(None, (ran,)), *map(shown, proven), *filter(None, (independent, waiver)), *consulted, *rules,
+             *filter(None, (ran,)), *map(shown, proven), independent or skipped, *consulted, *rules,
              *labels, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
              *(f"unproven: {line(risk)}" for risk in doc["open_risks"])]
     status = " · ".join(["check ok" if record else "no check", *(f"{n} {w}" for n, w in (
         (len(red), "red-green"), (len(proven) - len(red), "run"), (len(word), "claimed")) if n),
-        f"review {family(e.get('model'))}" if independent else "review waived",
+        f"review {family(e.get('model'))}" if independent else "no review",
         *[f"{n} unasked" for n in [sum(r["kind"] != "asked" for r in rows)] if n]])
     return [], [escaped(x) for x in lines], record, rows, [escaped(x) for x in labels], status
 

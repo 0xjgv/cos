@@ -17,12 +17,14 @@ A brief is markdown holding these four `## ` headings, spelled so, in any order,
                      trailing / are dropped; none may be absolute, `.`, hold `..` or hold one of *?<> (a glob or a
                      placeholder, which matches no file; [ and ] name a route such as app/[id]/page.tsx); and
                      optionally one line outside a fenced code block that starts `repairs:` and names the merged PR
-                     the work repairs, a PR URL as GitHub writes one (keys.change_ref, strict)
+                     the work repairs, a PR URL as GitHub writes one (keys.change_ref, strict), and one that starts
+                     `review:` and says why the change needs an independent review (review())
 "Text" is anything not all blanks.
 A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
 first counts.
 
-Exit 0 for a brief in that shape, printing `repairs=<PR URL>` when it has a `repairs:` line, else nothing. Else
+Exit 0 for a brief in that shape, printing the task fields cos start stores, one a line: `repairs=<PR URL>` and
+`needs_review=<reason>` when it has those lines, and `done_items=<n>`, how many items `## Done criteria` lists. Else
 exit 1, printing to stderr one `<brief>: <problem>` line per problem, then TEMPLATE. Runs under the system python3
 (3.9); stdlib only; imports keys alone.
 """
@@ -159,6 +161,18 @@ def repairs(text):
     return (urls[0] if urls and not bad else None), bad
 
 
+def review(text):
+    """(why the change needs an independent review, from the `review:` lines outside a fenced code block in `## Scope`,
+    "" without one; a problem line when one gives no printable reason, or when any other line of text starts so)."""
+    fenced, reasons = False, []
+    for line in sections(text).get("Scope") or []:
+        fenced = fenced != bool(FENCE.match(line))
+        if not fenced and line.startswith("review:"):
+            reasons.append(line[len("review:"):].strip())
+    bad = not all(r and r.isprintable() for r in reasons) or len(reasons) != sum(line.startswith("review:") for line in text.splitlines())
+    return "; ".join(reasons), ['"review:" needs a printable reason beside it, in "## Scope", unfenced: indent an example'] * bad
+
+
 def red_green(text):
     """The reason after `red-green: none,` on the first line outside a fenced code block in `## Done criteria` that
     starts so, stripped; None without one or when it is blank."""
@@ -182,7 +196,7 @@ def problems(text):
         if name in found and not any(line.strip() for line in found[name]):
             out.append(f'"## {name}" is empty')
     if any(line.strip() for line in found.get("Scope", ())):
-        out += files(text)[1] + repairs(text)[1]
+        out += files(text)[1] + repairs(text)[1] + review(text)[1]
     if "Done criteria" in found:
         done = items(found["Done criteria"])
         if not done:
@@ -222,9 +236,9 @@ def main(argv):
     if found:
         print(TEMPLATE, file=sys.stderr)
         return 1
-    url = repairs(text)[0]
-    if url:
-        print(f"repairs={url}")
+    stored = (("repairs", repairs(text)[0]), ("needs_review", review(text)[0]),
+              ("done_items", len(items(sections(text)["Done criteria"]))))
+    print("\n".join(f"{field}={value}" for field, value in stored if value))
     return 0
 
 

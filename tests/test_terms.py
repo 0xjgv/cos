@@ -221,9 +221,16 @@ class LeadRuleTests(Fixture):
         self.assertIn("When `cos tell` prints `no live chief reached`, `Reason failed` or `ledger show #<n> failed`, also "
                       "send it to your user with `notify: true` before you go idle; never repeat a `cos tell` that "
                       "filed its item.", self.text)
-        for opening in ("`QUESTION:` a decision you need", "`DONE: PR <url> @ <sha>, evidence <path>`",
+        for opening in ("`QUESTION:` a decision you need",
+                        "`DONE: PR <url> @ <sha>, evidence <path>`, once the gates below pass at that head, only when "
+                        "`cos evidence` prints a criterion on your word (`\"run\": false`, or any on a task with no "
+                        "`check`), which `me/x` then checks; also `DONE: <sha>, evidence <path>` when a push carries a "
+                        "result the brief says another task waits on",
                         "`FAILED:` what blocks you"):
             self.assertIn(f"\n- {opening}", self.text)
+        self.assertIn("A PR is done once `cos evidence \"$LEDGER_AS\"` prints `ok` at its pushed head, since `cos queue` "
+                      "holds it until then: end your turn, with no message when no criterion is on your word.",
+                      self.text)
 
     def test_a_lead_asks_before_it_codes_a_behaviour_nobody_stated(self):
         rule = ("A behaviour the brief or ticket does not state (a status transition, a default, who or what may change "
@@ -264,8 +271,11 @@ class LeadRuleTests(Fixture):
         self.assertIn("`<state root>/verify/<sha>.running` stays after every run, so it never shows a run is live.",
                       self.text)
 
-    def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head(self):
-        self.assertIn("Unless the chief waived it, have the answer of a `reviewer` teammate of another model family than yours",
+    def test_a_reviewer_of_another_model_family_reviews_the_diff_at_the_head_when_the_task_needs_one(self):
+        self.assertIn("When your task has `needs_review` (from the brief's `review:` line, or set later), have the "
+                      "answer of a `reviewer` teammate of another model family than yours", self.text)
+        self.assertIn("Without it ask no reviewer: when the change can break silently where none of your proofs "
+                      "would show it, send a `QUESTION:` that says where, and `me/x` sets the field or answers no.",
                       self.text)
         self.assertIn("on the PR diff at your head before the PR opens", self.text)
         self.assertIn("and not your verdict", self.text)
@@ -278,7 +288,7 @@ class LeadRuleTests(Fixture):
 
     def test_the_evidence_file_and_its_keys(self):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
-        example = self.text.partition("before a PR's `DONE:`:\n  `")[2].partition("`")[0]
+        example = self.text.partition("before a PR is done:\n  `")[2].partition("`")[0]
         self.assertEqual(sorted(json.loads(example)), ["assumptions", "consults", "criteria", "open_risks", "pr",
                                                        "review", "sha"])
         shape = json.loads(example)
@@ -314,10 +324,16 @@ class LeadRuleTests(Fixture):
                        "run, such as a live session or a capture."):
             self.assertIn(phrase, self.text)
 
-    def test_the_pr_body_carries_the_decision_on_each_unasked_rule_of_the_counted_review(self):
-        self.assertIn("and each `UNASKED` rule in the `## Rules` of the review `cos evidence` counts, with your decision.",
-                      self.text)
+    def test_the_pr_body_carries_the_evidences_places_assumptions_and_risks_and_no_rules(self):
+        self.assertIn("- **PR.** Its body says what changed and why, and the evidence's `review` places, `assumptions` and "
+                      "`open_risks`.\n", self.text)
+        self.assertNotIn("UNASKED", self.text)
         self.assertNotIn("- **Brief check.**", self.text)
+
+    def test_no_terms_name_the_removed_waiver_or_a_rules_decision_in_the_pr_body(self):
+        for text in (self.text, terms.lead("me/x", harness="codex:gpt-6.2-sol:high"), terms.chief("claude-code"),
+                     terms.chief("codex"), terms.read("brief.md")):
+            self.assertNotRegex(text, "waive|in its PR body|in the PR body")
 
     def test_the_reviewers_question_holds_no_credential_file(self):
         self.assertIn("with the diff (no credential file, generated file or lockfile)", self.text)
@@ -330,12 +346,12 @@ class LeadRuleTests(Fixture):
             self.assertIn(phrase, self.text)
 
     def test_review_stops_after_two_fix_delta_rounds_and_a_fix_after_done_gets_one_more(self):
-        for phrase in ("and at most two fix-delta rounds before `DONE:`",
+        for phrase in ("and at most two fix-delta rounds before you are done",
                        "ask the full review again without `--thread`, which keeps the count)",
                        "or the second fix-delta round has answered at your head, then fix nothing more, whatever its "
                        "severity or which reviewer named it, list every open finding under `open_risks`, each "
                        "regression against main first and marked so,",
-                       "A fix a `WAKE` or the chief's send-back requires after `DONE:` gets one fix-delta round at its "
+                       "A fix a `WAKE` or the chief's send-back requires after you are done gets one fix-delta round at its "
                        "new head; so does your fix of a `cos verify` that still fails after the cap."):
             self.assertIn(phrase, self.text)
 
@@ -352,7 +368,7 @@ class LeadRuleTests(Fixture):
 
     def test_the_briefs_files_line_is_no_fence(self):
         self.assertIn("The brief's `files:` line is overlap data, not a fence: change any file your change makes false, "
-                      "add it to the brief's `files:` line, and name it to `me/x` in your next message.", self.text)
+                      "add it to the brief's `files:` line, and name it to `me/x` in your next message, or with `ledger say` when you send none.", self.text)
 
 class ChiefRuleTests(Fixture):
     """The rules cos.md must keep whatever a cut finds (the human merges, what needs the human, how a decision of the
@@ -378,14 +394,21 @@ class ChiefRuleTests(Fixture):
         return [" ".join(i.split()) for i in items], " ".join(section[1].split())
 
     def test_the_chief_sends_back_only_a_finding_marked_as_a_regression_against_main(self):
-        self.assertIn("check that each of its findings was fixed or answered, and send back only a finding marked as a "
+        self.assertIn("When there is a review, check that each of its findings was fixed or answered, and send back only a finding marked as a "
                       "regression against main.", self.text)
 
     def test_the_chief_checks_a_criterion_on_the_leads_word_and_reads_red_green_at_a_done(self):
-        for phrase in ("checks the lead's evidence file against the PR head and against the record of `cos verify`, "
-                       "which ran there the command of each criterion not on the lead's word",
+        for phrase in ("A lead sends `DONE: PR ...` only for a criterion on its word; any other PR reaches me through "
+                       "`cos queue` once `cos evidence` passes at its head, with nothing for you to check.",
+                       "checks the lead's evidence file against the PR head, against the number of done criteria `cos "
+                       "start` read in the brief and against the record of `cos verify`, which ran there the command of each criterion not on the lead's word",
                        "A criterion on the lead's word is one cos did not run, such as a live session or a capture: "
-                       "its output is the lead's own, so check it yourself.",
+                       "its output is the lead's own, so check it yourself on the artifact, not the lead's summary: run the "
+                       "command, or check a capture's command and open its artifacts. Never re-run a criterion cos ran.",
+                       "When the task has `needs_review` (from the brief's `review: <reason>` line, or your `ledger set "
+                       "<lead> needs_review=\"<reason>\"`), `cos evidence` refuses a head with no independent review",
+                       "with no such field it passes one with none and prints `independent review: not required`.",
+                       "or a `cos queue` row `not verified at ...` whose lead is idle, is not done: send its lines back",
                        "A `red-green:` line names a test cos saw fail on the base and pass at the head; `red-green: "
                        "none, <reason>` is the brief's reason for none, which the merge question shows me."):
             self.assertIn(phrase, self.text)
@@ -399,10 +422,17 @@ class ChiefRuleTests(Fixture):
         self.assertIn("with `--replaces <seq>` for each earlier post it overtakes, so reads hide what no longer holds: a "
                       "\"main is X\" post replaces the last one. A lasting rule goes in a post of its own.", self.text)
 
+    def test_a_brief_asks_for_a_review_only_of_a_change_that_breaks_silently(self):
+        self.assertIn("For a change that can break silently where no test or proof of the brief would show it (a stored "
+                      "shape, a delivery or merge path, a migration), and never for a doc-only or test-only one, add a "
+                      "`## Scope` line `review: <reason>`", terms.read("brief.md"))
+        self.assertIn("After the start the brief changes neither that nor the count of done criteria: run `ledger set "
+                      "<lead> needs_review=\"<reason>\"` or `done_items=<n>`.", terms.read("brief.md"))
+
     def test_a_brief_says_its_files_line_is_no_fence(self):
         self.assertIn("every path the lead changes under `files:`, which is overlap data, not a fence: the lead also "
                       "changes any file the change makes false, adds it to the brief's `files:` line and tells you in its "
-                      "next message.",
+                      "next message, or with `ledger say`.",
                       terms.read("brief.md"))
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):

@@ -27,7 +27,7 @@ account_re='^[a-z0-9][a-z0-9_-]*$'
 # A task name as the ledger takes one (cos/ledger/cli.py NAME).
 task_re='^[a-z0-9][a-z0-9_-]{0,62}$'
 repo="" branch="" title="" brief="" done_text="" dry=0 mode="" harness="" why="" account_flag="" requires="" check=""
-repairs="" after="" decide=()
+from_brief=() after="" decide=()
 while (( $# )); do
   case $1 in
     --dry-run) dry=1; shift; continue ;;
@@ -84,7 +84,8 @@ fi
 [[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
 if (( ! recover )); then
   [[ -f $brief ]] || die "no brief file: $brief"
-  repairs=$(python3 "$pkg/bin/spec.py" "$brief") || exit 1
+  stated=$(python3 "$pkg/bin/spec.py" "$brief") || exit 1
+  while IFS= read -r line; do from_brief+=("$line"); done <<<"$stated"
   brief=$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || die "not a git repo: $repo"
   repo=$(cd "$repo" && pwd -P)
@@ -614,7 +615,7 @@ else
   branch=$resolved
 fi
 own_target "$wt"
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" "evidence_shape=2" ${mode:+"mode=$mode"} "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${repairs:+"$repairs"} ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"} ${decisions[@]+"${decisions[@]}"})
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" "evidence_shape=2" ${mode:+"mode=$mode"} "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} "${from_brief[@]}" ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"} ${decisions[@]+"${decisions[@]}"})
 # A rerun clears the mode an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from
 # these fields, and every run records its harness.
 [[ -z $state || -n $mode ]] || fields+=(mode=)
@@ -624,4 +625,4 @@ launch_steps "$wt" "$brief"
 # Active once launched, not at the lead's first ledger set: cos revive resumes only an active, review or blocked task,
 # so a lead killed before that call would stay down.
 step active "ledger set $(q "$lead" state=active)"
-(( dry )) || echo "cos-start: started $lead in $wt; link it to the request it serves: ledger set $(q "$lead") request=<req>"
+(( dry )) || echo "cos-start: started $lead in $wt; read in its brief: ${from_brief[*]}$([[ $stated == *needs_review=* ]] || echo ", no review: line"); link it to the request it serves: ledger set $(q "$lead") request=<req>"
