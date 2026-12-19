@@ -612,8 +612,7 @@ HELP = (
             "PR head sha, time, by: human), then acts: an ask is answered with the verdict and reason; a ready PR's "
             "approve merges it first, as the repo owner's gh login when gh holds one, else gh's current one, with the "
             "repo's default merge method and only "
-            "at the head the item shows (--match-head-commit; a failed merge, or one refused as its base moved over its files "
-            "since cos verify, records nothing); a stalled PR's "
+            "at the head the item shows (--match-head-commit; a failed or refused merge records nothing); a stalled PR's "
             "approve prints the PR to merge on GitHub",
             "every approve or reject of an ask, a ready PR or a stalled PR then tells the asker in one line (the "
             "item, the verdict, the option's text, the reason; a PR's reject asks for changes): an ask's asker is "

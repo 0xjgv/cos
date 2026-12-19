@@ -1104,7 +1104,7 @@ Other tools read it with `wakes.read()`:
 | `comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment and an approving review's body are left out. Those an ack answered stay here too |
 | `acked[]` | Each of `comments` that a `cos ack` answered at this head, with the ack's `reason` beside its fields: it sets no `pr-comments` and is not in `wake_key` |
 | `flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, `base-moved`, in that order |
-| `moved` | On an open PR ready but for its base, once the base's head is past the tip `cos verify` recorded for this head: `sha`, `base` (that tip), `branch`, `tip` (the base's head), `paths[]` (the files both changed since, escaped), `change` (the base's newest commit to one of them) and `why` (what kept the check from running, else empty) |
+| `moved` | On an open PR ready but for its base, once the base's head is past the tip `cos verify` recorded for this head: `sha`, `base` (that tip), `branch`, `tip` (the base's head), `paths[]` (the files both changed since, escaped), `change` (the base's newest commit to a file the PR changes) and `why` (what kept the check from running, else empty) |
 | `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no actionable flag |
 | `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
 | `rerequest` | Logins to re-request now |

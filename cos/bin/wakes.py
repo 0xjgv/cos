@@ -470,10 +470,11 @@ def observe(doc, s, base, now, dropped=frozenset()):
     key = s["wake_key"]
     if (doc.get("backoff") or {}).get("key", key) != key:
         doc.pop("backoff")
+    for k in ("pending", "missed"):  # base-moved comes alone, so its wake and one of another state end each other
+        was = (doc.get(k) or {}).get("key", key)
+        if was != key and "base-moved" in s["flags"] + prstate.key_flags(was):
+            doc.pop(k)
     if key in (doc.get("delivered") or {}):
-        for k in ("pending", "missed") if s["flags"] == ["base-moved"] else ():  # nothing of another key is open now
-            if (doc.get(k) or {}).get("key", key) != key:
-                doc.pop(k)
         return
     pending = doc.get("pending")
     same = pending is not None and pending["key"] == key
@@ -931,10 +932,9 @@ def apply(reads, why, clock, fx, seen, start):
 
 def observed(key, facts, seen, start, clock, fx):
     """Applies a read of PR key begun at start (observe), whether its base moved over its files (fx.moved) asked anew
-    each time it reads ready, its packet built first from the doc as read and used while
-    that doc's prior holds; its next read is due HOT or POLL after start (hot), facts None (a failed read) too. A due
-    asked for since the read began (hurry: a hurried count other than seen, the
-    one it was read at) stands. True when it stored a read."""
+    each time it reads ready, its packet built first from the doc as read and used while that doc's prior holds; its
+    next read is due HOT or POLL after start (hot), facts None (a failed read) too. A due asked for since the read began
+    (hurry: a hurried count other than seen, the one it was read at) stands. True when it stored a read."""
     doc, dropped = read_pr(key), rules.dropped(read_rules(), key, clock())
     for _ in range(3):
         now = clock()

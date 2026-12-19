@@ -52,7 +52,7 @@ A wait is a pass at a later clock (`later`).
   a fetch that fails leaving the PR ready with its cause and tried again;
   a state an older cos stored sending nothing until a read;
   a shared change reverted and landed again waking again after each re-check, and a re-check begun before a tip its lead was told of sending nothing more;
-  a comment answered while the base moved handed to nobody;
+  a comment answered while the base moved handed to nobody, nor replayed while that wake settles, and a base-moved wake handed to nobody once a review told of before holds again;
   a retargeted PR's live read with no flag;
   a `kinds` rule that drops the wake and leaves the PR not ready;
 - `BackoffTests`, `BackoffFailoverTests`: an unreachable or unread target's doubling backoff from the hot delay to the cap, per wake key, reset by a push, a resume or an ack;

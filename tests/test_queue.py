@@ -2389,6 +2389,9 @@ class BaseMoved(unittest.TestCase):
             "sha": sha, "base": tip, "branch": "main", "tip": new, "paths": [], "change": "", "why": "git fetch failed"})
         self.sync()
         self.assertEqual(row(), [], "the pass's fetch failed and the clone holds the tip since; quiet for 9 hours")
+        self.verified(self.tmp / "wt", sha=sha, review=[])
+        self.reviewed(head=sha)
+        self.assertEqual(row(), [], "its evidence has a problem of its own too")
 
     def second(self, files):
         """(repo, r's head, main's new tip): r's PR and g's read ready and verified on one tip; g's merged since by cos
@@ -2425,6 +2428,22 @@ class BaseMoved(unittest.TestCase):
                 doc["due"] = 0
             wakes.tick(fx=fx, github=lambda keys: ({k: facts if k == url else None for k in keys}, {}))
         self.assertEqual([line.partition(" · ")[0] for line in fx.log], ["send lead@m WAKE base-moved"])
+
+    def test_each_merge_one_process_decides_fetches_the_base_anew(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        repo, sha, _ = self.second({"a.py": "g's"})
+        pr = json.loads((self.tmp / "github-1.json").read_text())
+        github = json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": pr}}})
+
+        def run(*args, **kw):
+            return (True, github, "") if "graphql" in args else (False, "", "GitHub is down")
+        item = {"pr": self.prs["r"]["url"], "sha": sha, "base": "main"}
+        with at(self.tmp / "state"), mock.patch.object(review_queue, "run", run):
+            repo.origin.rename(self.tmp / "away")
+            self.assertEqual(review_queue.merge(item), (False, "GitHub is down"), "the fetch failed, so the merge went on")
+            (self.tmp / "away").rename(repo.origin)
+            self.assertIn("base moved: main @ ", review_queue.merge(item)[1])
 
     def test_a_merge_goes_on_when_the_base_moved_elsewhere_or_the_check_cannot_run(self):
         for files, gone in (({"c.py": "g's"}, False), ({"a.py": "g's"}, True)):

@@ -241,7 +241,12 @@ so the patch id's scratch repo cannot be made,
 an answer at an earlier head is unjudged and the verdict goes on: the chief's waiver stands,
 with no waiver the answer fails `could not judge the answer at <sha7>: [Errno 20] Not a directory`,
 and a later answer at the head stands.
-`Moved`, `verify.moved` in this process on a real repo (`wake_harness.Moving`): the paths both sides change (a deleted one too) and the base's newest commit to one of them, the same for a tip that changes none further and from a later base, its fetch making no ref nor tag;
+`Moved`,
+`verify.moved` in this process on a real repo (`wake_harness.Moving`): the paths both sides change (a deleted one too) and the base's newest commit to a file of the head's,
+one that puts a file back included,
+the same for a tip that changes none further and from a later base,
+the paths kept when that commit cannot be asked,
+its fetch making no ref nor tag;
 none for a tip older than the record's base;
 paths holding a newline, a quote and a byte that is not UTF-8, compared as bytes and shown escaped on one line;
 no rule for the record's own base, another branch, a failed record or one with no `clone`;

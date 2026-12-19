@@ -1764,11 +1764,27 @@ class Moved(unittest.TestCase):
         self.assertEqual(m["change"], one[:12])
         self.assertEqual(self.moved(self.repo.land({"c.py": "again"}))["change"], one[:12])
         # An older record's base, so the same newest change: cos verify finished on a tip main has left since.
-        self.repo.verified(self.sha, base=self.repo.land({"b.py": "theirs"}))
+        later = self.repo.verified(self.sha, base=self.repo.land({"b.py": "theirs"}))
         two = self.repo.land({"a.py": "again"})
-        self.assertEqual((self.moved(two)["change"], self.moved(two, verify.read(self.sha))["change"]), (two[:12],) * 2)
+        self.assertEqual([self.moved(two)["paths"], self.moved(two, later)["paths"]], [["a.py", "b.py"], ["a.py"]])
+        self.assertEqual([self.moved(two)["change"], self.moved(two, later)["change"]], [two[:12]] * 2)
         both = self.moved(self.repo.land({"b.py": None}))
         self.assertEqual(both["paths"], ["a.py", "b.py"], "a path main deletes is one it changes")
+        # A file main puts back is no path it changes since base, yet a newer change than the last, from either base.
+        three = self.repo.land({"a.py": "1"})
+        self.assertEqual([(m["paths"], m["change"]) for m in (self.moved(three), self.moved(three, later))],
+                         [(["b.py"], three[:12]), (["a.py", "b.py"], three[:12])])
+
+    def test_shared_paths_stand_when_the_newest_commit_to_one_cannot_be_asked(self):
+        tip, real = self.repo.land({"a.py": "theirs"}), verify.git
+
+        def git(*args, **kw):
+            if "rev-list" in args:
+                raise OSError(7, "Argument list too long")  # a PR of some 10,000 files
+            return real(*args, **kw)
+        with mock.patch.object(verify, "git", git):
+            m = self.moved(tip)
+        self.assertEqual((m["paths"], m["change"], m["why"]), (["a.py"], tip[:12], ""))
 
     def test_no_path_is_shared_by_a_tip_that_changes_other_files_or_one_older_than_the_base(self):
         self.assertEqual(self.moved(self.repo.land({"c.py": "theirs"}))["paths"], [])
@@ -1825,10 +1841,12 @@ class Moved(unittest.TestCase):
     def test_a_prs_own_result_for_the_same_commits_stands_and_one_for_others_is_made_again(self):
         tip = self.repo.land({"a.py": "theirs"})
         had = dict(self.moved(tip), paths=[], why="git fetch ran past 30 s")
-        # A failed one is tried again in the clone, its own cause kept while that fails too.
+        # A failed one is tried again in the clone, its own cause kept while the clone still lacks the tip.
         self.assertEqual(self.moved(tip, moved=had)["paths"], ["a.py"])
         lacks = self.repo.land({"a.py": "again"})
-        self.assertEqual(self.moved(lacks, fetch=False, moved=dict(had, tip=lacks)), dict(had, tip=lacks))
+        self.assertEqual(self.moved(lacks, fetch=False, moved=dict(had, tip=lacks))["why"], had["why"])
+        gone = self.moved(tip, dict(self.r, merge_base="e" * 40), fetch=False, moved=had)
+        self.assertTrue(gone["why"].startswith("git diff-tree -r failed: fatal: "), gone["why"])
         done = dict(had, why="")
         self.assertEqual(self.moved(tip, moved=done), done)
         self.assertEqual(self.moved(tip, moved=dict(had, tip="f" * 40))["paths"], ["a.py"])

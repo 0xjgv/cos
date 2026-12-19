@@ -35,11 +35,10 @@ worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:
   - then runs the proofs (read_evidence, prove) of the evidence file the task's evidence field names, written at H,
     each failing H as the check does or past PROOF_S seconds; on a task cos start set evidence_shape=2 on, no such
     field or file, one it cannot read or one at another sha fails H too;
-  - writes H.json through a temp file: sha (H), clone (the repo's git dir, which outlives the worktree), base (B),
-    default_branch (its name), merge_base (M), merged (C),
-    verifier (<cos version>@<commit>), command, exit, verdict (pass or fail), why (each failure), proofs, wall_s (the
-    check and every proof), load (the 1-minute load average before and after the check), log (its path) and at
-    (UTC). A record an older cos wrote held units and skipped, which stay null, and no proofs.
+  - writes H.json through a temp file: sha (H), clone (the repo's git dir), base (B), default_branch (its name),
+    merge_base (M), merged (C), verifier (<cos version>@<commit>), command, exit, verdict (pass or fail), why (each
+    failure), proofs, wall_s (the check and every proof), load (the 1-minute load average before and after the check),
+    log (its path) and at (UTC). A record an older cos wrote held units and skipped, which stay null, and no proofs.
 It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a line, and exits 0 on a pass, 1 on a
 fail, 2 when it refuses or cannot run, 130 when interrupted (no record, unless one was published right before the
 interrupt). Then, when GitHub reads the task's PR (change.live) at H, it posts judge's verdict there (post).
@@ -295,7 +294,7 @@ def read_evidence(ev, legacy):
 
 @functools.lru_cache(maxsize=None)
 def fetched(clone, tip):
-    """Why a fetch of commit tip into clone, onto no ref, failed, else "": tried once a process, so once a wakes pass."""
+    """Why a fetch of commit tip into clone, onto no ref, failed, else "": tried once a process, as a wakes pass is."""
     try:
         git("-C", clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", tip, extra=QUIET, timeout=FETCH_S)
         return ""
@@ -307,8 +306,8 @@ def moved(r, pr, fetch=False):
     """None for no rule: r, the head's record, is no pass, its base is pr's base's tip, pr's base is another branch or r
     names no clone (an older cos's); else {sha, base, branch, tip, paths, change, why}: paths what both the head, from
     where it forked, and the branch, since base, change, compared as bytes, shown escaped, change the branch's newest
-    commit to one of them, why what failed. pr's own moved of these commits stands, a failed one until this one does
-    not. fetch gets a tip the clone lacks."""
+    commit to a file of the head's, else its tip, why what failed. pr's own moved of these commits stands unless it
+    failed. fetch gets a tip the clone lacks."""
     m = {"sha": r.get("sha"), "base": r.get("base"), "branch": r.get("default_branch"), "tip": pr.get("base_sha")}
     if r.get("verdict") != "pass" or not r.get("clone") or m["branch"] != pr.get("base") or m["tip"] == m["base"]:
         return None
@@ -320,21 +319,25 @@ def moved(r, pr, fetch=False):
     def changed(*trees):
         out = run("diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none", *trees)
         return set(filter(None, out.split(b"\0")))
+    paths, change, why = [], (m["tip"] or "")[:12], ""
     try:
         if not SHA.fullmatch(m["tip"] or ""):
             raise Refused(f"GitHub named no tip of {m['branch']}")
         try:
             run("cat-file", "-e", m["tip"] + "^{commit}")
         except Refused as lacks:
-            why = fetched(r["clone"], m["tip"]) if fetch else str(lacks)
-            if why:
-                raise Refused(why) from None
+            cause = fetched(r["clone"], m["tip"]) if fetch else (had or {}).get("why") or str(lacks)
+            if cause:
+                raise Refused(cause) from None
         # From their merge-base, so a tip GitHub read before base, an ancestor of it, changed nothing.
-        both = sorted(changed(r["merge_base"], r["sha"]) & changed("--merge-base", m["base"], m["tip"]))
-        last = both and run("rev-list", "-1", "--first-parent", f"{m['base']}..{m['tip']}", "--", *both).decode()
-        return dict(m, paths=[escaped(p.decode(errors="backslashreplace")) for p in both], change=(last or "")[:12], why="")
-    except (Refused, OSError) as e:
-        return had or dict(m, paths=[], change="", why=escaped(str(e)))
+        mine = changed(r["merge_base"], r["sha"])
+        both = sorted(mine & changed("--merge-base", m["base"], m["tip"]))
+        paths = [escaped(p.decode(errors="backslashreplace")) for p in both]
+        if paths:
+            change = run("rev-list", "-1", "--first-parent", m["tip"], "^" + m["base"], "--", *mine).decode()[:12]
+    except (Refused, OSError) as e:  # paths found stand, whatever failed after
+        why = "" if paths else escaped(str(e))
+    return dict(m, paths=paths, change=change, why=why)
 
 
 def judge(t, pr, fetch=False):

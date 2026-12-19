@@ -585,6 +585,27 @@ turn with no push; if it fails, merge main in, fix, cos verify, push once.
         self.later(1200)
         self.assertEqual(([s for _, s, _ in self.statuses(153)], len(self.sends(153))), (["active", "active"], 2))
 
+    def test_a_missed_comment_answered_as_the_base_moves_is_not_replayed_while_that_wake_settles(self):
+        self.subscribe(156, 1, via="push")
+        self.live(156, 1, False)
+        tip = self.repo.land({"a.py": "theirs"})
+        self.read(156, self.repo.base, comments=[COMMENT])
+        self.assertIn("pr-comments", self.state(156)["missed"]["key"])
+        with mock.patch.object(prstate, "SETTLE_MAX_S", 600):
+            self.read(156, tip)
+        self.assertIsNone(self.state(156).get("missed"))
+
+    def test_a_base_moved_wake_is_handed_to_nobody_once_a_review_told_of_before_holds_again(self):
+        self.subscribe(157, 1, 2, via="push")
+        review = {"flags": ("changes-requested",), "review": "CHANGES_REQUESTED"}
+        self.read(157, self.repo.base, **review)
+        self.ack(157, 1)
+        self.read(157, self.repo.land({"a.py": "theirs"}))
+        self.assertEqual(len(self.sends(157)), 2)
+        self.assertEqual(self.read(157, self.repo.base, **review)["flags"], ["changes-requested"])
+        self.later(1200)
+        self.assertEqual(([s for _, s, _ in self.statuses(157)], len(self.sends(157))), (["active", "active"], 2))
+
     def test_a_retargeted_pr_keeps_no_flag_in_a_live_read(self):
         self.subscribe(154, 1, via="push")
         tip = self.repo.land({"a.py": "theirs"})
