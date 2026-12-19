@@ -47,6 +47,7 @@ STEPS = {
     "resume": (5, lambda r, kinds: (r.choice(SESSIONS),)),
 }
 RULE = {"rule": (9, lambda r, kinds: (r.choice(("*", "o/r#1")), some(r, kinds, .5), r.choice((None, 30, 90, 400))))}
+MODES = {"none": STEPS, "rules": {**STEPS, **RULE}}
 
 
 class Broken(Exception):
@@ -55,7 +56,7 @@ class Broken(Exception):
 
 class Store:
     """wakes.db's docs in memory, read and written as wakes.read and wakes.write do, one writer at a time: a history
-    runs in one thread, and without the file it takes a tenth of the time."""
+    runs in one thread, and opening the file takes most of its time otherwise."""
 
     def __init__(self):
         self.docs = {}
@@ -109,7 +110,7 @@ class History(h.Wakes, unittest.TestCase):
         self.checks, self.moved = 1, {}                     # the next check; session: the one it last asked for a wake at
         self.commented = set()                              # the heads whose comment an ack answered
         self.hidden, self.offline = set(), set()            # sessions resumed without the wake they hold; ones offline
-        self.due = None                                     # the event a rule's start or end made new
+        self.due, self.withheld = None, False               # the event to show, new by a rule; the next read's is, too
         self.requests = self.notices = 0                    # how many of fx's were checked
 
     # What holds now
@@ -162,12 +163,10 @@ class History(h.Wakes, unittest.TestCase):
         turned = turned.intersection(shown)  # a kind that closed as its rule ended changes nothing the PR shows
         period = self.now[0] if turned else self.read_at[0]
         self.now = self.seen = self.read_at = period, frozenset(self.dropped().intersection(shown))
-        if turned and (period, self.event()) not in [(g["period"], g["event"]) for g in self.got]:
-            self.due = self.event()
+        if self.withheld or turned and (period, self.event()) not in [(g["period"], g["event"]) for g in self.got]:
+            self.due, self.withheld = self.event(), False
         if self.due != self.event():
             self.due = None
-        if self.got and self.got[-1]["event"] != self.event(()):
-            self.got[-1]["passed"] = True
         self.texts[self.now[0], self.event()].add(self.last["text"])
         threads = [dict(h.THREAD, id=self.last["thread"], url=self.last["thread"], body=self.last["text"])]
         self.observe(N, sha=self.last["sha"], flags=flags, threads=threads if "review-threads" in flags else [])
@@ -198,7 +197,6 @@ class History(h.Wakes, unittest.TestCase):
         if got["acked"]:
             sha, flags, thread = got["key"].split("/")[:3]
             self.answered.add((self.now[0], (sha, flags, thread)))
-            self.lets_go(k)
             if "pr-comments" in flags:
                 self.commented.add(sha)
 
@@ -207,18 +205,8 @@ class History(h.Wakes, unittest.TestCase):
         for other in SESSIONS if self.state(N).get("missed") else (k,):
             self.moved[h.conv(N, other)] = self.checks
 
-    def holds(self, k):
-        """The wake last shown, when session k was shown it and has not answered it nor ended, else None."""
-        last = self.got[-1] if self.got else {}
-        return last if last.get("to") == h.conv(N, k) and last["held"] else None
-
-    def lets_go(self, k):
-        if self.holds(k):
-            self.got[-1]["held"] = False
-
     def push(self, k):
         self.asks(k)
-        self.lets_go(k)
         self.call_subscribe(N, h.sub(N, k, push={"sha": self.pr["sha"], "at": int(self.t)}))
 
     def watch(self, k):
@@ -231,24 +219,21 @@ class History(h.Wakes, unittest.TestCase):
 
     def end(self, k):
         self.die(k)
-        self.lets_go(k)
         self.session(N, k, False)
 
     def resume(self, k):
         self.live(N, k)
         self.asks(k)
-        holds = self.holds(k)
-        kept = self.state(N).get("missed") and h.conv(N, k) in [s["conv"] for s in self.state(N).get("subscribers", ())]
-        texts = [text for _, text in wakes.session(h.conv(N, k), True, now=self.t)]
+        me, doc = h.conv(N, k), self.state(N)
+        pending, missed = doc.get("pending") or {}, doc.get("missed")
+        waits = bool(wakes.held(doc, me)) and not pending.get("started") or \
+            bool(missed) and not doc.get("owner") and any(s["conv"] == me for s in doc.get("subscribers", ()))
+        texts = [text for _, text in wakes.session(me, True, now=self.t)]
         for text in texts:
-            self.shown(h.conv(N, k), text, "started")
-        if holds and not texts and holds["how"] == "sent":
-            self.hidden.add(h.conv(N, k))
-            kept = kept or not holds["passed"]
-            if self.now[1] and not holds["passed"]:
-                self.due = holds["event"]
-        if kept and not texts:  # a rule kept a wake from it
-            self.seen = self.read_at = self.now
+            self.shown(me, text, "started")
+        if waits and not texts:  # a rule kept the wake from it
+            self.hidden.add(me)
+            self.withheld, self.seen, self.read_at = True, self.now, self.now
         self.run_pass()
 
     def rule(self, scope, kinds, seconds):
@@ -299,19 +284,20 @@ class History(h.Wakes, unittest.TestCase):
         before = [g for g in self.got if (g["period"], g["event"], g["to"]) == (self.now[0], event, to)]
         if before and self.moved.get(to, 0) <= before[-1]["check"] and self.t - before[-1]["at"] < ACK_S:
             raise Broken("once", f"{event} to {to} again")
-        self.got.append({"period": self.now[0], "event": event, "to": to, "how": how, "at": self.t,
-                         "check": self.checks, "held": True, "passed": False})
+        self.got.append({"period": self.now[0], "event": event, "to": to, "at": self.t, "check": self.checks})
         self.hidden.discard(to)
         self.due = None if event == self.due else self.due
-        self.seen = self.now
+        self.withheld, self.seen = False, self.now
 
 
-def drawn(seed, steps):
-    """Seed's history, of two kinds: up to two sessions watch, both kinds open, then LENGTH of steps by their weights."""
+def drawn(seed, mode):
+    """Seed's history, of two kinds: up to two sessions watch, both kinds open, then LENGTH of mode's steps by their
+    weights."""
+    steps = MODES[mode]
     r, names = random.Random(seed), list(steps)
     picks, kinds = r.choices(names, [steps[n][0] for n in names], k=LENGTH), r.sample(prstate.FLAGS, 2)
-    return [*(("watch", k) for k in r.sample(SESSIONS, r.randrange(3))), ("flags", "+".join(sorted(kinds, key=prstate.FLAGS.index))),
-            *((n, *steps[n][1](r, kinds)) for n in picks)]
+    return [*(("watch", k) for k in r.sample(SESSIONS, r.randrange(3))),
+            ("flags", "+".join(sorted(kinds, key=prstate.FLAGS.index))), *((n, *steps[n][1](r, kinds)) for n in picks)]
 
 
 def play(history):
@@ -343,8 +329,8 @@ def shortest(history, promise):
 
 
 def run(job):
-    seed, steps = job
-    return seed, *play(drawn(seed, {**STEPS, **RULE} if steps == "rules" else STEPS))
+    seed, mode = job
+    return seed, *play(drawn(seed, mode))
 
 
 def main(mode, count):
@@ -358,12 +344,12 @@ def main(mode, count):
     print(f"{mode}: {count} histories, {messages} messages, {digest.hexdigest()[:16]}, "
           f"{sum(n for _, n in found.values())} break a promise")
     for promise, (seed, n) in found.items():
-        history = shortest(drawn(seed, {**STEPS, **RULE} if mode == "rules" else STEPS), promise)
+        history = shortest(drawn(seed, mode), promise)
         print(f"\n{promise}: {n} histories, the first seed {seed}: {play(history)[0][1]}", *history, sep="\n  ")
     return bool(found)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[2] not in ("none", "rules") or not sys.argv[3].isdecimal():
+    if len(sys.argv) != 4 or sys.argv[2] not in MODES or not sys.argv[3].isdecimal():
         sys.exit("usage: rules_histories.py <cos checkout> none|rules <histories>")
     sys.exit(main(sys.argv[2], int(sys.argv[3])))
