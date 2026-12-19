@@ -66,10 +66,15 @@ def pr_state(n, **kw):
     return prstate.derive(pr_facts(n, **kw), {}, time.time())
 
 
-def footer(n, nxt):
-    return [f"You own this wake. Next if you don't answer: {nxt}.",
-            f'Nothing to push? Answer with cos ack {URL.format(n)} "<why>"; add --ask to put a question to your human.',
-            f"cos unwatch {URL.format(n)} stops these."]
+def after_do(wake):
+    """The lines of a wake's text after its do: line."""
+    return wake[wake.index("\ndo: "):].split("\n")[2:]
+
+
+def footer(*nxt):
+    """What after_do reads of a wake whose next subscriber is nxt, none for no next one."""
+    return [*(f"next if you don't answer: {a}" for a in nxt),
+            'no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>']
 
 
 class Outside:

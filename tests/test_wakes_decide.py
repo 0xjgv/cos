@@ -14,8 +14,8 @@ import review_queue  # noqa: E402
 import wakes  # noqa: E402
 
 READY = {"flags": (), "review": "APPROVED"}
-REJECTED = ("cos decide: the human rejected your PR {url} @ {sha}: split it\n"
-            "Treat it as a review that requested changes: fix what it names, push once, then end your turn.")
+REJECTED = ("cos decide: the human rejected {url} @ {sha}: split it\n"
+            "Treat it as changes requested: fix what it names, push once, end your turn.")
 
 
 class DecideTests(Wakes, unittest.TestCase):
@@ -211,7 +211,7 @@ class DecideTests(Wakes, unittest.TestCase):
                          (wakes.KEPT + 1, ("r1", "reject", "split it", None)), "the last 20 and the older one still owed")
         self.later(600)
         [sent] = self.sends(7)
-        self.assertTrue(sent.startswith(f"send a7/s1 cos decide: the human rejected your PR {URL.format(7)} @ r1: "
+        self.assertTrue(sent.startswith(f"send a7/s1 cos decide: the human rejected {URL.format(7)} @ r1: "
                                         "split it\n"), sent)
         self.assertEqual([d[0] for d in self.decisions(7)], ["n1"] * wakes.KEPT, "sent, it leaves the last 20")
         self.assertEqual(self.decide(7, "r1", "approve")["recorded"], True)

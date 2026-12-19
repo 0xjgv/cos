@@ -872,7 +872,7 @@ class Loop(unittest.TestCase):
         live.wait_until(lambda: (h.state("PR", url).get("pending") or {}).get("phase") == "delivered")
         st = h.state("PR", url)
         [packet] = fake.deliveries("me/s1", url)
-        self.assertTrue(packet.startswith("WAKE pr-comments · PR #1 @ a1\n"), packet)
+        self.assertTrue(packet.startswith(f"WAKE pr-comments · {url} @ a1\n"), packet)
         self.assertEqual((st["owner"], st["sessions"][conv]["wake"]["key"]), (conv, st["pending"]["key"]))
         due = fake.armed(url)
         live.wait_until(lambda: h.passed(due) and fake.armed(url) is None)

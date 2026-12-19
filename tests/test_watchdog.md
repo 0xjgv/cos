@@ -15,7 +15,7 @@ its pane and its real cwd,
 and `due` 0 so the loop reads it at its next pass,
 and none once it is listed;
 a lead listed declined or offline, a PR last read merged or closed, an ended task and a task whose `pr` is a change's compare key (nothing reads one yet) get none, each doc left as it was and no row written for the last.
-A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` item to the driver and rings the chief, naming the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <PR> --take`;
+A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` item to the driver and rings the chief, naming the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <url> --take`;
 the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included.
 While the lead's `cos teammate ask` is in flight, its missed wake files and rings nothing; once the ask is killed it is filed and rung.
 A task with no lead (the chief's own, task `a`) is never silenced by the ask of lead `a` (of task `login`): `cos watchdog` prints the item it would file for `a`, and `a`'s missed wake is filed and rung.
@@ -25,7 +25,7 @@ A PR read open with flags and a delivered wake whose lead has no live pane goes 
 A PR read open with no flags and ready to merge whose lead has no live pane files and rings nothing, while the same read with `conflict` and not ready files one item and rings the chief.
 A missed `conflict` wake of an older head files and rings nothing once the PR reads ready to merge with no flags, and files one item and rings the chief beside a read that holds no `ready` field.
 A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) gets no subscribe (not even for a former lead's conversation rex-agents still records under its id), and its ready PR is no orphan;
-its missed wake is filed and rung with no word of a lead: `Take the PR: cos watch <PR> --take.` A subscribe that fails (another writer holding `wakes.db`'s write lock past its 5 s) prints one line for its task, naming `database is locked`, and the next task's wake is still filed;
+its missed wake is filed and rung with no word of a lead: `Take it: cos watch <url> --take.` A subscribe that fails (another writer holding `wakes.db`'s write lock past its 5 s) prints one line for its task, naming `database is locked`, and the next task's wake is still filed;
 a `wakes.db` that cannot be read (bytes that are not SQLite) prints one line for the ledger's PR tasks, naming the file and the cause, and a task with no PR gets nothing.
 `cos watchdog` alone prints, for a PR task, the subscribe or the item for the chief it would send, and writes nothing (`wakes.db` included) and sends nothing.
 Pending rings,

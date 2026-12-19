@@ -103,10 +103,8 @@ def failing(owner, **more):
 
 def wake(key, sha):
     """The WAKE a failed unit check on PR key at head sha sends its one subscriber."""
-    return (f"WAKE ci-failed · PR #1 @ {sha[:7]}\nfailed: unit\ndo: fix the failed checks; push once, then end your "
-            f"turn.\nYou own this wake. Next if you don't answer: none.\n"
-            f'Nothing to push? Answer with cos ack {key} "<why>"; add --ask to put a question to your human.\n'
-            f"cos unwatch {key} stops these.")
+    return (f"WAKE ci-failed · {key} @ {sha[:7]}\nfailed: unit\ndo: fix the failed checks; push once, end your turn.\n"
+            'no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>')
 
 
 def declined(key, who):
@@ -341,7 +339,7 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(self.sends(), [["me/o1", wake(key, "r1")]])
         self.fixture("pr-ro-r-1", node("ro", state="CLOSED", sha="r1"))
         self.tick_due("PR", key)
-        self.assertEqual(self.sends()[1:], [["me/o1", f"cos: ro/r#1 {key} closed; nothing more comes for it. Carry on "
+        self.assertEqual(self.sends()[1:], [["me/o1", f"cos: {key} closed; nothing more comes. Carry on "
                                                       "with what waited on it, if anything."]])
         st = self.doc("PR", key)
         self.assertEqual(("ended" in st, "due" in st), (True, False), "its owner told, it leaves the reads")

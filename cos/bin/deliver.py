@@ -216,8 +216,7 @@ def closing(url, conv, notice, pane, idle):
     if "unknown" in at:
         return no_read, "Rex or Reason could not be read here", None
     if notice not in ("delivered", "gone") or at - {"gone"}:
-        why = (f"{conv} did not get the end notice of {url}; look at what it is doing, then run cos close {t['id']} "
-               "when it is safe")
+        why = f"{conv} did not get the end notice; see what it is doing, then run cos close {t['id']} when it is safe"
     elif (mine or identities.worker_record(owner, name)) and identities.task_worker(ledger, t)[0] != conv:
         why = f"the rex-agents worker {name} is not verified as {conv} on this task, and cos close would stop it"
     else:
@@ -236,8 +235,8 @@ def closing(url, conv, notice, pane, idle):
             why = " ".join(out.split())
             if not why.startswith(f"closed {t['id']}:"):  # `<id> is already <state>`: a chief closed it meanwhile
                 return "delivered", why, None
-            return "delivered", why, [ledger, t["id"], f"{url} ended and cos closed its lead {name} ({t['id']}): {why}",
-                                      "-"]
+            ended = "" if f"{url} " in why.lower() else f"{url} ended; "  # its pr can change after lead_task read it
+            return "delivered", why, [ledger, t["id"], f"{ended}cos {why} (lead {name})", "-"]
         why = " ".join(err.split())[-400:] or "cos close failed with no message"
     text = f"{url} ended, and cos close {t['id']} did not run or did not finish: {why}"
     return "failed", why, [ledger, t["id"], text, t["id"]]
@@ -322,7 +321,7 @@ def off_reason(r):
         ledger, t = found
         lead, task = t.get("lead") or t["id"], f" ({Path(ledger).name}/{t['id']})"
         env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
-        text = f"cos could not send you this over Reason, which has no live session for you:\n{r['packet']}"
+        text = f"cos: not sent over Reason, which has no live session for you:\n{r['packet']}"
         # Keyed by the packet: the pass's next offers of one WAKE reuse one open item.
         key = f"wake:{conv}:{hashlib.sha256(r['packet'].encode()).hexdigest()[:16]}"
         item = effects.ask(t["id"], text, lead, key, env=env, timeout=20)

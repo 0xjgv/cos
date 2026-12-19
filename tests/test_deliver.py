@@ -204,7 +204,7 @@ class Deliver(unittest.TestCase):
                                  "why": f"{self.OFF}; inbox item #5 for lead-a, human popped up"})
         asks, pops = self.off_reason(calls)
         self.assertEqual([(c["argv"], c["dir"], c["as"]) for c in asks], [(
-            ["ask", "a", "cos could not send you this over Reason, which has no live session for you:\n"
+            ["ask", "a", "cos: not sent over Reason, which has no live session for you:\n"
              "WAKE ci-failed · PR #7", "--to", "lead-a", "--as", "heartbeat", "--json", "--key",
              f"wake:{CONV}:{self.PACKET_KEY}"],
             str(self.state / "L1"), None)])
@@ -457,7 +457,7 @@ class Deliver(unittest.TestCase):
     def test_an_end_notice_goes_as_an_fyi_only_to_the_lead_of_its_prs_open_task_and_its_close_follows(self):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
-        notice = f"cos: o/r#7 {PR} merged; nothing more comes for it."
+        notice = f"cos: {PR} merged; nothing more comes."
         plain, fyi = ["send", f"lp/s-{NATIVE}", notice], ["send", "--fyi", f"lp/s-{NATIVE}", notice]
         self.ledgers(L1=[])
         cases = (("the lead of its open task", [lead], {"fyi": PR}, fyi),
@@ -485,7 +485,7 @@ class Deliver(unittest.TestCase):
     def test_an_end_notices_lead_lookup_ends_at_its_deadline_and_sends_plain(self):
         lead ={"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
-        notice = f"cos: o/r#7 {PR} merged; nothing more comes for it."
+        notice = f"cos: {PR} merged; nothing more comes."
         self.ledgers(L1=[], L2=[], L3=[], L4=[])
         clock, reads = [0.0], []
 
@@ -592,8 +592,8 @@ class Deliver(unittest.TestCase):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         boards = self.ledgers(L1=[lead])
-        missed = {"result": "failed", "why": f"{CONV} did not get the end notice of {PR}; "
-                  "look at what it is doing, then run cos close a when it is safe"}
+        missed = {"result": "failed", "why": f"{CONV} did not get the end notice; "
+                  "see what it is doing, then run cos close a when it is safe"}
         # Missed, no notice at all, or gone then and live again now: in Reason, or in its Rex pane with no Reason
         # session.
         cases = (("missed", {}), (None, {}), ("gone", {"live": [NATIVE]}), ("gone", {"panes": {PANE: AGENT}}))
@@ -601,7 +601,9 @@ class Deliver(unittest.TestCase):
             self.world({"boards": boards, **world})
             reply, calls = self.close(end=f"e-{i}", notice=notice, pane=PANE)
             self.assertEqual(reply, missed, notice)
-            self.assertEqual([c["cmd"] for c in calls], ["ledger"], notice)
+            self.assertEqual([(c["cmd"], c["argv"]) for c in calls], [("ledger", [
+                "ask", "a", f"{PR} ended, and cos close a did not run or did not finish: {missed['why']}", "--to", "driver",
+                "--as", "heartbeat", "--json", "--key", f"auto-close:a:e-{i}"])], notice)
         # Its recorded pane gone, but its rex-agents worker runs in another pane now.
         mine = [{"name": "lead-a", "owner": hashlib.sha256(OWNER.encode()).hexdigest()[:16], "block": PANE}]
         self.world({"boards": boards, "panes": {PANE: AGENT}, "workers": mine})
@@ -660,24 +662,29 @@ class Deliver(unittest.TestCase):
     def test_a_close_that_ran_tells_the_driver_once_on_no_task_and_a_refusal_adds_no_such_item(self):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
-        self.world({"boards": self.ledgers(L1=[lead])})
-        told = lambda end: ["ask", "-", f"{PR} ended and cos closed its lead lead-a (a): closed a: done", "--to",
+        ran = f"closed a: {PR} MERGED, state=done"
+        self.world({"boards": self.ledgers(L1=[lead]), "close_out": ran})
+        told = lambda end: ["ask", "-", f"cos closed a: {PR} MERGED, state=done (lead lead-a)", "--to",
                             "driver", "--as", "heartbeat", "--json", "--key", f"auto-close:a:{end}"]
         reply, calls = self.close(end="e1")
-        self.assertEqual(reply, {"result": "delivered", "why": "closed a: done"})
+        self.assertEqual(reply, {"result": "delivered", "why": ran})
         self.assertEqual([(c["cmd"], c["argv"], c.get("ledger", c.get("dir")), c["as"]) for c in calls], [
             ("cos-close", ["a"], str(self.state / "L1"), None), ("ledger", told("e1"), str(self.state / "L1"), None)])
         # The same end asked again: nothing runs and nothing more is filed.
         again, calls = self.close(end="e1")
         self.assertEqual((again, calls), (reply, []))
         # An item that cannot be written leaves the close unknown; its retry files only the item.
-        self.world({"boards": {"L1": {"tasks": [lead]}}, "ask_fails": True})
+        self.world({"boards": {"L1": {"tasks": [lead]}}, "ask_fails": True, "close_out": ran})
         reply, calls = self.close(end="e2")
         self.assertEqual((reply["result"], reply["why"], [c["cmd"] for c in calls]),
-                         ("unknown", "closed a: done; the ledger item to its driver failed too", ["cos-close", "ledger"]))
+                         ("unknown", f"{ran}; the ledger item to its driver failed too", ["cos-close", "ledger"]))
         self.world({"boards": {"L1": {"tasks": [lead]}}})
         reply, calls = self.close(end="e2")
         self.assertEqual((reply["result"], [c["argv"] for c in calls]), ("delivered", [told("e2")]))
+        # The task's pr changed after deliver read it: the item names the PR that ended too.
+        other = f"closed a: {PR}1 MERGED, state=done"
+        self.world({"boards": {"L1": {"tasks": [lead]}}, "close_out": other})
+        self.assertEqual(self.close(end="e4")[1][1]["argv"][2], f"{PR} ended; cos {other} (lead lead-a)")
         # A refusal files its own item on the task and none saying it closed.
         self.world({"boards": {"L1": {"tasks": [lead]}}, "close_rc": 1, "close_err": "cos-close: a: dirty"})
         reply, calls = self.close(end="e3")

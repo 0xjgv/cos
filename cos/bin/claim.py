@@ -1015,8 +1015,8 @@ def main(kind=None):
                 else:
                     # A SessionStart resume: the session is active again on each PR it is listed on in wakes.db, and
                     # each wake it takes there is printed, one PR at a time, before the next PR's is taken.
-                    for url, packet in wakes.session(conv, True, **where(hook.get("cwd") or os.getcwd())):
-                        print(f"cos: a WAKE for {url} came while this session was closed:\n{packet}", flush=True)
+                    for _, packet in wakes.session(conv, True, **where(hook.get("cwd") or os.getcwd())):
+                        print(f"cos: came while this session was closed:\n{packet}", flush=True)
             except (wakes.Error, OSError) as e:
                 log(f"{conv} {event}: {e}")
         return

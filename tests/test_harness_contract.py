@@ -189,7 +189,7 @@ class Contract(unittest.TestCase):
                 reply = self.hook(kind, self.payload(kind, "Stop", "s-1", self.root))
                 self.assertEqual(reply["decision"], shape[kind], reply)
                 self.assertTrue(reply["reason"].startswith(
-                    f"cos: the WAKE packet above for {url} (ci-failed) is not answered.\n"), reply)
+                    f"cos: the WAKE above for {url} (ci-failed) is not answered.\n"), reply)
 
     def test_a_push_subscribes_the_conversation_of_its_harness(self):
         remote = self.root / "remotes" / "github.com" / "O" / "R.git"

@@ -121,7 +121,7 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             hint = effects.resume_hint({"fields": {"owner": conv, "cwd": t["fields"].get("worktree")}}) if conv else ""
             steer = ("Steer or reopen its lead (cos revive" + (f"; by hand: {hint}" if hint else "") + "), or take") \
                 if led else "Take"
-            text = f"cos watchdog: {url} {why} (task {key}, wake {wake}). {steer} the PR: cos watch {url} --take."
+            text = f"cos watchdog: {url} {why} (task {key}, wake {wake}). {steer} it: cos watch <url> --take."
             n = effects.ask(t["id"], text, "driver", item, env=env)
             if n is None:
                 print(f"{key}: {url} {why}: ledger ask failed, tried again next pass")

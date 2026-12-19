@@ -6,7 +6,6 @@ import json
 import os
 import re
 
-WAKE = re.compile(r"WAKE ([a-z+-]+) · PR #(\d+) @ ([0-9a-f]{7})")
 CONV = re.compile(r"claude-code:([0-9A-Za-z-]+)")
 ACCOUNT = r"[a-z0-9][a-z0-9_-]*"  # an account's name, as `cos start --account` and a teammate's `account:` take it
 
