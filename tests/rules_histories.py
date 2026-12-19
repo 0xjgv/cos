@@ -383,8 +383,9 @@ class History(h.Wakes, unittest.TestCase):
         for text in popups[self.notices:]:
             kinds = re.search(r" needs (.*) and no subscriber", text)[1].split(" ")
             self.allowed(kinds, text)
-            if "+".join(kinds) != self.event()[1]:
-                raise Broken("popup", f"{text!r}, and the PR shows {self.event()}")
+            missed = self.state(N).get("missed")
+            if "+".join(kinds) != self.event()[1] or missed and about(missed) != self.event():
+                raise Broken("popup", f"{text!r} for {missed and about(missed)}, and the PR shows {self.event()}")
         self.notices = len(popups)
         if self.back and self.back[2] is not None:
             event, me, due = self.back

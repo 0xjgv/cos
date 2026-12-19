@@ -1569,6 +1569,41 @@ class LastReadTests(Wakes, unittest.TestCase):
         self.assertEqual(self.told(718), [(1, "delivered")])
         self.assertEqual(self.state(718)["owner"], conv(718, 1))
 
+    def test_a_hook_that_lands_before_a_chosen_send_stops_it(self):
+        self.missed(720)
+        self.live(720, 2)
+        wakes.subscribe(URL.format(720), sub(720, 2), now=self.t)
+        shown = []
+
+        def resumes(*args, send=wakes.offer_wake):
+            self.live(720, 1)
+            shown.extend(wakes.session(conv(720, 1), True, now=self.t))
+            send(*args)
+        with mock.patch.object(wakes, "offer_wake", resumes):
+            self.run_pass()
+        self.assertEqual((len(shown), self.told(720)), (1, [(1, "delivered")]))
+
+    def test_a_missed_wake_cannot_be_answered_once_it_is_to_go_to_another_session_though_a_rule_starts(self):
+        for n, sending in ((721, False), (722, True)):
+            self.missed(n)
+            self.live(n, 2)
+            got = []
+
+            def acks(_, n=n):
+                with wakes.editing(*rules.ROW) as table:
+                    rules.put(table, f"o/r#{n}", "kinds", {"value": "-review-threads", "by": "shell",
+                                                           "at": wakes.iso(self.t), "expires": None}, self.t)
+                got.append(self.ack(n, 1)["acked"])
+            if sending:
+                self.fx.during = acks
+                self.call_subscribe(n, sub(n, 2))
+                self.fx.during = None
+            else:
+                wakes.subscribe(URL.format(n), sub(n, 2), now=self.t)
+                got.append(self.ack(n, 1)["acked"])
+                self.run_pass()
+            self.assertEqual((got, self.told(n)[-1], self.state(n)["owner"]), ([False], (2, "delivered"), conv(n, 2)))
+
     def test_the_second_hook_of_a_resume_shows_nothing_after_the_wake_reached_that_session(self):
         self.back_during_a_send(719, "failed")
         self.assertEqual(self.told(719)[-1], (1, "delivered"))

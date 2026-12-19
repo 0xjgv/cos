@@ -490,8 +490,7 @@ def observe(doc, s, now, dropped=frozenset()):
         return
     if (doc.get("backoff") or {}).get("key", key) != key:
         doc.pop("backoff")
-    back = sub_of(doc, doc.get("back")) or {}
-    if key in marks and not (back.get("status") == "active" and (doc.get("missed") or {}).get("key") == key):
+    if key in marks:
         return
     same = pending is not None and pending["key"] == key
     if same and pending["phase"] != "delivered":  # it is on its way, or its retry timer sends it again
