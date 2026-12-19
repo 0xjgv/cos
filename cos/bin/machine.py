@@ -3,7 +3,7 @@
 "rex": <its Rex tailnet URL, or null>, "notify": <the Reason person the human's pop-ups go to, or null for this
 machine's own>, "auto_restart", "auto_watchdog" and "auto_promises": <off: `cos serve` stops
 running `cos restart-stale --auto`, `cos watchdog --auto` or `cos promises --auto`; else on>}, kept in
-<state root>/machine.json so the hooks and `cos serve` read it with no network call. A read keeps only
+<state root>/machine.json so cos reads it with no network call. A read keeps only
 these keys. A write probes first, then holds the flock on machine.lock beside it from its read to its replace, so
 two writes never drop each other's keys.
 

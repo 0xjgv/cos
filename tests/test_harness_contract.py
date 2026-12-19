@@ -139,11 +139,15 @@ class Contract(unittest.TestCase):
         return json.loads(text.replace('"CONV"', json.dumps(conv)).replace('"CWD"', json.dumps(str(cwd)))
                           .replace('"COMMAND"', json.dumps(command)))
 
-    def hook(self, kind, payload, env=None):
+    def printed(self, kind, payload, env=None):
         done = subprocess.run([*CLI, "claim-hook", "--harness", kind], input=json.dumps(payload), cwd=self.root,
                               env=dict(self.env, **(env or {})), capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
-        return json.loads(done.stdout) if done.stdout.strip() else None
+        return done.stdout
+
+    def hook(self, kind, payload, env=None):
+        out = self.printed(kind, payload, env)
+        return json.loads(out) if out.strip() else None
 
     def seed(self, *rows):
         """Write rows (kind, key, doc) to the state root's wakes.db, as wakes.py does."""
@@ -179,8 +183,8 @@ class Contract(unittest.TestCase):
         # stop_gate: block.
         def files():
             return {str(p.relative_to(self.state)): p.read_bytes() for p in self.state.rglob("*") if p.is_file()}
-        for kind in self.kinds():
-            conv, url = f"{kind}:s-1", f"https://github.com/o/r/pull/{len(kind)}"
+        for n, kind in enumerate(self.kinds(), 1):
+            conv, url = f"{kind}:s-1", f"https://github.com/o/r/pull/{n}"
             # conv owns the PR and holds its delivered wake, which the PR's last read still flags.
             pending = {"key": "k1", "to": conv, "phase": "delivered", "at": "2026-01-01T00:00:00Z", "tried": [],
                        "gen": "g"}
@@ -192,13 +196,13 @@ class Contract(unittest.TestCase):
         self.assertIn("wakes.db", before)
         for kind in self.kinds():
             with self.subTest(kind):
-                self.assertIsNone(self.hook(kind, self.payload(kind, "Stop", "s-1", self.root)))
+                self.assertEqual(self.printed(kind, self.payload(kind, "Stop", "s-1", self.root)), "")
                 self.assertEqual(files(), before)
         (self.state / "wakes.db").unlink()
         (self.state / "wakes.db").mkdir()  # a read of it fails, and the hook logs each read that fails
         for kind in self.kinds():
             with self.subTest(kind, wakes_db="unreadable"):
-                self.assertIsNone(self.hook(kind, self.payload(kind, "Stop", "s-1", self.root)))
+                self.assertEqual(self.printed(kind, self.payload(kind, "Stop", "s-1", self.root)), "")
                 self.assertEqual(set(files()), {"machine.json"})
 
     def test_a_push_subscribes_the_conversation_of_its_harness(self):

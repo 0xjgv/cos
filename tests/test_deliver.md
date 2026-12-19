@@ -97,10 +97,14 @@ bad usage (`--orchestrator <person>`, which `cos machine` no longer takes;
 and a write while Reason names no machine keeping the recorded identity;
 a `machine.json` that still holds the retired `auto_canary`,
 `auto_failover`,
-`auto_revive` and `auto_chief_revive` read with its other settings kept and those keys left out,
+`auto_revive`,
+`auto_chief_revive` and `stop_gate` read with its other settings kept and those keys left out,
 `--auto-canary off`,
 `--auto-failover off`,
-`--auto-revive off` and `--auto-chief-revive off` refused (exit 2) with the file unchanged,
+`--auto-revive off`,
+`--auto-chief-revive off` and `--stop-gate off`,
+and each with `block`,
+refused (exit 2, the usage line) with the file unchanged,
 and the next write dropping only those keys;
 a `machine.json` that also holds keys `cos machine` does not know (`auto_merge`, `merge_repos` and `orchestrator`) reads without them, and the next write drops them.
 A write holds the flock on `machine.lock` beside `machine.json` from its read to its replace, after its probe: one started while the test holds that lock waits past its probe, then lands once the lock is released.

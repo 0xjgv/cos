@@ -55,8 +55,8 @@ HELP = (
           "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]",), (
             "prints this machine's Reason name, Rex tailnet URL, notify person and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
-            "`--write` records the probe in <state root>/machine.json, which the hooks and `cos serve` read "
-            "with no network call, and keeps the notify person and auto switches",
+            "`--write` records the probe in <state root>/machine.json, which cos reads with no network "
+            "call, and keeps the notify person and auto switches",
             "`--notify <person>` names the Reason person that gets the human's pop-ups "
             "(the laptop's, on a machine with no screen), sent to that person's cos-actions session since Reason "
             "takes a bare person only as your own name; a later `--write` keeps it. With none, this machine's own",
