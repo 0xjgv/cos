@@ -1182,11 +1182,13 @@ A green read, another failing check or a new owner starts the count over; pendin
 The scope is `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's URL, kept in lower case.
 For one PR and one key the narrowest scope's rule holds alone: a narrower rule replaces a wider one and cannot cancel it.
 
+The first two lines below set a rule, the third, with no value, removes one, and the last prints what holds for a PR, from which scope, set by whom and when:
+
 ```
-cos set owner/repo#12 kinds -review-threads        # its review threads wake nobody
+cos set owner/repo#12 kinds -review-threads
 cos set owner/repo note "keep the diff under 300 lines" --for 2d
-cos set owner/repo#12 kinds                        # no value: removes that rule
-cos rules https://github.com/owner/repo/pull/12    # what holds for the PR, from which scope, set by whom and when
+cos set owner/repo#12 kinds
+cos rules https://github.com/owner/repo/pull/12
 ```
 
 - `note`: every wake of a PR in scope, and the replay a resumed session prints, carries `note: <text>` after its `do:` line.
@@ -1196,9 +1198,9 @@ cos rules https://github.com/owner/repo/pull/12    # what holds for the PR, from
   A wake for the kinds that remain names only those.
   The PR's stored read keeps every flag, so `cos queue`, `cos board`, `cos watches` and `cos pr` still show a dropped kind and the PR does not read ready.
 
-A wake offered, delivered or missed before a `kinds` rule, and naming a kind it drops, is not sent, timed or replayed; the PR's next read replaces it with one for the kinds that remain, if any.
-When the rule is removed or its `--for <number>m|h|d` passes, a PR that still has the kind open gets its wake once, at its next read and the one that confirms it (about 6.5 minutes at most), even one its session had answered before.
-A rule set and ended between two reads of a PR brings back no wake its session already got.
+A wake offered, delivered or missed before a `kinds` rule, and naming a kind it drops, is not sent, timed or replayed; the PR's next read replaces it with one for the kinds that remain, if any, even when they woke their session before.
+When the rule is removed or its `--for <number>m|h|d` passes, a PR that still has the kind open gets its wake once, at its next read and the one that confirms it (about 6.5 minutes at most, or up to `COS_SETTLE_MAX_MIN`, 10, more while its checks run), even one its session had answered before.
+A rule set and ended between two reads of a PR brings back no wake its session already got, but for one a session resumed meanwhile was not shown.
 `cos rules` lists each rule with its value, its end, when it was set and by whom: the conversation that ran `cos set`, else `shell`.
 Any shell or session may set one.
 They live in one row of `wakes.db`, which each `cos set` reads and writes in one transaction, and whose doc only `cos/bin/rules.py` reads.

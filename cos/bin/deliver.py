@@ -323,8 +323,9 @@ def off_reason(r):
         lead, task = t.get("lead") or t["id"], f" ({Path(ledger).name}/{t['id']})"
         env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
         text = f"cos could not send you this over Reason, which has no live session for you:\n{r['packet']}"
-        # Keyed by the packet: the pass's next offers of one WAKE reuse one open item.
-        key = f"wake:{conv}:{hashlib.sha256(r['packet'].encode()).hexdigest()[:16]}"
+        # Keyed by the packet less its note (rules.note_line): the pass's next offers of one WAKE reuse one open item.
+        same = "\n".join(line for line in r["packet"].split("\n") if not line.startswith("note: "))
+        key = f"wake:{conv}:{hashlib.sha256(same.encode()).hexdigest()[:16]}"
         item = effects.ask(t["id"], text, lead, key, env=env, timeout=20)
         done.append(f"inbox item #{item} for {lead}" if item else f"the inbox item for {lead} failed")
     key = f"offreason {conv}"

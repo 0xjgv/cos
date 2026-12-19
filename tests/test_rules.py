@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wake_harness import ROOT, URL, Wakes, conv, footer, pr_facts, sub  # noqa: E402
+from wake_harness import ROOT, THREAD, URL, Wakes, conv, footer, pr_facts, sub  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 import rules  # noqa: E402
@@ -79,7 +79,7 @@ class CommandTests(Ruled, unittest.TestCase):
         self.assertIn("(from o/*; ", self.listed(PR3)[0], "the wider rule holds again")
 
     def test_a_rule_set_for_two_hours_holds_until_they_pass(self):
-        self.set("o/r", "note", "soon gone", "--for", "2h")
+        self.set("o/r", "note", "soon gone", "--for", "02h")
         until = wakes.iso(self.t + 7200)
         self.t += 7199
         self.assertIn(f"(until {until}; ", self.listed()[0])
@@ -241,17 +241,72 @@ class KindsTests(Ruled, unittest.TestCase):
         self.assertEqual((self.headers(814), self.headers(815)),
                          (["review-threads"], ["conflict+review-threads", "conflict"]))
 
-    def test_a_held_wake_a_rule_silences_goes_at_the_next_read_though_the_kinds_left_woke_before(self):
+    def test_a_held_wake_a_rule_silences_is_replaced_once_though_the_kinds_left_woke_before(self):
         self.subscribe(826, 1)
         self.observe(826, flags=("conflict",))
-        self.ack(826, 1)
         self.observe(826, flags=BOTH)
         self.set("o/r", "kinds", "-review-threads")
-        self.observe(826, flags=BOTH)
-        self.assertNotIn("pending", self.state(826))
+        for _ in range(3):
+            self.observe(826, flags=BOTH)
+        self.assertEqual(self.headers(826), ["conflict", "conflict+review-threads", "conflict"])
+        self.assertEqual(self.owed(826), [["conflict"]], "the conflict still holds the session")
+        # The rule's end leaves it held until a read replaces the wake.
         self.set("o/r", "kinds")
+        self.assertEqual(self.owed(826), [["conflict"]])
+        for _ in range(3):
+            self.observe(826, flags=BOTH)
+        self.assertEqual(self.headers(826)[3:], ["conflict+review-threads"])
+        self.assertEqual(self.owed(826), [list(BOTH)])
+
+    def test_a_wake_a_resume_was_not_shown_comes_once_the_rule_ends_though_no_read_saw_the_rule(self):
+        self.subscribe(828, 1)
+        self.observe(828, flags=("review-threads",))
         self.later(600)
-        self.assertEqual((self.statuses(826)[0][1], self.headers(826)), ("active", ["conflict", "conflict+review-threads"]))
+        self.assertEqual(self.statuses(828), [("1", "offline", "no ack")])
+        self.set("o/r", "kinds", "-review-threads", "--for", "1m")
+        self.assertEqual(self.session(828, 1, True), [])
+        self.t += 60
+        for _ in range(3):
+            self.observe(828, flags=("review-threads",))
+        self.assertEqual(len(self.deliveries(828)), 2)
+
+    def test_the_wake_after_a_rule_shows_its_thread_as_the_last_read_has_it(self):
+        self.subscribe(829, 1)
+        self.observe(829, flags=("review-threads",))
+        self.set("o/r", "kinds", "-review-threads")
+        edited = {"flags": ("review-threads",), "threads": [dict(THREAD, body="leave the name alone")]}
+        self.observe(829, **edited)
+        self.set("o/r", "kinds")
+        self.observe(829, **edited)
+        self.observe(829, **edited)
+        self.assertEqual(["leave the name alone" in e for e in self.sends(829)], [False, True])
+
+    def test_a_kind_not_open_while_its_rule_held_is_not_sent_again_for_a_state_that_already_woke(self):
+        self.subscribe(830, 1)
+        self.observe(830, flags=("review-threads",))
+        self.ack(830, 1)
+        self.observe(830, flags=())
+        self.set("o/r", "kinds", "-review-threads")
+        self.observe(830, flags=())
+        self.set("o/r", "kinds")
+        for _ in range(2):
+            self.observe(830, flags=("review-threads",))
+        self.assertEqual(len(self.sends(830)), 1)
+
+    def test_a_rule_set_after_the_pass_chose_the_send_still_stops_it(self):
+        self.subscribe(831, 1)
+        asked, found = wakes.asked, []
+
+        def raced(*args):
+            jobs = asked(*args)
+            found.extend(jobs)
+            if len(found) == 2:  # the pass found the offer, then checked it again just before the send
+                self.set("o/r", "kinds", "-review-threads")
+            return jobs
+        with mock.patch.object(wakes, "asked", raced):
+            self.observe(831, flags=("review-threads",))
+        self.assertEqual(len(found), 2)
+        self.assertEqual(self.sends(831), [])
 
     def test_a_wake_for_the_kinds_left_counts_its_ci_round(self):
         self.set("o/r", "kinds", "-review-threads")

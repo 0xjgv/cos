@@ -296,11 +296,11 @@ export COS_STATE=$tmp/stop-state
 stops=$COS_STATE/.sessions/stops.jsonl hooklog=$COS_STATE/.sessions/hook.log
 mkdir -p "$COS_STATE"
 gate() { printf '{"reason": "m", "person": "m-person", "rex": null, "stop_gate": "%s"}\n' "$1" >"$COS_STATE/machine.json"; }
-# owes(conv; n; key; flags): PR n's row, where conv owns the PR and holds the delivered wake key, not pushed since,
-# that the PR's last read still flags.
-owes='def owes(c; n; k; f): ["PR", "https://github.com/o/r/pull/" + n, {subscribers: [{conv: c, status: "active",
-  via: "push"}], owner: c, pending: {key: k, to: c, phase: "delivered", at: "2026-01-01T00:00:00Z", tried: [],
-  gen: "g"}, last: {state: "OPEN", flags: f, wake_key: k}, sessions: {(c): {wake: {key: k, at: 0}}}}];'
+# owes(conv; n; sha; flags): PR n's row, where conv owns the PR and holds the delivered wake of flags at sha, its key as
+# prstate.wake_key starts one, not pushed since, that the PR's last read still flags.
+owes='def owes(c; n; sha; f): (sha + "/" + (f | join("+")) + "/") as $k | ["PR", "https://github.com/o/r/pull/" + n, {subscribers: [{conv: c, status: "active",
+  via: "push"}], owner: c, pending: {key: $k, to: c, phase: "delivered", at: "2026-01-01T00:00:00Z", tried: [],
+  gen: "g"}, last: {state: "OPEN", flags: f, wake_key: $k}, sessions: {(c): {wake: {key: $k, at: 0}}}}];'
 seed "$(jq -nc "$owes"'
   [owes("claude-code:s-1"; "0"; "k0"; ["conflict"]), owes("claude-code:s-1"; "1"; "k1"; ["ci-failed"]),
    owes("claude-code:s-1"; "9"; "k9"; ["conflict"]), owes("claude-code:s-2"; "2"; "k2"; ["review-threads", "conflict"]),
@@ -313,7 +313,10 @@ rows() {
     | all(.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and map(del(.at)) == $want' "$stops" >/dev/null ||
     fail "$1: stops.jsonl '$(cat "$stops" 2>/dev/null)'"
 }
-row() { printf '{"v": 1, "conv": "claude-code:%s", "pr": "https://github.com/o/r/pull/%s", "key": "k%s", "flags": %s, "blocked": %s}' "$@"; }
+row() {
+  jq -nc '{v: 1, conv: "claude-code:\($ARGS.positional[0])", pr: "https://github.com/o/r/pull/\($ARGS.positional[1])",
+    key: "k\($ARGS.positional[2])/\($f | join("+"))/", flags: $f, blocked: $b}' --argjson f "$4" --argjson b "$5" --args "${@:1:3}"
+}
 # The rows a hook wrote before: the session's own keys count as named, another session's do not.
 mkdir -p "${stops%/*}"
 printf '%s\n' "$(row s-1 0 0 '["conflict"]' true | jq -c '.at = "2026-01-01T00:00:00Z"')" \

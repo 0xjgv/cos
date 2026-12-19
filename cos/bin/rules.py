@@ -48,9 +48,9 @@ def parse(args):
     words, seconds = list(args), None
     if "--for" in words:
         i = words.index("--for")
-        m = re.fullmatch(r"([1-9][0-9]{0,4})([mhd])", "".join(words[i + 1:i + 2]), re.ASCII)
+        m = re.fullmatch(r"0*([1-9][0-9]{0,4})([mhd])", "".join(words[i + 1:i + 2]), re.ASCII)
         if not m:
-            raise ValueError("--for takes a number and m, h or d, such as 2h")
+            raise ValueError("--for takes a number from 1 to 99999 and m, h or d, such as 2h")
         seconds = int(m[1]) * UNITS[m[2]]
         del words[i:i + 2]
     if len(words) < 2 or "--for" in words:
