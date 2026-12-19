@@ -1201,9 +1201,10 @@ cos rules https://github.com/owner/repo/pull/12
 
 When a `kinds` rule starts or ends, by removal or once its `--for <number>m|h|d` passes, and drops or gives back a kind that the PR's last read found open, the PR's next read decides what goes out.
 Until that read no wake of the PR is sent, timed, replayed or popped up, not even one that names no dropped kind.
-The read then sends one wake for the kinds that show, if any, even when they woke their session before and it answered: at that read and the one that confirms it, about 6.5 minutes at most, or up to `COS_SETTLE_MAX_MIN`, 10, more while the PR's checks run.
+If the kind is still open, the read then sends one wake for the kinds that show, if any, even when they woke their session before and it answered: at that read and the one that confirms it, about 6.5 minutes at most, or up to `COS_SETTLE_MAX_MIN`, 10, more while the PR's checks run.
+If the kind has closed, nothing new shows, and a wake already sent goes on as it was, with its ack timer.
 A wake that names a kind a rule drops waits for as long as the rule holds.
-A session resumed while its wake waits is shown nothing, even when the rule has just ended, and gives that wake up: no ack timer runs on it, and the next read sends what the PR then shows.
+A session resumed while its wake waits is shown nothing, even when the rule has just ended, and gives up the wake it held: no ack timer runs on it, and the next read sends what the PR then shows, unless the rule is over and a push or a `cos watch` of a session takes a missed wake first.
 A `cos ack` from it before that read prints `cos ack: this session holds no delivered wake on <url>, so nothing was acked; …`, exits 1 and changes nothing, and the wake still comes once.
 A rule set and ended between two reads of a PR brings back no wake its session already got, unless a resumed session gave one up meanwhile.
 `cos rules` lists each rule with its value, its end, when it was set and by whom: the conversation that ran `cos set`, else `shell`.

@@ -117,6 +117,7 @@ class History(h.Wakes, unittest.TestCase):
         self.hidden, self.offline = set(), set()            # sessions resumed without the wake they hold; ones offline
         self.due = set()                                    # events to show: new by a rule, or kept from a session by one
         self.kept = set()                                   # those kept from a resumed session, with no read since
+        self.again = {}                                     # event: how many of got were before a rule kept it
         self.left = {}                                      # session: the check it last ended at
         self.requests = self.notices = 0                    # how many of fx's were checked
 
@@ -171,9 +172,9 @@ class History(h.Wakes, unittest.TestCase):
         turned = turned.intersection(shown)  # a kind that closed as its rule ended changes nothing the PR shows
         period = self.now[0] if turned else self.read_at[0]
         self.now = self.seen = self.read_at = period, frozenset(self.dropped().intersection(shown))
-        if turned and (period, self.event()) not in [(g["period"], g["event"]) for g in self.got]:
+        if turned and not self.before(period, self.event()):
             self.due.add(self.event())
-        if self.event() in self.kept or moved and self.event() in self.due:  # this read decides: texts count from it
+        if moved or self.event() in self.kept:  # this read decides what goes out: texts count from it
             self.kept.discard(self.event())
             self.texts.pop((period, self.event()), None)
         self.texts[period, self.event()].add(self.last["text"])
@@ -191,7 +192,7 @@ class History(h.Wakes, unittest.TestCase):
             reads, period = reads + 1 if self.now[0] == period else 1, self.now[0]
         event, missed = self.event(), self.state(N).get("missed")
         if event[1] and not (missed and about(missed) == event):
-            if event not in [g["event"] for g in self.got] + [e for _, e in self.answered]:
+            if event not in [g["event"] for g in self.got]:
                 raise Broken("told", f"nobody was shown {event}")
             if event in self.due:
                 raise Broken("told", f"nobody was shown {event} since a rule changed or kept it")
@@ -257,10 +258,15 @@ class History(h.Wakes, unittest.TestCase):
                 "expires": wakes.iso(self.t + seconds) if seconds else None} if kinds else None, self.t)
         self.turned()
 
+    def before(self, period, event):
+        """The last time a session was shown event in period, since a rule kept it from one, else None."""
+        return next((g for g in reversed(self.got[self.again.get(event, 0):])
+                     if (g["period"], g["event"]) == (period, event)), None)
+
     def keep(self, event):
         """A rule keeps event's wake from a session: it is due as if nobody was shown it."""
         self.due.add(event)
-        self.got = [g for g in self.got if g["event"] != event]
+        self.again[event] = len(self.got)
 
     # Promises
 
@@ -304,7 +310,7 @@ class History(h.Wakes, unittest.TestCase):
             return
         if (self.now[0], event) in self.answered:
             raise Broken("acked", f"{event} again, though a session acked it")
-        before = next((g for g in reversed(self.got) if (g["period"], g["event"]) == (self.now[0], event)), None)
+        before = self.before(self.now[0], event)
         if before and before["check"] >= max(self.moved.get(to, 0), self.left.get(before["to"], 0)) \
                 and self.t - before["at"] < ACK_S:
             raise Broken("once", f"{event} to {to} after {before['to']}")

@@ -371,18 +371,29 @@ def waits(doc, wake, dropped):
 
 
 def rearm(doc, s, dropped):
-    """s less the dropped kinds (prstate.only), for doc to act on. When a kind turned, what doc still had to send goes,
-    with its mark in delivered, so that its state is sent anew when a read finds it; when s still has that kind, what
-    is left of s counts as new, whatever was delivered."""
+    """s less the dropped kinds (prstate.only), for doc to act on. When a kind turned and s still has it, what is left
+    of s counts as new: doc forgets that it sent, missed or holds it. When it closed instead, a wake of what is left
+    goes on as it was, its packet built again from s (None until observe has it). An offer of another state that no
+    session got counts as not delivered, so that state is sent when a read finds it again."""
     left, kinds, marks = prstate.only(s, dropped), turned(doc, dropped), doc.get("delivered") or {}
-    for k in ("pending", "missed") if kinds else ():
-        if k in doc and doc[k].get("phase") != "delivered":
-            marks.pop(doc.pop(k)["key"], None)
-    if kinds and "pending" not in doc:  # else its owner holds doc's wake, which its ack timer hands on
-        doc.pop("wake", None)
-    if kinds & set(s["flags"]):
+    new = kinds & set(s["flags"])
+    for k in ("pending", "missed", "wake") if kinds else ():
+        wake = doc.get(k) or {}
+        if wake.get("key") == left["wake_key"]:
+            if new:
+                doc.pop(k)
+            elif k != "pending":
+                wake["packet"] = None
+        elif k == "pending" and wake.get("phase") in ("offered", "retry"):
+            marks.pop(wake["key"], None)
+    if new:
         marks.pop(left["wake_key"], None)
     return left
+
+
+def stale(doc, key):
+    """doc's records of wake key whose packet rearm emptied."""
+    return [doc[k] for k in ("missed", "wake") if k in doc and doc[k]["key"] == key and doc[k]["packet"] is None]
 
 
 def settled(doc, s, now):
@@ -437,10 +448,11 @@ def after_end(doc):
 
 
 def needs_packet(doc, s):
-    """Whether observe may offer s's wake with no packet doc holds (a reopen forgets what was delivered)."""
-    delivered = {} if after_end(doc) else doc.get("delivered") or {}
-    return s["state"] == "OPEN" and bool(s["flags"]) and s["wake_key"] not in delivered \
-        and (doc.get("wake") or {}).get("key") != s["wake_key"]
+    """Whether observe may offer s's wake with no packet doc holds (a reopen forgets what was delivered), or refreshes a
+    stale one."""
+    delivered, key = {} if after_end(doc) else doc.get("delivered") or {}, s["wake_key"]
+    return s["state"] == "OPEN" and bool(s["flags"]) and (
+        bool(stale(doc, key)) or key not in delivered and (doc.get("wake") or {}).get("key") != key)
 
 
 def observe(doc, s, base, now, dropped=frozenset()):
@@ -485,6 +497,8 @@ def observe(doc, s, base, now, dropped=frozenset()):
     key = s["wake_key"]
     if (doc.get("backoff") or {}).get("key", key) != key:
         doc.pop("backoff")
+    for wake in stale(doc, key):
+        wake["packet"] = base
     if key in (doc.get("delivered") or {}):
         return
     pending = doc.get("pending")

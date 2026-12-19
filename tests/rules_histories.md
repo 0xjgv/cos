@@ -28,6 +28,7 @@ The promises:
 - `once`: an event shown to a session is shown to nobody again, unless the next one asked for it, the first one ended, its ack delay passed or a rule changed what the PR shows.
 - `acked`: no event comes again after its ack, unless a rule changed what the PR shows.
 - `told`: a settled event was shown to somebody or is the missed one, and shown since a rule's start or end made it new or kept its wake from a session.
+  It does not follow a wake that went missed while it waited and was then replaced by another state's.
 - `offline`: no session is marked offline for no ack of a wake that a rule kept from it when it resumed.
 - `text`: a wake's thread has a text read since the last rule change or since a rule kept the wake from a session, once the PR was read since.
   With no rule, a wake sent again keeps its first text, which this allows.
