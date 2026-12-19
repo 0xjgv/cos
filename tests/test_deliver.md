@@ -87,23 +87,25 @@ sender and text each on one line with those characters dropped,
 with nothing run and nothing replied;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
 and `cos machine --write --notify <person>`,
-`--stop-gate block|off`,
 `--auto-restart on|off`,
 `--auto-watchdog on|off` and `--auto-promises on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
 bad usage (`--orchestrator <person>`, which `cos machine` no longer takes;
 `--notify` with no value, `-x`, `a/b` or twice;
-`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
 `--auto-restart` with no value, `block`, `1`, `OFF`, `--auto_restart`;
 `--auto-watchdog` with no value or `0`;
 `--auto-promises` with no value or `1`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity;
 a `machine.json` that still holds the retired `auto_canary`,
 `auto_failover`,
-`auto_revive` and `auto_chief_revive` read with its other settings kept and those keys left out,
+`auto_revive`,
+`auto_chief_revive` and `stop_gate` read with its other settings kept and those keys left out,
 `--auto-canary off`,
 `--auto-failover off`,
-`--auto-revive off` and `--auto-chief-revive off` refused (exit 2) with the file unchanged,
+`--auto-revive off`,
+`--auto-chief-revive off` and `--stop-gate off`,
+and each with `block`,
+refused (exit 2, the usage line) with the file unchanged,
 and the next write dropping only those keys;
 a `machine.json` that also holds keys `cos machine` does not know (`auto_merge`, `merge_repos` and `orchestrator`) reads without them, and the next write drops them.
 A write holds the flock on `machine.lock` beside `machine.json` from its read to its replace, after its probe: one started while the test holds that lock waits past its probe, then lands once the lock is released.

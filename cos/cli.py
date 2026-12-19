@@ -49,21 +49,18 @@ RETIRED_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.cos
 # Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
 HELP = (
     ("SET UP", (
-        ("machine", "[--write [--notify|--stop-gate|--auto-restart|--auto-watchdog|"
+        ("machine", "[--write [--notify|--auto-restart|--auto-watchdog|"
                     "--auto-promises <value>]...]",
          "print this machine's name and Rex address", "w",
-         ("machine [--write [--notify <person>] [--stop-gate block|off] "
+         ("machine [--write [--notify <person>] "
           "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]",), (
-            "prints this machine's Reason name, Rex tailnet URL, notify person, stop gate and auto "
+            "prints this machine's Reason name, Rex tailnet URL, notify person and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
-            "`--write` records the probe in <state root>/machine.json, which the hooks and `cos serve` read "
-            "with no network call, and keeps the notify person, stop gate and auto switches",
+            "`--write` records the probe in <state root>/machine.json, which cos reads with no network "
+            "call, and keeps the notify person and auto switches",
             "`--notify <person>` names the Reason person that gets the human's pop-ups "
             "(the laptop's, on a machine with no screen), sent to that person's cos-actions session since Reason "
             "takes a bare person only as your own name; a later `--write` keeps it. With none, this machine's own",
-            "`--stop-gate block` has the Stop hook of a session here refuse its stop once while it holds a "
-            "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
-            "`--write` keeps it, and the next stop reads it, with no restart (README's Stop gate)",
             "`--auto-restart off`, `--auto-watchdog off` and "
             "`--auto-promises off` (machine.json's auto_restart, auto_watchdog and "
             "auto_promises) stop `cos serve` running `cos restart-stale --auto`, "
@@ -682,8 +679,8 @@ HELP = (
             "URL; for one PR and one key the narrowest scope's rule holds alone, so a narrower rule replaces a wider one and cannot cancel it",
             "`note <text>`: each wake of a PR in scope carries the line `note: <text>`; a changed note sends no wake again",
             "`kinds -review-threads,-pr-comments`: the kinds (conflict, ci-failed, changes-requested, review-threads, "
-            "pr-comments, base-moved) that wake nobody, hold no session at its stop and file nothing for the chief; "
-            "`cos queue`, `cos board`, `cos watches` and `cos pr` still show them",
+            "pr-comments, base-moved) that wake nobody and file nothing for the chief; `cos queue`, "
+            "`cos board`, `cos watches` and `cos pr` still show them",
             "with no value it removes the rule; `--for <number>m|h|d` (1 to 99999) ends it by itself; every other word after the key "
             "is the value",
             "once a `kinds` rule ends, a PR that still has the kind open gets its wake at its next read and the one "
@@ -768,9 +765,6 @@ HELP = (
             "SessionEnd records a clean end in .sessions/ended/<conversation> (its reason; a hangup's `other`, from a "
             "closed or killed pane, is not clean), which the next SessionStart removes, so `cos revive` "
             "never resumes it",
-            "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
-            "`cos machine --write --stop-gate block` on this machine refuses that stop once ("
-            "README's Stop gate)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
             "a cos question it denies in a session started as the asker (COS_ROLE=asker) that it cannot confirm is "

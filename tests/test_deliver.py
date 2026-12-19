@@ -875,23 +875,25 @@ class Deliver(unittest.TestCase):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
-        retired = ("auto_canary", "auto_failover", "auto_revive", "auto_chief_revive")
+        retired = ("auto_canary", "auto_failover", "auto_revive", "auto_chief_revive", "stop_gate")
         seeded = json.dumps({"reason": "laptop", "person": "laptop-person", "auto_promises": "off",
-                             **{k: "off" for k in retired}}) + "\n"
+                             **{k: "off" for k in retired}, "stop_gate": "block"}) + "\n"
         (self.state / "machine.json").write_text(seeded)
         got = run()
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(json.loads(got.stdout)["auto_promises"], "off")
         for key in retired:
             self.assertNotIn(key, json.loads(got.stdout))
-            self.assertEqual(run("--write", "--" + key.replace("_", "-"), "off").returncode, 2, key)
+            for value in ("off", "block"):
+                done = run("--write", "--" + key.replace("_", "-"), value)
+                self.assertEqual((done.returncode, done.stderr.startswith("usage: cos machine [")), (2, True), key)
         self.assertEqual((self.state / "machine.json").read_text(), seeded, "a refused write changes nothing")
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
         written = json.loads((self.state / "machine.json").read_text())
         self.assertEqual({k: v for k, v in written.items() if v is not None},
                          {"reason": "laptop", "person": "laptop-person", "auto_promises": "off", "notify": "phone"})
 
-    def test_cos_machine_records_its_person_notify_stop_gate_and_auto_parts_and_a_later_write_keeps_them(self):
+    def test_cos_machine_records_its_person_notify_and_auto_parts_and_a_later_write_keeps_them(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
@@ -899,20 +901,15 @@ class Deliver(unittest.TestCase):
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write").returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "notify": None,
-                "stop_gate": None, "auto_restart": None, "auto_watchdog": None, "auto_promises": None}
+                "auto_restart": None, "auto_watchdog": None, "auto_promises": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
         want["notify"] = "phone"
         self.assertEqual(written(), want)
-        self.assertEqual(run("--write", "--stop-gate", "block").returncode, 0)
-        want["stop_gate"] = "block"
-        self.assertEqual(written(), want)
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()), (0, dict(want, notify="tablet")))
-        self.assertEqual((run("--write", "--stop-gate", "off").returncode, written()),
-                         (0, dict(want, notify="tablet", stop_gate="off")))
         self.assertEqual(run("--write", "--auto-watchdog", "on", "--auto-restart", "on").returncode, 0)
-        want.update(notify="tablet", stop_gate="off", auto_watchdog="on", auto_restart="on")
+        want.update(notify="tablet", auto_watchdog="on", auto_restart="on")
         self.assertEqual(written(), want)
         self.assertEqual((run("--write", "--auto-restart", "off").returncode, written()),
                          (0, dict(want, auto_restart="off")))
@@ -929,8 +926,7 @@ class Deliver(unittest.TestCase):
         want["auto_promises"] = "off"
         for args in (["--notify", "phone"], ["--write", "--orchestrator", ME], ["--write", "--notify", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
-                     ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
-                     ["--write", "--stop-gate", "BLOCK"], ["--write", "--stop_gate", "block"],
+                     ["--write", "--bogus", "x"],
                      ["--write", "--auto-restart"], ["--write", "--auto-restart", "block"],
                      ["--write", "--auto-restart", "1"], ["--write", "--auto-restart", "OFF"],
                      ["--write", "--auto_restart", "on"],

@@ -866,13 +866,13 @@ class Loop(unittest.TestCase):
         url, conv = "https://github.com/lp/r/pull/1", "claude-code:s-1"
         (h.stubs / "who-s-1.json").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": "me/s1", "since": 1}]}))
-        (h.stubs / "pr-lp-r-1.json").write_text(json.dumps(dict(live.node("lp"),
-                                                                **live.review(url, live.prstate.now_iso()))))
+        wake = live.SCENARIOS["asks-the-human"]["wake"](url, live.prstate.now_iso())
+        (h.stubs / "pr-lp-r-1.json").write_text(json.dumps(dict(live.node("lp"), **wake)))
         live.wakes.subscribe(url, {"conv": conv, "via": "watch", "address": "me/s1"})
         live.wait_until(lambda: (h.state("PR", url).get("pending") or {}).get("phase") == "delivered")
         st = h.state("PR", url)
         [packet] = fake.deliveries("me/s1", url)
-        self.assertTrue(packet.startswith(f"WAKE pr-comments · {url} @ a1\n"), packet)
+        self.assertTrue(packet.startswith(f"WAKE review-threads · {url} @ a1\n"), packet)
         self.assertEqual((st["owner"], st["sessions"][conv]["wake"]["key"]), (conv, st["pending"]["key"]))
         due = fake.armed(url)
         live.wait_until(lambda: h.passed(due) and fake.armed(url) is None)
@@ -882,7 +882,7 @@ class Loop(unittest.TestCase):
         self.assertEqual([(s["status"], s["offline"]["why"]) for s in live.wakes.subscribers(st)], [("offline", "no ack")])
         self.assertEqual(st["missed"]["key"], st["sessions"][conv]["wake"]["key"])
         [popup] = fake.popups(url)
-        self.assertTrue(popup.startswith(f"cos {url} needs pr-comments and no subscriber can take it."), popup)
+        self.assertTrue(popup.startswith(f"cos {url} needs review-threads and no subscriber can take it."), popup)
         self.assertFalse((h.dir / "wakes.log").exists(), "each pass exited 0 and printed nothing")
 
 
@@ -904,7 +904,7 @@ class Tally(unittest.TestCase):
 
 class Usage(unittest.TestCase):
     def test_a_scenario_it_does_not_know_prints_the_usage_agents_md_shows(self):
-        names = ("[no-op-gate-on | no-op-gate-off | real-work | asks-the-human | review-stops | review-fixes | "
+        names = ("[real-work | asks-the-human | review-stops | review-fixes | "
                  "review-unbounded | chief-blocked | chief-answers ...]")
         with redirect_stderr(io.StringIO()) as err:
             self.assertEqual(live.main(["bogus"]), 2)
@@ -915,7 +915,7 @@ class Usage(unittest.TestCase):
         with mock.patch.object(live, "EFFORT", "minimal"), \
                 mock.patch.object(live, "Live", side_effect=AssertionError("started")), \
                 redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(live.main(["no-op-gate-on"]), 2)
+            self.assertEqual(live.main(["real-work"]), 2)
         self.assertIn("live_autonomy: COS_LIVE_EFFORT: invalid harness spec", err.getvalue())
         self.assertIn("effort must be one of", err.getvalue())
 
@@ -923,7 +923,7 @@ class Usage(unittest.TestCase):
         with mock.patch.dict(os.environ), mock.patch.object(live, "Live", side_effect=AssertionError("started")), \
                 redirect_stderr(io.StringIO()) as err:
             os.environ.pop("CLAUDE_CONFIG_DIR", None)
-            self.assertEqual(live.main(["no-op-gate-on", "chief-blocked"]), 2)
+            self.assertEqual(live.main(["real-work", "chief-blocked"]), 2)
         self.assertEqual(err.getvalue(), "live_autonomy: the over-apply scenarios need CLAUDE_CONFIG_DIR set (their HOME "
                                          "is a scratch dir)\n")
 

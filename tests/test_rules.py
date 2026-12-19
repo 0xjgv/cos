@@ -188,15 +188,17 @@ class NoteTests(Ruled, unittest.TestCase):
 class KindsTests(Ruled, unittest.TestCase):
     ACK_S = "600"
 
-    def setUp(self):
-        super().setUp()
-        self.machine_json(stop_gate="block")
-
     def headers(self, n):
         return [e.split("\n")[0].split(" ")[3] for e in self.sends(n)]
 
-    def owed(self, n):
-        return [o["flags"] for o in wakes.stop(conv(n, 1), [])["owed"]]
+    def held(self, n):
+        """The flags of the wake session 1 of PR n owns, was delivered and has an ack timer on, else None."""
+        doc, me = self.state(n), conv(n, 1)
+        if not wakes.held(doc, me):
+            return None
+        pending = doc["pending"]
+        self.assertEqual((self.mine(n, 1)["wake"]["key"], pending["due"] > self.t), (pending["key"], True))
+        return wakes.prstate.key_flags(pending["key"])
 
     def test_a_pr_with_a_dropped_kind_alone_wakes_resumes_and_pops_up_nobody(self):
         self.set("o/r#811", "kinds", "-review-threads")
@@ -206,7 +208,7 @@ class KindsTests(Ruled, unittest.TestCase):
             self.observe(n, flags=("review-threads",))
         self.assertEqual((self.fx.requests[0]["request"]["conv"], len(self.fx.requests)), (conv(812, 1), 1))
         self.assertEqual((self.sends(811), {"pending", "missed"} & set(self.state(811))), ([], set()))
-        self.assertEqual((self.owed(811), self.owed(812)), ([], [["review-threads"]]))
+        self.assertEqual(self.held(812), ["review-threads"])
 
     def test_a_pr_with_a_conflict_too_gets_one_wake_that_names_the_conflict_alone(self):
         self.set("o/r", "kinds", "-review-threads")
@@ -217,18 +219,18 @@ class KindsTests(Ruled, unittest.TestCase):
         self.assertEqual(self.headers(813), ["conflict"])
         self.assertIn("\ndo: merge main in and resolve the conflicts; push once", text)
         self.assertNotIn("thread", text)
-        self.assertEqual(self.owed(813), [["conflict"]], "the kind that remains holds the session at its stop")
+        self.assertEqual(self.held(813), ["conflict"])
         self.assertTrue(self.ack(813, 1)["acked"])
-        self.assertEqual(self.owed(813), [])
+        self.assertIsNone(self.held(813))
 
-    def test_a_delivered_wake_stops_holding_its_session_and_the_kinds_left_wake_it_once(self):
+    def test_a_delivered_wake_a_rule_silences_times_out_on_no_one_and_the_kinds_left_wake_its_session_once(self):
         for n in (814, 815):
             self.subscribe(n, 1)
         self.observe(814, flags=("review-threads",))
         self.observe(815, flags=BOTH)
-        self.assertEqual((self.owed(814), self.owed(815)), ([["review-threads"]], [list(BOTH)]))
+        self.assertEqual((self.held(814), self.held(815)), (["review-threads"], list(BOTH)))
+        self.assertEqual([self.state(n)["pending"]["due"] for n in (814, 815)], [self.t + 600] * 2)
         self.set("*", "kinds", "-review-threads")
-        self.assertEqual((self.owed(814), self.owed(815)), ([], []), "before any pass")
         self.later(600)
         self.assertEqual([self.statuses(n)[0][1] for n in (814, 815)], ["active"] * 2, "its ack timer marks no one")
         for _ in range(2):
@@ -245,14 +247,14 @@ class KindsTests(Ruled, unittest.TestCase):
         for _ in range(3):
             self.observe(826, flags=BOTH)
         self.assertEqual(self.headers(826), ["conflict", "conflict+review-threads", "conflict"])
-        self.assertEqual(self.owed(826), [["conflict"]], "the conflict still holds the session")
+        self.assertEqual(self.held(826), ["conflict"], "the session still holds the conflict")
         # The rule's end leaves it held until a read replaces the wake.
         self.set("o/r", "kinds")
-        self.assertEqual(self.owed(826), [["conflict"]])
+        self.assertEqual(self.held(826), ["conflict"])
         for _ in range(3):
             self.observe(826, flags=BOTH)
         self.assertEqual(self.headers(826)[3:], ["conflict+review-threads"])
-        self.assertEqual(self.owed(826), [list(BOTH)])
+        self.assertEqual(self.held(826), list(BOTH))
 
     def test_a_wake_a_resume_was_not_shown_comes_once_the_rule_ends_though_no_read_saw_the_rule(self):
         self.subscribe(828, 1)
@@ -326,19 +328,6 @@ class KindsTests(Ruled, unittest.TestCase):
         for _ in range(2):
             self.observe(833, flags=("review-threads",))
         self.assertEqual(self.headers(833), ["review-threads", "ci-failed"])
-
-    def test_the_stop_gate_holds_after_an_older_cos_reads_the_pr_under_a_rule(self):
-        self.subscribe(834, 1)
-        self.set("o/r", "kinds", "-review-threads")
-        self.observe(834, flags=("review-threads",))
-        s = self.observe(834, flags=BOTH, sha="bbbbbbb2")
-        self.set("o/r", "kinds")
-
-        def older(doc):  # it stores the read with no dropped, and hands over the whole wake
-            del doc["last"]["dropped"]
-            wakes.assign(doc, conv(834, 1), dict(doc["pending"], key=s["wake_key"]), self.t)
-        self.put(834, older)
-        self.assertEqual(self.owed(834), [list(BOTH)])
 
     def test_each_replay_of_a_resume_reads_the_clock_of_its_own_write(self):
         for n in (835, 836):
