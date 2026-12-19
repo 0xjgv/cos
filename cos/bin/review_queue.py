@@ -16,7 +16,7 @@ No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first, and, on a task with a check or a brief field, its head
+              nothing open), oldest head first, and, on a task with one of gated's fields, its head
               verified (verify.judge, as cos evidence judges it), its ask ending, on a task with a check,
               `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
               origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
@@ -31,8 +31,8 @@ No gh call and no write. Ranked:
               not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first; and at once a ready PR whose
-              task has a check or a brief field and a head verify.judge does not verify, as not
-              verified at <sha7>: <its first problem>: <line>
+              task has a check, brief, needs_review or done_items field (gated) and a head
+              verify.judge does not verify, as not verified at <sha7>: <its first problem>: <line>
 An open PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
 not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
 PR it names alone, keyed by its change key (keys.change_key: owner and repo in lowercase).
@@ -370,11 +370,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 continue
             line = url
             if s:
-                # A review_waived reason leads the title, so the queue and merge question show it whoever set it:
-                # verify.judge alone checks that the chief did.
-                waived = f.get("review_waived")
-                title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
-                line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
+                line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
             shown = show_task(t["id"], env)
             if shown is None:
                 # Listed rather than hidden, saying why, read of its PR or not: showing the human a PR is safe, and cos
@@ -389,11 +385,11 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if verdicts(s["sha"], url, shown["history"]) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
-            # A ready PR of a task with a check or a brief reaches the human only once its head is verified, as cos
+            # A ready PR of a task with one of gated's fields reaches the human only once its head is verified, as cos
             # evidence judges it.
             ready = s.get("ready")
             g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
-            gated = any(x.get(k) for x in (f, g) for k in ("check", "brief"))
+            gated = any(x.get(k) for x in (f, g) for k in ("check", "brief", "needs_review", "done_items"))
             moved = g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
             problems, _, r, rows, labels, _ = (
                 (["its task changed while it was read"], [], None, [], [], "") if ready and (moved or gated and g != f)
@@ -406,7 +402,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 ref = keys.change_ref(url, strict=True)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else ""),
-                    sha=s["sha"], held=held(f, s["sha"]), title=title, after=after, base=s.get("base") or "",
+                    sha=s["sha"], held=held(f, s["sha"]), title=s["title"], after=after, base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
                     rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
                            if x["kind"] != "asked"], labels=labels)
@@ -769,14 +765,14 @@ def choices(item):
 
 def unasked(item):
     """What ready item's merge question says of its rules, the UNASKED rules of the review cos evidence counts at its
-    head (those that delete data first): the first 3 each on one line and cut to 80 characters, an ellipsis ending a
-    cut one, and how many more its PR body holds; "" with none. A reviewer writes them, so they go before the PR the
-    question shows, as its title does: dialog takes the last PR, base and head in the text."""
+    head (those that delete data first): the first 3, each on one line cut to 80 characters (an ellipsis ends a cut
+    one), and how many more; "" with none. A reviewer writes them, so they go before the PR the question shows, as its
+    title does: dialog takes the last PR, base and head in the text."""
     rules = [prstate.one_line(rule) for rule in item.get("rules") or []]
     if not rules:
         return ""
     shown = [rule if len(rule) <= 80 else rule[:79] + "…" for rule in rules[:3]]
-    more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
+    more = f" (+{len(rules) - 3} more)" if len(rules) > 3 else ""
     return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
             f"{'; '.join(shown)}{more}.")
 

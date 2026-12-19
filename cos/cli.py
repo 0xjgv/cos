@@ -225,10 +225,10 @@ HELP = (
             "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
             "file or directory the lead changes, split by spaces or commas, continued on indented lines up to a "
             "fence, outside a fenced block; none absolute, `.`, with `..` or a glob or placeholder character `*?<>`, "
-            "while `[id]` names a route), or whose `## Scope` has a `repairs:` line naming no PR URL or two `repairs:` lines: a line per "
-            "problem, then the template; `--recover` relaunches a task whatever its brief holds",
-            "a `## Scope` line `repairs: <PR URL>`, outside a fenced block, names the merged PR the work repairs; "
-            "the task records it as `repairs=`",
+            "while `[id]` names a route), or with a `repairs:` line there naming no PR URL, two of them or a `review:` "
+            "line with no reason, fenced or elsewhere: a line per problem, then the template (`--recover` skips this)",
+            "unfenced `## Scope` lines `repairs: <PR URL>`, the merged PR the work repairs, and `review: <reason>` go "
+            "on the task as `repairs=` and `needs_review=`, the number of done criteria as `done_items=`, each printed",
             "refused before any change, `--dry-run` included (a lead with a live worker of yours is started already, "
             "skips it and records neither flag, saying so), while an open task of the repo on the ledger shares a "
             "path with the brief's `files:` (a directory covers what lies under it), as declared in its brief, "
@@ -523,13 +523,13 @@ HELP = (
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR doc reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
-            "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, "
-            "while `cos evidence` refuses its head; one whose base moved over its files since `cos verify` is not "
-            "ready, not listed, and its lead gets a `base-moved` wake; any ready PR, as `its task changed while it "
-            "was read`, when its task's stored pr changed or it ended between the board's read and ledger show, or its "
-            "fields changed while either read gives it a check or brief; a ready PR carries the UNASKED rules of the "
-            "review `cos evidence` counts, `deletes data` first, and its labels (`cos help evidence`), which end its "
-            "ask, each after `; `, past the cut that keeps an ask short, and follow the rules in the merge question",
+            "a ready PR whose task has a check, brief, needs_review or done_items is stalled, `not verified at "
+            "<sha7>: <its first reason>`, while `cos evidence` refuses its head; one whose base moved over its files "
+            "since `cos verify` is not ready, not listed, and its lead gets a `base-moved` wake; any ready PR, as `its "
+            "task changed while it was read`, when its task's stored pr changed or it ended between the board's read "
+            "and ledger show, or its fields changed while either read gives it one of those; a ready PR carries the "
+            "UNASKED rules of the review `cos evidence` counts, `deletes data` first, and its labels (`cos help "
+            "evidence`), which end its ask, each after `; ` and never cut, and follow the rules in the merge question",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one read, this machine's wakes.db: each task's PR as cos serve's loop "
             "last read it, and the `cos watch` PRs; when wakes.db cannot be read, the ready, stalled and `cos watch` "
@@ -825,8 +825,8 @@ HELP = (
          "check a lead's evidence file against its PR head",
          "wL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a check with no passing `cos verify` record at the "
-            "PR head, no red-green proof or no review place, or as `base moved: ...` once the default "
-            "branch changed a file of the PR since; the label `base check could not run: <cause>` fails nothing",
+            "PR head, no red-green proof, too few criteria or no review place, or as `base moved: ...` once the "
+            "default branch changed a file of the PR since; the label `base check could not run: <cause>` fails nothing",
             "each criterion is `{criterion, command, tests}` (`tests` optional), a proof `cos verify` runs, or "
             "`{criterion, command, run: false, claimed: {exit, tail}}`, one it cannot run, with the lead's exit and "
             "output; else it fails as `<file> lacks pr, sha, criteria[...], assumptions or open_risks`; on a task `cos "
@@ -843,35 +843,28 @@ HELP = (
             "on a task with a brief and a check it fails as `red-green: no proof went red on the base and green at the "
             "head; ...` unless one did or a line `red-green: none, <reason>` under the brief's `## Done criteria` "
             "gives the reason; an older task needs neither",
-            "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section (the "
-            "format `cos help teammate` gives) of the answer it counts as the independent review; on a pass it prints "
-            "`rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, "
-            "per UNASKED rule; a counted answer that logged none fails as `rules: ask <teammate> --thread <thread> per "
-            "cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, "
-            "## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <sha7> parsed none: "
-            "<why>`; with the chief's waiver and no such rows it prints `unverified: rules: review waived`; a "
-            "task with no brief prints `unverified: rules: <task> has no brief` and does not fail; the evidence "
-            "file's `rules`, if any, is not read",
+            "with fewer criteria than the task's `done_items`, if set, plus its `requires` skills it fails as "
+            "`criteria: <c> in <file>, fewer than the <n> asked: ...`",
+            "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section of "
+            "the answer it counts as the independent review: it prints `rules: <n> asked, <m> unasked`, then `unasked: "
+            "<id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, per UNASKED rule; an answer that logged none "
+            "fails as `rules: ask <teammate> --thread <thread> ...`, or prints `unverified: rules: ...` with no "
+            "`needs_review`, as a task with no brief does",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command and ran the file's criteria, and prints `verify: "
             "<cmd> passed at <sha7> (<record>)` after `ok` (README's Local check)",
             "each entry of the evidence file's optional `consults` list, {teammate, thread, question, outcome}, prints "
-            "`consult: <teammate> <thread>: <outcome>`, or `unverified: consult: <teammate> <thread>: <outcome> (no "
-            "answer to <task> on that thread in this machine's teammate log)` when that teammate's requests.jsonl "
-            "here has no answer on that thread logged from the task (`<task> via <sender>` for a teammate hosted "
-            "here), so a lead cannot cite another lead's thread (a teammate on another machine logs there); a "
-            "malformed list fails",
-            "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
-            "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
-            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit whose diff on the "
-            "PR's base commit has the head's `git patch-id --verbatim`, not empty, neither diff holding a NUL "
-            "(README's Independent review), the latest such answer by its log time counting, printed as "
-            "`independent review: <teammate> <thread> (<model>) at <sha7>`; git failing on that judgment fails as "
-            "`independent review: could not judge the answer at <sha7>: <why>`, and on a task with a brief no earlier "
-            "answer counts past one it could not judge, while on one without, an earlier answer at the head still does",
-            "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
-            "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
+            "`consult: <teammate> <thread>: <outcome>`, or `unverified: consult: ... (no answer to <task> on that "
+            "thread in this machine's teammate log)` when that teammate's requests.jsonl here has none logged from the "
+            "task (`<task> via <sender>` for a teammate hosted here); a malformed list fails",
+            "on a task with `needs_review` (`ledger set <task> needs_review=<reason>` adds it later) it fails without "
+            "an independent review: a listed consult, answered in that log, of a reviewer (a teammate named reviewer or "
+            "reviewer-<x>) of another model family than the task's, at the PR head or at an earlier commit whose diff "
+            "on the base has the head's patch id, printed as `independent review: <teammate> <thread> (<model>) at "
+            "<sha7>`; git failing on that judgment fails as `independent review: could not judge the answer at <sha7>: "
+            "<why>` (README's Independent review)",
+            "without it, no review prints `independent review: not required: no needs_review on the task`",
             "it refuses the chief's own task (`not a lead's task`) and a request, and needs the fields pr, worktree "
             "and evidence; it reads the evidence file once, judging every field from that read; `cos queue` stalls a "
             "ready PR on the same verdict (verify.judge)",

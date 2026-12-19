@@ -22,7 +22,7 @@ refuses "harness over the limits" "$over" u --repo "$repo" --branch feat-u --tit
 rm -f "$tmp/log"
 start u --harness claude:fable:high --why "a hard design" >/dev/null || fail "harness override: exited $?"
 grep -qF -- "--model claude-fable-5-2 --effort high --permission-mode" "$tmp/log" || fail "harness override: $(cat "$tmp/log")"
-grep -qF -- " harness=claude:fable:high model=claude-fable-5-2 effort=high why=a hard design owner=" "$tmp/log" ||
+grep -qF -- " harness=claude:fable:high model=claude-fable-5-2 effort=high why=a hard design done_items=1 owner=" "$tmp/log" ||
   fail "harness override: field $(cat "$tmp/log")"
 # Only a human's approval of an ask to the human naming the override and its effort allows it, for that task.
 spec 'Try fable at xhigh.' >"$tmp/brief fx.md"
@@ -49,7 +49,7 @@ grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --a
 grep -q -e --permission-mode -e --disallowed-tools -e --settings -e COS_TERMS "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 # Codex's own memories, shared by every Codex session of the user, are not written by a lead.
 grep -qF -- " --config memories.generate_memories=false" "$tmp/log" || fail "codex harness: writes Codex's memories: $(cat "$tmp/log")"
-grep -qF -- "sha=$sha evidence_shape=2 harness=codex:gpt-6.1-sol:medium model=gpt-6.1-sol effort=medium why=a codex trial owner=" "$tmp/log" ||
+grep -qF -- "sha=$sha evidence_shape=2 harness=codex:gpt-6.1-sol:medium model=gpt-6.1-sol effort=medium why=a codex trial done_items=1 owner=" "$tmp/log" ||
   fail "codex harness: field $(cat "$tmp/log")"
 cmp -s "$tmp/brief v.terms.md" <(lead_terms me/cos-chief-home codex) ||
   fail "codex harness: terms not the Codex preface, lead.md and the lead's on Codex: $(head -c 300 "$tmp/brief v.terms.md")"
@@ -137,7 +137,7 @@ grep -qF -- "--model gpt-6.2-sol --effort high --task-file $tmp/brief sol.md --a
   fail "Sol: missing developer instructions: $(cat "$tmp/log")"
 grep -q -e --permission-mode -e --disallowed-tools -e --settings -e COS_TERMS "$tmp/log" && fail "Sol: got a Claude flag"
 grep -qF -- "--env CODEX_HOME=$CODEX_HOME" "$tmp/log" || fail "Sol: lost the caller's Codex configuration"
-grep -qF -- " harness=codex:gpt-6.2-sol:high model=gpt-6.2-sol effort=high why=sol owner=" "$tmp/log" ||
+grep -qF -- " harness=codex:gpt-6.2-sol:high model=gpt-6.2-sol effort=high why=sol done_items=1 owner=" "$tmp/log" ||
   fail "Sol: missing ledger fields: $(cat "$tmp/log")"
 grep -qxF -- '## Lead terms' "$tmp/brief sol.terms.md" || fail "Sol: missing shared lead terms"
 [[ $(grep -cxF -- "$lead_heading" "$tmp/brief sol.terms.md") == 1 ]] || fail "Sol: lead heading not once"

@@ -122,7 +122,7 @@ a reader's shared lock, let go 0.2 s later, does not refuse a run (`claim`) that
 A record an earlier cos wrote, with `units` and `skipped`, still judges: a pass passes and `verify.read` hands back its fields, and a fail reads its first why.
 `Evidence`,
 `EvidenceRules` and `EvidenceGit` run `cos evidence a` (`COS_INVOKED_AS=cos evidence`) on task `a`: a claude lead's task in review,
-its review waived by the chief (`driver`),
+with no brief,
 its worktree `<tmp>/work tree`,
 `evidence_shape=2`,
 its evidence file there at the PR head,
@@ -142,7 +142,7 @@ the commit status `cos` (`verify.post`) is posted only in a repo whose owner `gh
 in any case,
 either way round (a login `O` for the URL's `o`, and GitHub's URL naming `O` for a login `o`),
 with no call while `o` is listed in state `error`,
-as `gh api -X POST repos/o/r/statuses/<head> -f state=success -f context=cos -f description=no check · 2 claimed · review waived` with the owner's token,
+as `gh api -X POST repos/o/r/statuses/<head> -f state=success -f context=cos -f description=no check · 2 claimed · no review` with the owner's token,
 printing `status: posted success: <description>` after the other lines;
 the same verdict again posts nothing and prints nothing about it;
 a fail posts `state=failure`, described `failed: <the first problem>` cut to 139 characters with `…`, the problem on stderr and exit 1 as before;
@@ -154,12 +154,16 @@ a description from outside text (an evidence `pr` holding ESC, a newline and U+0
 two judges run at once post once, the second waiting on the head's status file and reading the first's post;
 each consult prints, one this machine's teammate log never answered for `a` (another outcome, another asker, another teammate, a path as its name) marked `unverified`, a remote asker's `a via <sender>` counted;
 consults of another shape refused.
-With no waiver, a head with no reviewer's answer is refused with the `none at <head7>` line, and so is one by the lead's family, an asker other than `a`, a model of no family (`auto`) or a `design-advisor`;
+On a task with `needs_review`, a head with no reviewer's answer is refused with the `none at <head7>` line, and so is one by the lead's family, an asker other than `a`, a model of no family (`auto`) or a `design-advisor`;
 an answer at another head in a worktree that is no repo is no verdict (`could not judge the answer at <at7>: git merge-base failed`);
 a `reviewer` of another family at the head passes, `independent review: reviewer th-9 (gpt-6.2-astra) at <head7>`, a torn last log line leaving it readable;
 the answer behind a UTF-8 BOM, a line `cos teammate` skips too, is no answer.
 A model of no family takes its harness's (`claude:`, `codex:`, `agy:gemini` in each spelling), a `reviewer-claude` reviews a codex lead, and an `agy` harness of another model names no family.
-Only the chief's waiver with a reason stands for the review: one another actor set last, or a blank one, is refused beside the `none` line.
+A task with no `needs_review` requires no review, though its brief holds a `review:` line: a head with none prints `independent review: not required: no needs_review on the task` and posts `no review`;
+with the field a head with none is refused with the `none` line, though the brief holds no such line or is gone.
+A `review_waived` field an older cos stored, set by the chief or the lead or blank, changes neither verdict.
+With `done_items=3`, or `done_items=1` and 2 required skills, 2 criteria are refused as `criteria: 2 in <file>, fewer than the 3 asked: ...`, though the brief lists one item; as many as asked pass, and so do more, though the brief lists three items, and a task with no `done_items` is not counted.
+A `done_items` of 0 still counts the skills, and one that is no number is refused as `done_items is <value>, not a number`.
 The evidence file is judged whole from one read: one swapped in while GitHub is read is judged alone (`stale`).
 The evidence SHA is 7 or more characters of the head; a stale one prints `stale: evidence at <sha>, PR head <head>`, beside a review of another shape.
 An absolute evidence path is read as is.
@@ -199,33 +203,36 @@ A lead started before cos ran proofs (no `evidence_shape`), with the older shape
 one whose `pass` is false fails `fails: syntax (exit 1): bash -n bin/x`, as main failed it;
 the same file with `evidence_shape=2` is refused by the shape.
 On a task with a brief and a check, a pass needs a proof red on the base and green at the head, `red-green: suite passes: exit 0 at the head, exit 1 on the base: bash test/x.sh`, or the brief's `red-green: none, <reason>` line under `## Done criteria`, printed after the lead's-word label;
-with neither it refuses `red-green: no proof went red on the base and green at the head; ...`, and so it does for that line inside a fenced block or with a blank reason, and with `(brief <path>: [Errno 2] ...)` at its end when the brief is gone;
+with neither it refuses `red-green: no proof went red on the base and green at the head; ...`, and so it does for that line inside a fenced block or with a blank reason;
 with no check no proof is required.
 An evidence file over 1 MiB, or a directory in its place, is refused as `<file>: not a regular file of at most 1048576 bytes`, and a missing one as `no evidence file <file>`.
 With its stdout a pipe whose read end is closed, `cos evidence` exits 1, its stderr the one line `[Errno 32] Broken pipe`, no traceback; with its stderr such a pipe, its usage line and a report of two problems each exit 1 with nothing on stdout, where a traceback's exit is 120.
-`EvidenceRules`, for a task with a brief and no waiver: the rules are the rows (`{id, rule, kind}`) the counted review logged in the teammate log, the latest answer of a reviewer of another family that keeps the head.
+`EvidenceRules`, for a task with `needs_review` and a brief: the rules are the rows (`{id, rule, kind}`) the counted review logged in the teammate log, the latest answer of a reviewer of another family that keeps the head.
 A pass prints `rules: <n> asked, <n> unasked`, then `unasked: <id>: <rule>` for each unasked row in order, `unasked: <id> (deletes data): <rule>` for one that deletes data;
 `(none)`, logged as no rows, prints `rules: 0 asked, 0 unasked`, and a rule holding a terminal escape or a bidirectional control prints escaped.
 Of two answers at the head on the thread the later counts: by its log time, whatever its place in the log, else the later in the log; a later answer of `reviewer-gemini` on its own thread counts and names it, and a later answer by the lead's own family is no review, so the earlier one counts.
 Of two threads of one reviewer answered in one second, the later line of its log counts, and of two reviewers' answers in one second, each the first line of its log, `reviewer-gemini`, whose name sorts last; each with the evidence's consults in both orders.
-On a task with a brief, an earlier answer at the head never counts past a later one at another commit that cannot be judged (the worktree is no repo): the evidence fails `could not judge the answer at 2222222: git merge-base failed`, and an answer at the head later still counts.
+On a task with `needs_review` and a brief, an earlier answer at the head never counts past a later one at another commit that cannot be judged (the worktree is no repo): the evidence fails `could not judge the answer at 2222222: git merge-base failed`, and an answer at the head later still counts.
 On a task with no brief,
 whose rules hang on no answer,
 the earlier answer at the head counts past a later one the PR's missing base commit leaves unjudged,
 as before cos read rules,
-while the same answers on a task with a brief fail `could not judge the answer at 2222222: the PR names no base commit`.
+while the same answers on a task with `needs_review` and a brief fail `could not judge the answer at 2222222: the PR names no base commit`.
 A counted answer that logged no rules (one logged before cos read the section, or one with `rules_error`) is refused with exactly one line,
 `rules: ask reviewer --thread th-9 per cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <head7> parsed none: <why>`,
 its error escaped;
 with no answer at all, the `none` line alone.
-With the chief's waiver and no answer it prints `unverified: rules: review waived`, and so it does for an answer that logged no rules, while one that logged rules prints them.
-A task with no brief, a brief stored as a number or an empty one, prints `unverified: rules: a has no brief` whatever the review logged, while a brief of one newline holds it.
+With no `needs_review` an answer still counts and prints its rules,
+one that logged none passes with `unverified: rules: reviewer's answer at <head7> parsed none: <why>`,
+its error escaped,
+and one git cannot judge passes as `independent review: not required: ...; could not judge the answer at <sha7>: <why>`.
+A task with no brief, a brief stored as a number or an empty one, prints `unverified: rules: a has no brief` whatever the review logged, while a brief of one newline holds the task to them.
 A codex lead (`harness` `codex:gpt-6.2-astra`) reviewed by `claude-opus-5-5` fails with the one rules line while the answer logged none, and passes with the rows logged.
 A lead started before the reviewer logged rules, with the evidence's old `rules` decisions and a brief check's file at the head (its folder's name built from parts, so a search for it finds no reader in cos), fails with the one rules line;
 once it asks again on th-9 and the answer logs rows, it passes: its evidence file is read and judged, while that file's `rules` and the brief check's file are not read.
 `EvidenceGit`, the worktree a repo: a fix-delta round's answer at the fixed head, listing R1 again and R2 the fix added, is counted and prints R2, and the full review's answer at the first head alone is no review of the fixed head;
 the record `cos verify` writes at the head passes `cos evidence` end to end;
-`cos verify` posts its judge's verdict (`status: posted success: check ok · 1 run · 1 claimed · review waived`) only when GitHub reads the PR at the head it ran, nothing printed while it reads another head, and `cos evidence` after it, judging the same verdict, posts nothing more.
+`cos verify` posts its judge's verdict (`status: posted success: check ok · 1 run · 1 claimed · no review`) only when GitHub reads the PR at the head it ran, nothing printed while it reads another head, and `cos evidence` after it, judging the same verdict, posts nothing more.
 An answer at an earlier head stands while the head's change keeps its patch id against the PR's base commit: a merge since it of the PR's base commit, or of an older one, keeps, and so does an answer at the head itself;
 a base line now inside the change's context (two lines below it, or a resolved conflict beside it),
 an edit in the merge,
@@ -238,8 +245,9 @@ a merge of a branch the base lacks and an answer at a commit the head dropped ea
 a base commit the worktree lacks, and an answer at one, are no verdict (`git merge-base failed`).
 In a python3 whose temp dir is a file,
 so the patch id's scratch repo cannot be made,
-an answer at an earlier head is unjudged and the verdict goes on: the chief's waiver stands,
-with no waiver the answer fails `could not judge the answer at <sha7>: [Errno 20] Not a directory`,
+an answer at an earlier head is unjudged and the verdict goes on: with no brief it passes,
+naming the cause on the `not required` line,
+with a brief that asks for a review it fails `could not judge the answer at <sha7>: [Errno 20] Not a directory`,
 and a later answer at the head stands.
 `Moved`,
 `verify.moved` in this process on a real repo (`wake_harness.Moving`): the paths both sides change (a deleted one too) and the base's newest commit to a file of the head's,
