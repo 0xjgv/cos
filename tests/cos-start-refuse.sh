@@ -93,12 +93,13 @@ brief_of "$goal" "$done_ok" "$none" "$scope"$'\nrepairs: https://github.com/o/r/
 "## Scope" holds 2 "repairs:" lines: keep the one PR the work repairs'
 # A review: line asks for an independent review, so it says why, and it stands in ## Scope outside a fenced block; an
 # indented one is none. A nested fence that ends ## Scope early for the reader hides none.
-review='"review:" needs its reason beside it, in "## Scope", unfenced: indent an example'
+review='"review:" needs a printable reason beside it, in "## Scope", unfenced: indent an example'
 brief_of "$goal"$'\nreview: a merge gate' "$done_ok" "$none" "$scope" | spec_refuses "a review line in another section" "$review"
 brief_of "$goal" "$done_ok" "$none" "$scope"$'\n````\n```\n# Example\n```\n````\nreview: a merge gate' |
   spec_refuses "a review line after a nested fence" "$review"
 brief_of "$goal" "$done_ok" "$none" "$scope"$'\nreview:  ' |
   spec_refuses "a review line with no reason" "$review"
+brief_of "$goal" "$done_ok" "$none" "$scope"$'\nreview: x\e[2J' | spec_refuses "a review line with an escape" "$review"
 brief_of "$goal" "$done_ok" "$none" "$scope"$'\n```\nreview: a merge gate\n```' |
   spec_refuses "a fenced review line" "$review"
 [[ $(wc -l <<<"$template") -le 12 ]] || fail "the template is over 12 lines"

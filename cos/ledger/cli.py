@@ -668,7 +668,7 @@ def parser():
                                           "<task> (for a PR, its task), <UTC time>, queue<N, leads<N, load<N; "
                                           "ledger set <req> when= arms it again"),
         A("--key", help="idempotency key: if a request has it, return that request instead of a new one"))
-    add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),
+    add("set", cmd_set, "set state, lead, title, or any field (key= clears all but needs_review)", A("task"), A("pairs", nargs="+"),
         A("--if", dest="cond", action="append", default=[], metavar="KEY=VALUE",
           help="refuse with condition_failed unless it holds now (repeat to AND; empty value: unset); "
                "put it before the pairs"))

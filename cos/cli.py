@@ -523,12 +523,12 @@ HELP = (
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR doc reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
-            "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, "
-            "while `cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its "
-            "task's stored pr changed or it ended between the board's read and ledger show, or its fields changed "
-            "while either read gives it a check or brief; a ready PR carries the UNASKED rules of the review "
-            "`cos evidence` counts, `deletes data` first, and its labels (`cos help evidence`), which end its ask, "
-            "each after `; `, past the cut that keeps an ask short, and follow the rules in the merge question",
+            "a ready PR whose task has a check, brief, needs_review or done_items is stalled, `not verified at "
+            "<sha7>: <its first reason>`, while `cos evidence` refuses its head; any ready PR, as `its task changed "
+            "while it was read`, when its task's stored pr changed or it ended between the board's read and ledger "
+            "show, or its fields changed while either read gives it one of those; a ready PR carries the UNASKED "
+            "rules of the review `cos evidence` counts, `deletes data` first, and its labels (`cos help evidence`), "
+            "which end its ask, each after `; ` and never cut, and follow the rules in the merge question",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one read, this machine's wakes.db: each task's PR as cos serve's loop "
             "last read it, and the `cos watch` PRs; when wakes.db cannot be read, the ready, stalled and `cos watch` "

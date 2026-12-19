@@ -1166,6 +1166,8 @@ class Evidence(Fixture, unittest.TestCase):
         self.assertEqual(self.passes()[0], OK)
         self.retask(requires="blast-radius,deslop")
         self.refuses(few(3, 1, 2))
+        self.retask(done_items="0", requires="blast-radius,deslop,no-comments")
+        self.refuses(few(3, 0, 3))
         self.retask(done_items="3\x1b[2J", requires="")
         self.refuses("cos-evidence: a: done_items is 3\\x1b[2J, not a number")
         # A task an older cos started holds no count, so none of its brief's items or skills is counted.

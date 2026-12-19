@@ -361,9 +361,9 @@ def verdict(t, pr):
                             "proves the change its tests (cos help evidence), or the brief states red-green: none, "
                             f"<reason> under ## Done criteria{unread}")
 
-    asked, skills = str(f.get("done_items") or 0), len([s for s in (f.get("requires") or "").split(",") if s])
-    asked = int(asked) if asked.isdecimal() else problems.append(f"done_items is {line(asked)}, not a number")
-    if asked and len(doc["criteria"]) < asked + skills:  # an older cos set no done_items
+    asked, skills = str(f.get("done_items") or ""), len([s for s in (f.get("requires") or "").split(",") if s])
+    asked = int(asked) if asked.isdecimal() else asked and problems.append(f"done_items is {line(asked)}, not a number")
+    if isinstance(asked, int) and len(doc["criteria"]) < asked + skills:  # an older cos set no done_items
         problems.append(f"criteria: {len(doc['criteria'])} in {ev}, fewer than the {asked + skills} asked: one per done "
                         f"criterion, in order ({asked}, done_items), then one skill <name> per skill ({skills}, requires)")
 

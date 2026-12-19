@@ -242,12 +242,12 @@ grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-
 # A brief's repairs: line goes on the task as repairs= and its review: line as needs_review=, which the last line shows;
 # brief k, with neither, set neither above.
 grep -qE 'repairs=|needs_review=' "$tmp/log" && fail "a brief with no repairs: or review: line set one: $(cat "$tmp/log")"
-{ spec 'Fix what #3 broke.'; printf 'repairs: https://github.com/o/r/pull/3\nreview: it moves a merge gate\n'; } >"$tmp/brief f.md"
+{ spec 'Fix what #3 broke.'; printf 'repairs: https://github.com/o/r/pull/3\nreview: it won’t fail aloud\n'; } >"$tmp/brief f.md"
 rm -f "$tmp/log"
 out=$(start f) || fail "repairs: exited $?"
-grep -qxF "ledger set f repo=$repo branch=feat-f worktree=$repo/.worktrees/feat-f account=default brief=$tmp/brief f.md done=PR green, 0 threads sha=$sha evidence_shape=2 harness=claude:opus:high model=claude-opus-5-5 effort=high repairs=https://github.com/o/r/pull/3 needs_review=it moves a merge gate done_items=1 owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set f repo=$repo branch=feat-f worktree=$repo/.worktrees/feat-f account=default brief=$tmp/brief f.md done=PR green, 0 threads sha=$sha evidence_shape=2 harness=claude:opus:high model=claude-opus-5-5 effort=high repairs=https://github.com/o/r/pull/3 needs_review=it won’t fail aloud done_items=1 owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "repairs: no repairs or needs_review field: $(cat "$tmp/log")"
-[[ $(tail -n 1 <<<"$out") == *"; read in its brief: repairs=https://github.com/o/r/pull/3 needs_review=it\\ moves\\ a\\ merge\\ gate done_items=1; link it to "* ]] ||
+[[ $(tail -n 1 <<<"$out") == *"; read in its brief: repairs=https://github.com/o/r/pull/3 needs_review=it won’t fail aloud done_items=1; link it to "* ]] ||
   fail "repairs: the last line does not show what it read: $out"
 
 needs_plugin="cos-start: the lead needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"

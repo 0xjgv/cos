@@ -163,14 +163,14 @@ def repairs(text):
 
 def review(text):
     """(why the change needs an independent review, from the `review:` lines outside a fenced code block in `## Scope`,
-    "" without one; a problem line when one gives no reason, or when any other line of text starts so)."""
+    "" without one; a problem line when one gives no printable reason, or when any other line of text starts so)."""
     fenced, reasons = False, []
     for line in sections(text).get("Scope") or []:
         fenced = fenced != bool(FENCE.match(line))
         if not fenced and line.startswith("review:"):
             reasons.append(line[len("review:"):].strip())
-    bad = "" in reasons or len(reasons) != sum(line.startswith("review:") for line in text.splitlines())
-    return "; ".join(reasons), ['"review:" needs its reason beside it, in "## Scope", unfenced: indent an example'] * bad
+    bad = not all(r and r.isprintable() for r in reasons) or len(reasons) != sum(line.startswith("review:") for line in text.splitlines())
+    return "; ".join(reasons), ['"review:" needs a printable reason beside it, in "## Scope", unfenced: indent an example'] * bad
 
 
 def red_green(text):

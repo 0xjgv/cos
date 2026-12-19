@@ -818,7 +818,7 @@ cos, its prompts and its leads call it as `ledger <verb>`.
 ledger new login "Fix login" --lead ana             # driver
 ledger request --promise -- "Write the docs"        # files req-<seq>: a request (see Requests)
 ledger request --promise --when "login" -- "Docs"   # held until login ends, then fired to the chief
-ledger set login state=active branch=fix-login      # any field; key= clears it
+ledger set login state=active branch=fix-login      # any field; key= clears it (not needs_review)
 ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
 ledger post "main is red: test_x fails"              # one-line learning shared by this ledger
@@ -992,7 +992,7 @@ which the task records as `repairs=` and `cos report` lists and counts as an esc
 and a `repairs:` line naming no PR URL,
 or a second `repairs:` line,
 is refused;
-one line there `review: <reason>` says the change needs an independent review ([Leads](#leads)), which the task records as `needs_review=`, and one with no reason, inside a fenced block or outside `## Scope` is refused;
+one line there `review: <reason>` says the change needs an independent review ([Leads](#leads)), which the task records as `needs_review=`, and one with no printable reason, inside a fenced block or outside `## Scope` is refused;
 `## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
@@ -1316,7 +1316,7 @@ you get one pop-up per head (``cos <o/r#n>: <title> <url> is ready to merge (rev
 `CI blocked: <why>` once it has had only checks GitHub never started for as long) while a `cos watch` subscriber has not declined it,
 and `cos queue` lists it as `watch:ready:` while no open task of any ledger claims the PR and no one decided its head;
 `cos decide` refuses a `watch:ready:` id while a ledger cannot be read, since an open task there may claim the PR;
-a PR only pushed, a lead's included, gets neither, and `cos queue` lists a ledger task's ready PR, verified at its head when the task has a `check`, as `<ledger>:ready:<task>`.
+a PR only pushed, a lead's included, gets neither, and `cos queue` lists a ledger task's ready PR, verified at its head when the task has a `check`, a brief, `needs_review` or `done_items`, as `<ledger>:ready:<task>`.
 A deliver that cannot read Rex or Reason wakes no session: the wake waits for the next read.
 
 The hooks go in the `settings.json` of each Claude Code config a session runs on: `~/.claude` (or `$CLAUDE_CONFIG_DIR`), `$COS_LEAD_CONFIG` and each `~/.claude-<account>` (Claude Code skips the `PostToolUse` one for a command with no `git` part):
@@ -1885,7 +1885,7 @@ The asker's merge question lists the UNASKED rules of the review `cos evidence` 
 **Independent review.** On a task with `needs_review`, `cos evidence` refuses a PR head with no review by another model family than its lead's.
 `cos start` sets the field from a line `review: <reason>` in the brief's `## Scope` and prints it, and `cos evidence` never reads the brief for it, so a later change to the brief changes nothing.
 The chief writes it for a change that can break silently where no test or proof of the brief would show it, such as a stored shape, a delivery or merge path or a migration.
-A line with no reason, in a fenced block or outside `## Scope` is refused, so indent an example.
+A line with no printable reason, in a fenced block or outside `## Scope` is refused, so indent an example.
 After the start, `ledger set <task> needs_review="<reason>"` asks for the review; nothing drops the field: `ledger set` refuses a blank one, and a rerun of `cos start` on a brief without the line keeps it.
 With no such field, as on a task an older cos started, a head with no review passes, with no line on rules when the task has a brief.
 A review a reviewer did answer there still counts: with a brief, its rules print and reach the merge question; with none, they do neither.

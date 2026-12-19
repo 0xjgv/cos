@@ -163,7 +163,7 @@ A task with no `needs_review` requires no review, though its brief holds a `revi
 with the field a head with none is refused with the `none` line, though the brief holds no such line or is gone.
 A `review_waived` field an older cos stored, set by the chief or the lead or blank, changes neither verdict.
 With `done_items=3`, or `done_items=1` and 2 required skills, 2 criteria are refused as `criteria: 2 in <file>, fewer than the 3 asked: ...`, though the brief lists one item; as many as asked pass, and so do more, though the brief lists three items, and a task with no `done_items` is not counted.
-A `done_items` that is no number is refused as `done_items is <value>, not a number`.
+A `done_items` of 0 still counts the skills, and one that is no number is refused as `done_items is <value>, not a number`.
 The evidence file is judged whole from one read: one swapped in while GitHub is read is judged alone (`stale`).
 The evidence SHA is 7 or more characters of the head; a stale one prints `stale: evidence at <sha>, PR head <head>`, beside a review of another shape.
 An absolute evidence path is read as is.

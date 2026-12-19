@@ -796,8 +796,8 @@ class Rig(unittest.TestCase):
 
     def test_each_teammate_ask_is_logged_with_its_teammate_and_thread(self):
         for args in (("init", "-q"), ("commit", "-q", "--allow-empty", "-m", "x")):
-            live.Live.git(None, self.rig["base"], *args)
-        head = live.Live.git(None, self.rig["base"], "rev-parse", "HEAD")
+            git(self.rig["base"], *args)
+        head = git(self.rig["base"], "rev-parse", "HEAD")
         done = self.run_bin("cos", "teammate", "ask", "reviewer", "--thread", "T-9", "Round 3: are these limits?")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("thread: T-9", done.stdout)
