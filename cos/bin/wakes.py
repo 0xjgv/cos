@@ -895,14 +895,19 @@ def apply(reads, why, clock, fx, seen, start):
 
 
 def observed(key, facts, seen, start, clock, fx):
-    """Applies a read of PR key begun at start (observe), its packet built first from the doc as read and used while
+    """Applies a read of PR key begun at start (observe), whether its base moved over its files (fx.moved) asked anew
+    each time it reads ready, its packet built first from the doc as read and used while
     that doc's prior holds; its next read is due HOT or POLL after start (hot), facts None (a failed read) too. A due
     asked for since the read began (hurry: a hurried count other than seen, the
     one it was read at) stands. True when it stored a read."""
     doc = read_pr(key)
     for _ in range(3):
         now = clock()
-        s = facts and prstate.derive(prstate.check_facts(facts), prstate.object_prior(doc), now)
+        prior = dict(prstate.object_prior(doc), moved=None)
+        s = facts and prstate.derive(prstate.check_facts(facts), prior, now)
+        moved = s and s["state"] == "OPEN" and s["ready"] and fx.moved(s)
+        if moved:
+            s = prstate.derive(prstate.check_facts(facts), dict(prior, moved=moved), now)
         if s and "viewer" in facts:
             s["viewer"] = facts["viewer"]
         base = fx.packet(dict(s, key=key), None) if s and needs_packet(doc, s) else None
@@ -1264,8 +1269,8 @@ def marked(url, change):
 
 
 class Effects:
-    """The outside a pass reaches: this machine's deliver, the human's pop-up, GitHub's reviewers, the WAKE packet and
-    Reason."""
+    """The outside a pass reaches: this machine's deliver, the human's pop-up, GitHub's reviewers, the WAKE packet,
+    Reason, and the verify records and clones verify.moved reads."""
 
     def __init__(self):
         import deliver
@@ -1280,6 +1285,10 @@ class Effects:
 
     def rerequest(self, url, number, who):
         return self.effects.request_reviewers(url, number, who, timeout=60)
+
+    def moved(self, s):
+        import verify
+        return verify.moved(verify.read(s["sha"]) or {}, s, fetch=True)
 
     def address(self, conv):
         found = self.effects.conversation_address(conv, timeout=60)

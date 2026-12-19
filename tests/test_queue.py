@@ -23,7 +23,7 @@ from cos.bin import prstate
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import wakes  # noqa: E402
-from wake_harness import seed  # noqa: E402
+from wake_harness import Moving, Outside, pr_facts, seed  # noqa: E402
 
 ME = "claude-code:me"
 
@@ -2331,6 +2331,62 @@ class Queue(unittest.TestCase):
         self.corrupt()
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live()],
                          ["cos-x:ask:#13]", "cos-x:ask:#15]"])
+
+
+class BaseMoved(unittest.TestCase):
+    """Queue's ledgers, with r's PR a head of a real repo whose main moves past the tip cos verify recorded."""
+    setUp, sync, on_github, cos, append, verified, reviewed = (
+        Queue.setUp, Queue.sync, Queue.on_github, Queue.cos, Queue.append, Queue.verified, Queue.reviewed)
+
+    def test_a_ready_pr_leaves_the_queue_while_its_base_moved_over_its_files_since_cos_verify(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        repo, url = Moving(self.tmp), "https://github.com/o/r/pull/1"
+        sha = repo.head({"a.py": "mine", "b.py": "mine"})
+        ev = self.verified(self.tmp / "wt", sha=sha)
+        self.reviewed(head=sha)
+        self.append(kind="set", task="r", fields={"check": "make test", "evidence": str(ev)})
+        self.prs["r"]["sha"] = sha
+        repo.verified(sha)
+
+        def row(tip=None):
+            """r's items, after a pass that read main at tip (none for None)."""
+            if tip:
+                with at(self.tmp / "state"), wakes.editing("PR", url) as doc:
+                    doc["due"] = 0
+                facts = pr_facts(1, sha=sha, flags=(), review="APPROVED", title="PR 1", base_sha=tip)
+                with at(self.tmp / "state"):
+                    wakes.tick(fx=Outside(), github=lambda keys: ({k: facts if k == url else None for k in keys}, {}))
+            return [i for i in json.loads(self.cos("queue", "--json").stdout)
+                    if i["task"] == "r" and i["kind"] in ("ready", "stalled")]
+
+        self.sync()
+        line = f"merge #1 PR 1 (review APPROVED, checks SUCCESS) (verified on main@{repo.base[:7]}){WORD}"
+        self.assertEqual([i["ask"] for i in row(repo.base)], [line])
+        self.assertEqual([i["ask"] for i in row(repo.land({"c.py": "theirs"}))], [line], "no file of the PR")
+        tip = repo.land({"a.py": "theirs"})
+        self.assertEqual(row(tip), [])
+        repo.verified(sha, base=tip)
+        self.assertEqual([i["ask"] for i in row(tip)], [line.replace(repo.base[:7], tip[:7])])
+        # A pass whose fetch of the tip failed leaves it ready, the row and the merge question saying why.
+        repo.origin.rename(self.tmp / "away")
+        item, = row("d" * 40)
+        self.assertEqual(item["kind"], "ready")
+        why = item["ask"].partition("; base check could not run: ")[2]
+        self.assertTrue(why.startswith("git fetch -q failed: fatal: "), item["ask"])
+        question, = review_queue.questions([item])
+        self.assertIn("base check could not run: git fetch -q failed: fatal: ", question["question"])
+        # A state an older cos stored, with no result of that tip: the queue looks in the clone and fetches nothing.
+        (self.tmp / "away").rename(repo.origin)
+        self.prs["r"]["base_sha"] = new = repo.land({"b.py": "theirs"})
+        self.sync()
+        item, = row()
+        self.assertIn("; base check could not run: git cat-file -e failed: fatal: ", item["ask"])
+        repo.git(repo.clone, "fetch", "-q", "origin", new)
+        item, = row()
+        self.assertEqual((item["kind"], item["ask"].partition("; run cos verify")[0]), (
+            "stalled", f"not verified at {sha[:7]}: base moved: main @ {new[:7]} changed 1 file this PR changes since cos "
+                       f"verify ran on {tip[:7]}: b.py"))
 
 
 class Questions(unittest.TestCase):

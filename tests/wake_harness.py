@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -37,6 +38,53 @@ def seed(root, docs):
 
 def conv(n, k):
     return f"claude-code:c{n}-{k}"
+
+
+class Moving:
+    """A repo whose main moves past the tip a PR was verified on: origin, a clone of it that fetches nothing by itself,
+    and the verify records under root's state. Its commits are made from the index alone, so a path may be any bytes."""
+
+    def __init__(self, root):
+        self.state, self.origin, self.clone = root / "state", root / "origin.git", root / "clone.git"
+        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
+                    "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+                    "GIT_INDEX_FILE": str(root / "index")}
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.origin)], env=self.env, check=True)
+        self.base = self.commit(self.origin, "main", None, {"a.py": "1", "b.py": "1", "c.py": "1"})
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.origin), str(self.clone)], env=self.env, check=True)
+
+    def git(self, repo, *args, data=None):
+        return subprocess.run(["git", "-C", str(repo), *args], env=self.env, check=True, capture_output=True,
+                              input=data).stdout.decode().strip()
+
+    def commit(self, repo, branch, parent, files):
+        """A commit on parent, branch's new tip in repo, that writes files: {path, str or bytes: text, None to delete}."""
+        self.git(repo, "read-tree", *([parent] if parent else ["--empty"]))
+        lines = b"".join((b"0 " + b"0" * 40 if text is None else b"100644 " + self.git(
+            repo, "hash-object", "-w", "--stdin", data=text.encode()).encode()) + b"\t" + os.fsencode(p) + b"\0"
+            for p, text in files.items())
+        self.git(repo, "update-index", "-z", "--index-info", data=lines)
+        sha = self.git(repo, "commit-tree", self.git(repo, "write-tree"), *(["-p", parent] if parent else []), "-m", "c")
+        self.git(repo, "update-ref", f"refs/heads/{branch}", sha)
+        return sha
+
+    def head(self, files, parent=None, branch="feat"):
+        """The PR's head: a commit in the clone, on parent (base by default)."""
+        return self.commit(self.clone, branch, parent or self.base, files)
+
+    def land(self, files):
+        """main's new tip, which origin has and the clone lacks."""
+        return self.commit(self.origin, "main", self.git(self.origin, "rev-parse", "main"), files)
+
+    def verified(self, sha, base=None, fork=None, **more):
+        """cos verify's passing record of sha on base, beside its marker, as cos verify writes it."""
+        base = base or self.base
+        r = {"sha": sha, "clone": str(self.clone), "base": base, "default_branch": "main", "merge_base": fork or self.base,
+             "merged": sha, "command": "make test", "exit": 0, "verdict": "pass", "why": [], "proofs": [], **more}
+        (self.state / "verify").mkdir(parents=True, exist_ok=True)
+        (self.state / "verify" / f"{sha}.running").touch()
+        (self.state / "verify" / f"{sha}.json").write_text(json.dumps(r))
+        return r
 
 
 def sub(n, k, **more):
@@ -132,6 +180,9 @@ class Outside:
         if self.building:
             self.building(s)
         return effects.packet(s, ci)
+
+    def moved(self, s):
+        return REAL_EFFECTS.moved(self, s)  # the test's state root holds the records, and their clones are its repos
 
     def address(self, c):
         return self.live.get(c, "")

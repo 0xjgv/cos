@@ -526,11 +526,12 @@ HELP = (
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
             "a ready PR whose task has a check or brief is stalled, `not verified at <sha7>: <its first reason>`, "
-            "while `cos evidence` refuses its head; any ready PR, as `its task changed while it was read`, when its "
-            "task's stored pr changed or it ended between the board's read and ledger show, or its fields changed "
-            "while either read gives it a check or brief; a ready PR carries the UNASKED rules of the review "
-            "`cos evidence` counts, `deletes data` first, and its labels (`cos help evidence`), which end its ask, "
-            "each after `; `, past the cut that keeps an ask short, and follow the rules in the merge question",
+            "while `cos evidence` refuses its head; one whose base moved over its files since `cos verify` is not "
+            "ready, not listed, and its lead gets a `base-moved` wake; any ready PR, as `its task changed while it "
+            "was read`, when its task's stored pr changed or it ended between the board's read and ledger show, or its "
+            "fields changed while either read gives it a check or brief; a ready PR carries the UNASKED rules of the "
+            "review `cos evidence` counts, `deletes data` first, and its labels (`cos help evidence`), which end its "
+            "ask, each after `; `, past the cut that keeps an ask short, and follow the rules in the merge question",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one read, this machine's wakes.db: each task's PR as cos serve's loop "
             "last read it, and the `cos watch` PRs; when wakes.db cannot be read, the ready, stalled and `cos watch` "
@@ -799,15 +800,17 @@ HELP = (
             "on a task `cos start` set `evidence_shape=2` on, no `evidence` field, an evidence file it cannot read or "
             "of a shape `cos evidence` refuses, or one at another sha fails as `evidence: <the problem>`",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log), the verdict `cos evidence` and "
-            "`cos queue` read at the PR head, with each proof's exit, output tail and wall seconds, at the head and on "
-            "the base, and `wall_s` for the whole run (README's Local check)",
+            "`cos queue` read at the PR head (run it again there once the default branch changed a file of "
+            "the PR), with each proof's exit, output tail and wall seconds, at the head and on the base, and `wall_s` "
+            "for the whole run (README's Local check)",
             "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason, then, when the task's PR head is "
             "that sha, posts the verdict as `cos evidence` does; exits 0 on a pass, 1 on a fail, 2 when it refuses")),
         ("evidence", "<task>",
          "check a lead's evidence file against its PR head",
          "wL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a check with no passing `cos verify` record at the "
-            "PR head, no red-green proof or no review place",
+            "PR head, no red-green proof or no review place, or as `base moved: ...` once the default "
+            "branch changed a file of the PR since; the label `base check could not run: <cause>` fails nothing",
             "each criterion is `{criterion, command, tests}` (`tests` optional), a proof `cos verify` runs, or "
             "`{criterion, command, run: false, claimed: {exit, tail}}`, one it cannot run, with the lead's exit and "
             "output; else it fails as `<file> lacks pr, sha, criteria[...], assumptions or open_risks`; on a task `cos "

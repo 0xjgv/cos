@@ -48,6 +48,8 @@ and so is a task with no gate whose `progress` changes between the reads,
 or that moves from active to review between them;
 a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with no such note;
 with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
+a ready PR whose base moved over its file since `cos verify`, after a real pass, left out of the queue, listed again once its head's record is on the tip, and listed throughout when main changes another file;
+listed with `; base check could not run: <cause>` in its ask and its merge question when the pass's fetch failed or, with no result of the pass, when the clone lacks the tip, and stalled as `not verified at <sha7>: base moved: ...` once the clone holds it;
 a ready PR's `media`, the captures its task's evidence file (its `evidence` field under its worktree, else `.cos/evidence.json` there) lists at its head (all of it or 7 characters, not 6, not an older head), as resolved paths in listed order, the first clip and the first 4 stills;
 none once its head moves, nor for a task with no worktree;
 none for a path outside `<worktree>/.cos/captures/` (named outright, by `..` or by a symlink in that folder),

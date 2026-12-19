@@ -35,7 +35,8 @@ worktree's HEAD H, under <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:
   - then runs the proofs (read_evidence, prove) of the evidence file the task's evidence field names, written at H,
     each failing H as the check does or past PROOF_S seconds; on a task cos start set evidence_shape=2 on, no such
     field or file, one it cannot read or one at another sha fails H too;
-  - writes H.json through a temp file: sha (H), base (B), default_branch (its name), merge_base (M), merged (C),
+  - writes H.json through a temp file: sha (H), clone (the repo's git dir, which outlives the worktree), base (B),
+    default_branch (its name), merge_base (M), merged (C),
     verifier (<cos version>@<commit>), command, exit, verdict (pass or fail), why (each failure), proofs, wall_s (the
     check and every proof), load (the 1-minute load average before and after the check), log (its path) and at
     (UTC). A record an older cos wrote held units and skipped, which stay null, and no proofs.
@@ -43,7 +44,7 @@ It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a 
 fail, 2 when it refuses or cannot run, 130 when interrupted (no record, unless one was published right before the
 interrupt). Then, when GitHub reads the task's PR (change.live) at H, it posts judge's verdict there (post).
 
-read is the one reader of a record file, for checked, which judge asks.
+read is the one reader of a record file, and moved the one judge of whether the base moved over the PR's files since.
 
 cos evidence <task> prints judge's lines on the open task's PR head, read from GitHub (change.read), exit 0, else
 each problem as `cos-evidence: <task>: <problem>` on stderr, exit 1, as for bad usage, a refused task or no PR read;
@@ -53,6 +54,7 @@ Runs under the system python3 (3.9); stdlib only.
 """
 import fcntl
 import functools
+import hashlib
 import json
 import locale
 import os
@@ -80,6 +82,7 @@ NO_RECORD, RUNNING = "no record", "running"
 NEEDS = "needs fields pr, worktree and evidence"
 EVIDENCE_MAX = 1 << 20  # bytes: the most of a lead's evidence file read
 PROOF_S = 600  # seconds a proof runs before cos verify ends it
+FETCH_S = 30  # seconds moved's fetch of the base's tip runs before it is ended: the wakes pass waits for it
 SHA = re.compile(r"[0-9a-f]{40,64}")
 TEAMMATE = re.compile(r"[a-z0-9][a-z0-9-]*")  # a teammate's name, its log's directory under <state root>/teammates
 # The diff whose patch id names a change on the PR's base, in a repo with no config or attributes, its options pinned.
@@ -291,18 +294,52 @@ def read_evidence(ev, legacy):
     return (dict(doc, criteria=found), None) if found else lacks
 
 
-def judge(t, pr):
+def moved(r, pr, fetch=False):
+    """None for no rule: r, the head's record, is no pass, its base is pr's base's tip, pr's base is another branch or r
+    names no clone (an older cos's); else {sha, base, branch, tip, paths, digest, why}: paths what both the head, from
+    where it forked, and the branch, since base, change, compared as bytes, shown escaped, digest of the branch's changes
+    to them, why what failed. pr's own moved of these commits stands. fetch gets a tip the clone lacks, on no ref."""
+    m = {"sha": r.get("sha"), "base": r.get("base"), "branch": r.get("default_branch"), "tip": pr.get("base_sha")}
+    if r.get("verdict") != "pass" or not r.get("clone") or m["branch"] != pr.get("base") or m["tip"] == m["base"]:
+        return None
+    if pr.get("moved") and m.items() <= pr["moved"].items():
+        return pr["moved"]
+    run = functools.partial(git, "-C", r["clone"], extra=QUIET, raw=True)
+
+    def changed(*trees):  # {path: its modes, blobs and status}
+        out = run("diff-tree", "-r", "-z", "--no-renames", "--ignore-submodules=none", *trees).split(b"\0")
+        return dict(zip(out[1::2], out[::2]))
+    try:
+        if not SHA.fullmatch(m["tip"] or ""):
+            raise Refused(f"GitHub named no tip of {m['branch']}")
+        try:
+            run("cat-file", "-e", m["tip"] + "^{commit}")
+        except Refused:
+            if not fetch:
+                raise
+            run("fetch", "-q", "--no-write-fetch-head", "origin", m["tip"], timeout=FETCH_S)
+        # From their merge-base, so a tip GitHub read before base, an ancestor of it, changed nothing.
+        mine, theirs = changed(r["merge_base"], r["sha"]), changed("--merge-base", m["base"], m["tip"])
+        both = sorted(mine.keys() & theirs.keys())
+        digest = hashlib.sha256(b"\0".join(x for p in both for x in (p, theirs[p]))).hexdigest()[:12]
+        return dict(m, paths=[escaped(p.decode(errors="backslashreplace")) for p in both], digest=digest, why="")
+    except (Refused, OSError, subprocess.TimeoutExpired) as e:
+        why = f"git fetch ran past {FETCH_S} s" if isinstance(e, subprocess.TimeoutExpired) else escaped(str(e))
+        return dict(m, paths=[], digest="", why=why)
+
+
+def judge(t, pr, fetch=False):
     """(problems, lines, record, rules, labels, status) on task t's PR head: t as ledger show --json gives it, pr as
     change.read does. No problem: verified, lines what cos evidence prints, record the passing cos verify record
     (checked) or None, rules the rows ({id, rule, kind}) of the counted review on a task with a brief, labels the
     lines among them cos queue shows, and status the description post gives. It never raises and posts nothing."""
     try:
-        return verdict(t, pr)
+        return verdict(t, pr, fetch)
     except Exception as e:  # a judge that cannot finish verifies nothing
         return [escaped(f"could not judge: {type(e).__name__}: {e}")], [], None, [], [], ""
 
 
-def verdict(t, pr):
+def verdict(t, pr, fetch):
     """judge's verdict: the evidence file (read_evidence) must be read, for the task's PR, or that alone is the
     problem; then each check below adds its own, in the order cos evidence prints them. A legacy task, which cos start
     began before it set evidence_shape=2, needs no red-green proof."""
@@ -350,6 +387,9 @@ def verdict(t, pr):
                 problems.append(f"verify: the record at {head[:7]} ran other criteria than {ev} lists; run cos verify")
         else:
             problems.append(f"verify: {why}; run cos verify")
+    over = moved(record or {}, pr, fetch) or {}
+    if over.get("paths"):
+        problems.append(prstate.moved_line(over) + f"; run cos verify; if it fails, merge origin/{pr['base']}, fix, push")
     red = [p for p in proven if "base" in p]  # in a passing record, red on the base
     if record and briefed and not legacy and not red:
         try:
@@ -445,6 +485,8 @@ def verdict(t, pr):
     word = [c["criterion"] for c in doc["criteria"] if "claimed" in c or not f.get("check")]  # no check: none ran
     parts = ((len(proven) - len(red), "run"), (len(red), "red-green"), (len(word), "on the lead's word"))
     labels = [f"{count(len(word))} on the lead's word: {'; '.join(word)}"] if word else []
+    if over.get("why"):
+        labels.append(f"base check could not run: {over['why']}")
     if reason:
         labels.append(f"red-green: none, {reason}")
     if legacy and briefed and f.get("check") and not red:
@@ -519,14 +561,17 @@ def verified_on(r, wt):
     return f"verified on {branch}@{base[:7]}" + (f", {n} behind" if n > 0 else "")
 
 
-def git(*args, extra=None, raw=False):
+def git(*args, extra=None, raw=False, timeout=None):
     """git's stdout, stripped and decoded as a path (os.fsdecode), its environment env() and extra; its bytes
-    unstripped when raw; Refused naming its stderr's last line, a byte the locale cannot decode replaced, when it
-    fails."""
-    done = subprocess.run([*GIT, *args], capture_output=True, stdin=subprocess.DEVNULL, env={**env(), **(extra or {})})
+    unstripped when raw; Refused naming its stderr's last line, with ssh's cause before it and not the advice after it
+    when a fetch fails there, a byte the locale cannot decode replaced, when it fails; TimeoutExpired past timeout s."""
+    done = subprocess.run([*GIT, *args], capture_output=True, stdin=subprocess.DEVNULL, env={**env(), **(extra or {})},
+                          timeout=timeout)
     if done.returncode:
-        err = done.stderr.decode(locale.getpreferredencoding(False), "replace")
-        raise Refused(f"git {' '.join(args[2:4])} failed: {(err.strip().splitlines() or ['no output'])[-1]}")
+        err = done.stderr.decode(locale.getpreferredencoding(False), "replace").strip()
+        err, ssh, _ = err.partition("\n\nPlease make sure you have the correct access rights")
+        raise Refused(f"git {' '.join(args[2:4])} failed: "
+                      + "; ".join((err.splitlines() or ["no output"])[-2 if ssh else -1:]))
     return done.stdout if raw else os.fsdecode(done.stdout).strip()
 
 
@@ -782,7 +827,8 @@ def run(name):
         base, default = base_tip(wt)
         fork = git("-C", wt, "merge-base", base, sha)
         merged, conflicts = merge(wt, sha, base, fork)
-        record = {"sha": sha, "base": base, "default_branch": default, "merge_base": fork, "merged": merged,
+        record = {"sha": sha, "clone": git("-C", wt, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+                  "base": base, "default_branch": default, "merge_base": fork, "merged": merged,
                   "verifier": verifier(), "command": check, "units": None, "skipped": None, "proofs": []}
         if merged is None:  # nothing lands to run the check on
             return (*publish(path, dict(record, exit=None, verdict="fail",
@@ -853,7 +899,7 @@ def main(argv):
     sys.stdout.flush()  # post writes past this buffer
     s, why = change.live((t.get("fields") or {}).get("pr"))  # no pr field: no change key, so nothing is read
     if not why and s["sha"] == record["sha"]:
-        problems, _, _, _, _, status = judge(t, s)
+        problems, _, _, _, _, status = judge(t, s, fetch=True)
         post(s, problems, status)
     return 0 if record["verdict"] == "pass" else 1
 
@@ -879,7 +925,7 @@ def evidence(argv):
     s, why = change.live(got[0])
     if why:
         return refused(escaped(why))
-    problems, lines, _, _, _, status = judge(t, s)
+    problems, lines, _, _, _, status = judge(t, s, fetch=True)
     all(shell.write(2, f"cos-evidence: {tid}: {p}\n") for p in problems)
     ok = not problems and all(shell.write(1, f"{x}\n") for x in lines)
     post(s, problems, status)

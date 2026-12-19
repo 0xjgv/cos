@@ -40,7 +40,7 @@ FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTI
 BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
            "increased")
 PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
-FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-comments")
+FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-comments", "base-moved")
 # A change's facts: what each source of them returns (github_facts from a PR's GraphQL node), derive's one input, and
 # a subset of the state it derives, so a reader of either reads one name.
 FACTS = ("state", "number", "url", "branch", "sha", "head_repo", "title", "base", "base_sha", "base_oid", "mergeable",
@@ -225,7 +225,9 @@ def derive(facts, prior, now):
     The grace: an open change whose head has no checks, or only checks GitHub never started (BLOCKED), counts as green
     NO_CHECKS_S after that head was first read so; no_checks_since holds when, the wait's own when it waited on this
     head, else now; it is not set without its condition. acked holds each of comments an ack answered (answered),
-    with the ack's reason; only the rest (unacked) set pr-comments and enter the wake key."""
+    with the ack's reason; only the rest (unacked) set pr-comments and enter the wake key.
+    moved is verify.moved's of this head and base tip (prior's, else last's); one that names paths sets base-moved on a
+    state ready but for it, so never beside another flag."""
     last, wait = prior.get("last") or {}, prior.get("no_checks") or {}
     s, at = dict(facts), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
     acked = answered(prior.get("acks") or [], s["sha"])
@@ -234,11 +236,17 @@ def derive(facts, prior, now):
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
           "changes-requested": s["changes_on_head"], "review-threads": bool(s["threads"]),
           "pr-comments": bool(unacked(s))}
-    s["flags"] = [f for f in FLAGS if on[f]]
+    s["flags"] = [f for f in FLAGS if on.get(f)]
     settle(s, ci == "SUCCESS")
     if s["state"] == "OPEN" and ci in ("NONE", "BLOCKED"):
         s["no_checks_since"] = (wait.get("sha") == s["sha"] and wait.get("no_checks_since")) or at
         if now - (epoch(s["no_checks_since"]) or now) >= NO_CHECKS_S:
+            settle(s, True)
+    moved = prior.get("moved", last.get("moved")) or {}
+    if s["state"] == "OPEN" and s["ready"] and (moved.get("sha"), moved.get("tip")) == (s["sha"], s["base_sha"]):
+        s["moved"] = moved
+        if moved["paths"]:
+            s["flags"] = ["base-moved"]
             settle(s, True)
     s["wake_key"] = wake_key(s, last)
     return s
@@ -543,6 +551,13 @@ def todo(s):
     return [do[f] for f in s["flags"] if f in do]
 
 
+def moved_line(m, most=None):
+    """What verify.moved's m found, on one line: at most `most` of its paths, then how many more."""
+    paths, n = m["paths"][:most], len(m["paths"])
+    return (f"base moved: {m['branch']} @ {m['tip'][:7]} changed {n} file{'s' * (n > 1)} this PR changes since cos "
+            f"verify ran on {m['base'][:7]}: {', '.join(paths)}" + f" and {n - len(paths)} more" * (n > len(paths)))
+
+
 def packet(s, ci_round=0):
     lines = [wake_header(s)]
     if ci_round >= 2:
@@ -566,6 +581,10 @@ def packet(s, ci_round=0):
             lines.append(f"thread: {len(s['threads']) - MAX_THREADS} more (cos pr)")
     if "pr-comments" in s["flags"]:
         lines += [f"{c['kind']}: {c['author']}: {c['body']} {item_url(s, c['url'])}" for c in unacked(s)]
+    if "base-moved" in s["flags"]:  # acked first: a re-check that passes pushes nothing, and may outlast the ack delay
+        return "\n".join([*lines, moved_line(s["moved"], DIFF_TOP), 'do: cos ack <url> "re-checking", then cos '
+                          "verify, which checks your head merged onto that tip; if it passes, end your turn with no "
+                          f"push; if it fails, merge {s['base']} in, fix, cos verify, push once."])
     lines.append(f"do: {'; '.join(todo(s))}; push once, end your turn.")
     return "\n".join(lines)
 
@@ -598,7 +617,8 @@ CI_PART = re.compile(r"/ci:[0-9a-f]{12}(?=/|$)")  # a wake key's failed checks, 
 
 def wake_key(s, last=None):
     """State s's wake key, which names what a wake is about, so the state a wake went out for gets no second one: its
-    head, its flags, its open threads with each one's last reviewer reply, a conflict's base, the checks that failed
+    head, its flags, its open threads with each one's last reviewer reply, a conflict's base, a moved base's digest (m:,
+    verify.moved's, so a tip that changes no shared file further is no new key), the checks that failed
     (ci:, then 12 hex digits of the SHA-256 of each one's name and URL) and each comment no ack answered. A run that
     fails again at one head is a new key, since GitHub's rollup holds each check's latest run alone and a job run again
     has a URL of its own; a read of the same failed run again is the same key.
@@ -607,6 +627,7 @@ def wake_key(s, last=None):
     it is compared with (delivered, pending, missed) still match and an upgrade wakes nobody again."""
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
     key += f"/{s['base_sha']}" if "conflict" in s["flags"] else ""
+    key += f"/m:{s['moved']['digest']}" if "base-moved" in s["flags"] else ""
     if "ci-failed" in s["flags"]:
         runs = sorted(f"{c.get('name')} {c.get('url')}" for c in s["checks"]["failed"])
         key += "/ci:" + hashlib.sha256("\n".join(runs).encode()).hexdigest()[:12]

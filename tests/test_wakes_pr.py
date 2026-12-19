@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Wakes, after_do, conv, footer, pr_facts, pr_state, sub  # noqa: E402
+from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Moving, Wakes, after_do, conv, footer, pr_facts, pr_state, sub  # noqa: E402
 
 import effects  # noqa: E402
 import prstate  # noqa: E402
@@ -512,6 +512,129 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.observe(162, "c3")
         wakes_sent = [e for e in self.sends(162) if e.split(" ", 2)[2].startswith("WAKE ci-failed")]
         self.assertEqual([e.split()[1] for e in wakes_sent], ["a162/s1", "a162/s1"])
+
+
+class BaseMovedTests(Wakes, unittest.TestCase):
+    """A ready PR whose head cos verify passed on base while main moves on, its record and clone those of a real repo."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Moving(self.dir)
+        self.sha = self.repo.head({"a.py": "mine", "b.py": "mine"})
+        self.repo.verified(self.sha)
+
+    def read(self, n, tip, sha=None, **more):
+        """A pass on PR n's read, ready but for its base, main at tip; the state it stored."""
+        self.run_pass({URL.format(n): pr_facts(n, **{"sha": sha or self.sha, "flags": (), "review": "APPROVED",
+                                                     "base_sha": tip, **more})})
+        return self.state(n)["last"]
+
+    def test_its_lead_is_told_once_per_change_to_a_shared_file_until_a_head_verified_on_the_tip(self):
+        self.subscribe(140, 1, via="push")
+        self.assertTrue(self.read(140, self.repo.base)["ready"], "main where cos verify merged the head onto it")
+        tip = self.repo.land({"a.py": "theirs", "c.py": "theirs"})
+        s = self.read(140, tip)
+        self.assertEqual((s["flags"], s["ready"], s["next"]), (["base-moved"], False, "lead fixing"))
+        self.assertNotIn("ready", self.state(140))
+        self.assertEqual(self.sends(140), [f"""send a140/s1 \
+WAKE base-moved · {URL.format(140)} @ {self.sha[:7]}
+base moved: main @ {tip[:7]} changed 1 file this PR changes since cos verify ran on {self.repo.base[:7]}: a.py
+do: cos ack <url> "re-checking", then cos verify, which checks your head merged onto that tip; if it passes, end your \
+turn with no push; if it fails, merge main in, fix, cos verify, push once.
+{footer()[0]}"""])
+        self.read(140, tip)
+        self.read(140, self.repo.land({"c.py": "theirs again"}))
+        self.assertEqual(len(self.sends(140)), 1, "a second pass, then a tip that changes no shared file further")
+        tip = self.repo.land({"b.py": "theirs"})
+        self.assertEqual(self.read(140, tip)["flags"], ["base-moved"])
+        self.assertEqual(len(self.sends(140)), 2)
+        self.assertIn("changed 2 files this PR changes since", self.sends(140)[1])
+        self.repo.git(self.repo.clone, "fetch", "-q", "origin", tip)
+        pushed = self.repo.head({"a.py": "both"}, parent=tip)
+        self.repo.verified(pushed, base=tip, fork=tip)
+        self.assertTrue(self.read(140, tip, sha=pushed)["ready"])
+        self.assertEqual((len(self.sends(140)), self.state(140).get("pending")), (2, None))
+
+    def test_a_recheck_that_passes_needs_no_push_and_hands_nothing_on_however_long_it_takes(self):
+        for n, acked in ((141, True), (142, False)):  # without the ack the wake's line asks for first, it is handed on
+            with self.subTest(acked=acked):
+                self.subscribe(n, 1, 2, via="push")
+                tip = self.repo.land({"a.py": f"theirs {n}"})
+                self.read(n, tip)
+                self.assertEqual(len(self.sends(n)), 1)
+                if acked:
+                    self.assertTrue(self.ack(n, 1, "re-checking")["acked"])
+                self.later(601)  # past the ack delay, cos verify still at work
+                self.assertEqual(self.read(n, tip)["flags"], ["base-moved"])
+                self.assertEqual([e.split()[1] for e in self.sends(n)], [f"a{n}/s1"] if acked else [f"a{n}/s1", f"a{n}/s2"])
+                self.repo.verified(self.sha, base=tip)
+                self.assertTrue(self.read(n, tip)["ready"], "the same head, its record now on the tip")
+                self.later(1200)
+                if acked:
+                    self.assertEqual((len(self.sends(n)), self.popups(n), self.state(n).get("missed")), (1, [], None))
+                    self.assertEqual([s for _, s, _ in self.statuses(n)], ["active", "active"])
+                self.repo.verified(self.sha)
+
+    def test_a_pr_that_shares_no_path_or_has_no_rule_stays_ready_and_sends_nothing(self):
+        tip = self.repo.land({"c.py": "theirs"})
+        shared = self.repo.land({"a.py": "theirs"})
+        r = self.repo.verified(self.sha)
+        for n, why, to, record, base in (
+                (143, "the new commits change no file of the PR", tip, r, "main"),
+                (144, "no record", shared, None, "main"),
+                (145, "a record with no clone, as an older cos wrote it", shared, {k: r[k] for k in r if k != "clone"}, "main"),
+                (146, "a stacked PR", shared, r, "feat/below"),
+                (147, "a record that failed, which cos queue stalls", shared, dict(r, verdict="fail"), "main")):
+            with self.subTest(why):
+                path = self.dir / "state/verify" / f"{self.sha}.json"
+                path.write_text(json.dumps(record)) if record else path.unlink()
+                self.subscribe(n, 1, via="push")
+                s = self.read(n, to, base=base)
+                self.assertEqual((s["flags"], s["ready"], self.sends(n)), ([], True, []))
+                self.assertEqual((s.get("moved") or {}).get("why", ""), "")
+
+    def test_a_pr_not_ready_otherwise_is_not_sent_back(self):
+        self.subscribe(148, 1, via="push")
+        tip = self.repo.land({"a.py": "theirs"})
+        s = self.read(148, tip, review="REVIEW_REQUIRED")
+        self.assertEqual((s["flags"], s["next"], self.sends(148)), ([], "waiting on review", []))
+        self.assertEqual(self.read(148, tip)["flags"], ["base-moved"], "once approved")
+
+    def test_a_watched_prs_human_hears_of_it_only_once_it_is_checked_again(self):
+        self.subscribe(149, 1)
+        tip = self.repo.land({"a.py": "theirs"})
+        self.read(149, tip)
+        self.assertEqual(self.popups(149), [])
+        self.repo.verified(self.sha, base=tip)
+        self.read(149, tip)
+        self.assertEqual(len(self.popups(149)), 1)
+
+    def test_a_check_that_could_not_run_leaves_the_pr_ready_and_is_tried_again_at_the_next_read(self):
+        self.subscribe(150, 1, via="push")
+        tip, away = self.repo.land({"a.py": "theirs"}), self.repo.origin.with_name("away")
+        self.repo.origin.rename(away)
+        s = self.read(150, tip)
+        self.assertEqual((s["ready"], self.sends(150)), (True, []))
+        self.assertIn("git fetch -q failed: fatal: ", s["moved"]["why"])
+        away.rename(self.repo.origin)
+        self.assertEqual(self.read(150, tip)["flags"], ["base-moved"])
+        self.assertEqual(len(self.sends(150)), 1)
+
+    def test_a_state_an_older_cos_stored_sends_nothing_until_a_read_finds_the_base_moved(self):
+        self.subscribe(151, 1, via="push")
+        tip = self.repo.land({"a.py": "theirs"})
+        facts = pr_facts(151, sha=self.sha, flags=(), review="APPROVED", base_sha=tip)
+        old = prstate.derive(facts, {}, self.t)
+        self.assertNotIn("moved", old)
+        self.put(151, lambda doc: doc.update(last=dict(old, read_at=wakes.iso(self.t)), due=self.t + 900))
+        self.later(60)
+        self.assertEqual(self.sends(151), [])
+        self.assertTrue(prstate.derive(facts, prstate.object_prior(self.state(151)), self.t)["ready"])
+        self.read(151, tip)
+        self.assertEqual(len(self.sends(151)), 1)
+        s = prstate.derive(facts, prstate.object_prior(self.state(151)), self.t)  # as cos pr and cos board --live read it
+        self.assertEqual(s["flags"], ["base-moved"])
+        self.assertIn("\nstate: base-moved", prstate.show(s, None))
 
 
 class BackoffTests(Wakes, unittest.TestCase):
