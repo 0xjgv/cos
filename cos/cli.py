@@ -19,6 +19,7 @@ from . import teammate as teammate_loop
 from .bin import change, keys, prstate
 from .bin import profiles as profile_config
 from .bin import identities
+from .bin import rules as rule_book
 from . import memory as chief_memory
 from .chief import launch as launch_chief, repo
 from .directory import main as directory
@@ -436,7 +437,7 @@ HELP = (
             "new tab of the Rex session cos-sessions",
             "deliver: a live Reason session with no pane here is `failed`; so is a pane that runs a program with no "
             "live Reason session for its conversation, after its packet goes to the ledger inbox of the open task "
-            "the session leads (`--to` its lead, keyed by the packet, so a retried WAKE reuses the item) and you get "
+            "the session leads (`--to` its lead, keyed by the packet less its `note:` line, so a retried WAKE reuses the item) and you get "
             "one pop-up a week per conversation to run `/mcp` in that pane and reconnect reason-network; a Rex or "
             "Reason read that fails is `unknown`, with nothing done",
             "deliver keeps a close's result a week per PR, conversation and end, and the pop-up for a session off "
@@ -670,6 +671,27 @@ HELP = (
             "outside an agent session, where it sends nothing (README's Answering without a push); with `--ask` "
             "also when the pop-up could not be tried or its outcome cannot be recorded, which cos serve's loop then "
             "pops up 10 minutes on")),
+        ("set", "<scope> <key> [<value>]", "set a rule for what wakes carry and which kinds wake nobody", "w",
+         ("set <scope> <key> [<value>] [--for <duration>]",), (
+            "holds from the next pass of the wakes loop, with no restart; `cos rules` lists what is set",
+            "<scope>: `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's "
+            "URL; for one PR and one key the narrowest scope's rule holds alone, so a narrower rule replaces a wider one and cannot cancel it",
+            "`note <text>`: each wake of a PR in scope carries the line `note: <text>`; a changed note sends no wake again",
+            "`kinds -review-threads,-pr-comments`: the kinds (conflict, ci-failed, changes-requested, review-threads, "
+            "pr-comments) that wake nobody and file nothing for the chief; `cos queue`, "
+            "`cos board`, `cos watches` and `cos pr` still show them",
+            "with no value it removes the rule; `--for <number>m|h|d` (1 to 99999) ends it by itself; every other word after the key "
+            "is the value",
+            "once a `kinds` rule ends, a PR that still has the kind open gets its wake at its next read and the one "
+            "that confirms it, about 6.5 minutes at most, or up to 10 more while its checks run",
+            "any shell or session may run it; a bad argument exits 2, a wakes.db that cannot be written exits 1 with "
+            "the cause, and neither writes anything")),
+        ("rules", "[<PR url>]", "the rules `cos set` wrote, or those that hold for a PR", "r", ("rules [<PR url>]",), (
+            "each rule not expired: its scope, key, value, when it ends, when it was set and by whom (the "
+            "conversation, else `shell`)",
+            "with a PR's URL, the rule that holds for each key and the scope it came from, so it answers why a session "
+            "got no wake for a kind",
+            "exits 1 with the cause when wakes.db cannot be read")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
          ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
             "from any agent on this machine, for a defect it found in another repo's code, cos's own included",
@@ -1313,6 +1335,42 @@ def unwatch(args):
     return 0
 
 
+def set_rule(args):
+    try:
+        scope, key, value, seconds = rule_book.parse([*(_pr(a) or a for a in args[:1]), *args[1:]])
+    except ValueError as e:
+        print(f"cos set: {e}\n{usage('set')}", file=sys.stderr)
+        return 2
+    wakes = _wakes()
+    try:
+        with wakes.editing(*rule_book.ROW) as doc:
+            now = time.time()
+            rule = {"value": value, "expires": wakes.iso(now + seconds) if seconds else None,
+                    "by": _conv() or "shell", "at": wakes.iso(now)} if value else None
+            was = rule_book.put(doc, scope, key, rule, now)
+    except wakes.Error as e:
+        print(f"cos set: {e}", file=sys.stderr)
+        return 1
+    print(f"set {scope} {key}" + (f" until {rule['expires']}" if seconds else "") if rule else
+          f"removed {scope} {key}" if was else f"{scope} holds no {key} rule")
+    return 0
+
+
+def show_rules(args):
+    url = _pr(args[0]) if args else None
+    if len(args) > 1 or args and not url:
+        print(usage("rules"), file=sys.stderr)
+        return 2
+    wakes = _wakes()
+    try:
+        doc = wakes.read_rules()
+    except wakes.Error as e:
+        print(f"cos rules: {e}", file=sys.stderr)
+        return 1
+    print("\n".join(rule_book.listed(doc, url, time.time())))
+    return 0
+
+
 def ack(args):
     rest = [a for a in args if a != "--ask"]
     url, reason = (_pr(rest[0]), " ".join(rest[1:]).strip()) if len(rest) > 1 else (None, "")
@@ -1622,7 +1680,7 @@ def install_launchd(args):
 
 
 HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr": pr,
-            "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
+            "watch": watch, "unwatch": unwatch, "ack": ack, "set": set_rule, "rules": show_rules, "prompt": prompt, "profile": launch_profile,
             "teammate": teammate, "teammates": teammates,
             "install-launchd": install_launchd, "serve": serve_loop.main, "ledger": ledger_main,
             "update": update}

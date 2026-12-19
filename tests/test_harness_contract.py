@@ -184,14 +184,14 @@ class Contract(unittest.TestCase):
         def files():
             return {str(p.relative_to(self.state)): p.read_bytes() for p in self.state.rglob("*") if p.is_file()}
         for n, kind in enumerate(self.kinds(), 1):
-            conv, url = f"{kind}:s-1", f"https://github.com/o/r/pull/{n}"
+            conv, url, key = f"{kind}:s-1", f"https://github.com/o/r/pull/{n}", "aaaaaaa1/ci-failed/"
             # conv owns the PR and holds its delivered wake, which the PR's last read still flags.
-            pending = {"key": "k1", "to": conv, "phase": "delivered", "at": "2026-01-01T00:00:00Z", "tried": [],
+            pending = {"key": key, "to": conv, "phase": "delivered", "at": "2026-01-01T00:00:00Z", "tried": [],
                        "gen": "g"}
             self.seed(["PR", url, {"subscribers": [{"conv": conv, "status": "active", "via": "push"}],
                                    "owner": conv, "pending": pending,
-                                   "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": "k1"},
-                                   "sessions": {conv: {"wake": {"key": "k1", "at": 0}}}}])
+                                   "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": key},
+                                   "sessions": {conv: {"wake": {"key": key, "at": 0}}}}])
         before = files()
         self.assertIn("wakes.db", before)
         for kind in self.kinds():
