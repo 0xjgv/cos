@@ -471,7 +471,7 @@ def observe(doc, s, base, now, dropped=frozenset()):
     if (doc.get("backoff") or {}).get("key", key) != key:
         doc.pop("backoff")
     if key in (doc.get("delivered") or {}):
-        for k in ("pending", "missed"):  # a wake of another state, which ended as this one came back
+        for k in ("pending", "missed") if s["flags"] == ["base-moved"] else ():  # nothing of another key is open now
             if (doc.get(k) or {}).get("key", key) != key:
                 doc.pop(k)
         return

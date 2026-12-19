@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import effects  # noqa: E402
 import keys  # noqa: E402
 import prstate  # noqa: E402
+import verify  # noqa: E402
 import wakes  # noqa: E402
 
 REAL_EFFECTS = wakes.Effects  # Wakes swaps wakes.Effects for a refusal; a test of the real outside builds this
@@ -216,6 +217,7 @@ class Wakes:
     def run_pass(self, reads=None):
         """One pass on reads ({PR change key or tree URL: facts or None}) alone, as a tick applies what it read, holding
         <state root>/wakes.lock as a tick does."""
+        verify.fetched.cache_clear()  # each pass is a process of its own
         lock = wakes.db_path().with_name("wakes.lock")
         lock.parent.mkdir(parents=True, exist_ok=True)
         with open(lock, "a") as fh:

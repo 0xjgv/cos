@@ -13,6 +13,7 @@ from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Moving, Wakes, after_d
 import effects  # noqa: E402
 import prstate  # noqa: E402
 import review_queue  # noqa: E402
+import rules  # noqa: E402
 import wakes  # noqa: E402
 
 
@@ -554,6 +555,49 @@ turn with no push; if it fails, merge main in, fix, cos verify, push once.
         self.repo.verified(pushed, base=tip, fork=tip)
         self.assertTrue(self.read(140, tip, sha=pushed)["ready"])
         self.assertEqual((len(self.sends(140)), self.state(140).get("pending")), (2, None))
+
+    def test_a_change_to_a_shared_file_that_comes_back_after_a_recheck_wakes_again_and_one_told_of_does_not(self):
+        self.subscribe(152, 1, via="push")
+        for n, text in enumerate(("theirs", "1", "theirs"), 1):  # landed, reverted, landed again
+            tip = self.repo.land({"a.py": text})
+            self.read(152, tip)
+            self.assertEqual(len(self.sends(152)), n, text)
+            self.ack(152, 1)
+            self.repo.verified(self.sha, base=tip)
+            self.assertTrue(self.read(152, tip)["ready"])
+        first = self.repo.land({"a.py": "more"})
+        self.read(152, first)
+        tip = self.repo.land({"b.py": "more"})
+        self.read(152, tip)
+        self.assertEqual(len(self.sends(152)), 5)
+        self.repo.verified(self.sha, base=first)  # the re-check began before tip landed
+        self.assertEqual(self.read(152, tip)["flags"], ["base-moved"])
+        self.assertEqual(len(self.sends(152)), 5, "its lead was told of tip")
+
+    def test_a_comment_answered_while_the_base_moved_is_handed_to_nobody(self):
+        self.subscribe(153, 1, 2, via="push")
+        tip = self.repo.land({"a.py": "theirs"})
+        self.read(153, tip)
+        self.ack(153, 1, "re-checking")
+        self.read(153, tip, comments=[COMMENT])
+        self.assertEqual(len(self.sends(153)), 2)
+        self.assertEqual(self.read(153, tip)["flags"], ["base-moved"])
+        self.later(1200)
+        self.assertEqual(([s for _, s, _ in self.statuses(153)], len(self.sends(153))), (["active", "active"], 2))
+
+    def test_a_retargeted_pr_keeps_no_flag_in_a_live_read(self):
+        self.subscribe(154, 1, via="push")
+        tip = self.repo.land({"a.py": "theirs"})
+        self.read(154, tip)
+        facts = pr_facts(154, sha=self.sha, flags=(), review="APPROVED", base_sha=tip, base="feat/below")
+        self.assertEqual(prstate.derive(facts, prstate.object_prior(self.state(154)), self.t)["flags"], [])
+
+    def test_a_kinds_rule_drops_the_wake_and_the_pr_stays_not_ready(self):
+        self.subscribe(155, 1, via="push")
+        with wakes.write() as tx:
+            tx.put(*rules.ROW, {"*": {"kinds": {"value": "-base-moved", "expires": None, "by": "shell", "at": "x"}}})
+        s = self.read(155, self.repo.land({"a.py": "theirs"}))
+        self.assertEqual((s["flags"], s["ready"], self.sends(155)), (["base-moved"], False, []))
 
     def test_a_recheck_that_passes_needs_no_push_and_hands_nothing_on_however_long_it_takes(self):
         for n, acked in ((141, True), (142, False)):  # without the ack the wake's line asks for first, it is handed on

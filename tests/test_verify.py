@@ -1751,16 +1751,22 @@ class Moved(unittest.TestCase):
     def moved(self, tip, r=None, fetch=True, **pr):
         return verify.moved(r or self.r, {"sha": self.sha, "base": "main", "base_sha": tip, **pr}, fetch)
 
-    def test_it_names_the_paths_both_sides_change_and_digests_the_bases_changes_to_them(self):
+    def test_it_names_the_paths_both_sides_change_and_the_bases_newest_commit_to_one_of_them(self):
+        self.repo.git(self.repo.origin, "tag", "v1", self.repo.base)
+        self.repo.git(self.repo.clone, "config", "remote.origin.tagOpt", "--tags")
         refs = self.repo.git(self.repo.clone, "for-each-ref")
         one = self.repo.land({"a.py": "theirs", "c.py": "theirs"})
         m = self.moved(one)
-        self.assertEqual({k: m[k] for k in m if k != "digest"}, {
+        self.assertEqual({k: m[k] for k in m if k != "change"}, {
             "sha": self.sha, "base": self.repo.base, "branch": "main", "tip": one, "paths": ["a.py"], "why": ""})
         self.assertEqual(self.repo.git(self.repo.clone, "for-each-ref"), refs, "the fetch of the tip moved no ref")
         self.assertFalse((self.repo.clone / "FETCH_HEAD").exists())
-        self.assertEqual(self.moved(self.repo.land({"c.py": "again"}))["digest"], m["digest"])
-        self.assertNotEqual(self.moved(self.repo.land({"a.py": "again"}))["digest"], m["digest"])
+        self.assertEqual(m["change"], one[:12])
+        self.assertEqual(self.moved(self.repo.land({"c.py": "again"}))["change"], one[:12])
+        # An older record's base, so the same newest change: cos verify finished on a tip main has left since.
+        self.repo.verified(self.sha, base=self.repo.land({"b.py": "theirs"}))
+        two = self.repo.land({"a.py": "again"})
+        self.assertEqual((self.moved(two)["change"], self.moved(two, verify.read(self.sha))["change"]), (two[:12],) * 2)
         both = self.moved(self.repo.land({"b.py": None}))
         self.assertEqual(both["paths"], ["a.py", "b.py"], "a path main deletes is one it changes")
 
@@ -1780,6 +1786,7 @@ class Moved(unittest.TestCase):
         self.assertTrue(line.endswith('changed 3 files this PR changes since cos verify ran on '
                                       f'{self.repo.base[:7]}: a\\x0ab, c\\xff, q"q'), line)
         self.assertTrue(prstate.moved_line(m, 1).endswith(": a\\x0ab and 2 more"))
+        self.assertIn("base moved: main @", prstate.moved_line(dict(m, branch="ma\u061cin")))
 
     def test_no_rule_holds_for_the_records_own_base_another_branch_or_a_record_with_no_clone(self):
         tip = self.repo.land({"a.py": "theirs"})
@@ -1800,8 +1807,11 @@ class Moved(unittest.TestCase):
                 ("ssh", 30, "git fetch -q failed: ssh: Could not resolve hostname github.com; fatal: Could not read from "
                             "remote repository."), ("slow", 1, "git fetch ran past 1 s")):
             verify.env.cache_clear()
+            verify.fetched.cache_clear()
             with mock.patch.dict(os.environ, GIT_SSH=str(self.tmp / command)), mock.patch.object(verify, "FETCH_S", limit):
                 self.assertEqual((self.moved(tip)["why"], self.moved(tip)["paths"]), (why, []))
+                (self.tmp / command).rename(self.tmp / "gone")  # a second PR of the clone and tip asks for no second fetch
+                self.assertEqual(self.moved(tip)["why"], why)
         self.repo.git(self.repo.clone, "fetch", "-q", str(self.repo.origin), tip)
         for what, why, to, record in (
                 ("GitHub names no tip", "GitHub named no tip of main", "", r),
@@ -1815,7 +1825,12 @@ class Moved(unittest.TestCase):
     def test_a_prs_own_result_for_the_same_commits_stands_and_one_for_others_is_made_again(self):
         tip = self.repo.land({"a.py": "theirs"})
         had = dict(self.moved(tip), paths=[], why="git fetch ran past 30 s")
-        self.assertEqual(self.moved(tip, moved=had), had)
+        # A failed one is tried again in the clone, its own cause kept while that fails too.
+        self.assertEqual(self.moved(tip, moved=had)["paths"], ["a.py"])
+        lacks = self.repo.land({"a.py": "again"})
+        self.assertEqual(self.moved(lacks, fetch=False, moved=dict(had, tip=lacks)), dict(had, tip=lacks))
+        done = dict(had, why="")
+        self.assertEqual(self.moved(tip, moved=done), done)
         self.assertEqual(self.moved(tip, moved=dict(had, tip="f" * 40))["paths"], ["a.py"])
         self.assertEqual(self.moved(tip, moved=dict(had, base="f" * 40))["paths"], ["a.py"])
 

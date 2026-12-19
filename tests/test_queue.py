@@ -2383,10 +2383,11 @@ class BaseMoved(unittest.TestCase):
         item, = row()
         self.assertIn("; base check could not run: git cat-file -e failed: fatal: ", item["ask"])
         repo.git(repo.clone, "fetch", "-q", "origin", new)
-        item, = row()
-        self.assertEqual((item["kind"], item["ask"].partition("; run cos verify")[0]), (
-            "stalled", f"not verified at {sha[:7]}: base moved: main @ {new[:7]} changed 1 file this PR changes since cos "
-                       f"verify ran on {tip[:7]}: b.py"))
+        self.assertEqual(row(), [], "the next pass flags it")
+        self.prs["r"].update(updated_at=iso(9 * 3600), moved={
+            "sha": sha, "base": tip, "branch": "main", "tip": new, "paths": [], "change": "", "why": "git fetch failed"})
+        self.sync()
+        self.assertEqual(row(), [], "the pass's fetch failed and the clone holds the tip since; quiet for 9 hours")
 
 
 class Questions(unittest.TestCase):

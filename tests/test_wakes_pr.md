@@ -51,6 +51,10 @@ A wait is a pass at a later clock (`later`).
   no flag for no shared path, no record, a record with no `clone` or that failed, a stacked PR, or a PR waiting on review;
   a fetch that fails leaving the PR ready with its cause and tried again;
   a state an older cos stored sending nothing until a read;
+  a shared change reverted and landed again waking again after each re-check, and a re-check begun before a tip its lead was told of sending nothing more;
+  a comment answered while the base moved handed to nobody;
+  a retargeted PR's live read with no flag;
+  a `kinds` rule that drops the wake and leaves the PR not ready;
 - `BackoffTests`, `BackoffFailoverTests`: an unreachable or unread target's doubling backoff from the hot delay to the cap, per wake key, reset by a push, a resume or an ack;
   an unread target holds the wake, a failed one is skipped, a failover reaches either, and the human gets one pop-up per head, one that fails tried once a pass.
 - `AckTests`: the ack timer's failover and its retry when the deliver cannot be read, the owner's push answering, nobody left (missed, one pop-up per head), a late `cos ack`, and a push of another head answering the missed wake, whoever pushes it.
