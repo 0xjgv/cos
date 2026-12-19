@@ -677,8 +677,8 @@ HELP = (
         ("set", "<scope> <key> [<value>]", "set a rule for what wakes carry and which kinds wake nobody", "w",
          ("set <scope> <key> [<value>] [--for <duration>]",), (
             "holds from the next pass of the wakes loop, with no restart; `cos rules` lists what is set",
-            "<scope>: `*`, `owner/*`, `owner/repo`, `owner/repo#N` or a PR's URL; for one PR and one key the narrowest "
-            "scope's rule holds alone, so a narrower rule replaces a wider one and cannot cancel it",
+            "<scope>: `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's "
+            "URL; for one PR and one key the narrowest scope's rule holds alone, so a narrower rule replaces a wider one and cannot cancel it",
             "`note <text>`: each wake of a PR in scope carries the line `note: <text>`; a changed note sends no wake again",
             "`kinds -review-threads,-pr-comments`: the kinds (conflict, ci-failed, changes-requested, review-threads, "
             "pr-comments) that wake nobody, hold no session at its stop and file nothing for the chief; `cos queue`, "

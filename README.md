@@ -1179,7 +1179,7 @@ A green read, another failing check or a new owner starts the count over; pendin
 
 <a id="rules-on-the-fly"></a>
 **Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, or which kinds of event wake anyone, from the next pass on, with no restart.
-The scope is `*`, `owner/*`, `owner/repo`, `owner/repo#N` or a PR's URL, kept in lower case.
+The scope is `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's URL, kept in lower case.
 For one PR and one key the narrowest scope's rule holds alone: a narrower rule replaces a wider one and cannot cancel it.
 
 ```
