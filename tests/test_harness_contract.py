@@ -178,14 +178,14 @@ class Contract(unittest.TestCase):
         shape = {"claude-code": "block", "codex": "block", "antigravity": "continue"}
         for kind in self.kinds():
             with self.subTest(kind):
-                conv, url = f"{kind}:s-1", f"https://github.com/o/r/pull/{len(kind)}"
+                conv, url, key = f"{kind}:s-1", f"https://github.com/o/r/pull/{len(kind)}", "aaaaaaa1/ci-failed/"
                 # conv owns the PR and holds its delivered wake, which the PR's last read still flags.
-                pending = {"key": "k1", "to": conv, "phase": "delivered", "at": "2026-01-01T00:00:00Z", "tried": [],
+                pending = {"key": key, "to": conv, "phase": "delivered", "at": "2026-01-01T00:00:00Z", "tried": [],
                            "gen": "g"}
                 self.seed(["PR", url, {"subscribers": [{"conv": conv, "status": "active", "via": "push"}],
                                        "owner": conv, "pending": pending,
-                                       "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": "k1"},
-                                       "sessions": {conv: {"wake": {"key": "k1", "at": 0}}}}])
+                                       "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": key},
+                                       "sessions": {conv: {"wake": {"key": key, "at": 0}}}}])
                 reply = self.hook(kind, self.payload(kind, "Stop", "s-1", self.root))
                 self.assertEqual(reply["decision"], shape[kind], reply)
                 self.assertTrue(reply["reason"].startswith(

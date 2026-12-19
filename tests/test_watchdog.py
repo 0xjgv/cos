@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import effects  # noqa: E402
 import identities  # noqa: E402
+import rules  # noqa: E402
 import wakes  # noqa: E402
 import watchdog  # noqa: E402
 
@@ -312,6 +313,29 @@ class Watchdog(unittest.TestCase):
         self.put(last=self.read(sha="d" * 40), subscribers=[{"conv": LEAD}])
         self.tick(MIN)
         self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT]), "told once; a PR with no flags needs no one")
+
+    def test_a_kind_a_rule_drops_files_nothing_and_the_kinds_left_are_filed_alone(self):
+        wake_key = "{}/conflict+review-threads/T1/{}".format("a" * 40, "b" * 40)
+        last = dict(self.read(flags=("conflict", "review-threads")), threads=[{"id": "T1", "seen": ""}], comments=[],
+                    base_sha="b" * 40, wake_key=wake_key)
+        self.pr_task(last=last, subscribers=[{"conv": LEAD}], missed={"key": wake_key, "packet": "WAKE"})
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+
+        def rule(kinds):
+            with wakes.editing(*rules.ROW) as doc:
+                rules.put(doc, "o/r", "kinds", {"value": kinds, "expires": iso(self.t + 60 * MIN), "by": "shell",
+                                                "at": iso(self.t)}, self.t)
+        rule("-conflict,-review-threads")
+        self.tick()
+        self.assertEqual((self.items(), self.sent()), ([], []))
+        rule("-review-threads")
+        self.tick(MIN)
+        left = "{}/conflict//{}".format("a" * 40, "b" * 40)
+        self.assertEqual(self.items(), [("driver", self.orphan(left), "open")])
+        self.assertIn("needs conflict and its lead has no live pane", self.sent()[0][1])
+        self.tick(60 * MIN)
+        self.assertEqual([key for _, key, _ in self.items()], [self.orphan(left), self.orphan(wake_key)],
+                         "the rule's end files the missed wake")
 
     def lead_pane_gone(self, last):
         """A pass over PR 7 read as last, its lead subscribed with no live pane: (its items, the rings it sent)."""

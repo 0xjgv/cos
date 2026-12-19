@@ -218,6 +218,12 @@ class Deliver(unittest.TestCase):
         asks, pops = self.off_reason(calls)
         self.assertEqual(([c["argv"][-1] for c in asks], pops), ([f"wake:{CONV}:{self.PACKET_KEY}"], []))
         self.assertEqual(reply["why"], f"{self.OFF}; inbox item #5 for lead-a, human already popped up")
+        # A `cos set` note changed between two offers is the same WAKE.
+        for note in ("note: one", "note: two"):
+            _, calls = self.deliver(packet=f"WAKE ci-failed · PR #7\n{note}", same="WAKE ci-failed · PR #7")
+            [ask], _ = self.off_reason(calls)
+            self.assertIn(note, ask["argv"][2])
+            self.assertEqual(ask["argv"][-1], f"wake:{CONV}:{self.PACKET_KEY}")
         # A week on, still off Reason: the human is popped up again.
         log = self.state / "deliveries.json"
         log.write_text(json.dumps({k: dict(v, at=v["at"] - 8 * 86400) for k, v in json.loads(log.read_text()).items()}))
