@@ -642,6 +642,22 @@ def wake_key(s, last=None):
         return key
 
 
+def key_flags(key):
+    """The flags wake key key names, in FLAGS order as wake_key writes them."""
+    return [f for f in (key.split("/") + [""])[1].split("+") if f]
+
+
+def only(s, dropped):
+    """State s as a kinds rule lets a session see it: with none of the dropped flags, nor their threads or comments,
+    under the wake key of what is left; s itself when it has none of them."""
+    if not dropped.intersection(s.get("flags") or []):
+        return s
+    cut = dict(s, flags=[f for f in s["flags"] if f not in dropped],
+               threads=[] if "review-threads" in dropped else s["threads"],
+               comments=[] if "pr-comments" in dropped else s["comments"])
+    return dict(cut, wake_key=wake_key(cut))
+
+
 # A wake key of a pr-comments state, as wake_key writes it: its head, its flags in FLAGS order, its threads' ids (none
 # without review-threads; a thread GitHub gave no id adds none), a conflict's base, the failed checks' digest (none
 # in a key an earlier build wrote), then one token per comment. A key any other way answers nothing.

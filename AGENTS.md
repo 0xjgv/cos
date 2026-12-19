@@ -19,6 +19,7 @@ One reader per format, in `cos/bin/`:
 - `board.py`: the read side.
 - `report.py`: an `outcome:` note, `[<class>] <key> <text>`.
 - `wakes.py`: `<state root>/wakes.db`, which every other module reads and writes through it.
+- `rules.py`: the rules' doc, the one `wakes.db` row `cos set` writes.
 - `waiting.py`: `entries`, a teammate's `requests.jsonl`.
 
 ## Commands
