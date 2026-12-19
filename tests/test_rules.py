@@ -385,20 +385,52 @@ class KindsTests(Ruled, unittest.TestCase):
                 self.observe(n, flags=BOTH)
             self.assertEqual([h for h in self.headers(n) if h != "cos"], sent)  # "cos" starts a pop-up
 
-    def test_a_resume_a_rule_kept_from_an_old_wake_is_shown_the_state_the_next_read_finds(self):
-        for n in (844, 845):
-            self.subscribe(n, 1)
-            for flags in ("conflict", "ci-failed", "conflict"):  # the last read finds a state its owner was shown before
-                self.observe(n, flags=(flags,))
-            self.assertEqual(self.held(n), ["ci-failed"])
-            self.set(f"o/r#{n}", "kinds", "-ci-failed", "--for", "1m")
-            self.assertEqual(self.session(n, 1, True), [])
-        self.t += 60
+    def test_a_held_wake_stays_held_and_timed_when_the_dropped_kind_closed_as_its_rule_ended(self):
+        self.subscribe(846, 1, 2)
+        self.set("o/r", "kinds", "-review-threads")
+        self.observe(846, flags=BOTH)
+        self.set("o/r", "kinds")
+        for _ in range(2):
+            self.observe(846, flags=("conflict",))
+        self.assertEqual((self.headers(846), self.held(846)), (["conflict"], ["conflict"]))
+        self.later(600)
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(846)], [conv(846, k) for k in (1, 2)])
+
+    def test_a_resume_under_a_rule_leaves_another_wakes_delivery_alone(self):
+        for k in (1, 2):
+            self.call_subscribe(844, sub(844, k))
+        self.observe(844, flags=("conflict",))
+        with mock.patch.object(wakes.prstate, "SETTLE_MAX_S", 600):  # the conflict's wake stays the missed one
+            self.observe(844, flags=("review-threads",))
+        self.set("o/r", "kinds", "-conflict")
+        self.live(844, 1)
         self.fx.log.clear()
-        for n, flags in ((844, "conflict"), (845, "ci-failed")):
-            for _ in range(3):
-                self.observe(n, flags=(flags,))
-            self.assertEqual(self.headers(n), [flags])
+
+        def resumed(request):  # subscriber 2 resumes while the threads' wake is on its way to subscriber 1
+            self.live(844, 2)
+            self.assertEqual(list(wakes.session(conv(844, 2), True, now=self.t)), [])
+        self.fx.during = resumed
+        self.observe(844, flags=("review-threads",))
+        self.fx.during = None
+        self.assertEqual(self.held(844), ["review-threads"])
+        self.observe(844, flags=("review-threads",))
+        self.assertEqual(self.headers(844), ["review-threads"])
+
+    def test_a_push_of_another_head_takes_a_missed_wake_a_rule_kept_from_a_resume(self):
+        self.subscribe(845, 1)
+        self.observe(845, flags=("conflict",))
+        self.live(845, 1, False)
+        self.session(845, 1, False)
+        self.assertIn("missed", self.state(845))
+        self.set("o/r", "kinds", "-conflict")
+        self.live(845, 1)
+        self.assertEqual(self.session(845, 1, True), [])
+        self.live(845, 2)
+        self.call_subscribe(845, sub(845, 2, push={"sha": "bbbbbbb2", "at": int(self.t)}), branch=True)
+        self.assertEqual(self.state(845)["owner"], conv(845, 2))
+        self.set("o/r", "kinds")
+        self.observe(845, sha="bbbbbbb2", flags=("conflict",))
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(845)], [conv(845, k) for k in (1, 2)])
 
     def resumed_under_a_rule(self, n, after):
         """PR n's owner resumes after seconds past its wake, under a rule that then ends, with no read since."""
@@ -555,9 +587,41 @@ class KindsTests(Ruled, unittest.TestCase):
 
 
 class HistoryTests(unittest.TestCase):
+    # Steps of tests/rules_histories.py, each history with the promise it broke once.
+    BROKE = {
+        "once: a missed wake of two kinds, one read under a rule, then the rule's end": [
+            ("flags", "conflict+pr-comments"), ("read",), ("read",), ("rule", "o/r", "conflict", None), ("read",),
+            ("watch", 1), ("rule", "o/r", "", None), ("settle",)],
+        "offline: a resume under a rule": [
+            ("watch", 1), ("flags", "review-threads+pr-comments"), ("settle",), ("rule", "o/r", "review-threads", 90),
+            ("resume", 1), ("wait", 601)],
+        "text: a thread edited after that resume": [
+            ("watch", 1), ("flags", "review-threads"), ("settle",), ("rule", "o/r", "review-threads", 30), ("resume", 1),
+            ("text", "two"), ("settle",)],
+        "acked: an ack after that resume": [
+            ("watch", 1), ("flags", "conflict"), ("settle",), ("rule", "o/r", "conflict", 30), ("resume", 1),
+            ("rule", "o/r", "", None), ("ack", 1), ("settle",)],
+        "told: another state for one read after that resume": [
+            ("watch", 1), ("flags", "conflict"), ("settle",), ("rule", "o/r", "conflict", None), ("resume", 1),
+            ("rule", "o/r", "", None), ("flags", "conflict+review-threads"), ("read",), ("flags", "conflict"), ("settle",)],
+        "told: a wake handed on as a rule ends, and another state for one read": [
+            ("watch", 1), ("watch", 2), ("rule", "o/r", "pr-comments", None), ("flags", "conflict+pr-comments"),
+            ("settle",), ("rule", "o/r", "", None), ("end", 1), ("flags", "conflict+review-threads"), ("read",),
+            ("flags", "conflict"), ("settle",)],
+        "acked: that resume, with the PR back in a state that was answered": [
+            ("watch", 1), ("flags", "review-threads"), ("settle",), ("ack", 1), ("flags", "review-threads+pr-comments"),
+            ("settle",), ("flags", "review-threads"), ("read",), ("rule", "o/r", "pr-comments", None), ("resume", 1),
+            ("rule", "o/r", "", None), ("settle",)],
+        "text: a wake that waited, its thread edited as the dropped kind closed": [
+            ("flags", "conflict+review-threads"), ("rule", "o/r", "conflict", None), ("settle",),
+            ("rule", "o/r", "", None), ("watch", 2), ("text", "two"), ("flags", "review-threads"), ("settle",)]}
+
+    def test_no_history_that_once_broke_a_promise_breaks_one(self):
+        for name, history in self.BROKE.items():
+            with self.subTest(name):
+                self.assertIsNone(histories.play(history)[0])
+
     def test_no_random_history_of_rules_breaks_a_promise(self):
-        # 91, 102, 1616 and 5846 each drew a history that broke one; tests/rules_histories.md has larger draws.
-        for seed in (*range(150), 1616, 5846):
+        for seed in range(150):
             history = histories.drawn(seed, "rules")
-            broken = histories.play(history)[0]
-            self.assertIsNone(broken, f"seed {seed}: {history}")
+            self.assertIsNone(histories.play(history)[0], f"seed {seed}: {history}")

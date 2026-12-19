@@ -359,11 +359,9 @@ def silenced(wake, dropped):
 
 
 def turned(doc, dropped):
-    """The kinds open at doc's last read that a rule dropped or gave back since, by that read's dropped; every kind
-    when that is None, as a resume that was shown nothing for a rule leaves it (back)."""
+    """The kinds open at doc's last read that a rule dropped or gave back since."""
     last = doc.get("last") or {}
-    before = last.get("dropped", ())
-    return set(prstate.FLAGS) if before is None else (dropped ^ set(before)) & set(last.get("flags") or ())
+    return (dropped ^ set(last.get("dropped") or ())) & set(last.get("flags") or ())
 
 
 def waits(doc, wake, dropped):
@@ -373,13 +371,17 @@ def waits(doc, wake, dropped):
 
 
 def rearm(doc, s, dropped):
-    """s less the dropped kinds (prstate.only), for doc to act on. When one of s's kinds turned, what is left of s
-    counts as new, whatever doc delivered, and doc gives up the wake it holds."""
-    left = prstate.only(s, dropped)
-    if turned(doc, dropped) & set(s["flags"]):
-        for k in ("pending", "missed", "wake"):
-            doc.pop(k, None)
-        (doc.get("delivered") or {}).pop(left["wake_key"], None)
+    """s less the dropped kinds (prstate.only), for doc to act on. When a kind turned, what doc still had to send goes,
+    with its mark in delivered, so that its state is sent anew when a read finds it; when s still has that kind, what
+    is left of s counts as new, whatever was delivered."""
+    left, kinds, marks = prstate.only(s, dropped), turned(doc, dropped), doc.get("delivered") or {}
+    for k in ("pending", "missed") if kinds else ():
+        if k in doc and doc[k].get("phase") != "delivered":
+            marks.pop(doc.pop(k)["key"], None)
+    if kinds and "pending" not in doc:  # else its owner holds doc's wake, which its ack timer hands on
+        doc.pop("wake", None)
+    if kinds & set(s["flags"]):
+        marks.pop(left["wake_key"], None)
     return left
 
 
@@ -652,8 +654,8 @@ def gone(doc, conv, now):
 def back(url, doc, conv, at, now, table):
     """A SessionStart resume at at's pane and cwd: conv is active again there and takes a missed wake nobody owns, or
     again the unacked one it holds, its last process having maybe died unread. The packet its hook prints, with the note
-    table, the rules' doc, holds for url, else None. A wake that waits (waits) is shown to nobody and given up, its
-    ack timer with it: the next read sends what the PR then shows."""
+    table, the rules' doc, holds for url, else None. A wake that waits (waits) is not shown and counts as not
+    delivered, and conv gives up the one it holds, its ack timer with it: the next read sends what the PR then shows."""
     entry = sub_of(doc, conv)
     if not entry or entry["status"] not in ("active", "offline"):
         return None
@@ -667,9 +669,11 @@ def back(url, doc, conv, at, now, table):
         return None
     nxt, wake = footer_next(walk(subs, conv, tried=[conv])), wake if again else missed
     if waits(doc, wake, rules.dropped(table, url, now)):
-        doc["last"]["dropped"] = None
-        for k in ("pending", "missed", "wake"):
-            doc.pop(k, None)
+        if again:
+            doc.pop("pending")
+        if "pending" not in doc:  # else it is another wake's offer, which its answer needs
+            doc.pop("wake", None)
+        (doc.get("delivered") or {}).pop(wake["key"], None)
         return None
     doc["wake"] = wake
     assign(doc, conv, dict(pending, at=iso(now), gen=new_id(), started=True) if again else {

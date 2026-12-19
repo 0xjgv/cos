@@ -17,11 +17,11 @@ Each test runs the commands in its own process on `tests/wake_harness.py`'s scra
   a held wake replaced once by one for the kinds left, which woke before, and that one still held after the rule ends;
   the rule's end, by removal and by expiry, sending the open kind's wake once though its session had answered it, with its threads as last read, a wake a resumed session was not shown included, and nothing for a kind that was not open under the rule, nor for another kind's answered wake;
   a rule that starts or ends between two reads: a wake missed, delivered or popped up before it, one naming no dropped kind included, waits for the next read, which sends what shows once;
-  a resume in that time, which is shown nothing and gives its wake up, so no timer runs on it, a `cos ack` finds none (its message and exit 1), and the next read sends the state it finds, with that read's thread text;
+  a resume in that time, which is shown nothing and gives its wake up, so no timer runs on it, a `cos ack` finds none (its message and exit 1), and the next read sends the state it finds, with that read's thread text, while another wake on its way and a missed wake a push may answer stay;
+  a held wake that keeps its ack timer when the dropped kind closes as the rule ends;
   a rule that ends between two replays of one resume;
   the stored read whole, as `cos watches` and `cos queue` show it;
   and a store with no rules row, whose wakes and keys are those of a pass with no rules.
-- `HistoryTests`: 152 seeds of `tests/rules_histories.py`'s random histories in mode `rules`, in about a second, none breaking a promise; four of them (91, 102, 1616 and 5846) reach the defects the written-out tests above hold.
-  A seed draws another history once a step or a weight in `STEPS` changes.
+- `HistoryTests`: on `tests/rules_histories.py`'s promises, eight histories written out as its steps, each of which broke one once, and 150 seeds of its random histories in mode `rules`, in about a second.
 
 `tests/test_watchdog.py` covers what `cos watchdog` files for the chief under a `kinds` rule.
