@@ -171,6 +171,8 @@ class NoteTests(Ruled, unittest.TestCase):
         self.observe(803)
         self.later(60)
         self.assertEqual(len(self.sends(803)), 1)
+        request = self.deliveries(803)[0]["request"]
+        self.assertEqual(request["same"], request["packet"].replace("note: second\n", ""), "what off-Reason items key on")
 
     def test_a_replay_carries_the_note_its_pr_has_now(self):
         for n in (804, 805):
@@ -286,6 +288,68 @@ class KindsTests(Ruled, unittest.TestCase):
         for _ in range(2):
             self.observe(830, flags=("review-threads",))
         self.assertEqual(len(self.sends(830)), 1)
+
+    def test_a_rule_that_changes_what_an_open_state_shows_sends_what_it_shows_once_though_it_was_answered(self):
+        def reads(*sent):
+            for _ in range(3):
+                self.observe(832, flags=BOTH)
+            self.assertEqual(self.headers(832), list(sent))
+            self.ack(832, 1)
+        self.subscribe(832, 1)
+        for flags in (("conflict",), ("review-threads",)):  # each half woke it, and was answered
+            self.observe(832, flags=flags)
+            self.ack(832, 1)
+        self.fx.log.clear()
+        reads("conflict+review-threads")
+        self.set("*", "kinds", "-conflict")
+        reads("conflict+review-threads", "review-threads")
+        self.set("o/r", "kinds", "-conflict,-review-threads", "--for", "2m")
+        reads("conflict+review-threads", "review-threads")
+        self.t += 120
+        reads("conflict+review-threads", "review-threads", "review-threads")
+        self.set("*", "kinds")
+        reads("conflict+review-threads", "review-threads", "review-threads", "conflict+review-threads")
+
+    def test_a_rule_forgets_no_delivery_it_does_not_touch(self):
+        self.subscribe(833, 1, 2)
+        self.observe(833, flags=("review-threads",))
+        self.ack(833, 1)
+        # A resume while a short rule holds: nothing was due it, and the answered wake stays answered.
+        self.set("o/r", "kinds", "-review-threads", "--for", "1m")
+        self.assertEqual(self.session(833, 2, True) + self.session(833, 1, True), [])
+        self.t += 60
+        self.observe(833, flags=("review-threads",))
+        self.assertEqual(self.headers(833), ["review-threads"])
+        # A dropped kind's wake still held while another, answered before, is open again.
+        self.observe(833, flags=("ci-failed",))
+        self.set("o/r", "kinds", "-ci-failed")
+        for _ in range(2):
+            self.observe(833, flags=("review-threads",))
+        self.assertEqual(self.headers(833), ["review-threads", "ci-failed"])
+
+    def test_the_stop_gate_holds_after_an_older_cos_reads_the_pr_under_a_rule(self):
+        self.subscribe(834, 1)
+        self.set("o/r", "kinds", "-review-threads")
+        self.observe(834, flags=("review-threads",))
+        s = self.observe(834, flags=BOTH, sha="bbbbbbb2")
+        self.set("o/r", "kinds")
+
+        def older(doc):  # it stores the read with no dropped, and hands over the whole wake
+            del doc["last"]["dropped"]
+            wakes.assign(doc, conv(834, 1), dict(doc["pending"], key=s["wake_key"]), self.t)
+        self.put(834, older)
+        self.assertEqual(self.owed(834), [list(BOTH)])
+
+    def test_each_replay_of_a_resume_reads_the_clock_of_its_own_write(self):
+        for n in (835, 836):
+            self.call_subscribe(n, sub(835, 1))
+            self.observe(n, flags=("conflict",))
+        self.set("*", "kinds", "-conflict")
+        self.set("o/r", "kinds", "-pr-comments", "--for", "1m")
+        replays = wakes.session(conv(835, 1), True)
+        self.assertEqual(next(replays)[0], URL.format(835))
+        self.t += 60
+        self.assertEqual(list(replays), [], "the narrower rule ended between the two")
 
     def test_a_rule_set_after_the_pass_chose_the_send_still_stops_it(self):
         self.subscribe(831, 1)

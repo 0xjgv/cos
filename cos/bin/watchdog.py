@@ -93,7 +93,7 @@ def follow(ledger, tasks, live, recs, save, items, auto):
                     subscribe(t, url, conv, live)
                 print(f"{key}: {url} lists no entry for its lead: " + ("subscribed it" if auto else "would subscribe it"))
                 continue
-            dropped = rules.dropped(docs.get(rules.ROW) or {}, url, now())
+            dropped = rules.dropped(wakes.read_rules(), url, now())
             s, owner = prstate.only(s, dropped), state.get("owner")
             held = owner != conv and any(x["conv"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None

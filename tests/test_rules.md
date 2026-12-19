@@ -15,7 +15,8 @@ Each test runs the commands in its own process on `tests/wake_harness.py`'s scra
   a conflict beside it waking once for the conflict alone, its CI round counted;
   wakes delivered, offered, missed, being built and about to be sent when the rule lands;
   a held wake replaced once by one for the kinds left, which woke before, and that one still held at a stop after the rule ends;
-  the rule's end, by removal and by expiry, sending the open kind's wake once, with its threads as last read, a wake a resumed session was not shown included, and nothing for a kind that was not open under the rule;
+  the rule's end, by removal and by expiry, sending the open kind's wake once though its session had answered it, with its threads as last read, a wake a resumed session was not shown included, and nothing for a kind that was not open under the rule, nor for another kind's answered wake;
+  the Stop gate on a read an older cos stored, and a rule that ends between two replays of one resume;
   the stored read whole, as `cos watches` and `cos queue` show it;
   and a store with no rules row, whose wakes and keys are those of a pass with no rules.
 

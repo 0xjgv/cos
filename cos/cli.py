@@ -683,7 +683,7 @@ HELP = (
             "`kinds -review-threads,-pr-comments`: the kinds (conflict, ci-failed, changes-requested, review-threads, "
             "pr-comments) that wake nobody, hold no session at its stop and file nothing for the chief; `cos queue`, "
             "`cos board`, `cos watches` and `cos pr` still show them",
-            "with no value it removes the rule; `--for <number>m|h|d` ends it by itself; every other word after the key "
+            "with no value it removes the rule; `--for <number>m|h|d` (1 to 99999) ends it by itself; every other word after the key "
             "is the value",
             "once a `kinds` rule ends, a PR that still has the kind open gets its wake at its next read and the one "
             "that confirms it, about 6.5 minutes at most, or up to 10 more while its checks run",
