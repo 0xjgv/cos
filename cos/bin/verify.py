@@ -479,7 +479,7 @@ def verdict(t, pr, fetch):
                         f"<<<end-cos-rules>>>; its answer at {at[:7]} parsed none: "
                         f"{e.get('rules_error') or 'it was logged before cos read one'}")
     if over.get("paths"):
-        problems.append(prstate.moved_line(over) + f"; run cos verify; if it fails, merge origin/{pr['base']}, fix, push")
+        problems.append(prstate.moved_line(over))
     if problems:
         return [escaped(p) for p in problems], [], None, rows, [], ""
 

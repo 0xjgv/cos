@@ -1783,8 +1783,8 @@ class Moved(unittest.TestCase):
         self.assertEqual(m["paths"], ["a\\x0ab", "c\\xff", 'q"q'])  # c\\xfe is no path of the head's
         line = prstate.moved_line(m)
         self.assertTrue(line.isprintable(), line)
-        self.assertTrue(line.endswith('changed 3 files this PR changes since cos verify ran on '
-                                      f'{self.repo.base[:7]}: a\\x0ab, c\\xff, q"q'), line)
+        self.assertTrue(line.endswith(f'changed 3 files this PR changes since cos verify ran on {self.repo.base[:7]}: a\\x0ab, '
+                                      'c\\xff, q"q; run cos verify; if it fails, merge origin/main, fix, push'), line)
         self.assertTrue(prstate.moved_line(m, 1).endswith(": a\\x0ab and 2 more"))
         self.assertIn("base moved: main @", prstate.moved_line(dict(m, branch="ma\u061cin")))
 

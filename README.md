@@ -358,7 +358,8 @@ and a merge records nothing once its question is no longer the one the item asks
 the question then asked again,
 and a merge merges only at that head (`--match-head-commit`) and is refused when the chief held the PR meanwhile or when GitHub,
 read right before the merge,
-shows another base or head than the question (a PR retargeted before the loop read it);
+shows another base or head than the question (a PR retargeted before the loop read it),
+or a base that moved over the PR's files since `cos verify` (another PR merged a minute ago: Local check, under [Leads](#leads));
 Hold, or a question left unanswered, records nothing and the item stays in `cos queue`;
 the asker asks each question once per conversation,
 however many wait (`asked` in its state file, from the moment its dialog shows, so a dialog you dismiss is not asked again either, and a wait whose ledger read failed keeps them all),
@@ -2019,7 +2020,13 @@ A pass at the same head replaces its record with one on the tip, and the PR read
 A later tip that changes no shared file again sends nothing; one that does sends one more wake.
 The paths are the bytes git gives for the head since `merge_base` and for the default branch since `base`, a rename counting under both names, read in `clone`, the repo's git dir, which outlives the lead's worktree.
 The pass and `cos evidence` fetch a tip that clone lacks (30 s at most, onto no ref, once a pass for each clone and tip); `cos queue` takes the pass's result, or looks in the clone when the pass has none or could not tell, leaves the PR out on a shared file, and fetches nothing.
-When that check cannot run (a fetch or git fails, the clone is gone, GitHub names no tip), the PR stays ready, the pass tries again at its next read, and `cos evidence`, the queue's row and the merge question carry the label `base check could not run: <cause>`.
+The loop reads a PR up to `COS_POLL_S` after another one merges,
+so `cos decide` checks once more right before it merges,
+against the tip GitHub has then,
+with one such fetch at most: a shared file refuses the merge with that `base moved: ...` line and records nothing,
+and the lead gets its wake once the loop reads the PR.
+A merge made on github.com itself is outside this check.
+When that check cannot run (a fetch or git fails, the clone is gone, GitHub names no tip), the PR stays ready, a merge goes on, the pass tries again at its next read, and `cos evidence`, the queue's row and the merge question carry the label `base check could not run: <cause>`.
 A PR into another branch than the default one, a head with no passing record, and a record an older cos wrote, with no `clone`, get no such check.
 `cos queue` ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it; the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
 Keyed by the SHA alone,

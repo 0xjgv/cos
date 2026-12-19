@@ -56,7 +56,8 @@ verdict, reason, the PR head sha, time), then acts:
   ready            approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
                    and records nothing when the merge fails or GitHub, read right before it, has
-                   another base or head than the item, or the loop read no base for it; a page
+                   another base or head than the item, or a base that moved over its files since
+                   cos verify, or the loop read no base for it; a page
                    decision whose head moved since the page showed it records nothing
   stalled          approve prints the PR to merge on GitHub and tells the task's lead
   watch:ready      approve merges as above; every verdict is recorded in the PR's doc
@@ -868,7 +869,9 @@ def in_ledger(ledger):
 def merge(item):
     """Merge a ready PR at the head the human saw, by the repo's default merge method, read here with the PR's base and
     head on GitHub: refused unless each is the item's, an item with no base included, since the loop's read may predate
-    a retarget or a push. Returns (merged, method or why not); a merge marks the item merged (its method)."""
+    a retarget, a push or a merge of another PR, and when its base, at the tip read here, moved over its files since
+    cos verify (verify.moved; one that cannot tell refuses nothing). Returns (merged, method or why not); a merge marks
+    the item merged (its method)."""
     ref, gh = keys.change_ref(item["pr"], strict=True), str(prstate.HERE / "cos-gh")
     if not ref or ref[0] != "pr" or not item["sha"]:
         return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
@@ -877,17 +880,22 @@ def merge(item):
     o, r, n = ref[1]
     ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}",
                        "-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
-                       "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid}}}", timeout=60)
+                       "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid baseRef{target{oid}}}}}",
+                       timeout=60)
     try:
         repo = json.loads(out)["data"]["repository"]
         method, pr = repo["viewerDefaultMergeMethod"].lower(), repo["pullRequest"]
         now = {"base": pr["baseRefName"], "head": pr["headRefOid"]}
+        tip = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
     except (ValueError, KeyError, TypeError, AttributeError):
         return False, (f"cannot read the repo's merge method and the PR's base and head: "
                        f"{(err or out).strip() or 'no output'}")
     for what, was in (("base", item["base"]), ("head", item["sha"])):
         if now[what] != was:
             return False, f"its {what} is {now[what]} on GitHub, not {was} as shown"
+    over = verify.moved(verify.read(item["sha"]) or {}, {"base": now["base"], "base_sha": tip}, fetch=True) or {}
+    if over.get("paths"):
+        return False, prstate.moved_line(over)
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],

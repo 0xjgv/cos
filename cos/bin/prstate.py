@@ -553,10 +553,12 @@ def todo(s):
 
 
 def moved_line(m, most=None):
-    """What verify.moved's m found, on one line: at most `most` of its paths, then how many more."""
+    """What verify.moved's m found, on one line: at most `most` of its paths, then how many more; with no most, all of
+    them, then what the lead does, as cos evidence and cos decide refuse the head."""
     paths, n = m["paths"][:most], len(m["paths"])
     return (f"base moved: {one_line(m['branch'])} @ {m['tip'][:7]} changed {n} file{'s' * (n > 1)} this PR changes since cos "
-            f"verify ran on {m['base'][:7]}: {', '.join(paths)}" + f" and {n - len(paths)} more" * (n > len(paths)))
+            f"verify ran on {m['base'][:7]}: {', '.join(paths)}" + f" and {n - len(paths)} more" * (n > len(paths))
+            + f"; run cos verify; if it fails, merge origin/{one_line(m['branch'])}, fix, push" * (most is None))
 
 
 def packet(s, ci_round=0):

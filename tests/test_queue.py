@@ -2335,8 +2335,9 @@ class Queue(unittest.TestCase):
 
 class BaseMoved(unittest.TestCase):
     """Queue's ledgers, with r's PR a head of a real repo whose main moves past the tip cos verify recorded."""
-    setUp, sync, on_github, cos, append, verified, reviewed = (
-        Queue.setUp, Queue.sync, Queue.on_github, Queue.cos, Queue.append, Queue.verified, Queue.reviewed)
+    setUp, sync, on_github, cos, append, verified, reviewed, log, read, decide = (
+        Queue.setUp, Queue.sync, Queue.on_github, Queue.cos, Queue.append, Queue.verified, Queue.reviewed, Queue.log,
+        Queue.read, Queue.decide)
 
     def test_a_ready_pr_leaves_the_queue_while_its_base_moved_over_its_files_since_cos_verify(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
@@ -2388,6 +2389,52 @@ class BaseMoved(unittest.TestCase):
             "sha": sha, "base": tip, "branch": "main", "tip": new, "paths": [], "change": "", "why": "git fetch failed"})
         self.sync()
         self.assertEqual(row(), [], "the pass's fetch failed and the clone holds the tip since; quiet for 9 hours")
+
+    def second(self, files):
+        """(repo, r's head, main's new tip): r's PR and g's read ready and verified on one tip; g's merged since by cos
+        decide and changed files, which GitHub has and no pass read."""
+        repo = Moving(self.tmp)
+        for task in ("r", "g"):
+            self.prs[task].update(sha=repo.head({"a.py": f"{task}'s"}, branch=task), base_sha=repo.base)
+            repo.verified(self.prs[task]["sha"])
+        self.sync()
+        self.decide("cos-x:ready:g", "approve")
+        self.assertEqual(self.merges(), [self.prs["g"]["url"]])
+        sha, tip = self.prs["r"]["sha"], repo.land(files)
+        (self.tmp / "github-1.json").write_text(json.dumps(
+            {"baseRefName": "main", "headRefOid": sha, "baseRef": {"target": {"oid": tip}}}))
+        return repo, sha, tip
+
+    def merges(self):
+        return [line.split()[2] for line in self.read("gh.log").splitlines() if line.startswith("pr merge")]
+
+    def test_a_merge_decided_before_the_pass_reads_the_base_another_pr_just_moved_is_refused(self):
+        # As #236 and #218 merged, 105 s apart, where the pass reads a PR up to 330 s later.
+        repo, sha, tip = self.second({"a.py": "g's"})
+        url, before = self.prs["r"]["url"], self.log()
+        self.assertIn("cos-x:ready:r", [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)])
+        out = self.decide("cos-x:ready:r", "approve", code=1)
+        self.assertIn(f"base moved: main @ {tip[:7]} changed 1 file this PR changes since cos verify ran on "
+                      f"{repo.base[:7]}: a.py; run cos verify; if it fails, merge origin/main, fix, push", out)
+        self.assertEqual((self.merges(), self.log()), ([self.prs["g"]["url"]], before))
+        fx, facts = Outside(), pr_facts(1, sha=sha, flags=(), review="APPROVED", base_sha=tip)
+        fx.live["claude-code:c1"] = "lead@m"
+        with at(self.tmp / "state"), mock.patch.object(wakes.prstate, "SETTLE_MAX_S", 0):
+            wakes.subscribe(url, {"conv": "claude-code:c1", "via": "push", "address": "lead@m"})
+            with wakes.editing("PR", url) as doc:
+                doc["due"] = 0
+            wakes.tick(fx=fx, github=lambda keys: ({k: facts if k == url else None for k in keys}, {}))
+        self.assertEqual([line.partition(" · ")[0] for line in fx.log], ["send lead@m WAKE base-moved"])
+
+    def test_a_merge_goes_on_when_the_base_moved_elsewhere_or_the_check_cannot_run(self):
+        for files, gone in (({"c.py": "g's"}, False), ({"a.py": "g's"}, True)):
+            with self.subTest(gone=gone):
+                self.setUp()
+                repo, _, _ = self.second(files)
+                if gone:
+                    repo.origin.rename(self.tmp / "away")
+                self.decide("cos-x:ready:r", "approve")
+                self.assertEqual(self.merges(), [self.prs["g"]["url"], self.prs["r"]["url"]])
 
 
 class Questions(unittest.TestCase):
