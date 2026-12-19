@@ -12,6 +12,7 @@ A wait is a pass at a later clock (`later`).
   and a stored packet whose header holds no URL (`PR #<n>`, as an older cos wrote it) sent with the URL in its header.
 - `PRWakeTests`: who a wake goes to (the first subscriber, the owner again for a new key, the next after a failed send, an offline entry the walk reaches),
   the next subscriber the packet names,
+  the URL cos holds a renamed repo's PR by,
   the last read and its no-checks wait,
   a check run again at the same head that fails again waking its owner once more,
   the packet naming the new run,

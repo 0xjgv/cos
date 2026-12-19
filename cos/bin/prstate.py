@@ -527,11 +527,11 @@ def log_tail(url, check_url, budget):
 
 
 def wake_header(s):
-    return f"WAKE {'+'.join(s['flags'])} · {keys.change_key(s['url'])} @ {s['sha'][:7]}"
+    return f"WAKE {'+'.join(s['flags'])} · {s['key']} @ {s['sha'][:7]}"
 
 
 def item_url(s, url):
-    """url as a wake's item prints it: #<fragment> for one under s's PR URL, which the header holds, in any case."""
+    """url as a wake's item prints it: its #<fragment> alone under s's PR URL, in any case, else whole."""
     return url[len(s["url"]):] if url.lower().startswith(s["url"].lower() + "#") else url
 
 

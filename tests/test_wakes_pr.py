@@ -20,12 +20,12 @@ DOGHOUSE = "https://github.com/Corgea/doghouse/pull/3031"  # as GitHub writes it
 
 
 def doghouse(**more):
-    """The state of DOGHOUSE at head eb2f0ca, with the threads, comments and checks more gives."""
-    return pr_state(3031, url=DOGHOUSE, sha="eb2f0ca" + "0" * 33, **more)
+    """What observed builds DOGHOUSE's packet from, at head eb2f0ca, with the threads, comments and checks more gives."""
+    return dict(pr_state(3031, url=DOGHOUSE, sha="eb2f0ca" + "0" * 33, **more), key=DOGHOUSE.lower())
 
 
 def thread(path, line, body, url):
-    return {"id": url, "seen": "", "path": path, "line": line, "author": "corgea-security", "body": body, "url": url}
+    return {"id": f"PRRT_{path}:{line}", "seen": "", "path": path, "line": line, "author": "corgea-security", "body": body, "url": url}
 
 
 class WakeTextTests(unittest.TestCase):
@@ -89,6 +89,14 @@ no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url
 
 
 class PRWakeTests(Wakes, unittest.TestCase):
+    def test_a_renamed_repos_wake_names_the_url_cos_holds_the_pr_by(self):
+        new = "https://github.com/o/renamed/pull/102"  # GitHub's reply to a read of the old name
+        self.subscribe(102, 1)
+        self.observe(102, url=new, flags=("review-threads",), threads=[thread("a.py", 3, "x", new + "#discussion_r1")])
+        self.assertEqual(self.sends(102)[0].split("\n")[:2], [
+            f"send a102/s1 WAKE review-threads · {URL.format(102)} @ aaaaaaa",
+            "thread: a.py:3 corgea-security: x #discussion_r1"], "cos ack and cos unwatch take only that URL")
+
     def test_the_first_subscriber_gets_one_send_naming_the_fallback(self):
         self.subscribe(101, 1, 2)
         s = self.observe(101)

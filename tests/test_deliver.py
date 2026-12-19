@@ -601,7 +601,9 @@ class Deliver(unittest.TestCase):
             self.world({"boards": boards, **world})
             reply, calls = self.close(end=f"e-{i}", notice=notice, pane=PANE)
             self.assertEqual(reply, missed, notice)
-            self.assertEqual([c["cmd"] for c in calls], ["ledger"], notice)
+            self.assertEqual([(c["cmd"], c["argv"]) for c in calls], [("ledger", [
+                "ask", "a", f"{PR} ended, and cos close a did not run or did not finish: {missed['why']}", "--to", "driver",
+                "--as", "heartbeat", "--json", "--key", f"auto-close:a:e-{i}"])], notice)
         # Its recorded pane gone, but its rex-agents worker runs in another pane now.
         mine = [{"name": "lead-a", "owner": hashlib.sha256(OWNER.encode()).hexdigest()[:16], "block": PANE}]
         self.world({"boards": boards, "panes": {PANE: AGENT}, "workers": mine})

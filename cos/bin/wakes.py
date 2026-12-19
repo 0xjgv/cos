@@ -910,7 +910,7 @@ def observed(key, facts, seen, start, clock, fx):
         s = facts and prstate.derive(prstate.check_facts(facts), prstate.object_prior(doc), now)
         if s and "viewer" in facts:
             s["viewer"] = facts["viewer"]
-        base = fx.packet(s, None) if s and needs_packet(doc, s) else None
+        base = fx.packet(dict(s, key=key), None) if s and needs_packet(doc, s) else None
         with write() as tx:
             fresh = tx.get("PR", key)
             if s and (prstate.object_prior(fresh) != prstate.object_prior(doc) or base is None and needs_packet(fresh, s)):

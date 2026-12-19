@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -252,7 +253,7 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.to(), [CHIEF_AT])
         text = self.sent()[0][1]
         self.assertEqual(text, f"cos watchdog: {self.PR} needs conflict and no session can take its wake (task cos-x/a, wake "
-                               f"{missed}). Steer or reopen its lead (cos revive; by hand: cd {self.tmp}/wt && claude "
+                               f"{missed}). Steer or reopen its lead (cos revive; by hand: cd {shlex.quote(str(self.tmp / 'wt'))} && claude "
                                f"--resume {SID}), or take it: cos watch <url> --take.")
         self.tick(MIN)
         n = self.item_numbers()[0]

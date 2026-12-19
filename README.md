@@ -1146,7 +1146,7 @@ no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url
 ```
 
 The header holds the PR's URL once, and an item under it prints its `#<fragment>` alone; any other URL prints whole.
-The `next if you don't answer:` line names the next candidate's Reason address and is left out when there is none.
+The `next if you don't answer:` line names the next candidate's Reason address, or its conversation id when it has none, and is left out when there is none.
 A log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`.
 Each wake key (`wake_key`, below) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, a check that fails again in a new run, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.

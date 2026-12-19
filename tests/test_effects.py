@@ -246,8 +246,8 @@ class PrState(unittest.TestCase):
         both = derive(node(**rollup(scan, unit)))
         self.assertEqual((both["flags"], both["checks"]["rollup"], [c["name"] for c in both["checks"]["failed"]]),
                          (["ci-failed"], "FAILURE", ["unit"]), "a real failure beside it still wakes, for itself alone")
-        self.assertIn("failed: unit https://x/job/2", prstate.packet(dict(both, url="")))
-        self.assertNotIn("scan", prstate.packet(dict(both, url="")))
+        self.assertIn("failed: unit https://x/job/2", prstate.packet(dict(both, url="", key="k")))
+        self.assertNotIn("scan", prstate.packet(dict(both, url="", key="k")))
         quoted = dict(scan, annotations={"nodes": [{"message": "Process completed with exit code 1."},
                                                   {"message": BILLING}]})
         self.assertEqual(derive(node(**rollup(quoted)))["flags"], ["ci-failed"], "a job that ran and quotes it")
@@ -297,7 +297,7 @@ class PrState(unittest.TestCase):
     def test_the_wake_packet_says_what_to_do_for_each_flag_in_order(self):
         s = derive(node(mergeable="CONFLICTING", baseRefName="main", reviewDecision="CHANGES_REQUESTED"))
         self.assertEqual(prstate.todo(s), ["merge main in and resolve the conflicts", "address the requested changes"])
-        self.assertTrue(prstate.packet(s).endswith("\ndo: merge main in and resolve the conflicts; address the "
+        self.assertTrue(prstate.packet(dict(s, key="k")).endswith("\ndo: merge main in and resolve the conflicts; address the "
                                                    "requested changes; push once, end your turn."))
 
     def test_the_base_branchs_head_is_in_a_conflicts_wake_key_alone(self):
