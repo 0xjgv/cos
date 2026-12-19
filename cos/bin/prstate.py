@@ -527,14 +527,19 @@ def log_tail(url, check_url, budget):
 
 
 def wake_header(s):
-    return f"WAKE {'+'.join(s['flags'])} · PR #{s['number']} @ {s['sha'][:7]}"
+    return f"WAKE {'+'.join(s['flags'])} · {keys.change_key(s['url'])} @ {s['sha'][:7]}"
+
+
+def item_url(s, url):
+    """url as a wake's item prints it: #<fragment> for one under s's PR URL, which the header holds, in any case."""
+    return url[len(s["url"]):] if url.lower().startswith(s["url"].lower() + "#") else url
 
 
 def todo(s):
     """What the lead does about each of s's flags, in FLAGS order."""
     do = {"conflict": f"merge {s.get('base')} in and resolve the conflicts", "ci-failed": "fix the failed checks",
           "changes-requested": "address the requested changes", "review-threads": "reply to and resolve each thread",
-          "pr-comments": "answer each PR comment on the PR"}
+          "pr-comments": "answer each PR comment"}
     return [do[f] for f in s["flags"] if f in do]
 
 
@@ -547,7 +552,7 @@ def packet(s, ci_round=0):
     if "ci-failed" in s["flags"]:
         budget = LOG_LINES
         for c in s["checks"]["failed"]:
-            lines.append(f"failed: {c['name']} {c['url']}".rstrip())
+            lines.append(f"failed: {c['name']} {item_url(s, c['url'])}".rstrip())
             tail = log_tail(s["url"], c["url"], budget)
             budget -= len(tail)
             lines += ["  " + line for line in tail]
@@ -555,13 +560,13 @@ def packet(s, ci_round=0):
         lines.append("review: CHANGES_REQUESTED")
     if "review-threads" in s["flags"]:
         for t in s["threads"][:MAX_THREADS]:
-            lines.append(f"thread: {t['path']}:{t['line']} {t['author']}: {t['body']} {t['url']}"
+            lines.append(f"thread: {t['path']}:{t['line']} {t['author']}: {t['body']} {item_url(s, t['url'])}"
                          + (f" · latest {t['reply']}" if t.get("reply") else ""))
         if len(s["threads"]) > MAX_THREADS:
             lines.append(f"thread: {len(s['threads']) - MAX_THREADS} more (cos pr)")
     if "pr-comments" in s["flags"]:
-        lines += [f"{c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in unacked(s)]
-    lines.append(f"do: {'; '.join(todo(s))}; push once, then end your turn.")
+        lines += [f"{c['kind']}: {c['author']}: {c['body']} {item_url(s, c['url'])}" for c in unacked(s)]
+    lines.append(f"do: {'; '.join(todo(s))}; push once, end your turn.")
     return "\n".join(lines)
 
 

@@ -298,7 +298,7 @@ class PrState(unittest.TestCase):
         s = derive(node(mergeable="CONFLICTING", baseRefName="main", reviewDecision="CHANGES_REQUESTED"))
         self.assertEqual(prstate.todo(s), ["merge main in and resolve the conflicts", "address the requested changes"])
         self.assertTrue(prstate.packet(s).endswith("\ndo: merge main in and resolve the conflicts; address the "
-                                                   "requested changes; push once, then end your turn."))
+                                                   "requested changes; push once, end your turn."))
 
     def test_the_base_branchs_head_is_in_a_conflicts_wake_key_alone(self):
         key = lambda **more: derive(node(**more))["wake_key"]

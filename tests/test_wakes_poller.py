@@ -375,7 +375,7 @@ class PollerTests(Polled, unittest.TestCase):
         self.assertEqual((self.reads(), st["last"]["state"], [k for k in wakes.ENDS if k in st]),
                          ([["7"], ["7"], ["7"]], "OPEN", []))
         self.assertEqual([r["reply"]["result"] for r in self.deliveries(7)], ["unknown", "unknown", "delivered"])
-        self.assertEqual([e.split("\n")[0] for e in self.sends(7)], ["send a7/s1 WAKE ci-failed · PR #7 @ a1"])
+        self.assertEqual([e.split("\n")[0] for e in self.sends(7)], [f"send a7/s1 WAKE ci-failed · {URL.format(7)} @ a1"])
 
     def test_an_ended_pr_watched_again_is_read_once_tells_the_watcher_nothing_and_leaves(self):
         # Session 2 watches PR 1 after it left the reads: the read that finds it merged takes it out again, and an
@@ -446,7 +446,7 @@ class PollerTests(Polled, unittest.TestCase):
         self.assertEqual(self.reads(), [["5", "6"], ["6"], ["5", "6"]])
         [wake] = [r["request"] for r in self.deliveries(5) if not r["request"].get("fyi")]
         self.assertEqual((wake["conv"], wake["packet"].split(" ")[:2]), (conv(5, 1), ["WAKE", "conflict"]))
-        self.assertIn("Next if you don't answer: a5/s2.", wake["packet"])
+        self.assertIn("\nnext if you don't answer: a5/s2\n", wake["packet"])
 
     def test_an_ended_pr_whose_repo_turns_unreadable_after_a_push_at_its_head_is_pruned_a_week_after_its_end(self):
         # Session 1's push moves onto PR 5, which merges, and session 1 is told, so the PR leaves the reads; session 1
@@ -733,7 +733,7 @@ class CadenceTests(Polled, unittest.TestCase):
         self.t += 330
         self.tick()
         self.assertEqual(self.reads(), [["1"], ["1"], ["1"]])
-        self.assertEqual([e.split("\n")[0] for e in self.sends(1)], ["send a1/s1 WAKE ci-failed · PR #1 @ a1"])
+        self.assertEqual([e.split("\n")[0] for e in self.sends(1)], [f"send a1/s1 WAKE ci-failed · {URL.format(1)} @ a1"])
 
 
 class BaseTests(Polled, unittest.TestCase):
@@ -755,13 +755,13 @@ class BaseTests(Polled, unittest.TestCase):
     def test_a_conflicting_pr_wakes_once_per_base_head(self):
         for base in ("b1", "b2", "b3"):
             self.read(base, mergeable="CONFLICTING")
-        self.assertEqual(self.woken(), [["WAKE conflict · PR #1 @ a1", f"conflict: feat conflicts with main @ {b}"]
+        self.assertEqual(self.woken(), [[f"WAKE conflict · {URL.format(1)} @ a1", f"conflict: feat conflicts with main @ {b}"]
                                         for b in ("b1", "b2", "b3")])
 
     def test_a_base_that_moves_without_conflict_wakes_nobody(self):
         for base in ("b1", "b2", "b3"):
             self.read(base, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}))
-        self.assertEqual(self.woken(), [["WAKE ci-failed · PR #1 @ a1", "failed: unit"]])
+        self.assertEqual(self.woken(), [[f"WAKE ci-failed · {URL.format(1)} @ a1", "failed: unit"]])
         self.assertEqual(self.state(1)["last"]["base_sha"], "b3")
 
     def test_a_check_github_never_started_wakes_nobody_and_a_real_failure_beside_it_still_does(self):
@@ -773,7 +773,7 @@ class BaseTests(Polled, unittest.TestCase):
         self.assertEqual(self.state(1)["last"]["checks"]["rollup"], "BLOCKED")
         for base in ("b3", "b4"):
             self.read(base, **checks(scan, {"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}))
-        self.assertEqual(self.woken(), [["WAKE ci-failed · PR #1 @ a1", "failed: unit"]])
+        self.assertEqual(self.woken(), [[f"WAKE ci-failed · {URL.format(1)} @ a1", "failed: unit"]])
 
 
 class Killed(BaseException):
@@ -932,7 +932,7 @@ class CrashTests(Wakes, unittest.TestCase):
         self.later(1)
         self.later(600)
         [sent] = self.sends(910)
-        self.assertTrue(sent.startswith(f"send a910/s1 cos decide: the human rejected your PR {URL.format(910)} @ "
+        self.assertTrue(sent.startswith(f"send a910/s1 cos decide: the human rejected {URL.format(910)} @ "
                                         "ddddddd: split it\n"), sent)
         self.assertEqual(self.state(910)["decisions"][-1]["told"], "a910/s1")
 

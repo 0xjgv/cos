@@ -64,7 +64,7 @@ class CloseAtOnceTests(Closes, unittest.TestCase):
         self.answers(801, "close_idle", f"delivered: {closed}")
         self.fx.closes[("close_idle", watcher)] = f"delivered: {nothing}"
         self.ended(801, 1, 2)
-        notice = f"cos: o/r#801 {url} merged; nothing more comes for it. Carry on with what waited on it, if anything."
+        notice = f"cos: {url} merged; nothing more comes. Carry on with what waited on it, if anything."
         self.assertEqual(sorted((r["conv"], r["packet"], r["resume"], r["fyi"]) for r in self.notices(801)),
                          [(lead, notice, False, url), (watcher, notice, False, url)])
         told = self.state(801)["told"]
@@ -295,7 +295,7 @@ class AutoCloseTests(Closes, unittest.TestCase):
 
     def test_a_live_lead_its_end_notice_did_not_reach_goes_to_the_driver_unclosed(self):
         url = URL.format(805)
-        why = (f"{conv(805, 1)} did not get the end notice of {url}; look at what it is doing, then run cos close t805 "
+        why = (f"{conv(805, 1)} did not get the end notice; see what it is doing, then run cos close t805 "
                "when it is safe")
         self.answers(805, "close_idle", f"failed: {why}")
         self.fx.failing.add("a805/s1")

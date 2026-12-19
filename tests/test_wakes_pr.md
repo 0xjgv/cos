@@ -5,8 +5,13 @@ Covers `cos/bin/wakes.py`: the wake rules a PR's doc keeps in `<state root>/wake
 `Outside` answers each deliver from the session's settings (live address, resumable, a forced result, a close result), logs each Reason send and pop-up as `send <to> <text>`, and logs each re-request's gh arguments.
 A wait is a pass at a later clock (`later`).
 
+- `WakeTextTests`: a wake's whole text as a literal (the PR's URL in the header alone, one footer line);
+  the `next if you don't answer:` line there only when a next subscriber is;
+  an item's URL under the PR's, its owner and repo in another case, cut to its `#<fragment>`, while a check's Actions URL, another repo's thread and PR 30312's thread print whole;
+  the packet of a state `prstate.packet` raises on, its PR's URL once and the same footer;
+  and a stored packet whose header holds no URL (`PR #<n>`, as an older cos wrote it) sent with the URL in its header.
 - `PRWakeTests`: who a wake goes to (the first subscriber, the owner again for a new key, the next after a failed send, an offline entry the walk reaches),
-  what the packet's footer names,
+  the next subscriber the packet names,
   the last read and its no-checks wait,
   a check run again at the same head that fails again waking its owner once more,
   the packet naming the new run,

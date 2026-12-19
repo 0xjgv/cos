@@ -8,12 +8,84 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Wakes, conv, footer, pr_facts, pr_state, sub  # noqa: E402
+from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Wakes, after_do, conv, footer, pr_facts, pr_state, sub  # noqa: E402
 
-import actions  # noqa: E402
+import effects  # noqa: E402
 import prstate  # noqa: E402
 import review_queue  # noqa: E402
 import wakes  # noqa: E402
+
+
+DOGHOUSE = "https://github.com/Corgea/doghouse/pull/3031"  # as GitHub writes it; cos stores it in lower case
+
+
+def doghouse(**more):
+    """The state of DOGHOUSE at head eb2f0ca, with the threads, comments and checks more gives."""
+    return pr_state(3031, url=DOGHOUSE, sha="eb2f0ca" + "0" * 33, **more)
+
+
+def thread(path, line, body, url):
+    return {"id": url, "seen": "", "path": path, "line": line, "author": "corgea-security", "body": body, "url": url}
+
+
+class WakeTextTests(unittest.TestCase):
+    """The whole text of a wake, as effects.packet and wakes.wake_text build it."""
+    KEY = DOGHOUSE.lower()
+
+    def wake(self, s, nxt="none"):
+        return wakes.wake_text(self.KEY, effects.packet(s), nxt)
+
+    def test_a_wake_says_each_thing_once(self):
+        s = doghouse(
+            flags=("review-threads", "pr-comments"),
+            threads=[thread("heeler/services/malware_alerts.py", 366, "high: Filtered malware webhooks lose the projects "
+                            "list they match on", DOGHOUSE + "#discussion_r4975249988"),
+                     thread("api/views/core.py", 2897, "high: SCM scan APIs now serialize a None triggered_by",
+                            DOGHOUSE + "#discussion_r4975250132"),
+                     thread("heeler/services/malware_alerts.py", 457, "nitpick: Payload failures retry forever and can "
+                            "duplicate a fan-out", DOGHOUSE + "#discussion_r4975250256")],
+            comments=[{"kind": "review", "id": "R1", "author": "corgea-security", "bot": True,
+                       "body": "Automated review risk: 4/5.", "url": DOGHOUSE + "#pullrequestreview-6407642058"}])
+        self.assertEqual(self.wake(s), """\
+WAKE review-threads+pr-comments · https://github.com/corgea/doghouse/pull/3031 @ eb2f0ca
+thread: heeler/services/malware_alerts.py:366 corgea-security: high: Filtered malware webhooks lose the projects list \
+they match on #discussion_r4975249988
+thread: api/views/core.py:2897 corgea-security: high: SCM scan APIs now serialize a None triggered_by \
+#discussion_r4975250132
+thread: heeler/services/malware_alerts.py:457 corgea-security: nitpick: Payload failures retry forever and can \
+duplicate a fan-out #discussion_r4975250256
+review: corgea-security: Automated review risk: 4/5. #pullrequestreview-6407642058
+do: reply to and resolve each thread; answer each PR comment; push once, end your turn.
+no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>""")
+
+    def test_the_next_line_is_there_only_when_a_next_subscriber_is(self):
+        s = doghouse()
+        self.assertEqual(after_do(self.wake(s, "me/s2")), ["next if you don't answer: me/s2", *footer()])
+        self.assertEqual(after_do(self.wake(s)), footer())
+
+    def test_an_items_url_shortens_only_under_the_prs_own(self):
+        job = "https://github.com/Corgea/doghouse/actions/runs/1/job/2"
+        other = "https://github.com/Corgea/other/pull/3031#discussion_r2"
+        longer = "https://github.com/Corgea/doghouse/pull/30312#discussion_r3"
+        s = doghouse(flags=("ci-failed", "review-threads"), checks={"failed": [{"name": "tests", "url": job}]},
+                     threads=[thread("a.py", n, "x", url) for n, url in enumerate(
+                         ("https://github.com/CORGEA/Doghouse/pull/3031#discussion_r1", other, longer))])
+        with mock.patch.object(prstate, "log_tail", lambda *a: []):
+            lines = self.wake(s).split("\n")
+        self.assertEqual([line.rsplit(" ", 1)[1] for line in lines[1:5]], [job, "#discussion_r1", other, longer])
+
+    def test_a_packet_that_cannot_be_built_falls_back_to_cos_pr_under_the_same_header_and_footer(self):
+        with mock.patch.object(prstate, "packet", side_effect=KeyError("checks")):
+            self.assertEqual(self.wake(doghouse()), f"""\
+WAKE ci-failed · {self.KEY} @ eb2f0ca
+do: run cos pr "$LEDGER_AS" and fix what it shows; push once, end your turn.
+no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>""")
+
+    def test_a_packet_an_older_cos_stored_with_no_url_in_its_header_gets_it_there(self):
+        body = f"thread: a.py:3 rev: see {self.KEY} {DOGHOUSE}#discussion_r1\ndo: reply to and resolve each thread; push once"
+        old = "WAKE review-threads · PR #3031 @ eb2f0ca\n" + body
+        self.assertEqual(wakes.wake_text(self.KEY, old, "none"),
+                         f"WAKE review-threads · PR #3031 @ eb2f0ca {self.KEY}\n{body}\n{footer()[0]}")
 
 
 class PRWakeTests(Wakes, unittest.TestCase):
@@ -23,9 +95,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         got = self.sends(101)
         self.assertEqual(len(got), 1)
         lines = got[0].split("\n")
-        self.assertTrue(lines[0].startswith("send a101/s1 WAKE ci-failed · PR #101 @ aaaaaaa"), lines[0])
-        self.assertEqual(lines[-3:], footer(101, "a101/s2"))
-        self.assertLess(len(lines[-2].split()), 25)
+        self.assertTrue(lines[0].startswith(f"send a101/s1 WAKE ci-failed · {URL.format(101)} @ aaaaaaa"), lines[0])
+        self.assertEqual(after_do(got[0]), footer("a101/s2"))
         st = self.state(101)
         self.assertEqual((st["owner"], st["delivered"], st["pending"]["to"]),
                          (conv(101, 1), {s["wake_key"]: conv(101, 1)}, conv(101, 1)))
@@ -94,7 +165,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([e.split()[1] for e in self.sends(103)], ["a103/s1", "a103/s2"])
         self.assertEqual(self.statuses(103), [("1", "offline", "deliver failed: send failed"), ("2", "active", None)])
         self.assertEqual(self.state(103)["owner"], conv(103, 2))
-        self.assertIn("Next if you don't answer: none.", self.sends(103)[1])
+        self.assertEqual(after_do(self.sends(103)[1]), footer())
 
     def test_observe_derives_as_a_live_read_does_from_the_same_facts_last_read_and_wait(self):
         # A head first read with no checks an hour ago, then closed at another head: past its grace, ready, as cos
@@ -285,8 +356,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.observe(113, state="MERGED", flags=())
         got = self.sends(113)
         self.assertEqual(sorted(e.split()[1] for e in got), ["a113/s1", "a113/s3"])
-        want = f"o/r#113 {URL.format(113)} merged; nothing more comes for it. Carry on with what waited on it, if anything."
-        self.assertEqual([e.split(" ", 2)[2].strip() for e in got], [f"cos: {want}"] * 2)
+        want = f"cos: {URL.format(113)} merged; nothing more comes. Carry on with what waited on it, if anything."
+        self.assertEqual([e.split(" ", 2)[2].strip() for e in got], [want] * 2)
         st = self.state(113)
         self.assertEqual(sorted(st["told"]), [conv(113, 1), conv(113, 3)])
         self.assertIn("at", st["ended"])
@@ -609,7 +680,7 @@ class AckTests(Wakes, unittest.TestCase):
         self.later(1)
         got = self.sends(105)
         self.assertEqual([e.split()[1] for e in got], ["a105/s1", "a105/s2"])
-        self.assertIn("Next if you don't answer: none.", got[1])
+        self.assertEqual(after_do(got[1]), footer())
         st = self.state(105)
         self.assertEqual(self.statuses(105), [("1", "offline", "no ack"), ("2", "active", None)])
         self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["key"], st["delivered"][s["wake_key"]]),
@@ -659,7 +730,7 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual((st["missed"]["key"], st["notified"], "owner" in st, "pending" in st),
                          (s["wake_key"], {"aaaaaaa1": True}, False, False))
         self.assertTrue(st["missed"]["packet"].startswith("WAKE ci-failed"))
-        self.assertNotIn("You own this wake", st["missed"]["packet"])
+        self.assertNotIn("no push:", st["missed"]["packet"])
         [pop] = self.popups(109)
         self.assertIn("cd /w/109/1 && claude --resume c109-1", pop)
         other = self.observe(109, "c2", sha="aaaaaaa1", flags=("ci-failed", "conflict"))
@@ -748,7 +819,7 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(len(self.woken(175)), 1, "the wake it did not ack is not offered again")
         new = self.observe(175, "c3", sha="bbbbbbb2")
         self.assertEqual(len(self.woken(175)), 2)
-        self.assertTrue(self.woken(175)[1].startswith("send a175/s1 WAKE ci-failed · PR #175 @ bbbbbbb"))
+        self.assertTrue(self.woken(175)[1].startswith(f"send a175/s1 WAKE ci-failed · {URL.format(175)} @ bbbbbbb"))
         self.assertEqual(self.state(175)["delivered"].get(new["wake_key"]), conv(175, 1))
 
     def push(self, n, k, sha, branch=True):
@@ -766,7 +837,7 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(st["delivered"], {s["wake_key"]: conv(176, 1)})
         new = self.observe(176, "c2", sha="bbbbbbb2")
         self.assertEqual(len(self.woken(176)), 2)
-        self.assertTrue(self.woken(176)[1].startswith("send a176/s1 WAKE ci-failed · PR #176 @ bbbbbbb"))
+        self.assertTrue(self.woken(176)[1].startswith(f"send a176/s1 WAKE ci-failed · {URL.format(176)} @ bbbbbbb"))
         self.assertEqual(self.state(176)["delivered"].get(new["wake_key"]), conv(176, 1))
 
     def test_a_push_answers_the_missed_wake_while_another_keys_offer_waits_on_its_report(self):
@@ -796,8 +867,8 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(st["delivered"], {s["wake_key"]: conv(178, 1)})
         new = self.observe(178, "c2", sha="bbbbbbb2")  # s1, first in line, can still be reached: the owner comes first
         self.assertEqual([e.split("\n")[0] for e in self.woken(178)],
-                         ["send a178/s1 WAKE ci-failed · PR #178 @ aaaaaaa",
-                          "send a178/s2 WAKE ci-failed · PR #178 @ bbbbbbb"])
+                         [f"send a178/s1 WAKE ci-failed · {URL.format(178)} @ aaaaaaa",
+                          f"send a178/s2 WAKE ci-failed · {URL.format(178)} @ bbbbbbb"])
         self.assertEqual(self.state(178)["delivered"].get(new["wake_key"]), conv(178, 2))
 
     def test_a_declined_sessions_push_of_another_head_answers_the_missed_wake_and_owns_nothing(self):
@@ -816,8 +887,8 @@ class AckTests(Wakes, unittest.TestCase):
                 self.missed(n, 1)
                 self.push(n, k, "aaaaaaa1")
                 self.assertEqual([e.split("\n")[0] for e in self.woken(n)],
-                                 [f"send a{n}/s1 WAKE ci-failed · PR #{n} @ aaaaaaa",
-                                  f"send a{n}/s{k} WAKE ci-failed · PR #{n} @ aaaaaaa"])
+                                 [f"send a{n}/s1 WAKE ci-failed · {URL.format(n)} @ aaaaaaa",
+                                  f"send a{n}/s{k} WAKE ci-failed · {URL.format(n)} @ aaaaaaa"])
 
     def test_a_push_branch_promote_carries_leaves_the_missed_wake_to_its_session(self):
         # A promotion carries each push its branch kept, which may predate the wake.
@@ -1043,8 +1114,8 @@ class SessionTests(Wakes, unittest.TestCase):
         [(url, packet)] = self.session(203, 1, True)
         self.assertEqual((url, self.sends(203)), (URL.format(203), sent))
         lines = packet.split("\n")
-        self.assertTrue(lines[0].startswith("WAKE ci-failed · PR #203 @ aaaaaaa"), lines[0])
-        self.assertEqual(lines[-3:], footer(203, "none"))
+        self.assertTrue(lines[0].startswith(f"WAKE ci-failed · {URL.format(203)} @ aaaaaaa"), lines[0])
+        self.assertEqual(after_do(packet), footer())
         st = self.state(203)
         self.assertEqual(self.statuses(203), [("1", "active", None)])
         self.assertEqual((st["owner"], st["delivered"][s["wake_key"]], st["pending"]["to"], "missed" in st),
@@ -1071,7 +1142,7 @@ class SessionTests(Wakes, unittest.TestCase):
         first = next(iter(wakes.session(conv(232, 1), True, now=self.t)))
         rest = list(wakes.session(conv(232, 1), True, now=self.t))
         self.assertEqual([first[0], *(url for url, _ in rest)], urls)
-        self.assertTrue(rest[0][1].startswith("WAKE ci-failed · PR #233 @ aaaaaaa"), rest[0][1])
+        self.assertTrue(rest[0][1].startswith(f"WAKE ci-failed · {URL.format(233)} @ aaaaaaa"), rest[0][1])
 
     def test_a_session_that_died_holding_a_wake_unacked_gets_it_again_when_resumed(self):
         self.subscribe(231, 1)
@@ -1082,8 +1153,8 @@ class SessionTests(Wakes, unittest.TestCase):
         self.t += 10
         [(_, packet)] = self.session(231, 1, True, pane="block:new", cwd="/w/231/1")
         lines = packet.split("\n")
-        self.assertTrue(lines[0].startswith("WAKE ci-failed · PR #231 @ aaaaaaa"), lines[0])
-        self.assertEqual(lines[-3:], footer(231, "none"))
+        self.assertTrue(lines[0].startswith(f"WAKE ci-failed · {URL.format(231)} @ aaaaaaa"), lines[0])
+        self.assertEqual(after_do(packet), footer())
         self.assertEqual(len(self.sends(231)), 1, "the hook prints it: no Reason send")
         st = self.state(231)
         self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"], st["delivered"][s["wake_key"]]),
@@ -1215,7 +1286,7 @@ class SessionTests(Wakes, unittest.TestCase):
         self.observe(213, "c5", sha="aaaaaaa5")
         got = [e for e in self.sends(213) if not e.startswith("send --notify")]
         self.assertEqual([e.split("\n")[1].split(":")[0] for e in got], ["failed", "round 2", "round 3", "failed"])
-        self.assertTrue(got[1].startswith("send a213/s1 WAKE ci-failed · PR #213 @ aaaaaaa"), got[1])
+        self.assertTrue(got[1].startswith(f"send a213/s1 WAKE ci-failed · {URL.format(213)} @ aaaaaaa"), got[1])
         self.assertNotIn("chief", got[2], "a session has no chief to tell")
         self.assertEqual(self.mine(213, 1)["ci"]["round"], 1, "a green read started the rounds over")
 
@@ -1369,8 +1440,8 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual(got["reply"]["result"], "delivered")
         self.assertEqual({k: v for k, v in req.items() if k not in ("id", "packet")},
                          {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True})
-        self.assertTrue(req["packet"].startswith("WAKE ci-failed · PR #401"), req["packet"])
-        self.assertIn("You own this wake. Next if you don't answer: a401/s2.", req["packet"])
+        self.assertTrue(req["packet"].startswith(f"WAKE ci-failed · {URL.format(401)}"), req["packet"])
+        self.assertEqual(after_do(req["packet"]), footer("a401/s2"))
         self.assertEqual(self.sends(401), [f"send a401/s1 {req['packet']}"])
         st = self.state(401)
         self.assertEqual((st["owner"], st["pending"]["phase"]), (conv(401, 1), "delivered"))
@@ -1481,8 +1552,8 @@ class DeliverTests(Wakes, unittest.TestCase):
 
 
 NOTHING = {"owed": [], "reason": None}
-STOP_AGAIN = ('If you already handled it on GitHub, stop again; otherwise push once, or answer with cos ack <PR url> '
-              '"<why>" (--ask to put a question to your human), then stop.')
+STOP_AGAIN = ('handled on GitHub: stop again · else: push once or cos ack <url> "<why>" (--ask asks your human), '
+              'then stop')
 
 
 class Stops(Wakes):
@@ -1510,7 +1581,7 @@ class StopGateTests(Stops, unittest.TestCase):
         self.assertIn(f"{URL.format(501)} (ci-failed)", lines[0])
         self.assertIn("above", lines[0])
         self.assertEqual(lines[1], STOP_AGAIN)
-        self.assertEqual([line for line in lines if actions.WAKE.search(line)], [], "no second WAKE receipt")
+        self.assertEqual([line for line in lines if line.startswith("WAKE ")], [], "no second WAKE receipt")
         self.assertNotIn("failed: unit", got["reason"], "the packet is not repeated")
         self.assertEqual(self.stop(501, 1, (501, s["wake_key"])), NOTHING, "the hook recorded it")
         new = self.observe(501, "c2", sha="bbbbbbb2")
@@ -1665,7 +1736,7 @@ class SettleTests(Wakes, unittest.TestCase):
         self.observe(201, "c3", **burst)
         got = self.sends(201)
         self.assertEqual(len(got), 1)
-        self.assertTrue(got[0].startswith("send a201/s1 WAKE review-threads+pr-comments · PR #201"), got[0])
+        self.assertTrue(got[0].startswith(f"send a201/s1 WAKE review-threads+pr-comments · {URL.format(201)}"), got[0])
         self.assertIn("rename this", got[0])
         self.assertIn("and add a test", got[0])
         self.observe(201, "c4", **burst)
@@ -1698,7 +1769,7 @@ class SettleTests(Wakes, unittest.TestCase):
         self.observe(204, flags=("conflict",), checks={"failed": [], "pending": ["e2e"]})
         got = self.sends(204)
         self.assertEqual(len(got), 1)
-        self.assertTrue(got[0].startswith("send a204/s1 WAKE conflict · PR #204"), got[0])
+        self.assertTrue(got[0].startswith(f"send a204/s1 WAKE conflict · {URL.format(204)}"), got[0])
 
     def test_a_sessions_settle_is_kept_until_delivery_so_the_read_after_a_failed_one_is_due_at_once(self):
         self.subscribe(206, 1)
@@ -1873,8 +1944,8 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         st = self.acked(244, **dict(NO_FINDINGS, flags=("ci-failed", "pr-comments")))
         self.assertEqual(st["last"]["flags"], ["ci-failed"])
         first, again = self.wakes(244)
-        self.assertTrue(first.startswith("send a244/s1 WAKE ci-failed+pr-comments · PR #244"), first)
-        self.assertTrue(again.startswith("send a244/s1 WAKE ci-failed · PR #244"), again)
+        self.assertTrue(first.startswith(f"send a244/s1 WAKE ci-failed+pr-comments · {URL.format(244)}"), first)
+        self.assertTrue(again.startswith(f"send a244/s1 WAKE ci-failed · {URL.format(244)}"), again)
         self.assertTrue(self.ack(244, 1)["acked"])
         self.observe(244, "c3", **dict(NO_FINDINGS, flags=("ci-failed", "pr-comments")))
         self.assertEqual(len(self.wakes(244)), 2, "the second ack answers the rest")

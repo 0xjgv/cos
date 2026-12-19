@@ -661,7 +661,7 @@ class LogTail(unittest.TestCase):
             lines = prstate.packet(s).splitlines()
         self.assertEqual(lines[2], f"  (6 earlier lines cut; {self.READ} prints them)")
         self.assertEqual(lines[16:], ["  line 19", "failed: two " + self.JOB,
-                                      "do: fix the failed checks; push once, then end your turn."],
+                                      "do: fix the failed checks; push once, end your turn."],
                          "the first check's tail spends the budget: the second gets no log")
 
 if __name__ == "__main__":

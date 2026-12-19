@@ -830,8 +830,8 @@ class Queue(unittest.TestCase):
                              f"told {told}\n")
             self.assertEqual(self.decided(n), [(f"{n}" * 40, "reject", "split it", told)])
         self.assertEqual(self.read("sent"), "".join(
-            f"{told} cos decide: the human rejected your PR https://github.com/o/r/pull/{n} @ {f'{n}' * 7}: split it\n"
-            "Treat it as a review that requested changes: fix what it names, push once, then end your turn.\n"
+            f"{told} cos decide: the human rejected https://github.com/o/r/pull/{n} @ {f'{n}' * 7}: split it\n"
+            "Treat it as changes requested: fix what it names, push once, end your turn.\n"
             for n, told in ((7, "me/w1@m"), (8, "me/w2@m"))))
 
     def test_a_cos_watch_pr_merges_only_into_the_base_its_doc_read_at_its_ready_head(self):
@@ -1196,8 +1196,8 @@ class Queue(unittest.TestCase):
         self.assertIn("told the chief: sent to its session", out)
         self.assertEqual(self.sends(), ["me/chief@m cos decide: the human decided cos-x:ready:n (your PR "
                                         "https://github.com/o/r/pull/8 @ 8888888): reject, reason: split it; treat it as "
-                                        "a review that requested changes: fix what it names, record the correction "
-                                        '(ledger say n "lesson: ..."), push once, then end your turn'])
+                                        "changes requested: fix what it names, record the correction "
+                                        '(ledger say n "lesson: ..."), push once, end your turn'])
 
     def test_an_answer_for_a_chief_with_no_address_is_never_closed_or_sent_until_it_has_one(self):
         # The task-less ask #13's asker is the chief, whose conversation has no Reason address; chief.json's previous,
@@ -1256,9 +1256,9 @@ class Queue(unittest.TestCase):
         self.assertIn("told r: sent to its session", out)
         self.assertEqual(self.decision()["reason"], "split the migration")
         self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 "
-                                        "@ 1111111): reject, reason: split the migration; treat it as a review that requested "
-                                        'changes: fix what it names, record the correction (ledger say r '
-                                        '"lesson: ..."), push once, then end your turn'])
+                                        "@ 1111111): reject, reason: split the migration; treat it as "
+                                        'changes requested: fix what it names, record the correction (ledger say r '
+                                        '"lesson: ..."), push once, end your turn'])
         self.assertEqual(self.read("resumed"), "")
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
         self.assertIn("is not in the queue", self.decide("cos-x:ready:r", "approve", code=1))
@@ -1271,7 +1271,7 @@ class Queue(unittest.TestCase):
         out = self.decide("cos-x:ready:g", "reject", "--reason", "wrong base")
         self.assertIn("told g: reopened with it", out)
         self.assertIn("g me cos decide: the human decided cos-x:ready:g (your PR https://github.com/o/r/pull/2 @ 2222222): "
-                      "reject, reason: wrong base; treat it as a review",
+                      "reject, reason: wrong base; treat it as changes requested",
                       self.read("resumed"))
         self.assertEqual(self.read("sent"), "")
         # Placed in the playground: a bare resume of a lead launched --with an ended lead would refuse.
@@ -1928,7 +1928,7 @@ class Queue(unittest.TestCase):
         self.ask("PostToolUse", [r], "t3", {r["question"]: "split the migration first"})
         self.assertEqual(self.decisions(), [("cos-x:ready:g", "approve", ""),
                                             ("cos-x:ready:r", "reject", "split the migration first")])
-        self.assertIn("reject, reason: split the migration first; treat it as a review", self.sends()[-1])
+        self.assertIn("reject, reason: split the migration first; treat it as changes requested", self.sends()[-1])
         self.assertEqual(self.merges(), merged)
 
     def test_the_askers_merge_records_nothing_once_the_base_it_showed_changed(self):

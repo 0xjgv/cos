@@ -38,7 +38,7 @@ its declined row and another conversation's stay as they were;
 takes the missed wake nobody owns,
 delivered and started,
 and prints it as its WAKE packet,
-its footer naming no next subscriber,
+the PR's URL added to the header an older cos stored without it and no next subscriber named,
 under one header line;
 `SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even when `wakes.db` cannot be opened, but not for `reason: other` (a hangup: a closed or killed pane), which leaves `wakes.db` as it was too, though the session owns a PR there;
 `SessionStart` removes the record;
