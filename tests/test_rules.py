@@ -164,10 +164,12 @@ class NoteTests(Ruled, unittest.TestCase):
         self.set("*", "note", "first")
         self.live(803, 1)
         self.call_subscribe(803, sub(803, 1))
-        self.fx.building = lambda s: self.set("*", "note", "second")
-        self.observe(803)
+        def noted(*args, send=wakes.offer_wake):
+            self.set("*", "note", "second")
+            send(*args)
+        with mock.patch.object(wakes, "offer_wake", noted):
+            self.observe(803)
         self.assertEqual([e.split("\n").count("note: second") for e in self.sends(803)], [1])
-        self.fx.building = None
         self.set("*", "note", "third")
         self.observe(803)
         self.later(60)
@@ -268,6 +270,28 @@ class KindsTests(Ruled, unittest.TestCase):
         for _ in range(3):
             self.observe(828, flags=("review-threads",))
         self.assertEqual(len(self.deliveries(828)), 2)
+
+    def test_a_wake_a_rule_kept_from_a_resume_goes_to_that_session_first_and_is_tried_again(self):
+        self.subscribe(852, 1, 2)
+        self.observe(852, flags=("review-threads",))
+        self.subscribe(853, 2, 1)
+        self.observe(853, flags=("review-threads",))
+        for k in (2, 1):
+            self.live(853, k, False)
+            self.put(853, lambda doc: doc["pending"].update(due=self.t))
+            self.run_pass()
+        self.assertIn("missed", self.state(853))
+        self.fx.resumable.add(conv(853, 2))
+        self.set("o/r", "kinds", "-review-threads", "--for", "1m")
+        for n in (852, 853):
+            self.live(n, 1)
+            self.assertEqual(self.session(n, 1, True), [])
+        self.fx.replies[conv(852, 1)] = "unknown"
+        self.later(60)
+        self.assertEqual(self.sent_to(853)[-1], 1, "not 2, whose gone session a send can resume")
+        self.fx.replies.clear()
+        self.later(600)
+        self.assertEqual((self.sent_to(852), self.state(852)["owner"]), ([1, 1, 1], conv(852, 1)))
 
     def test_the_wake_after_a_rule_shows_its_thread_as_the_last_read_has_it(self):
         self.subscribe(829, 1)
@@ -411,15 +435,22 @@ class KindsTests(Ruled, unittest.TestCase):
         self.closed_as_its_rule_ended(848, 1, 2)
         self.fx.replies[conv(848, 2)] = "unknown"
         self.later(600)
-        self.assertEqual(self.state(848)["pending"]["phase"], "retry")
+        retry = self.state(848)["pending"]
+        self.assertEqual(retry["phase"], "retry")
         self.fx.replies.clear()
         self.set("o/r", "kinds")
         for _ in range(3):
             for n in (847, 848):
                 self.observe(n, flags=("conflict",))
         self.assertEqual((self.sent_to(847), self.state(847)["missed"]["key"].split("/")[1]), ([1], "conflict"))
-        self.later(600)
+        left = self.state(848)["pending"]
+        self.assertEqual((left["phase"], left["to"], left["due"], self.sent_to(848)),
+                         ("retry", conv(848, 2), retry["due"], [1, 2]), "the reads left its retry to its timer")
+        self.later(retry["due"] - self.t - 1)
+        self.assertEqual(self.sent_to(848), [1, 2])
+        self.later(1)
         self.assertEqual(self.sent_to(848), [1, 2, 2], "its retry goes to the session that was not reached")
+        self.assertEqual(self.state(848)["owner"], conv(848, 2))
 
     def test_a_wake_a_rule_makes_new_starts_over_with_every_subscriber(self):
         self.subscribe(849, 1, 2)
@@ -486,28 +517,30 @@ class KindsTests(Ruled, unittest.TestCase):
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(845)], [conv(845, k) for k in (1, 2)])
 
     def resumed_under_a_rule(self, n, after):
-        """PR n's owner resumes after seconds past its wake, under a rule that then ends, with no read since."""
+        """PR n's owner resumes after seconds past its wake, under a rule of 5 minutes, with no read since."""
         self.subscribe(n, 1)
         self.observe(n, flags=BOTH)
         self.later(after)
         self.set("o/r", "kinds", "-review-threads", "--for", "5m")
         self.assertEqual(self.session(n, 1, True), [])
-        self.later(300)
 
     def test_an_owner_a_rule_kept_its_wake_from_at_a_resume_is_not_offline_for_no_ack(self):
         self.resumed_under_a_rule(838, 590)  # its ack is due at 600, the rule ends at 890
-        self.assertEqual(self.statuses(838), [("1", "active", None)])
+        self.later(299)
+        self.assertEqual((self.statuses(838), len(self.sends(838))), ([("1", "active", None)], 1))
+        self.later(1)
         for _ in range(3):
             self.observe(838, flags=BOTH)
-        self.assertEqual(self.headers(838), ["conflict+review-threads"] * 2, "the wake it was shown, then the next read's")
+        self.assertEqual(self.headers(838), ["conflict+review-threads"] * 2, "the wake it was shown, then again once the rule ended")
         self.assertEqual(self.held(838), list(BOTH))
 
-    def test_an_ack_before_the_read_that_sends_the_wake_again_answers_nothing(self):
+    def test_an_ack_of_a_wake_a_rule_kept_from_a_resume_answers_nothing_until_it_is_sent_again(self):
         self.resumed_under_a_rule(839, 0)
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "c839-1"}):
             self.assertEqual(self.cos("ack", URL.format(839), "done"), (
                 1, "", f"cos ack: this session holds no delivered wake on {URL.format(839)}, so nothing was acked; most "
                 "often a newer state of the PR replaced that wake, and a new WAKE follows if it needs this session\n"))
+            self.later(300)
             for _ in range(3):
                 self.observe(839, flags=BOTH)
             self.assertEqual(self.headers(839), ["conflict+review-threads"] * 2)
@@ -517,9 +550,13 @@ class KindsTests(Ruled, unittest.TestCase):
 
     def test_the_wake_after_a_resume_a_rule_kept_it_from_shows_its_thread_as_the_last_read_has_it(self):
         self.resumed_under_a_rule(840, 0)
+        edited = {"flags": BOTH, "threads": [dict(THREAD, body="leave the name alone")]}
+        self.observe(840, **edited)
+        self.later(300)
         for _ in range(3):
-            self.observe(840, flags=BOTH, threads=[dict(THREAD, body="leave the name alone")])
-        self.assertEqual(["leave the name alone" in e for e in self.sends(840)], [False, True])
+            self.observe(840, **edited)
+        self.assertEqual(self.headers(840), ["conflict+review-threads", "conflict", "conflict+review-threads"])
+        self.assertIn("leave the name alone", self.sends(840)[-1])
 
     def test_a_rule_set_after_the_pass_chose_the_send_still_stops_it(self):
         self.subscribe(831, 1)
@@ -553,7 +590,7 @@ class KindsTests(Ruled, unittest.TestCase):
             self.live(n, 1)
         self.fx.replies.clear()
         for n in reads:  # offered, the send still to come
-            self.put(n, lambda doc: wakes.offer(doc, doc["wake"], self.t, failover=True))
+            self.put(n, lambda doc: wakes.offer(doc, doc["last"]["wake_key"], self.t, failover=True))
         for n in (816, 817):
             self.set(f"o/r#{n}", "kinds", "-review-threads")
         self.assertEqual([self.state(n)["pending"]["phase"] for n in reads], ["offered"] * 3)
@@ -563,16 +600,15 @@ class KindsTests(Ruled, unittest.TestCase):
             self.observe(n, flags=reads[n])
         self.assertEqual((self.headers(816), self.headers(817)), ([], ["conflict"]))
 
-    def test_a_rule_set_while_the_packet_is_built_builds_it_again(self):
+    def test_a_rule_set_while_a_reads_logs_are_read_holds_for_that_read(self):
         self.subscribe(818, 1)
-        built = []
 
-        def building(s):
-            built.append(s["flags"])
+        def ruled(*args, read=wakes.logs):
             self.set("o/r#818", "kinds", "-review-threads")
-        self.fx.building = building
-        self.observe(818, flags=BOTH)
-        self.assertEqual((built, self.headers(818)), ([list(BOTH), ["conflict"]], ["conflict"]))
+            return read(*args)
+        with mock.patch.object(wakes, "logs", ruled):
+            self.observe(818, flags=BOTH)
+        self.assertEqual((self.headers(818), self.state(818)["last"]["dropped"]), (["conflict"], ["review-threads"]))
 
     def test_a_wake_missed_before_the_rule_is_not_replayed_nor_popped_up_after_it(self):
         for n in (819, 820):
@@ -685,7 +721,43 @@ class HistoryTests(unittest.TestCase):
             ("text", "two"), ("read",)],
         "acked: an ack under the rule, after that resume": [
             ("watch", 1), ("flags", "conflict"), ("read",), ("rule", "o/r", "conflict", None), ("resume", 1), ("ack", 1),
-            ("rule", "o/r", "", None), ("settle",)]}
+            ("rule", "o/r", "", None), ("settle",)],
+        "once: a resume while the wake that replaced a missed one is on its way to another session": [
+            ("watch", 1), ("rule", "o/r", "review-threads", None), ("flags", "conflict+review-threads"), ("read",),
+            ("read",), ("end", 1), ("rule", "o/r", "", None), ("watch", 2), ("read",), ("meanwhile", "resume", 1),
+            ("read",), ("ack", 2), ("read",), ("read",)],
+        "text: a wake handed on under a change, its thread edited, and another state for one read": [
+            ("watch", 1), ("watch", 2), ("rule", "o/r", "conflict", None), ("flags", "conflict+review-threads"),
+            ("read",), ("read",), ("rule", "o/r", "", None), ("end", 1), ("text", "two"), ("read",),
+            ("flags", "review-threads"), ("read",), ("read",)],
+        "late: an ack of a missed wake after another session watched under a rule": [
+            ("watch", 1), ("flags", "review-threads+pr-comments"), ("read",), ("read",), ("wait", 601),
+            ("rule", "o/r", "pr-comments", None), ("watch", 2), ("read",), ("ack", 1), ("rule", "o/r", "", None),
+            ("settle",)],
+        "popup: a missed wake that a newer state replaced, with a live session subscribed": [
+            ("watch", 1), ("rule", "o/r", "review-threads", None), ("flags", "conflict+review-threads"), ("read",),
+            ("read",), ("rule", "o/r", "", None), ("end", 1), ("watch", 2), ("read",)],
+        "early: a retry, and a state already answered for one read": [
+            ("watch", 1), ("watch", 2), ("flags", "review-threads"), ("read",), ("read",), ("ack", 1),
+            ("rule", "o/r", "pr-comments", None), ("thread", "T2"), ("flags", "review-threads+pr-comments"), ("read",),
+            ("read",), ("unread", 2), ("wait", 601), ("rule", "o/r", "", None), ("flags", "review-threads"),
+            ("thread", "T1"), ("read",), ("thread", "T2"), ("read",)],
+        "back: a resume during a send whose outcome stays unknown": [
+            ("watch", 1), ("flags", "review-threads+pr-comments"), ("read",), ("die", 1), ("read",), ("unread", 3),
+            ("meanwhile", "resume", 1), ("push", 3, False), ("wait", 601)],
+        "told: that resume, with the PR clean for one read": [
+            ("flags", "ci-failed+pr-comments"), ("settle",), ("watch", 1), ("wait", 601), ("unread", 3),
+            ("meanwhile", "resume", 1), ("watch", 3), ("blip", ""), ("settle",)],
+        "back: that resume, then one more, the missed wake an older one": [
+            ("flags", "conflict+changes-requested"), ("push", 2, False), ("settle",), ("wait", 601), ("sha", "2aaaaaa"),
+            ("meanwhile", "resume", 1), ("unread", 2), ("read",), ("push", 1, False), ("read",), ("resume", 1),
+            ("wait", 601)],
+        "acked: a late ack of a missed wake that two other states replaced, and the PR back in its state": [
+            ("flags", "ci-failed+review-threads"), ("read",), ("read",), ("watch", 3), ("wait", 601),
+            ("blip", "ci-failed"), ("resume", 3), ("blip", "review-threads"), ("ack", 3), ("settle",)],
+        "late: an ack of a missed wake, as the PR shows a state its sessions got before it": [
+            ("watch", 3), ("watch", 1), ("flags", "conflict+ci-failed"), ("die", 3), ("read",), ("read",),
+            ("blip", "conflict"), ("read",), ("end", 1), ("read",), ("end", 3), ("ack", 1)]}
 
     def test_no_history_that_once_broke_a_promise_breaks_one(self):
         for name, history in self.BROKE.items():

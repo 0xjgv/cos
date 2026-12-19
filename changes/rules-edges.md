@@ -1,3 +1,4 @@
-When a `cos set ... kinds` rule starts or ends, the PR's next read alone decides what goes out, and sends the kinds that then show once.
-Until that read no wake of the PR is sent, timed, replayed or popped up, so a missed wake no longer goes twice after a rule ends.
-A session resumed meanwhile is shown nothing and is no longer marked offline for not answering, and the wake it gets next shows each thread as last read.
+A wake now goes out only while the PR's last read shows it, with or without rules: a wake that a newer state replaced is no longer sent, shown at a resume, timed or popped up, and each wake is written in the words of the last read.
+One wake no longer reaches two sessions when one resumes while it is on its way to the other.
+The resumed session is shown nothing at its resume, and gets the wake when that send fails, or after `COS_ACK_MIN` (15 minutes) when its outcome is unknown.
+A `cos set ... kinds` rule that starts or ends between two reads sends each wake once, as the next read finds the PR, however long the rule held.

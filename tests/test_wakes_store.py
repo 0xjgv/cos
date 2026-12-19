@@ -11,6 +11,9 @@ import time
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wake_harness import pr_state  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "cos" / "bin"
 URL = "https://github.com/o/r/pull/1"
@@ -93,10 +96,10 @@ class Store(unittest.TestCase):
 
     def test_two_hooks_of_one_session_at_once_print_its_missed_wake_once(self):
         # As a Claude chief runs each hook twice: its own settings carry cos's hooks beside its --settings.
-        wake = {"key": "aaaaaaa1/ci-failed", "packet": "WAKE ci-failed · PR #1"}
+        last = pr_state(1)
+        wake = {"key": last["wake_key"]}
         self.seed(["PR", URL, {"subscribers": [{"conv": "claude-code:s-1", "status": "offline", "via": "push"}],
-                               "missed": wake, "wake": wake,
-                               "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": wake["key"]}}])
+                               "missed": wake, "last": last}])
         body = json.dumps({"hook_event_name": "SessionStart", "session_id": "s-1", "cwd": str(self.root),
                            "source": "resume"})
         with self.locked():  # both resumes queue on the write lock, then race for it

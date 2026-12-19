@@ -512,6 +512,15 @@ def packet(s, ci=None):
         return "\n".join([prstate.wake_header(s), *([prstate.round_line(k)] if k >= 2 else []),
                           'do: run cos pr "$LEDGER_AS" and fix what it shows; push once, end your turn.'])
 
+
+def logs(s):
+    """prstate.logs(s); a line that says why, for each failed check, when it breaks."""
+    try:
+        return prstate.logs(s)
+    except Exception as e:
+        return {c["url"]: [f"{prstate.UNREAD}{type(e).__name__}: {e})"] for c in s["checks"]["failed"]}
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["holder"]:
         # cos start: `holder <repo> <branch> <task>` prints the task in LEDGER_DIR or another ledger that holds the
