@@ -199,7 +199,7 @@ Closing a whole Rex session closes the worker panes it contains.
 
 A chief runs on Claude Code, and a lead on Claude Code or Codex, under one contract: the same terms, the same hooks and the same guard.
 `cos/bin/identities.py`'s `HARNESSES` holds one record per harness cos's hooks read,
-agy's included (its conversation variable, its command, whether cos names a new conversation at launch, its Stop reply and its clean-exit rule),
+agy's included (its conversation variable, its command, whether cos names a new conversation at launch and its clean-exit rule),
 and `tests/test_harness_contract.py` runs the hooks' contract over it against the hook payloads each harness really sent (`tests/fixtures/hooks/<kind>/`),
 and the chief's launch against a stub `claude`.
 
@@ -214,7 +214,7 @@ the terms in `--append-system-prompt`,
 `--dangerously-skip-permissions`,
 a `--session-id` it names at launch,
 the repo's shared memory folder as its `autoMemoryDirectory`,
-and cos's hook on each event it reads (`SessionStart`, `PreToolUse` and `PostToolUse` on Bash, `Stop`, `SessionEnd` and `PreCompact`),
+and cos's hook on each event it reads (`SessionStart`, `PreToolUse` and `PostToolUse` on Bash, `SessionEnd` and `PreCompact`),
 in `--settings` (run twice where the user's settings run them too, which the hook takes).
 `cos chief <claude args>` passes the arguments before a `--` you give after cos's default model, effort and name and before its `--settings`, terms and other options; the `--` and what follows it come after cos's options, followed only by a restart's prompt, since claude reads no option after it.
 A reopen that names the recorded chief's conversation (plain `cos chief`, `cos chief --resume <its id>`, `cos restart-stale`'s line, or another process of the live chief) launches with the `--model` and `--effort` `chief.json` recorded, after cos's, so a recorded one beats Fable high;
@@ -1293,24 +1293,23 @@ The hooks go in the `settings.json` of each Claude Code config a session runs on
   "PostToolUse": [{"matcher": "Bash", "hooks": [
     {"type": "command", "if": "Bash(git *)", "command": "cos claim-hook"}]}],
   "SessionStart": [{"matcher": "resume", "hooks": [{"type": "command", "command": "cos claim-hook"}]}],
-  "SessionEnd": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}],
-  "Stop": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}
+  "SessionEnd": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}
 ```
 
 It reads the hook's `hook_event_name`,
 `session_id`,
 `source`,
 `reason`,
-`stop_hook_active`,
 `cwd`,
 `tool_name` and `tool_input.command`,
 and for the asker's questions their `tool_input` and `tool_response`,
 never stores the command,
 prints nothing but a resumed session's missed packets,
-in block mode a `Stop` decision,
 a chief's `PreCompact` instructions (see Harnesses),
 on `PreToolUse` the guard's refusal (a merge, a deploy or a pattern kill),
 and the asker's question checks (see The asker),
+does nothing on a `Stop` event,
+which a session started by an older cos still sends,
 and exits 0 on every error;
 when `wakes.db` cannot be opened or stays locked past the hook's budget it appends one line (time, conversation, then repo, branch and sha or the hook event, and the error, naming the file and the cause) to `<state root>/.sessions/hook.log`,
 and when the hook itself raises it appends the traceback there.
@@ -1338,22 +1337,6 @@ recorded as delivered to it (and in the doc's `sessions[<conv>]`),
 with `COS_ACK_MIN` to answer.
 An `offline` session is looked up again when a later wake reaches it in the order, and comes back active when it is live, so a resume whose hook failed still comes back.
 Branch subscribers are left alone: a branch carries no wake, and the poller's hand-off adds them to the PR as active.
-
-**Stop gate.** When a session tries to stop,
-the `Stop` hook reads `wakes.db` once (`wakes.stop`) for the wakes it still owes: a wake delivered to it as the PR's active owner,
-still the key of the PR's last read on an open PR with flags,
-with no push or `cos ack` since the offer,
-and not named at an earlier stop.
-The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl` (`{v, at, conv, pr, key, flags, blocked}`) once it has printed the reason, and those rows are its record of what it named: it hands `wakes.stop` the session's keys there (`seen`), and `wakes.stop` owes none of them.
-With `machine.json`'s `stop_gate` at `block` on the session's machine (`cos machine --write --stop-gate block`), `wakes.stop` also returns a two-line reason and the hook prints `{"decision": "block", "reason": …}`.
-Claude Code then refuses that stop and hands the session the reason: it names each PR and its flags, says to stop again if the wake was handled on GitHub, and else to push once or `cos ack`.
-The next stop carries `stop_hook_active`, and the hook reads nothing for it, so one wake key refuses one stop at most.
-On agy (1.5.21) the hook answers `continue` rather than `block`, and agy's next stop says `continuationActive: false`, against its own docs, but `executionNum: 1`, the stops a hook continued this turn: the hook reads an `executionNum` above 0 as `stop_hook_active`.
-Without `block` the hook only records, and that is the default.
-`wakes.stop` reads `machine.json` at each stop that owes a wake, so a change needs no restart.
-A reply or a resolved thread needs no push, and the last read keeps its flags until the next one, so the gate can refuse one stop it should allow.
-The hook gives its `wakes.db` read 5 s from its start in all, under Codex's 10 s hook cap; an error costs one `hook.log` line, and the stop stands.
-A hook that gave up waiting writes no row, so the next stop names that wake again; a lock per session (`.sessions/stops-<hash>.lock`) makes a second hook on the same stop wait for the first one's rows, within its own budget.
 
 **Re-request.** When a reviewer,
 not a bot and not the PR's author,
@@ -2024,7 +2007,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/chief.py` | `cos chief`: picks the repo's ledger, records `chief.json`, opens the asker beside it and launches the chief |
 | `cos/memory.py` | A repo's chief memory under `<state root>/memory/`, shared by every chief of the repo, `cos memory migrate` and `cos memory prune` |
 | `cos/directory.py` | `cos directory`: task assignments, each PR's last state and subscribers in this machine's `wakes.db`, and current Reason addresses |
-| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `wakes.py` is `cos wakes`, the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute, and `deliver.py` the deliver a pass runs on a session of its machine; `board.py` is `cos board` and the readers of a PR doc that `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which writes each push to its branch's doc and reads `wakes.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close`, which shares `shell.py`, what the Bash tools got from the shell, with `cos evidence` |
+| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `wakes.py` is `cos wakes`, the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute, and `deliver.py` the deliver a pass runs on a session of its machine; `board.py` is `cos board` and the readers of a PR doc that `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which writes each push to its branch's doc; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close`, which shares `shell.py`, what the Bash tools got from the shell, with `cos evidence` |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `brief.md` (the chief's rules for a brief and `cos start`, printed by `cos prompt brief`), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`), `lead-codemode.md` (a Code Mode lead's terms), `harness/` (each harness's preface: `claude-code.md`, `codex.md`), `poteto/` (the lead's `LEAD.md` and its overlay per harness) and `teammates/` (the packaged roles `reviewer.md`, `design-advisor.md`, `optimizer.md`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
@@ -2050,7 +2033,7 @@ The state root is `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}`; the sec
 | `memory/<owner>-<repo>/` | The repo's chiefs' shared memory |
 | `teammates/<name>/` | A teammate's runs, cursor and `requests.jsonl` |
 | `verify/` | `cos verify`'s records and logs |
-| `.sessions/` | The hooks' state: `hook.log`, `pushes`, `ended/`, `stops.jsonl`, `restarts.json`, `restart-me/`, `terms/`, `watchdog.json` |
+| `.sessions/` | The hooks' state: `hook.log`, `pushes`, `ended/`, `restarts.json`, `restart-me/`, `terms/`, `watchdog.json` |
 | `serve.lock` | One `cos serve` per machine |
 | `deliveries.json` | deliver's close results, kept a week per PR, conversation and end, and its pop-up for a session off Reason, kept a week per conversation |
 | `.restate/`, `boot/` | The data dir restate-server kept on the machine that ran it, left in place, and the LaunchDaemon files an admin installs |

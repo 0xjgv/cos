@@ -86,13 +86,11 @@ sender and text each on one line with those characters dropped,
 with nothing run and nothing replied;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
 and `cos machine --write --notify <person>`,
-`--stop-gate block|off`,
 `--auto-restart on|off`,
 `--auto-watchdog on|off` and `--auto-promises on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
 bad usage (`--orchestrator <person>`, which `cos machine` no longer takes;
 `--notify` with no value, `-x`, `a/b` or twice;
-`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
 `--auto-restart` with no value, `block`, `1`, `OFF`, `--auto_restart`;
 `--auto-watchdog` with no value or `0`;
 `--auto-promises` with no value or `1`) refused with nothing changed;

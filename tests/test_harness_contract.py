@@ -27,7 +27,7 @@ IDENTITY = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAV
             "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
 ROLE = ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE")
 # The events whose hooks cos itself passes to the chief: all it reads, PreCompact too.
-CHIEF_EVENTS = {"SessionStart", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "PreCompact"}
+CHIEF_EVENTS = {"SessionStart", "PreToolUse", "PostToolUse", "SessionEnd", "PreCompact"}
 # Words that name one harness's tool, path or variable: cos.md and lead.md leave them to the per-harness preface.
 HARNESS_WORDS = re.compile(r"\bClaude\b|\bCodex\b|\bAntigravity\b|\bagy\b|~/\.(?:claude|codex|gemini)\b"
                            r"|CLAUDE_CODE_SESSION_ID|CODEX_THREAD_ID|ANTIGRAVITY_CONVERSATION_ID"
@@ -174,22 +174,32 @@ class Contract(unittest.TestCase):
                 self.assertFalse(self.denied(kind, other))
                 self.assertIn(other, ({"decision": "allow"} if kind == "antigravity" else None,))
 
-    def test_every_harness_refuses_a_stop_that_owes_a_wake_in_its_own_reply_shape(self):
-        shape = {"claude-code": "block", "codex": "block", "antigravity": "continue"}
+    def test_a_stop_that_owes_a_wake_reads_writes_and_prints_nothing_on_every_harness(self):
+        # A session started by an older cos keeps its Stop hook for life; setUp's machine.json holds that cos's
+        # stop_gate: block.
+        def files():
+            return {str(p.relative_to(self.state)): p.read_bytes() for p in self.state.rglob("*") if p.is_file()}
+        for kind in self.kinds():
+            conv, url = f"{kind}:s-1", f"https://github.com/o/r/pull/{len(kind)}"
+            # conv owns the PR and holds its delivered wake, which the PR's last read still flags.
+            pending = {"key": "k1", "to": conv, "phase": "delivered", "at": "2026-01-01T00:00:00Z", "tried": [],
+                       "gen": "g"}
+            self.seed(["PR", url, {"subscribers": [{"conv": conv, "status": "active", "via": "push"}],
+                                   "owner": conv, "pending": pending,
+                                   "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": "k1"},
+                                   "sessions": {conv: {"wake": {"key": "k1", "at": 0}}}}])
+        before = files()
+        self.assertIn("wakes.db", before)
         for kind in self.kinds():
             with self.subTest(kind):
-                conv, url = f"{kind}:s-1", f"https://github.com/o/r/pull/{len(kind)}"
-                # conv owns the PR and holds its delivered wake, which the PR's last read still flags.
-                pending = {"key": "k1", "to": conv, "phase": "delivered", "at": "2026-01-01T00:00:00Z", "tried": [],
-                           "gen": "g"}
-                self.seed(["PR", url, {"subscribers": [{"conv": conv, "status": "active", "via": "push"}],
-                                       "owner": conv, "pending": pending,
-                                       "last": {"state": "OPEN", "flags": ["ci-failed"], "wake_key": "k1"},
-                                       "sessions": {conv: {"wake": {"key": "k1", "at": 0}}}}])
-                reply = self.hook(kind, self.payload(kind, "Stop", "s-1", self.root))
-                self.assertEqual(reply["decision"], shape[kind], reply)
-                self.assertTrue(reply["reason"].startswith(
-                    f"cos: the WAKE above for {url} (ci-failed) is not answered.\n"), reply)
+                self.assertIsNone(self.hook(kind, self.payload(kind, "Stop", "s-1", self.root)))
+                self.assertEqual(files(), before)
+        (self.state / "wakes.db").unlink()
+        (self.state / "wakes.db").mkdir()  # a read of it fails, and the hook logs each read that fails
+        for kind in self.kinds():
+            with self.subTest(kind, wakes_db="unreadable"):
+                self.assertIsNone(self.hook(kind, self.payload(kind, "Stop", "s-1", self.root)))
+                self.assertEqual(set(files()), {"machine.json"})
 
     def test_a_push_subscribes_the_conversation_of_its_harness(self):
         remote = self.root / "remotes" / "github.com" / "O" / "R.git"

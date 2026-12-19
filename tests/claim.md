@@ -46,17 +46,6 @@ a session id holding a path stays one file under `.sessions/ended`;
 `startup` and a bad session id change nothing;
 a write lock another process holds on `wakes.db` ends the `SessionEnd` hook within 5 s, a bound a loaded machine keeps (its budget is 0.8 s), with one `database is locked` line and the rows unchanged;
 a `wakes.db` that cannot be opened costs one `hook.log` line per hook naming the cause, no output and exit 0.
-As a `Stop` hook,
-on rows where a session owns a PR and holds its delivered wake,
-not pushed since,
-that the PR's last read flags: with `machine.json`'s `stop_gate` at `block`,
-one `{"decision": "block", "reason"}` naming each owed wake the session's earlier `stops.jsonl` rows do not name (another session's rows name none of its own),
-and one `blocked: true` row each,
-with its `at`;
-with the gate off, a session owing two wakes writes one `blocked: false` row each and prints nothing;
-one owing nothing writes and prints nothing;
-`stop_hook_active: true` and a bad session id write nothing, though the first owes a wake;
-a `wakes.db` that cannot be opened costs one `hook.log` line, with no output, no row and exit 0.
 Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push writes `antigravity:<id>`'s entry to its branch's row, and one named by another tool writes nothing;
 a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where agy runs its commands) writes nothing, and one that `cd`s into the repository writes that worktree;
 `PreToolUse` prints `{"decision": "deny", "reason"}` for `gh pr merge`,
@@ -87,13 +76,6 @@ and `cat deploy_web.py` before 2000 nested `$(`,
 which the guard cannot read and which holds only a script's name;
 a 100 KB `echo` that names nothing (of `'/'`, of blank lines, of 6,250 deploy script names out of run position) is allowed within 5 s, spawn to exit, the hook killed at 5 s otherwise, where the first two took minutes while the deploy rule searched from each command start;
 and `{"decision": "allow"}` for anything else, a payload with no tool call included, writing nothing;
-`Stop` on a wake `antigravity:<id>` owes,
-under the gate,
-prints `{"decision": "continue", "reason"}`,
-and a stop that continues,
-the human canceled,
-or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) prints and writes nothing,
-its earlier row removed so the wake would be named again;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
 A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and leaves `wakes.db` as it was;
 one from a session the chief starts from its shell (`claude -p`, or `claude --resume` of another conversation), whose nearest agent process is its own `claude`, leaves `chief.json` as it was.

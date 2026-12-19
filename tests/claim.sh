@@ -290,62 +290,10 @@ session "SessionEnd, a session id with a path" '{"hook_event_name": "SessionEnd"
   fail "a session id with a path writes outside .sessions/ended: $(find "$COS_STATE" -name '*escaped*')"
 [[ ! -e $tmp/reason.log ]] || fail "a session hook ran reason-network: $(cat "$tmp/reason.log")"
 
-export COS_STATE=$tmp/stop-state
-stops=$COS_STATE/.sessions/stops.jsonl hooklog=$COS_STATE/.sessions/hook.log
-mkdir -p "$COS_STATE"
-gate() { printf '{"reason": "m", "person": "m-person", "rex": null, "stop_gate": "%s"}\n' "$1" >"$COS_STATE/machine.json"; }
-# owes(conv; n; key; flags): PR n's row, where conv owns the PR and holds the delivered wake key, not pushed since,
-# that the PR's last read still flags.
-owes='def owes(c; n; k; f): ["PR", "https://github.com/o/r/pull/" + n, {subscribers: [{conv: c, status: "active",
-  via: "push"}], owner: c, pending: {key: k, to: c, phase: "delivered", at: "2026-01-01T00:00:00Z", tried: [],
-  gen: "g"}, last: {state: "OPEN", flags: f, wake_key: k}, sessions: {(c): {wake: {key: k, at: 0}}}}];'
-seed "$(jq -nc "$owes"'
-  [owes("claude-code:s-1"; "0"; "k0"; ["conflict"]), owes("claude-code:s-1"; "1"; "k1"; ["ci-failed"]),
-   owes("claude-code:s-1"; "9"; "k9"; ["conflict"]), owes("claude-code:s-2"; "2"; "k2"; ["review-threads", "conflict"]),
-   owes("claude-code:s-2"; "3"; "k3"; ["ci-failed"]), owes("claude-code:s-4"; "4"; "k4"; ["ci-failed"])]')"
-gate block
-payload() { printf '{"hook_event_name": "Stop", "session_id": "%s", "stop_hook_active": %s, "cwd": "/w"}' "$1" "${2:-false}"; }
-# rows <label> <conv> <want>: the session's rows in stops.jsonl, each with an ISO `at`, are <want> without it.
-rows() {
-  jq -se --arg c "claude-code:$2" --argjson want "$3" 'map(select(.conv == $c))
-    | all(.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and map(del(.at)) == $want' "$stops" >/dev/null ||
-    fail "$1: stops.jsonl '$(cat "$stops" 2>/dev/null)'"
-}
-row() { printf '{"v": 1, "conv": "claude-code:%s", "pr": "https://github.com/o/r/pull/%s", "key": "k%s", "flags": %s, "blocked": %s}' "$@"; }
-# The rows a hook wrote before: the session's own keys count as named, another session's do not.
-mkdir -p "${stops%/*}"
-printf '%s\n' "$(row s-1 0 0 '["conflict"]' true | jq -c '.at = "2026-01-01T00:00:00Z"')" \
-  "$(row s-9 9 9 '["conflict"]' false | jq -c '.at = "2026-01-01T00:00:00Z"')" >"$stops"
-reason="cos: the WAKE above for ${u}1 (ci-failed); ${u}9 (conflict) is not answered.
-handled on GitHub: stop again · else: push once or cos ack <url> \"<why>\" (--ask asks your human), then stop"
-out=$(payload s-1 | python3 "$root/bin/claim.py" 2>&1) || fail "Stop with a reason: hook exited $?"
-jq -se --arg r "$reason" '. == [{decision: "block", reason: $r}]' <<<"$out" >/dev/null ||
-  fail "Stop with a reason: printed '$out', not one block decision"
-rows "Stop with a reason: a blocked row per wake not named before" s-1 \
-  "[$(row s-1 0 0 '["conflict"]' true), $(row s-1 1 1 '["ci-failed"]' true), $(row s-1 9 9 '["conflict"]' true)]"
-session "Stop with stop_hook_active" "$(payload s-4 true)" ""
-session "Stop, a bad session id" "$(payload "bad id")" ""
-[[ $(grep -c . "$stops") == 4 && ! -e $hooklog ]] ||
-  fail "a stop the gate refused, or a bad session id, wrote a row: $(cat "$stops")"
-gate off
-session "Stop owing two wakes, the gate off" "$(payload s-2)" ""
-rows "Stop with no reason: a row per owed wake, not blocked" s-2 \
-  "[$(row s-2 2 2 '["review-threads", "conflict"]' false), $(row s-2 3 3 '["ci-failed"]' false)]"
-session "Stop owing nothing" "$(payload s-3)" ""
-[[ $(grep -c . "$stops") == 6 ]] || fail "Stop owing nothing wrote a row: $(cat "$stops")"
-mkdir -p "$tmp/broken-stop/wakes.db"
-COS_STATE=$tmp/broken-stop session "Stop, wakes.db cannot be opened" "$(payload s-1)" ""
-[[ $(grep -c . "$tmp/broken-stop/.sessions/hook.log") == 1 && ! -e $tmp/broken-stop/.sessions/stops.jsonl ]] &&
-  grep -qxE "[0-9T:-]+Z claude-code:s-1 Stop: $tmp/broken-stop/wakes.db: unable to open database file" \
-    "$tmp/broken-stop/.sessions/hook.log" ||
-  fail "Stop with no wakes.db: hook.log '$(cat "$tmp/broken-stop/.sessions/hook.log" 2>/dev/null)'"
-[[ ! -e $hooklog ]] || fail "a Stop hook logged: $(cat "$hooklog")"
-
 # Antigravity (agy) payloads: camelCase, the conversation in conversationId, the shell command in toolCall.args.
 export COS_STATE=$tmp/agy-state
 mkdir -p "$COS_STATE"
-gate block
-seed "$(jq -nc "$owes"'[owes("antigravity:g-1"; "1"; "k1"; ["ci-failed"])]')"
+seed '[["PR", "https://github.com/o/r/pull/1", {"subscribers": [{"conv": "antigravity:g-1", "status": "active"}]}]]'
 snap
 agy() { # agy <event> <conversation> <cwd> [<tool> <command> | <extra JSON fields>]
   if [[ $1 == *ToolUse ]]; then
@@ -668,21 +616,6 @@ kill -0 "$fake" 2>/dev/null || fail "kill -- -$pgid killed the fake session"
 kill "$fake"; wait "$fake" 2>/dev/null || true; procs=
 session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"
 unchanged "agy guard"
-reason="cos: the WAKE above for ${u}1 (ci-failed) is not answered.
-handled on GitHub: stop again · else: push once or cos ack <url> \"<why>\" (--ask asks your human), then stop"
-session "agy Stop with a reason" \
-  "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 0}')" \
-  "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"
-# Without its row, a stop the gate asked about would name the wake again.
-rm "$COS_STATE/.sessions/stops.jsonl"
-session "agy Stop it continues" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": true}')" ""
-session "agy Stop canceled by the human" "$(agy Stop g-1 /w '{"terminationReason": "USER_CANCELED", "continuationActive": false}')" ""
-# agy 1.5.21 sends the stop after a refused one with continuationActive false; executionNum counts the refusals this
-# turn and is 0 again at the next turn (measured), whose stop the gate asks about, as "agy Stop with a reason" does.
-session "agy Stop after a refused one" \
-  "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 1}')" ""
-[[ ! -e $COS_STATE/.sessions/stops.jsonl ]] ||
-  fail "agy Stop that continues, was canceled or was refused already wrote $(cat "$COS_STATE/.sessions/stops.jsonl")"
 # An agy chief's first SessionStart names its conversation in chief.json: agy has no --session-id to set it at launch.
 mkdir -p "$tmp/agy-ledger"
 chief() { jq -nc --argjson pid "$1" '{procs: [{pid: $pid, start: "x"}], conv: null, previous: "old", pane: "block:c",

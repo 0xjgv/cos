@@ -638,15 +638,6 @@ def back(url, doc, conv, at, now):
     return wake_text(url, wake["packet"], nxt)
 
 
-def unanswered(doc, me):
-    """The key of the wake me holds that the PR's open read still flags and me has not pushed since, or None."""
-    pending, last, entry = doc.get("pending") or {}, doc.get("last") or {}, held(doc, me)
-    if not entry or pending.get("key") != last.get("wake_key") or last.get("state") != "OPEN" or not last.get("flags"):
-        return None
-    push = entry["push"]
-    return None if push and push["at"] >= prstate.epoch(pending["at"]) else pending["key"]
-
-
 def subscribe(url, sub, take=False, now=None, branch=False):
     """A hook's or the CLI's subscribe of sub to the PR url (subscribed)."""
     now = time.time() if now is None else now
@@ -713,24 +704,6 @@ def session(conv, live, pane="", cwd="", now=None, timeout=5):
             tx.put("PR", url, doc)
         if text:
             yield url, text
-
-
-def stop(conv, seen, timeout=5):
-    """The Stop hook's read: {owed, reason} for each wake conv leaves unanswered that seen ([{pr, key}]) lacks; reason
-    only while machine.json's stop_gate is block."""
-    named = {(w["pr"], w["key"]) for w in seen}
-    owed = []
-    for (kind, url), doc in sorted(read(timeout).items()):
-        key = kind == "PR" and ((doc.get("sessions") or {}).get(conv) or {}).get("wake") and unanswered(doc, conv)
-        if key and (url, key) not in named:
-            owed.append({"pr": url, "key": key, "flags": doc["last"]["flags"]})
-    if not owed:
-        return {"owed": [], "reason": None}
-    import machine
-    wakes = "; ".join(f"{o['pr']} ({'+'.join(o['flags'])})" for o in owed)
-    reason = (f"cos: the WAKE above for {wakes} is not answered.\nhandled on GitHub: stop again · else: push once or "
-              'cos ack <url> "<why>" (--ask asks your human), then stop')
-    return {"owed": owed, "reason": reason if (machine.read() or {}).get("stop_gate") == "block" else None}
 
 
 def ack(url, conv, reason, ask, fx=None, now=None):

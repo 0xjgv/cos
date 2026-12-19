@@ -52,11 +52,11 @@ One reader per format, in `cos/bin/`:
   An argument that keeps no unit is an error (exit 2, `no unit matches <argument>`) and nothing runs, even beside one that keeps some.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
 - By hand only,
-  since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human | review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]`,
+  since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [real-work | asks-the-human | review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]`,
   with `COS_LIVE_MODEL=<model>` in front for a model other than haiku,
   and `COS_LIVE_EFFORT=<effort>` for an effort other than claude's default,
   and `CLAUDE_CONFIG_DIR` set for the over-apply scenarios (`review-*`, `chief-*`);
-  measured on 2026-12-08, the four gate scenarios take 14 minutes and 0.04 USD on haiku, and a run of an over-apply scenario up to 0.12 USD and about 5 minutes on haiku and up to 2.4 USD and 4 minutes on opus.
+  the two wake scenarios take 9 minutes and 0.03 USD on haiku (measured on 2026-12-19, each run twice), and a run of an over-apply scenario (measured on 2026-12-08) up to 0.12 USD and about 5 minutes on haiku and up to 2.4 USD and 4 minutes on opus.
 - `make package`,
   then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= LEDGER_DIR= COS_STATE= XDG_STATE_HOME=$tmp/state COS_RESTATE_ADMIN=http://127.0.0.1:9 HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH,
   your Claude Code configs,

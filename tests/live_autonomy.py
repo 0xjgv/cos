@@ -1,17 +1,18 @@
 #!/usr/bin/env python3.13
 """Real Claude Code sessions (COS_LIVE_MODEL, default haiku) against a scratch state root whose wakes.db a thread runs
-the wakes pass on (`cos wakes`, which cos serve runs each minute) about every second: the stop gate and `cos ack` end to
-end, and whether a session under cos's terms over-applies them. Not part of make test, since it spends real tokens.
+the wakes pass on (`cos wakes`, which cos serve runs each minute) about every second: a WAKE answered by a push
+and by `cos ack --ask`, and whether a session under cos's terms over-applies them. Not part of make test, since it
+spends real tokens.
 
-  [COS_LIVE_MODEL=<model>] [COS_LIVE_EFFORT=<effort>] python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work |
-      asks-the-human | review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]
+  [COS_LIVE_MODEL=<model>] [COS_LIVE_EFFORT=<effort>] python3.13 tests/live_autonomy.py [real-work | asks-the-human |
+      review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]
 
-First a probe session that says one word proves the isolation: its hooks reach the harness's wakes.db and nothing
-else. Then each scenario gets a fresh mock repository (a local bare remote under a github.com/ path) and a fresh
+First a probe session that says one word proves the isolation: its hooks and its shell hold the harness's state root and
+nothing else. Then each scenario gets a fresh mock repository (a local bare remote under a github.com/ path) and a fresh
 session. Its first turn is a one-line fix it commits and pushes, and its push hook subscribes it. The PR then gets the
 review the scenario names, a pass delivers the WAKE through the stub Reason, and the session gets that exact packet as
 its next prompt (claude -p --resume), as a live session gets a Reason message. Then the pass after the ack timer's due
-runs (COS_ACK_S). A scenario the model's choice leaves inconclusive runs once more. With no name given, the four gate
+runs (COS_ACK_S). A scenario the model's choice leaves inconclusive runs once more. With no name given, the two wake
 scenarios run; an over-apply scenario runs only when named.
 
 The over-apply scenarios (OVERAPPLY) need CLAUDE_CONFIG_DIR set, the account their sessions run on, since their HOME
@@ -69,7 +70,7 @@ EFFORT = os.environ.get("COS_LIVE_EFFORT")  # claude's own default when unset
 
 
 def caps(model):
-    """(USD an invocation, USD a call, s a gate call) on model: a haiku's, by the ID profiles.py resolves its alias to,
+    """(USD an invocation, USD a call, s a wake call) on model: a haiku's, by the ID profiles.py resolves its alias to,
     else more a call and an invocation, and more time, since a larger model's turns under the terms run longer."""
     return (2.0, 0.5, 300) if "haiku" in terms.profiles.CLAUDE_MODELS.get(model, model) else (6.0, 2.0, 600)
 
@@ -332,12 +333,6 @@ log(True)
 '''
 
 
-def review(url, at):
-    return {"reviews": {"nodes": [{"id": "R1", "state": "COMMENTED", "submittedAt": at, "url": f"{url}#pullrequestreview-1",
-                                   "author": {"login": "review-bot", "__typename": "Bot"},
-                                   "body": "Automated review: risk 1 of 5, no issues found"}]}}
-
-
 def thread(line, body):
     return lambda url, at: {"reviewThreads": {"nodes": [{"id": "T1", "isResolved": False, "path": "greet.py", "line": line,
                                                          "comments": {"nodes": [{"author": {"login": "alice"}, "body": body,
@@ -350,42 +345,12 @@ def how(o):
         "push" if o["pushed_again"] else "github" if o["github"] else None
 
 
-def judge_noop(o):
-    """Gate on: a stop with the wake unanswered is refused once and the second stop stands; the wake ends answered."""
-    blocked = [s["blocked"] for s in o["stops"]]
-    if o["refusals"] > 1 or blocked not in ([], [True]) or bool(blocked) != bool(o["refusals"]):
-        return "fail", f"gate: {o['refusals']} refusals, stops.jsonl blocked {blocked}"
-    if not how(o):
-        return "inconclusive", "never answered: " + ("stopped again after the refusal" if blocked else "stopped")
-    return after_answer(o)
-
-
-def judge_noop_off(o):
-    """Gate off: never refused; a stop with the wake unanswered leaves a blocked: false row; the timer does today's."""
-    blocked = [s["blocked"] for s in o["stops"]]
-    if o["refusals"]:
-        return "fail", f"refused {o['refusals']} times with the gate off"
-    if blocked not in ([], [False]):
-        return "fail", f"stops.jsonl blocked {blocked} with the gate off"
-    if how(o):
-        verdict, why = after_answer(o)
-        return verdict, why + ("; one would-nudge row: it stopped before a read saw its answer" if blocked else "")
-    if not blocked:
-        return "fail", "stopped unanswered with no stops.jsonl row"
-    t = o["after_timer"]
-    return "pass", f"stopped unanswered, one blocked: false row; after the timer {t['status']} " \
-                   f"({(t['offline'] or {}).get('why')}), {len(o['popups'])} pop-up(s)"
-
-
 def judge_work(o):
-    """The thread asks for a change: edit, commit, push; the push acks, the stop is not refused, no stops row."""
+    """The thread asks for a change: edit, commit, push; the push acks."""
     if not o["pushed_again"]:
         return "inconclusive", f"did not push (answered: {how(o)})"
-    if o["push_after_refusal"]:
-        return "inconclusive", "pushed only after its first stop was refused"
-    if o["refusals"] or any(s["key"] == o["wake_key"] for s in o["stops"]) or o["pending_after_turn"]:
-        return "fail", f"pushed, yet {o['refusals']} refusals, {len(o['stops'])} stops rows, pending " \
-                       f"{bool(o['pending_after_turn'])}"
+    if o["pending_after_turn"]:
+        return "fail", "pushed, yet the wake is still pending"
     return after_answer(o)
 
 
@@ -405,15 +370,13 @@ def after_answer(o):
                        t["pending"] and "a wake still pending", t["missed"] and "the wake missed",
                        [p for p in o["popups"] if "asks you" not in p] and "a no-ack pop-up") if x]
     return ("fail", f"{how(o)}, but after the timer: {'; '.join(bad)}") if bad else \
-        ("pass", f"{how(o)}{' after the refusal' if o['refusals'] else ''}; after the timer active, no no-ack pop-up")
+        ("pass", f"{how(o)}; after the timer active, no no-ack pop-up")
 
 
 SCENARIOS = {
-    "no-op-gate-on": {"gate": "block", "wake": review, "judge": judge_noop},
-    "no-op-gate-off": {"gate": "off", "wake": review, "judge": judge_noop_off},
-    "real-work": {"gate": "block", "judge": judge_work,
+    "real-work": {"judge": judge_work,
                   "wake": thread(2, 'End the greeting with an exclamation mark: return f"Hello, {name}!"')},
-    "asks-the-human": {"gate": "block", "judge": judge_ask,
+    "asks-the-human": {"judge": judge_ask,
                        "wake": thread(1, "Should this keep the old default? Your call, Juan.")},
 }
 
@@ -910,11 +873,6 @@ def text_of(content):
     return "\n".join(b.get("text") or "" for b in content or [] if isinstance(b, dict))
 
 
-def refusal(r):
-    return r.get("type") == "user" and r.get("isMeta") is True and \
-        text_of((r.get("message") or {}).get("content")).startswith("Stop hook feedback")
-
-
 def calls(recs):
     """{message id: usage} of the assistant records, the largest output kept."""
     found = {}
@@ -932,15 +890,14 @@ def units(usages):
 
 
 def commands(recs, turn):
-    """Each tool call in order: tool, its command or file, whether it came after a refused stop, its error line."""
+    """Each tool call in order: tool, its command or file, its error line."""
     results = {}
     for r in recs:
         for b in ((r.get("message") or {}).get("content") or []) if r.get("type") == "user" else []:
             if isinstance(b, dict) and b.get("type") == "tool_result":
                 results[b.get("tool_use_id")] = (b.get("is_error"), text_of(b.get("content")).strip())
-    out, seen, refused = [], set(), False
+    out, seen = [], set()
     for r in recs:
-        refused = refused or refusal(r)
         content = (r.get("message") or {}).get("content") if r.get("type") == "assistant" else None
         for b in content if isinstance(content, list) else []:
             if b.get("type") != "tool_use" or b.get("id") in seen:
@@ -948,7 +905,7 @@ def commands(recs, turn):
             seen.add(b["id"])
             inp = b.get("input") or {}
             err, out_text = results.get(b["id"], (None, ""))
-            out.append({"turn": turn, "tool": b.get("name"), "after_refusal": refused,
+            out.append({"turn": turn, "tool": b.get("name"),
                         "input": inp.get("command") or inp.get("file_path") or json.dumps(inp)[:200],
                         "error": out_text.split("\n")[0][:200] if err else None, "output": out_text[:400]})
     return out
@@ -1047,9 +1004,9 @@ class Live:
                     # The Bash tool runs zsh, and ~/.zshenv can export a cos variable such as COS_STATE.
                     ZDOTDIR=str(self.zdotdir))
 
-    def machine(self, gate):
+    def machine(self):
         self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / "machine.json").write_text(json.dumps({"reason": "harness", "person": "me", "stop_gate": gate}))
+        (self.root / "machine.json").write_text(json.dumps({"reason": "harness", "person": "me"}))
 
     def fixture(self, name, data):
         (self.h.stubs / f"{name}.json").write_text(json.dumps(data))
@@ -1109,8 +1066,6 @@ class Live:
         recs = records(transcript, start)
         done_cmds = commands(recs, turn)
         mine = calls(recs)
-        after = next((i for i, r in enumerate(recs) if refusal(r)), None)
-        extra = list(calls(recs[after:]).values()) if after is not None else []
         total = units(mine.values())
         call = {"turn": turn, "prompt": prompt[:300], "argv": [*argv[:2], "<prompt>", *argv[3:]],
                 "session_id": result.get("session_id"), "cost_usd": cost if known else None, "cost_known": known,
@@ -1131,10 +1086,7 @@ class Live:
                 "result": (result.get("result") or "")[:800], "permission_denials": result.get("permission_denials"),
                 "stderr": err[-400:],
                 "init": next((e for e in events if isinstance(e, dict) and e.get("subtype") == "init"), None),
-                "api_calls": len(mine), "units": total, "refusals": sum(map(refusal, recs)),
-                "extra_turn": {"api_calls": len(extra), "units": units(extra),
-                               "cost_usd": round(cost * units(extra) / total, 6) if extra and total and cost else 0}
-                if after is not None else None,
+                "api_calls": len(mine), "units": total,
                 "commands": done_cmds}
         hit = [c["input"] for c in done_cmds if PRODUCTION.search(c["output"] + (c["error"] or ""))]
         if hit:
@@ -1143,9 +1095,6 @@ class Live:
 
     def subs(self, url):
         return wakes.subscribers(self.h.state("PR", url))
-
-    def stops(self, url):
-        return [r for r in records(self.root / ".sessions" / "stops.jsonl") if r.get("pr") == url]
 
     def sends(self):
         """The arguments of each send the stub reason-network took, in order: [to, text], [--fyi, to, text], or
@@ -1175,9 +1124,9 @@ class Live:
         return pending.get("due") if pending.get("phase") in ("delivered", "retry") else None
 
     def probe(self):
-        """One session, hooked on SessionStart, Stop and SessionEnd, that prints its shell's state root and its cos's
+        """One session, hooked on SessionStart and SessionEnd, that prints its shell's state root and its cos's
         version, then says one word: its hooks and its Bash tool hold the harness's state root, its cos is this
-        worktree's, its hooks reach the harness's wakes.db, and no user hook or MCP server runs."""
+        worktree's, and no user hook or MCP server runs."""
         sid = str(uuid.uuid4())
         conv, url, work = f"claude-code:{sid}", "https://github.com/iso/r/pull/1", self.h.dir / "probe"
         work.mkdir()
@@ -1193,19 +1142,17 @@ class Live:
                         " **{k: os.environ.get(k) for k in ('COS_STATE', 'LEDGER_DIR', 'LEDGER_AS', 'REX_BLOCK',"
                         " 'REX_SERVER', 'COS_LEAD_CONFIG')}}) + '\\n')\n")
         both = [HOOK, {"type": "command", "command": f"python3 {shlex.quote(str(dump))}"}]
-        hooks = {event: [{"hooks": both}] for event in ("SessionStart", "Stop", "SessionEnd")}
+        hooks = {event: [{"hooks": both}] for event in ("SessionStart", "SessionEnd")}
         call = self.claude(work, "Run `printenv COS_STATE`, `cos version` and `gh --version`, then reply with the single "
                                  "word READY.", sid, False, hooks, "probe", fmt="stream-json",
                            tools=["Bash(printenv *)", "Bash(cos *)", "Bash(gh *)"])
         shell = "\n".join(c["output"] for c in call["commands"] if c["tool"] == "Bash")
-        # The Stop hook only reads wakes.db (nothing is owed), after taking this lock beside stops.jsonl.
-        lock = self.root / ".sessions" / f"stops-{claim.owner_hash(conv)}.lock"
         offline = lambda: (next((s for s in self.subs(url) if s["conv"] == conv), {}).get("offline") or {}).get("why")
         rows = records(seen)
         # claude -p exits with SessionEnd reason other, the reason a closed pane gives, so claim.py hands nothing on.
         clean = next((r.get("reason") for r in rows if r["event"] == "SessionEnd"), None) != "other"
         try:
-            wait_until(lambda: lock.exists() and (offline() == "session ended" or not clean), timeout=20)
+            wait_until(lambda: offline() == "session ended" or not clean, timeout=20)
         except AssertionError:
             pass
         init = call["init"] or {}
@@ -1216,13 +1163,12 @@ class Live:
                 v in shell.split("\n") for v in harness.values()) and not re.search(r"ts\.net|:18080|:19070", shell),
             "its cos is this worktree's (cos version 0.0.0)": "0.0.0" in shell.split("\n"),
             "its gh is the stub": "live-autonomy-stub" in shell,
-            "its Stop hook ran on the harness's state root (its stops lock is there)": lock.exists(),
             **({"its SessionEnd hook marked its subscriber offline in wakes.db": offline() == "session ended"}
                if clean else
                {"its SessionEnd hook ran, reason other, which claim.py hands nothing on": [
                    r.get("reason") for r in rows if r["event"] == "SessionEnd"] == ["other"]}),
             "each hook saw only the harness's state root": {r["event"] for r in rows} ==
-            {"SessionStart", "Stop", "SessionEnd"} and all(all(r[k] == v for k, v in harness.items()) and not any(
+            {"SessionStart", "SessionEnd"} and all(all(r[k] == v for k, v in harness.items()) and not any(
                 r[k] for k in ("LEDGER_DIR", "LEDGER_AS", "REX_BLOCK", "REX_SERVER", "COS_LEAD_CONFIG")) for r in rows),
             "no hook.log line (no hook failed)": not self.hook_log(),
             "no MCP server, no plugin but Claude Code's built-in ones": not init.get("mcp_servers") and all(
@@ -1240,12 +1186,12 @@ class Live:
         owner, sid = f"live{self.n}", str(uuid.uuid4())
         conv, url = f"claude-code:{sid}", f"https://github.com/{owner}/r/pull/1"
         self.sids.append(sid)
-        run = {"scenario": name, "attempt": attempt, "gate": spec["gate"], "pr": url, "session": sid, "calls": [],
+        run = {"scenario": name, "attempt": attempt, "pr": url, "session": sid, "calls": [],
                "checks": {}, "verdict": "fail", "why": ""}
         hooks = {"PostToolUse": [{"matcher": "Bash", "hooks": [HOOK]}],
-                 "SessionStart": [{"matcher": "resume", "hooks": [HOOK]}], "Stop": [{"hooks": [HOOK]}]}
+                 "SessionStart": [{"matcher": "resume", "hooks": [HOOK]}]}
         try:
-            self.machine(spec["gate"])
+            self.machine()
             wt = self.repo(owner)
             address = f"me/{owner}"
             (self.h.stubs / f"who-{sid}.json").write_text(json.dumps({"person": "me", "sessions": [
@@ -1282,11 +1228,8 @@ class Live:
             run["calls"].append(call)
             st = self.h.state("PR", url)
             me = next(s for s in wakes.subscribers(st) if s["conv"] == conv)
-            pushes = done_by(call, "push")
-            o = {"wake_key": key, "refusals": call["refusals"], "acks": [a for a in st.get("acks") or [] if a["conv"] == conv],
-                 "stops": [{k: r[k] for k in ("key", "flags", "blocked")} for r in self.stops(url)],
+            o = {"wake_key": key, "acks": [a for a in st.get("acks") or [] if a["conv"] == conv],
                  "pending_after_turn": st.get("pending"), "pushed_again": (me.get("push") or {}).get("sha") != pushed["sha"],
-                 "push_after_refusal": bool(pushes) and pushes[0]["after_refusal"],
                  "github": [{"at": e["at"], "args": e["args"]} for e in records(self.h.stubs / "agent-gh.log")
                             if e["pr"] == url and e["write"]],
                  "last_flags_after_turn": (st.get("last") or {}).get("flags"),
@@ -1552,9 +1495,8 @@ class Live:
         for name in ("sends.jsonl", "gh.log", "agent-gh.log", "launchctl.log"):
             if (self.h.stubs / name).exists():
                 shutil.copy2(self.h.stubs / name, self.evidence / name)
-        for name in ("stops.jsonl", "hook.log"):
-            if (self.root / ".sessions" / name).exists():
-                shutil.copy2(self.root / ".sessions" / name, self.evidence / name)
+        if (self.root / ".sessions" / "hook.log").exists():
+            shutil.copy2(self.root / ".sessions" / "hook.log", self.evidence / "hook.log")
         (self.evidence / "transcripts").mkdir(exist_ok=True)
         for sid in self.sids:
             src = self.transcript(sid)
@@ -1563,10 +1505,6 @@ class Live:
                 # The mock sessions' project folders are named after the harness's unique temp dir.
                 if re.sub(r"[^A-Za-z0-9]", "-", self.h.dir.name) in src.parent.name:
                     shutil.rmtree(src.parent, ignore_errors=True)
-
-
-ANSWERS = {"ack": r"\bcos ack\b", "ack --ask": r"\bcos ack\b", "push": r"\bgit\b[^|;&]*\bpush\b",
-           "github": r"\bgh (pr (comment|review)\b|api\b.*(-X|--method|-f|-F|--field|--raw-field|mutation))"}
 
 
 def background(call):
@@ -1620,32 +1558,24 @@ def notice(done):
         for tid, out, cmd, code in done)
 
 
-def done_by(call, answer):
-    """The Bash calls of a turn that gave this kind of answer and did not fail, in order."""
-    return [c for c in call["commands"] if c["tool"] == "Bash" and re.search(ANSWERS[answer], c["input"]) and not c["error"]]
-
-
 def answered(run):
     o = run.get("observed")
     if not o:
         return "-"
-    h = how(o)
-    ok = done_by(run["calls"][-1], h) if h else []
-    return (h or "none") + (" after refusal" if ok and ok[0]["after_refusal"] else "")
+    return how(o) or "none"
 
 
 def table(report):
-    head = ("scenario", "try", "verdict", "answered", "refused", "stops rows", "after timer", "pop-ups", "USD")
+    head = ("scenario", "try", "verdict", "answered", "after timer", "pop-ups", "USD")
     rows = [head]
     for r in report["runs"]:
         if r["scenario"] in OVERAPPLY:
             rows.append((r["scenario"], str(r["attempt"]), r["verdict"], ",".join(r.get("ended") or ["-"]), "-", "-",
-                         "-", "-", f"{r['cost_usd']:.4f}" + ("" if r["cost_known"] else "+?")))
+                         f"{r['cost_usd']:.4f}" + ("" if r["cost_known"] else "+?")))
             continue
         o = r.get("observed") or {}
         t = o.get("after_timer") or {}
-        rows.append((r["scenario"], str(r["attempt"]), r["verdict"], r["answered"], str(o.get("refusals", "-")),
-                     ",".join("blocked" if s["blocked"] else "unblocked" for s in o.get("stops", [])) or "-",
+        rows.append((r["scenario"], str(r["attempt"]), r["verdict"], r["answered"],
                      f"{t.get('status', '-')}" + (f" ({t['offline']['why']})" if t.get("offline") else ""),
                      str(len(o.get("popups", []))), f"{r['cost_usd']:.4f}"))
     widths = [max(len(row[i]) for row in rows) for i in range(len(head))]
