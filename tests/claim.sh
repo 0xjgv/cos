@@ -295,14 +295,13 @@ export COS_STATE=$tmp/agy-state
 mkdir -p "$COS_STATE"
 seed '[["PR", "https://github.com/o/r/pull/1", {"subscribers": [{"conv": "antigravity:g-1", "status": "active"}]}]]'
 snap
-agy() { # agy <event> <conversation> <cwd> [<tool> <command> | <extra JSON fields>]
+agy() { # agy <event> <conversation> <cwd> [<tool> <command>]
   if [[ $1 == *ToolUse ]]; then
     jq -nc --arg e "$1" --arg s "$2" --arg c "$3" --arg t "$4" --arg cmd "$5" \
       '{hookEventName: $e, conversationId: $s, cwd: $c, workspacePaths: [$c], stepIdx: 3,
         toolCall: {id: "t1", name: $t, args: {CommandLine: $cmd, WaitMsBeforeAsync: 5000}}}'
   else
-    local extra=${4:-'{}'}
-    jq -nc --arg e "$1" --arg s "$2" --arg c "$3" --argjson x "$extra" '{hookEventName: $e, conversationId: $s, cwd: $c} + $x'
+    jq -nc --arg e "$1" --arg s "$2" --arg c "$3" '{hookEventName: $e, conversationId: $s, cwd: $c}'
   fi
 }
 # agy_pushed <label>: the branch's row holds g-1's push of the worktree's head, from the worktree, and nothing else

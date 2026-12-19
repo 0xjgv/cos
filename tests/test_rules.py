@@ -192,9 +192,13 @@ class KindsTests(Ruled, unittest.TestCase):
         return [e.split("\n")[0].split(" ")[3] for e in self.sends(n)]
 
     def held(self, n):
-        """The flags of the wake PR n's ack timer runs on, else None."""
-        pending = self.state(n).get("pending")
-        return pending and wakes.prstate.key_flags(pending["key"])
+        """The flags of the wake session 1 of PR n owns, was delivered and has an ack timer on, else None."""
+        doc, me = self.state(n), conv(n, 1)
+        if not wakes.held(doc, me):
+            return None
+        pending = doc["pending"]
+        self.assertEqual((self.mine(n, 1)["wake"]["key"], pending["due"] > self.t), (pending["key"], True))
+        return wakes.prstate.key_flags(pending["key"])
 
     def test_a_pr_with_a_dropped_kind_alone_wakes_resumes_and_pops_up_nobody(self):
         self.set("o/r#811", "kinds", "-review-threads")
@@ -204,6 +208,7 @@ class KindsTests(Ruled, unittest.TestCase):
             self.observe(n, flags=("review-threads",))
         self.assertEqual((self.fx.requests[0]["request"]["conv"], len(self.fx.requests)), (conv(812, 1), 1))
         self.assertEqual((self.sends(811), {"pending", "missed"} & set(self.state(811))), ([], set()))
+        self.assertEqual(self.held(812), ["review-threads"])
 
     def test_a_pr_with_a_conflict_too_gets_one_wake_that_names_the_conflict_alone(self):
         self.set("o/r", "kinds", "-review-threads")
@@ -223,6 +228,8 @@ class KindsTests(Ruled, unittest.TestCase):
             self.subscribe(n, 1)
         self.observe(814, flags=("review-threads",))
         self.observe(815, flags=BOTH)
+        self.assertEqual((self.held(814), self.held(815)), (["review-threads"], list(BOTH)))
+        self.assertEqual([self.state(n)["pending"]["due"] for n in (814, 815)], [self.t + 600] * 2)
         self.set("*", "kinds", "-review-threads")
         self.later(600)
         self.assertEqual([self.statuses(n)[0][1] for n in (814, 815)], ["active"] * 2, "its ack timer marks no one")
