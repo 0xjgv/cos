@@ -49,6 +49,7 @@ class Moving:
         self.state, self.origin, self.clone = root / "state", root / "origin.git", root / "clone.git"
         self.env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
                     "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+                    "GIT_AUTHOR_DATE": "1700000000 +0000", "GIT_COMMITTER_DATE": "1700000000 +0000",
                     "GIT_INDEX_FILE": str(root / "index")}
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.origin)], env=self.env, check=True)
         self.base = self.commit(self.origin, "main", None, {"a.py": "1", "b.py": "1", "c.py": "1"})
@@ -59,13 +60,14 @@ class Moving:
                               input=data).stdout.decode().strip()
 
     def commit(self, repo, branch, parent, files):
-        """A commit on parent, branch's new tip in repo, that writes files: {path, str or bytes: text, None to delete}."""
+        """A commit on parent, branch's new tip in repo, that writes files: {path, str or bytes: text, None to delete}.
+        Its message is branch and its date fixed, so one change made on two branches is two commits at any speed."""
         self.git(repo, "read-tree", *([parent] if parent else ["--empty"]))
         lines = b"".join((b"0 " + b"0" * 40 if text is None else b"100644 " + self.git(
             repo, "hash-object", "-w", "--stdin", data=text.encode()).encode()) + b"\t" + os.fsencode(p) + b"\0"
             for p, text in files.items())
         self.git(repo, "update-index", "-z", "--index-info", data=lines)
-        sha = self.git(repo, "commit-tree", self.git(repo, "write-tree"), *(["-p", parent] if parent else []), "-m", "c")
+        sha = self.git(repo, "commit-tree", self.git(repo, "write-tree"), *(["-p", parent] if parent else []), "-m", branch)
         self.git(repo, "update-ref", f"refs/heads/{branch}", sha)
         return sha
 
