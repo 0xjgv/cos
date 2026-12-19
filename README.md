@@ -978,6 +978,7 @@ code-review and simplify (`skills_keep` there) and those `--requires` names (the
 the user's skills go off by their folders in the lead's config, and the bundled and claude.ai ones by the names `skills_off` lists there, since Claude Code ignores a wildcard, so a skill a new Claude Code bundles stays on until it is listed.
 The claude.ai connectors are off (`disableClaudeAiConnectors`), while the account's own MCP servers, reason-network among them, and the repo's own skills and MCP servers still load, and `ListAgents` joins the disallowed tools.
 `cos start --recover <lead>` resumes a task's lead, and when it has no conversation to resume (none recorded, no Claude Code transcript, or one on another model or effort) relaunches it from a brief it writes beside the old one, `<brief>.recover-<n>.md` (`work.md.recover-1.md` for `work.md`).
+It builds that brief from the latest one a recovery finished, else the first, so an edit made to the brief the task names carries over, and refuses when that file is gone.
 `--account <name>|default` naming another account than the task's always relaunches, on that account (Lead accounts).
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
@@ -988,7 +989,7 @@ which the task records as `repairs=` and `cos report` lists and counts as an esc
 and a `repairs:` line naming no PR URL,
 or a second `repairs:` line,
 is refused;
-one line there `review: <reason>` says the change needs an independent review ([Leads](#leads)), and one with no reason is refused;
+one line there `review: <reason>` says the change needs an independent review ([Leads](#leads)), and one with no reason or inside a fenced block is refused;
 `## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
@@ -1844,13 +1845,13 @@ another heading, such as a `### Scheduled jobs` under `## Writers`, is no sectio
 The section runs from `## Rules` to `## Writers`.
 `cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.
 Of answers logged in one second, the later line of its log counts, then the teammate whose name sorts last, so the order of the evidence's consults never decides.
-On a pass it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, for each UNASKED rule.
+On a pass with such an answer it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, for each UNASKED rule.
 When the counted answer logged no rows (one logged before cos read the section,
 or one whose section did not parse) it fails with `rules: ask <teammate> --thread <thread> per cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <sha7> parsed none: <why>`.
 The step, the whole thread id, where the format is and what a new thread needs come first, so `cos queue`'s row, cut at 200 characters, keeps them for a reviewer's name of up to 32 characters.
 `ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review without `--thread`, so it runs at the full effort and not at `thread_effort`, and adds that answer's thread to the evidence's consults.
 Where the brief has no `review:` line, such an answer passes, with `unverified: rules: <teammate>'s answer at <sha7> parsed none: <why>`.
-A task with a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
+A task whose brief (its `brief` field a non-empty string) has a `review:` line is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
 The `rules` list older lead terms put in the evidence file is not read.
 `cos queue` holds a ready PR to the same verdict.
 On a task with a `check` or a brief, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
@@ -1860,8 +1861,9 @@ The asker does not ask a stalled PR.
 It stays in `cos queue`, and you can still merge it on GitHub.
 The asker's merge question lists the UNASKED rules of the review `cos evidence` counts at the head, those marked `deletes data` first ([The asker](#the-asker)).
 
-**Independent review.** A line `review: <reason>` in the brief's `## Scope`, outside a fenced block, makes `cos evidence` refuse a PR head with no review by another model family than its lead's.
+**Independent review.** A line `review: <reason>` in the brief's `## Scope` makes `cos evidence` refuse a PR head with no review by another model family than its lead's.
 The chief writes it for a change that can break silently where no test or proof of the brief would show it, such as a stored shape, a delivery or merge path or a migration, and adds or drops it in the brief later.
+`cos start` refuses a brief whose line gives no reason or sits in a fenced block; one the chief puts there later still asks for the review, so indent an example.
 With no such line, or no brief, a head with no review passes, with no line on rules when the task has a brief.
 A review a reviewer did answer there still counts: with a brief, its rules print and reach the merge question; with none, they do neither.
 A lead whose brief has no such line asks no reviewer: it sends a `QUESTION:` when it finds such a risk.

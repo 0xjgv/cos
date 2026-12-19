@@ -461,7 +461,10 @@ if (( recover )); then
   [[ -n $cur ]] || die "task $lead has no brief"
   first_brief=$cur
   [[ $cur =~ ^(.*)\.recover-[0-9]+\.md$ ]] && first_brief=${BASH_REMATCH[1]}
-  [[ -f $first_brief ]] || die "no brief file: $first_brief"
+  # The first brief, or the latest copy a recovery finished, which the chief edits since.
+  src=$first_brief
+  [[ $cur == "$src" ]] || src=$(jq -r --arg b "$src" '[.history[] | select(.kind == "say") | .text | select(startswith("recovered: \($b).recover-")) | ltrimstr("recovered: ")] | last // $b' <<<"$shown")
+  [[ -f $src ]] || die "no brief file: $src"
   if [[ $cur != "$first_brief" ]] &&
     ! jq -e --arg t "recovered: $cur" 'any(.history[]; .kind == "say" and .text == $t)' <<<"$shown" >/dev/null; then
     new=$cur
@@ -534,14 +537,10 @@ c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c,
   check_terms_file "$new"
 
   listing() { [[ -n $2 ]] && printf '%s:\n\n```\n%s\n```' "$1" "$2" || printf '%s: none.' "$1"; }
-  # The brief the task names, less what an earlier recovery or the terms added to it: the chief edits it there.
-  lost="Your earlier conversation on this task is lost."
-  grep -qF -- "$lost" "$cur" 2>/dev/null || cur=$first_brief
-  m=$(grep -nF -m 1 -e "$marker" -e "$lost" "$cur" | cut -d: -f1)
-  body=$(sed "${m:+$m,\$d}" "$cur") || die "cannot read $cur"
-  for heading in "$(head -n 1 "$terms")" "## Recovery"; do
-    [[ ${body##*$'\n'} != "$heading" ]] || body=$(printf '%s' "${body%"$heading"}")
-  done
+  added=$marker heading=$(head -n 1 "$terms")
+  [[ $src == "$first_brief" ]] || added="Your earlier conversation on this task is lost. \`cos start --recover\` relaunched" heading="## Recovery"
+  body=$(LC_ALL=C awk -v added="$added" 'index($0, added) == 1 {exit} 1' "$src" 2>/dev/null) || die "cannot read $src"
+  [[ ${body##*$'\n'} == "$heading" ]] && body=$(printf '%s' "${body%"$heading"}")
   head_sha=$(git -C "$wt" rev-parse HEAD) || die "cannot read HEAD in $wt"
   wt_branch=$(git -C "$wt" branch --show-current)
   [[ -n $wt_branch ]] || wt_branch="(detached HEAD)"
@@ -570,7 +569,7 @@ c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c,
 
 ## Recovery
 
-$lost \`cos start --recover\` relaunched you from the ledger record of task \`$lead\`: this brief, where your worktree and PR stand, and every ledger message on the task. Continue from there; do not redo finished work.
+Your earlier conversation on this task is lost. \`cos start --recover\` relaunched you from the ledger record of task \`$lead\`: this brief, where your worktree and PR stand, and every ledger message on the task. Continue from there; do not redo finished work.
 
 ## Done
 
@@ -590,11 +589,11 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step write "cat > $(q "$new.tmp") <<'$eof' && mv $(q "$new.tmp" "$new")
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "evidence_shape=2" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"})"
+  step write "cat > $(q "$new") <<'$eof'
 $text
 
 $eof"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "evidence_shape=2" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"})"
   terms_steps "$new"
   launch_steps "$wt" "$new"
   [[ $again == resume ]] || step account "ledger set $(q "$lead" "account=$account")"

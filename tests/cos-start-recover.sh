@@ -187,14 +187,24 @@ grep -qE '^ledger set r( .*)? state=' "$tmp/log" && fail "recover: set the task'
 [[ $(git -C "$repo" worktree list | grep -c feat-r) == 1 ]] || fail "recover: made a worktree"
 
 : >"$tmp/workers"
-# The chief edits the brief the task names now; the next recovery is built from it.
-printf 'review: it moves a merge gate\n' | cat - "$new1" >"$tmp/edited" && mv "$tmp/edited" "$new1"
+# The chief edits the copy the task names now; the next recovery is built from it, whatever it quotes or no longer holds.
+asks() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import spec; print(spec.review(open(sys.argv[2]).read()))' "$root/bin" "$1"; }
+[[ $(asks "$new1") == "[]" ]] || fail "first recover: asks for a review: $(cat "$new1")"
+edit=$'## Scope\nKeep "Your earlier conversation on this task is lost." as it is.\nreview: it moves a merge gate\n'
+printf '%s\n' "$edit" | cat - "$new1" >"$tmp/edited" && mv "$tmp/edited" "$new1"
 recover >/dev/null || fail "second recover: exited $?"
-[[ $(head -n 1 "$rbrief.recover-2.md") == "review: it moves a merge gate" ]] || fail "second recover: lost the edit to the first's brief"
-[[ $(grep -c '^## Recovery' "$rbrief.recover-2.md") == 1 && ! -e $rbrief.recover-2.md.tmp ]] || fail "second recover: $(cat "$rbrief.recover-2.md")"
+[[ $(asks "$rbrief.recover-2.md") == "['it moves a merge gate']" ]] || fail "second recover: lost the edit: $(cat "$rbrief.recover-2.md")"
+[[ $(grep -c '^## Recovery' "$rbrief.recover-2.md") == 1 ]] || fail "second recover: $(cat "$rbrief.recover-2.md")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$rbrief.recover-2.md" ]] || fail "second recover: brief field"
 [[ $(grep -c '^## Where you are' "$rbrief.recover-2.md") == 1 ]] || fail "second recover: nested the first"
 grep -qF -- "- #99 T driver: recovered: $new1" "$rbrief.recover-2.md" || fail "second recover: lacks the first recovery"
+# A finished copy the chief wrote anew, without what the recovery added, is still the brief; one that is gone stops it.
+cp "$tmp/tasks/r.json" "$tmp/r.two" && printf '%s\n' "$edit" >"$rbrief.recover-2.md" && : >"$tmp/workers"
+recover >/dev/null || fail "third recover: exited $?"
+[[ $(asks "$rbrief.recover-3.md") == "['it moves a merge gate']" ]] || fail "third recover: $(cat "$rbrief.recover-3.md")"
+cp "$tmp/r.two" "$tmp/tasks/r.json" && rm "$rbrief.recover-3.md" "$rbrief.recover-3.terms.md" && mv "$rbrief.recover-2.md" "$tmp/away.md" && : >"$tmp/workers"
+refuses "recover without its brief" "cos-start: no brief file: $rbrief.recover-2.md" --recover r
+mv "$tmp/away.md" "$rbrief.recover-2.md"
 jq '.fields.mode = "codemode" | .fields.requires = "dataviz"' "$tmp/tasks/r.json" >"$tmp/r.cm" && mv "$tmp/r.cm" "$tmp/tasks/r.json"
 refuses "recover --code-mode" "cos-start: $usage" --recover r --code-mode
 refuses "recover --requires" "cos-start: $usage" --recover r --requires no-comments

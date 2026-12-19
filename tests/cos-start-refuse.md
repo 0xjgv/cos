@@ -36,7 +36,7 @@ a compare key,
 PR 0,
 a URL with more after it or nothing,
 a second `repairs:` line,
-and a `review:` line with no reason,
+and a `review:` line with no reason or in a fenced block,
 a bad value shown escaped,
 a line each,
 a branch named for a wt-impl subcommand,
@@ -64,7 +64,7 @@ continued on lines indented by a tab or spaces up to an unindented line,
 with one path twice,
 one that exists nowhere and a route named in brackets (`app/[id]/page.tsx`),
 after a fenced block whose `files:` line is no list;
-such a brief with no `repairs:` line records none, and one whose `repairs:` line outside a fenced block, after one inside it, names a backticked PR URL records it as `repairs=`, a blank `review:` line inside that block being none.
+such a brief with no `repairs:` line records none, and one whose `repairs:` line outside a fenced block, after one inside it, names a backticked PR URL records it as `repairs=`, an indented `review:` line inside that block being none.
 `COS_QUEUE_MAX` PRs waiting on the human in `cos queue`,
 read from the state root's `wakes.db`,
 refuse the start,

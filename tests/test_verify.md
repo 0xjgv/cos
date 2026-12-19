@@ -159,11 +159,8 @@ an answer at another head in a worktree that is no repo is no verdict (`could no
 a `reviewer` of another family at the head passes, `independent review: reviewer th-9 (gpt-6.2-astra) at <head7>`, a torn last log line leaving it readable;
 the answer behind a UTF-8 BOM, a line `cos teammate` skips too, is no answer.
 A model of no family takes its harness's (`claude:`, `codex:`, `agy:gemini` in each spelling), a `reviewer-claude` reviews a codex lead, and an `agy` harness of another model names no family.
-A brief with no `review:` line,
-or with one inside a fenced block (one of four backticks that holds one of three, say),
-in another section or not at the start of its line,
-requires no review: a head with none prints `independent review: not required: no review: line in the brief` and posts `no review`;
-one in `## Scope`, after a fenced block too (a tilde one that holds a backtick fence line, say), or with a blank reason, is refused with the `none` line.
+A brief with no `review:` line, or with one indented inside a fenced block, in another section or not at the start of its line, requires no review: a head with none prints `independent review: not required: no review: line in the brief` and posts `no review`;
+one in `## Scope`, inside a fenced block or after one, however the fence is read (a tilde one that holds a backtick fence line, one that opens on a list item's line), or with a blank reason, is refused with the `none` line.
 A `review_waived` field an older cos stored, set by the chief or the lead or blank, changes neither verdict.
 On a task with a brief and `evidence_shape=2`, 2 criteria for 3 done criteria, or for 1 and 2 required skills, are refused as `criteria: 2 in <file>, fewer than the 3 asked: ...`;
 as many as asked passes, a list line in a fenced block being no item, and so do more, a task with no `evidence_shape` and one with no brief.

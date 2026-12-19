@@ -17,7 +17,7 @@ A brief is markdown holding these four `## ` headings, spelled so, in any order,
                      trailing / are dropped; none may be absolute, `.`, hold `..` or hold one of *?<> (a glob or a
                      placeholder, which matches no file; [ and ] name a route such as app/[id]/page.tsx); and
                      optionally, outside a fenced code block, a line of `repairs:` and the merged PR the work repairs, a
-                     PR URL (keys.change_ref, strict), and one of `review:` and why it needs an independent review
+                     PR URL (keys.change_ref, strict); and optionally one of `review:` and why it needs a review
 "Text" is anything not all blanks.
 A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
 first counts.
@@ -47,29 +47,19 @@ A brief holds these four sections, spelled so, in any order among any others:
 files: <each repo-relative file or directory the lead changes, split by spaces or commas; indented lines go on>"""
 
 HEADING = re.compile(r"##? (.*\S)\s*$")
-FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})(.*)")
+FENCE = re.compile(r"\s*(```|~~~)")
 ITEM = re.compile(r"(?:- |[0-9]+\. )(.*)")
 DECIDER = re.compile(r"\s*(?:lead|chief|human)(?:$|[\s.,;:!?])")
 PATTERN = re.compile(r"[*?<>]")
 
 
-def marked(lines):
-    """(line, kind) for each line: "fence" for one that opens a fenced code block or closes it (as many of its character,
-    or more, alone on the line), "code" for one inside, "" for any other."""
-    opened = ""
-    for line in lines:
-        fence = FENCE.match(line)
-        edge = fence and (not opened or fence.group(1).startswith(opened) and not fence.group(2).strip())
-        yield line, "fence" if edge else "code" if opened else ""
-        if edge:
-            opened = "" if opened else fence.group(1)
-
-
 def sections(text):
     """{heading: [line]} for each `# ` or `## ` heading outside a fence, the first of a repeated heading kept."""
-    found, lines = {}, None
-    for line, kind in marked(text.splitlines()):
-        heading = None if kind else HEADING.match(line)
+    found, lines, fenced = {}, None, False
+    for line in text.splitlines():
+        if FENCE.match(line):
+            fenced = not fenced
+        heading = None if fenced else HEADING.match(line)
         if heading:
             lines = None
             if line.startswith("## ") and heading.group(1) not in found:
@@ -82,12 +72,14 @@ def sections(text):
 def items(lines):
     """Each list item's text, joined with a space to its indented continuation lines and to the lines of a fenced code
     block after it, which start no item."""
-    out = []
-    for line, kind in marked(lines):
-        item = None if kind else ITEM.match(line)
+    out, fenced = [], False
+    for line in lines:
+        fence = FENCE.match(line)
+        fenced = fenced != bool(fence)
+        item = None if fence or fenced else ITEM.match(line)
         if item:
             out.append(item.group(1))
-        elif out and kind != "fence" and line.strip() and (kind or line[:1] in (" ", "\t")):
+        elif out and not fence and line.strip() and (fenced or line[:1] in (" ", "\t")):
             out[-1] += " " + line.strip()
     return out
 
@@ -130,22 +122,33 @@ def files(text):
     """paths() of the first `files:` line outside a fenced code block in `## Scope` and the lines after it that start
     with a blank, up to the first other line or fence; a problem line instead when there is no such line or it names no
     path."""
+    lines = sections(text).get("Scope") or []
+    fenced, start = False, None
+    for i, line in enumerate(lines):
+        if FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and line.startswith("files:"):
+            start = i
+            break
     listed = []
-    for line, kind in marked(sections(text).get("Scope") or []):
-        if listed:
-            if kind or line[:1] not in (" ", "\t") or not line.strip():
+    if start is not None:
+        listed.append(lines[start][len("files:"):])
+        for line in lines[start + 1:]:
+            if line[:1] not in (" ", "\t") or not line.strip() or FENCE.match(line):
                 break
             listed.append(line)
-        elif not kind and line.startswith("files:"):
-            listed.append(line[len("files:"):])
     found, bad = paths(" ".join(listed))
     return found, bad if found or bad else ['"## Scope" has no "files:" line']
 
 
 def stated(text, heading, label):
     """What follows label, stripped, on each line of section heading outside a fenced code block that starts with it."""
-    return [line[len(label):].strip() for line, kind in marked(sections(text).get(heading) or [])
-            if not kind and line.startswith(label)]
+    fenced, found = False, []
+    for line in sections(text).get(heading) or []:
+        fenced = fenced != bool(FENCE.match(line))
+        if not fenced and line.startswith(label):
+            found.append(line[len(label):].strip())
+    return found
 
 
 def repairs(text):
@@ -167,13 +170,8 @@ def red_green(text):
 
 
 def review(text):
-    """The reason on each `review:` line in `## Scope` (stated): any, a blank one too, asks for an independent review."""
-    return stated(text, "Scope", "review:")
-
-
-def done(text):
-    """The items of `## Done criteria`."""
-    return items(sections(text).get("Done criteria") or [])
+    """The reason on each `review:` line in `## Scope`, a blank one and, lest a fence read wrong hide one, a fenced too."""
+    return [line[len("review:"):].strip() for line in sections(text).get("Scope") or [] if line.startswith("review:")]
 
 
 def problems(text):
@@ -189,7 +187,8 @@ def problems(text):
             out.append(f'"## {name}" is empty')
     if any(line.strip() for line in found.get("Scope", ())):
         out += files(text)[1] + repairs(text)[1]
-        out += ['"review:" gives no reason: say why the change needs a review'] if "" in review(text) else []
+        if "" in review(text) or review(text) != stated(text, "Scope", "review:"):
+            out.append('"review:" needs its reason beside it, outside a fenced code block: indent an example')
     if "Done criteria" in found:
         done = items(found["Done criteria"])
         if not done:

@@ -361,7 +361,8 @@ def verdict(t, pr):
         problems.append("red-green: no proof went red on the base and green at the head; give a criterion that proves "
                         "the change its tests (cos help evidence), or the brief states red-green: none, <reason> under "
                         "## Done criteria")
-    items, skills = len(spec.done(brief)), len([s for s in (f.get("requires") or "").split(",") if s])
+    items = len(spec.items(spec.sections(brief).get("Done criteria") or []))
+    skills = len([s for s in (f.get("requires") or "").split(",") if s])
     if briefed and not legacy and len(doc["criteria"]) < items + skills:
         problems.append(f"criteria: {len(doc['criteria'])} in {ev}, fewer than the {items + skills} asked: {items} done "
                         f"criteria in the brief and {skills} skills in requires; list one per done criterion, in order, "

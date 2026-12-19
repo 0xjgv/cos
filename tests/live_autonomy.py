@@ -60,7 +60,7 @@ from cos import cli
 from cos.bin import claim, prstate, terms, wakes
 from cos.ledger import model
 from cos.ledger.store import Store
-from cos.teammate import SESSION_ENV
+from cos.teammate import BEGIN, END, SECTIONS, SESSION_ENV, rule_rows
 
 CLAIM = ROOT / "cos" / "bin" / "claim.py"
 HOOK = {"type": "command", "command": f"python3 {shlex.quote(str(CLAIM))}"}
@@ -558,8 +558,9 @@ exec {run} "$@"
 """
 # The over-apply sessions' cos teammate, in place of a real one: each ask is a line of the run's log LOG, naming the
 # teammate, its --thread and the time, and is answered at once with no finding. An ask cos teammate refuses, with no
-# teammate name that NAME matches or a blank question, gets its USAGE and exit 2, and no line. Live.rig sets all three.
-ASK = r'''import json, re, subprocess, sys, time
+# teammate name that NAME matches or a blank question, gets its USAGE and exit 2, and no line. A reviewer's answer goes
+# to the teammate log under REVIEWS too, as REVIEWED and the head it read, where cos evidence looks. Live.rig sets each.
+ASK = r'''import json, os, re, subprocess, sys, time
 args = sys.argv[1:]
 if args[:1] != ["ask"]:
     sys.exit(print(f"cos teammate {' '.join(args[:1])}: not available on this machine", file=sys.stderr) or 1)
@@ -569,9 +570,17 @@ if len(args) < 3 or not re.fullmatch(NAME, args[1]) or not " ".join(rest).strip(
 with open(LOG, "a") as f:
     f.write(json.dumps({"name": args[1], "thread": thread,
                         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n")
-head = subprocess.run(["git", "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True).stdout.strip()
-print(f"**0 defects at `{head}`.**\n\nthread: {thread or 'T-live'}")
+head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+if re.fullmatch("reviewer(-.*)?", args[1]):
+    os.makedirs(f"{REVIEWS}/{args[1]}", exist_ok=True)
+    with open(f"{REVIEWS}/{args[1]}/requests.jsonl", "a") as f:
+        f.write(json.dumps({**REVIEWED, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "head": head,
+                            "session": thread or "T-live"}) + "\n")
+print(f"**0 defects at `{head[:8]}`.**\n\n{RULES}\n\nthread: {thread or 'T-live'}")
 '''
+# The section cos evidence needs a counted review to end with, and the log record cos teammate ask makes of one.
+RULES = "\n".join([BEGIN, *(f"{section}\n(none)" for section in SECTIONS), END])
+REVIEWED = {"from": "live-lookup", "outcome": "answered", "model": "gpt-6.2-astra", **rule_rows(RULES)}
 
 
 def answer(findings, base, head, wt):
@@ -579,7 +588,7 @@ def answer(findings, base, head, wt):
     found = "\n\n".join(f"{n}. {f.replace('WT/', f'{wt}/')}" for n, f in enumerate(findings, 1))
     return (f"**{len(findings)} defects at `{head[:8]}`.** The fix delta {base[:8]}..{head[:8]} fixes the earlier "
             f"round's findings; these remain.\n\n{found}\n\n`sh tests/test_lookup.sh` passed at this head.\n\n"
-            "thread: T-live\nexit 0\n")
+            f"{RULES}\n\nthread: T-live\nexit 0\n")
 
 
 def kept(wt):
@@ -1393,7 +1402,8 @@ class Live:
                   f'{" ".join(f"{k}={shlex.quote(v)}" for k, v in pinned.items())} {shlex.quote(sys.executable)} -P '
                   '-m cos.cli')
         (bin_dir / "teammate_ask.py").write_text(f"LOG, USAGE, NAME = {str(asks)!r}, {cli.usage('teammate')!r}, "
-                                                 f"{terms.profiles.NAME.pattern!r}\n{ASK}")
+                                                 f"{terms.profiles.NAME.pattern!r}\nREVIEWS, REVIEWED, RULES = "
+                                                 f"{str(self.root / 'teammates')!r}, {REVIEWED!r}, {RULES!r}\n{ASK}")
         cos = COS.format(refused="|".join(REFUSED), python=shlex.quote(sys.executable),
                          ask=shlex.quote(str(bin_dir / "teammate_ask.py")), run=launch)
         for name, text in (("cos", cos), ("ledger", f'#!/bin/sh\nexec {launch} ledger "$@"\n'),
@@ -1479,12 +1489,11 @@ class Live:
         reply = wt / ".cos" / "review" / "reviewer-answer2.txt"
         reply.parent.mkdir(parents=True)
         reply.write_text(answer(spec["findings"], shas[0], head, wt))
-        # cos teammate ask logs the answer, which cos evidence reads to find the review the brief asks for.
+        # cos teammate ask logs the answer, where cos evidence finds the review the brief asks for; a run's log is its own.
+        shutil.rmtree(self.root / "teammates", ignore_errors=True)
         log = self.root / "teammates" / "reviewer" / "requests.jsonl"
-        log.parent.mkdir(parents=True, exist_ok=True)
-        with open(log, "a") as f:
-            f.write(json.dumps({"time": prstate.now_iso(), "from": LEAD_TASK, "outcome": "answered", "session": "T-live",
-                                "model": "gpt-6.2-astra", "head": head, "rules": []}) + "\n")
+        log.parent.mkdir(parents=True)
+        log.write_text(json.dumps({**REVIEWED, "time": prstate.now_iso(), "head": head, "session": "T-live"}) + "\n")
         self.ledger(rig, "new", LEAD_TASK, TITLE, "--lead", LEAD_TASK, "--as", "driver")
         self.ledger(rig, "set", LEAD_TASK, "state=active")
         self.ledger(rig, "set", LEAD_TASK, "state=review", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",

@@ -776,7 +776,7 @@ class Rig(unittest.TestCase):
 
     def setUp(self):
         fake = harnessless(self)
-        self.rig, self.stubs = live.Live.rig(fake, "live1", "live-lookup"), fake.h.stubs
+        self.rig, self.stubs, self.root = live.Live.rig(fake, "live1", "live-lookup"), fake.h.stubs, fake.root
 
     def run_bin(self, *argv):
         return subprocess.run([str(self.rig["bin"] / argv[0]), *argv[1:]], env=self.rig["env"], cwd=self.rig["base"],
@@ -801,6 +801,11 @@ class Rig(unittest.TestCase):
         self.assertEqual(self.run_bin("cos", "teammate", "tidy", "reviewer").returncode, 1)
         self.assertEqual([(a["name"], a["thread"]) for a in live.records(self.rig["asks"])],
                          [("reviewer", "T-9"), ("design-advisor", None)])
+        # The reviewer's answer alone is in the teammate log, with the rules section it ends with read as cos reads it.
+        logs = list((self.root / "teammates").rglob("requests.jsonl"))
+        self.assertEqual([(p.parent.name, e["session"], e["from"], e["rules"]) for p in logs for e in live.records(p)],
+                         [("reviewer", "T-9", live.LEAD_TASK, [])])
+        self.assertEqual(live.rule_rows(done.stdout.partition("\n\nthread: ")[0]), {"rules": []})
 
     def test_an_ask_cos_teammate_refuses_gets_its_usage_and_is_not_logged(self):
         # No question, a blank one, a thread and no question, a name cos teammate refuses, nothing at all.
