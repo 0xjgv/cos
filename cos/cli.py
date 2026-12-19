@@ -440,7 +440,7 @@ HELP = (
             "new tab of the Rex session cos-sessions",
             "deliver: a live Reason session with no pane here is `failed`; so is a pane that runs a program with no "
             "live Reason session for its conversation, after its packet goes to the ledger inbox of the open task "
-            "the session leads (`--to` its lead, keyed by the packet, so a retried WAKE reuses the item) and you get "
+            "the session leads (`--to` its lead, keyed by the packet less its `note:` line, so a retried WAKE reuses the item) and you get "
             "one pop-up a week per conversation to run `/mcp` in that pane and reconnect reason-network; a Rex or "
             "Reason read that fails is `unknown`, with nothing done",
             "deliver keeps a close's result a week per PR, conversation and end, and the pop-up for a session off "
