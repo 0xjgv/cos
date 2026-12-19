@@ -1882,6 +1882,7 @@ A task with `needs_review` and a brief (its `brief` field a non-empty string) is
 The `rules` list older lead terms put in the evidence file is not read.
 `cos queue` holds a ready PR to the same verdict.
 On a task with a `check`, a brief, `needs_review` or `done_items`, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
+It leaves out one whose base moved over its files, which the pass sends back to its lead (Local check, below).
 It judges the task as its `ledger show`,
 read after the board,
 has it,
