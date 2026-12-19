@@ -891,10 +891,13 @@ def merge(item):
     for what, was in (("base", item["base"]), ("head", item["sha"])):
         if now[what] != was:
             return False, f"its {what} is {now[what]} on GitHub, not {was} as shown"
-    verify.fetched.cache_clear()  # this process may have decided another merge, as the page's does
-    over = verify.moved(verify.read(item["sha"]) or {}, {"base": now["base"], "base_sha": tip}, fetch=True) or {}
-    if over.get("paths"):
-        return False, prstate.moved_line(over)
+    try:
+        verify.fetched.cache_clear()  # this process may have decided another merge, as the page's does
+        over = verify.moved(verify.read(item["sha"]) or {}, {"base": now["base"], "base_sha": tip}, fetch=True) or {}
+        if over.get("paths"):
+            return False, prstate.moved_line(over)
+    except Exception as e:  # a bug in this check, or a record it cannot take, must not stop every merge
+        print(f"cos decide: base check could not run: {e!r}", file=sys.stderr)
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],

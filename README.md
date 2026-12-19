@@ -2009,7 +2009,12 @@ against the tip GitHub has then,
 with one such fetch at most: a shared file refuses the merge with that `base moved: ...` line and records nothing,
 and the lead gets its wake once the loop reads the PR.
 A merge made on github.com itself is outside this check.
-When that check cannot run (a fetch or git fails, the clone is gone, GitHub names no tip), the PR stays ready, a merge goes on, the pass tries again at its next read, and `cos evidence`, the queue's row and the merge question carry the label `base check could not run: <cause>`.
+When that check cannot run (a fetch or git fails, the clone is gone, GitHub names no tip),
+the PR stays ready,
+a merge goes on (one line on stderr names an error the check did not foresee),
+the pass tries again at its next read,
+and `cos evidence`,
+the queue's row and the merge question carry the label `base check could not run: <cause>`.
 A PR into another branch than the default one, a head with no passing record, and a record an older cos wrote, with no `clone`, get no such check.
 `cos queue` ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it; the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
 Keyed by the SHA alone,

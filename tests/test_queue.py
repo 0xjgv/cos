@@ -3,6 +3,7 @@ import errno
 import fcntl
 import hashlib
 import http.client
+import io
 import json
 import os
 import sqlite3
@@ -2444,6 +2445,19 @@ class BaseMoved(unittest.TestCase):
             self.assertEqual(review_queue.merge(item), (False, "GitHub is down"), "the fetch failed, so the merge went on")
             (self.tmp / "away").rename(repo.origin)
             self.assertIn("base moved: main @ ", review_queue.merge(item)[1])
+
+    def test_a_base_check_that_raises_is_named_on_stderr_and_the_merge_goes_on(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        pr = {"baseRefName": "main", "headRefOid": "1" * 40, "baseRef": {"target": {"oid": "2" * 40}}}
+        github = json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": pr}}})
+        item = {"pr": self.prs["r"]["url"], "sha": "1" * 40, "base": "main"}
+        with at(self.tmp / "state"), mock.patch.object(review_queue, "run", return_value=(True, github, "")) as run, \
+                mock.patch.object(review_queue.verify, "moved", side_effect=RuntimeError("odd\nrecord")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(review_queue.merge(item), (True, "squash"))
+        self.assertEqual((run.call_args.args[2:5], item["merged"]), (("pr", "merge", item["pr"]), "squash"))
+        self.assertEqual(err.getvalue(), "cos decide: base check could not run: RuntimeError('odd\\nrecord')\n")
 
     def test_a_merge_goes_on_when_the_base_moved_elsewhere_or_the_check_cannot_run(self):
         for files, gone in (({"c.py": "g's"}, False), ({"a.py": "g's"}, True)):
