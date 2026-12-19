@@ -129,7 +129,7 @@ def refused(why, name="reviewer"):
     """The stderr line of name's answer logged with rules_error why."""
     return (f"cos teammate: logged {name}'s answer with no rules list that parses ({why}); end the answer with "
             "<<<cos-rules>>>, then ## Rules, ## Writers, ## Deleting paths, each a line of its own, then "
-            "<<<end-cos-rules>>>; cos evidence needs one on a task with a brief and no review waiver\n")
+            "<<<end-cos-rules>>>; cos evidence needs one when the brief has a review: line\n")
 
 
 def clock(test, prompt, before, after):

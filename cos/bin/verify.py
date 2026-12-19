@@ -303,9 +303,9 @@ def judge(t, pr):
 
 
 def verdict(t, pr):
-    """judge's verdict: the evidence file (read_evidence) must be read, for the task's PR, or that alone is the
-    problem; then each check below adds its own, in the order cos evidence prints them. A legacy task, which cos start
-    began before it set evidence_shape=2, needs no red-green proof."""
+    """judge's verdict: the evidence file (read_evidence) must be read, for the task's PR, and the brief, or that alone
+    is the problem; then each check below adds its own, in the order cos evidence prints them. A legacy task, which cos
+    start began before it set evidence_shape=2, needs no red-green proof and no count of its criteria."""
     tid, f = t["id"], t.get("fields") or {}
     if not prstate.has_lead(t):
         return ["not a lead's task"], [], None, [], [], ""
@@ -320,6 +320,12 @@ def verdict(t, pr):
     sha, key = doc["sha"], keys.change_key(doc["pr"])
     if doc["pr"] != url and not (key and key in (keys.change_key(task_pr), keys.change_key(url))):
         return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, [], [], ""
+
+    briefed = isinstance(f.get("brief"), str) and f["brief"]
+    try:
+        brief = Path(briefed).read_text(encoding="utf-8", errors="replace") if briefed else ""
+    except OSError as e:  # whether it asks for a review is unknown
+        return [escaped(f"could not read the brief: {e}")], [], None, [], [], ""
 
     problems = []
     if len(sha) < 7 or not head.startswith(sha):
@@ -339,7 +345,7 @@ def verdict(t, pr):
         problems.append("consults: needs a list of {teammate, thread, question, outcome}, each a string: the teammates "
                         "the lead asked")
         consults = []
-    ran, record, proven, reason, briefed = None, None, [], None, isinstance(f.get("brief"), str) and f["brief"]
+    ran, record, proven, reason = None, None, [], None
     if f.get("check"):
         why, record = checked(head, f["check"])
         if why is None:
@@ -351,28 +357,15 @@ def verdict(t, pr):
         else:
             problems.append(f"verify: {why}; run cos verify")
     red = [p for p in proven if "base" in p]  # in a passing record, red on the base
-    if record and briefed and not legacy and not red:
-        try:
-            reason, unread = spec.red_green(Path(f["brief"]).read_text(encoding="utf-8", errors="replace")), ""
-        except OSError as e:
-            unread = f" (brief {f['brief']}: {e})"
-        if not reason:
-            problems.append("red-green: no proof went red on the base and green at the head; give a criterion that "
-                            "proves the change its tests (cos help evidence), or the brief states red-green: none, "
-                            f"<reason> under ## Done criteria{unread}")
-
-    waiver = None
-    if "review_waived" in f:
-        waived = f["review_waived"]
-        waived = line(waived.strip()) if isinstance(waived, str) else ""
-        by = next((e.get("actor") or "" for e in reversed(t.get("history") or [])
-                   if isinstance(e.get("fields"), dict) and "review_waived" in e["fields"]), "")
-        if not waived:
-            problems.append("review_waived is blank; the chief waives with a reason")
-        elif by != "driver":
-            problems.append(f"review_waived set by {by}; only the chief (driver) may waive")
-        else:
-            waiver = f"review waived by {by}: {waived}"
+    if record and briefed and not legacy and not red and not (reason := spec.red_green(brief)):
+        problems.append("red-green: no proof went red on the base and green at the head; give a criterion that proves "
+                        "the change its tests (cos help evidence), or the brief states red-green: none, <reason> under "
+                        "## Done criteria")
+    items, skills = len(spec.done(brief)), len([s for s in (f.get("requires") or "").split(",") if s])
+    if briefed and not legacy and len(doc["criteria"]) < items + skills:
+        problems.append(f"criteria: {len(doc['criteria'])} in {ev}, fewer than the {items + skills} asked: {items} done "
+                        f"criteria in the brief and {skills} skills in requires; list one per done criterion, in order, "
+                        "then one skill <name> per skill")
 
     # A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini one.
     harness = f.get("harness") if isinstance(f.get("harness"), str) else ""
@@ -404,18 +397,17 @@ def verdict(t, pr):
             unjudged = f"{at[:7]}: {why}"
             if briefed:  # its rules are the counted answer's; with no brief, an older answer at the head still counts
                 break
-    if not independent and not waiver:
+    if not independent and spec.review(brief):
         if unjudged:  # a git failure is no verdict on the review
             problems.append(f"independent review: could not judge the answer at {unjudged}")
         elif not mine:
             problems.append(f"independent review: {tid}'s model and harness name no family (claude, gpt or gemini) to "
-                            "tell another by; the chief sets review_waived=<reason>")
+                            "tell another by")
         else:
             problems.append(f"independent review: none at {head[:7]}: no reviewer (a teammate named reviewer or "
                             f"reviewer-<x>) of another model family than {mine} answered a consult in this machine's "
                             "teammate log, at that head or at an earlier one whose diff on the base has its patch id; "
-                            "ask one here (cos teammate ask reviewer, or reviewer-<x>) with the diff, "
-                            "or the chief sets review_waived=<reason>")
+                            "ask one here (cos teammate ask reviewer, or reviewer-<x>) with the diff")
     rows, rules = [], []
     if not briefed:
         rules = [f"unverified: rules: {tid} has no brief"]
@@ -424,13 +416,14 @@ def verdict(t, pr):
         unasked = [f"unasked: {r['id']}{' (deletes data)' * (r['kind'] == 'deletes data')}: {r['rule']}"
                    for r in rows if r["kind"] != "asked"]
         rules = [f"rules: {len(rows) - len(unasked)} asked, {len(unasked)} unasked", *unasked]
-    elif waiver:
-        rules = ["unverified: rules: review waived"]
     elif independent:
-        problems.append(f"rules: ask {name} --thread {thread} per cos help teammate (new thread: full review, add to "
-                        f"consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and "
-                        f"<<<end-cos-rules>>>; its answer at {at[:7]} parsed none: "
-                        f"{e.get('rules_error') or 'it was logged before cos read one'}")
+        none = f"answer at {at[:7]} parsed none: {e.get('rules_error') or 'it was logged before cos read one'}"
+        if spec.review(brief):
+            problems.append(f"rules: ask {name} --thread {thread} per cos help teammate (new thread: full review, add "
+                            f"to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting "
+                            f"paths and <<<end-cos-rules>>>; its {none}")
+        else:
+            rules = [f"unverified: rules: {name}'s {none}"]
     if problems:
         return [escaped(p) for p in problems], [], None, rows, [], ""
 
@@ -449,13 +442,15 @@ def verdict(t, pr):
         labels.append(f"red-green: none, {reason}")
     if legacy and briefed and f.get("check") and not red:
         labels.append(f"red-green: not required: {tid} was started before cos ran proofs")
+    skipped = "independent review: not required: no review: line in the brief" + (
+        f"; could not judge the answer at {unjudged}" if unjudged else "")
     lines = [f"ok {tid}: {count(len(doc['criteria']))} at {sha} ({', '.join(f'{n} {w}' for n, w in parts if n)})",
-             *filter(None, (ran,)), *map(shown, proven), *filter(None, (independent, waiver)), *consulted, *rules,
+             *filter(None, (ran,)), *map(shown, proven), independent or skipped, *consulted, *rules,
              *labels, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
              *(f"unproven: {line(risk)}" for risk in doc["open_risks"])]
     status = " · ".join(["check ok" if record else "no check", *(f"{n} {w}" for n, w in (
         (len(red), "red-green"), (len(proven) - len(red), "run"), (len(word), "claimed")) if n),
-        f"review {family(e.get('model'))}" if independent else "review waived",
+        f"review {family(e.get('model'))}" if independent else "no review",
         *[f"{n} unasked" for n in [sum(r["kind"] != "asked" for r in rows)] if n]])
     return [], [escaped(x) for x in lines], record, rows, [escaped(x) for x in labels], status
 

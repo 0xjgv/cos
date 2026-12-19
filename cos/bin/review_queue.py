@@ -370,11 +370,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 continue
             line = url
             if s:
-                # A review_waived reason leads the title, so the queue and merge question show it whoever set it:
-                # verify.judge alone checks that the chief did.
-                waived = f.get("review_waived")
-                title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
-                line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
+                line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
             shown = show_task(t["id"], env)
             if shown is None:
                 # Listed rather than hidden, saying why, read of its PR or not: showing the human a PR is safe, and cos
@@ -406,7 +402,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 ref = keys.change_ref(url, strict=True)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else ""),
-                    sha=s["sha"], held=held(f, s["sha"]), title=title, after=after, base=s.get("base") or "",
+                    sha=s["sha"], held=held(f, s["sha"]), title=s["title"], after=after, base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
                     rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
                            if x["kind"] != "asked"], labels=labels)
@@ -768,14 +764,14 @@ def choices(item):
 
 def unasked(item):
     """What ready item's merge question says of its rules, the UNASKED rules of the review cos evidence counts at its
-    head (those that delete data first): the first 3 each on one line and cut to 80 characters, an ellipsis ending a
-    cut one, and how many more its PR body holds; "" with none. A reviewer writes them, so they go before the PR the
-    question shows, as its title does: dialog takes the last PR, base and head in the text."""
+    head (those that delete data first): the first 3, each on one line cut to 80 characters (an ellipsis ends a cut
+    one), and how many more; "" with none. A reviewer writes them, so they go before the PR the question shows, as its
+    title does: dialog takes the last PR, base and head in the text."""
     rules = [prstate.one_line(rule) for rule in item.get("rules") or []]
     if not rules:
         return ""
     shown = [rule if len(rule) <= 80 else rule[:79] + "…" for rule in rules[:3]]
-    more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
+    more = f" (+{len(rules) - 3} more)" if len(rules) > 3 else ""
     return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
             f"{'; '.join(shown)}{more}.")
 

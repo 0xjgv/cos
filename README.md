@@ -337,7 +337,7 @@ A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text shows the PR, ba
 When the review `cos evidence` counts at the PR's head marks rules UNASKED,
 which no line of the ticket asks for (Rules list, under [Leads](#leads)),
 the text names them before the PR,
-`Adds <n> rules the ticket did not ask for: <r1>; <r2>; <r3> (+<k> more in the PR body).`,
+`Adds <n> rules the ticket did not ask for: <r1>; <r2>; <r3> (+<k> more).`,
 the rules marked `deletes data` first,
 then the rest,
 each group in the review's order,
@@ -988,6 +988,7 @@ which the task records as `repairs=` and `cos report` lists and counts as an esc
 and a `repairs:` line naming no PR URL,
 or a second `repairs:` line,
 is refused;
+one line there `review: <reason>` says the change needs an independent review ([Leads](#leads)), and one with no reason is refused;
 `## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
@@ -1730,6 +1731,7 @@ It takes the owner from an https, scp-style or ssh-alias (`git@github.com-work:<
 A lead's `PATH` starts with `cos/shims`: its `git` refuses every `git stash` but `git stash list`, since every worktree of a repo shares one stash, and its `gh` (`cos/shims/gh`) runs as the account that owns the `-R`/`--repo` or `GH_REPO` repo, else the worktree's origin, through `cos-gh`;
 `gh auth`, a set `GH_TOKEN` or `GITHUB_TOKEN`, and a call that names no repo run plain gh.
 
+A lead sends its chief `DONE: PR ...` only when a criterion is on its word (below), for the chief to check; any other PR is done once `cos evidence` passes at its head, which is also when `cos queue` offers it to you.
 A lead reports done as data: `.cos/evidence.json` in its worktree (format in `cos prompt lead`) holds the PR,
 the head SHA it tested and,
 per done criterion,
@@ -1749,8 +1751,9 @@ each `consults` entry it lists holds `teammate`,
 `thread`,
 `question` and `outcome` as strings,
 on a task with a brief,
-the review it counts logged its rules (Rules list, below),
-the head had an independent review or the chief's waiver (below) and,
+the brief can be read and the file lists as many criteria as it asks for (below),
+where the brief has a `review:` line,
+the head had an independent review that logged its rules (below) and,
 with a `check` field,
 `cos verify`'s record at that head passed that command and ran the file's criteria (Local check, below),
 and on a task with a brief and a `check`,
@@ -1760,10 +1763,10 @@ with a `check` field,
 a `verify: <check> passed at <sha7> (<record>)` line and one `ran: <criterion>: <command>` line per proof,
 or `red-green: <criterion>: exit 0 at the head, exit <code> on the base: <command>`,
 an `independent review: <teammate> <thread> (<model>) at <sha7>` line,
-a `review waived by driver: <reason>` line or both,
+or with no review `independent review: not required: no review: line in the brief`,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
 a `rules: <n> asked, <m> unasked` line and one `unasked: <id>: <rule>` line per UNASKED rule,
-`unasked: <id> (deletes data): <rule>` for one that deletes data (or `unverified: rules: <task> has no brief`, or `unverified: rules: review waived`),
+`unasked: <id> (deletes data): <rule>` for one that deletes data (or `unverified: rules: <task> has no brief`, or why a review the brief did not ask for logged none),
 the labels (below),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else it exits 1 with one `cos-evidence: <task>: <problem>` line per problem on stderr.
@@ -1775,9 +1778,12 @@ or a line `red-green: none, <reason>` under the brief's `## Done criteria`,
 outside a fenced block,
 gives the reason,
 which it then prints as a label.
+On a task with a brief it also fails with `criteria: <c> in <file>, fewer than the <n> asked: ...` when the file lists fewer criteria than `## Done criteria` has items and the task's `requires` has skills; more pass.
+It compares the counts, not what the criteria say.
+A brief it cannot read fails as `could not read the brief: <why>`, since it might ask for a review.
 A task `cos start` did not set `evidence_shape=2` on,
 whose lead started before cos ran proofs,
-needs neither: its criteria may keep the older shape (`exit_code`, `output_tail`, `pass`),
+needs no such proof or reason and is not held to the count: its criteria may keep the older shape (`exit_code`, `output_tail`, `pass`),
 read as on the lead's word,
 one whose `pass` is false failing as `fails: <criterion> (exit <exit_code>): <command>`,
 as before,
@@ -1787,7 +1793,9 @@ After its verdict,
 `cos evidence` posts it as a commit status named `cos` on the PR head,
 and so does `cos verify` once its run's head is the PR's: `success` or `failure`,
 with one line of at most 139 characters and no link,
-such as `check ok · 1 red-green · 1 run · review gpt` or `failed: <the first problem>`.
+such as `check ok · 1 red-green · 1 run · review gpt`,
+with `no review` in its place for a head that has none,
+or `failed: <the first problem>`.
 It posts only in a repo whose owner is a GitHub login `gh auth status` lists on this machine,
 and once per verdict,
 repo and head (`<state root>/verify/<head>.<owner>.<repo>.status` keeps the last attempt),
@@ -1841,9 +1849,9 @@ When the counted answer logged no rows (one logged before cos read the section,
 or one whose section did not parse) it fails with `rules: ask <teammate> --thread <thread> per cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <sha7> parsed none: <why>`.
 The step, the whole thread id, where the format is and what a new thread needs come first, so `cos queue`'s row, cut at 200 characters, keeps them for a reviewer's name of up to 32 characters.
 `ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review without `--thread`, so it runs at the full effort and not at `thread_effort`, and adds that answer's thread to the evidence's consults.
-With the chief's waiver, an answer with no rows passes as no answer does, with `unverified: rules: review waived`.
+Where the brief has no `review:` line, such an answer passes, with `unverified: rules: <teammate>'s answer at <sha7> parsed none: <why>`.
 A task with a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
-The lead's decision on each UNASKED rule goes in its PR body, which nothing checks; the `rules` list older lead terms put in the evidence file is not read.
+The `rules` list older lead terms put in the evidence file is not read.
 `cos queue` holds a ready PR to the same verdict.
 On a task with a `check` or a brief, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
 It judges the task as its `ledger show`, read after the board, has it, and stalls the PR as `its task changed while it was read` when that read's stored `pr` differs from the board's or its state is done or dropped, or its fields differ while either read gives the task a `check` or a brief.
@@ -1852,7 +1860,11 @@ The asker does not ask a stalled PR.
 It stays in `cos queue`, and you can still merge it on GitHub.
 The asker's merge question lists the UNASKED rules of the review `cos evidence` counts at the head, those marked `deletes data` first ([The asker](#the-asker)).
 
-**Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.
+**Independent review.** A line `review: <reason>` in the brief's `## Scope`, outside a fenced block, makes `cos evidence` refuse a PR head with no review by another model family than its lead's.
+The chief writes it for a change that can break silently where no test or proof of the brief would show it, such as a stored shape, a delivery or merge path or a migration, and adds or drops it in the brief later.
+With no such line, or no brief, a head with no review passes, and one a reviewer answered on still counts that review: its rules print and reach the merge question.
+A lead whose brief has no such line asks no reviewer: it sends a `QUESTION:` when it finds such a risk.
+`cos evidence` reads the review from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
 A reviewer's `consults` entry counts when that teammate's `requests.jsonl` here holds an `answered` record on its thread from the task,
 whose `model` is of another family than the task's,
@@ -1873,17 +1885,16 @@ and a merge of a branch the base lacks each need another.
 An empty commit, or an amend of a message alone, leaves the diff and so keeps it.
 A diff that holds a NUL keeps nothing, since `git patch-id` reads no byte past one: in a text file whose first NUL comes past byte 8000, which git diffs as text, a change to a line or its context that holds the NUL needs a review at the head.
 A base that holds the head already diffs empty against it, and an empty id keeps nothing, so only an answer at that head stands; nor does a commit with more than one merge-base with the base keep anything.
-A git failure judging it, a base or reviewed commit missing from the worktree say, or a PR read that names no base commit, fails the evidence with `independent review: could not judge the answer at <sha7>: <why>` unless another answer counts or the chief waived the review.
+A git failure judging it,
+a base or reviewed commit missing from the worktree say,
+or a PR read that names no base commit,
+fails the evidence with `independent review: could not judge the answer at <sha7>: <why>` unless another answer counts or the brief asks for no review,
+when the `not required` line ends with that cause.
 On a task with a brief, whose rules are the counted answer's, no earlier answer counts past one it could not judge; on a task with none, an earlier answer at the head still counts past it.
 Either way a later answer at the head, which needs no git, counts first.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
-The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the merge question lead the PR's title with `[review waived: <reason>]`.
 `cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
-A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset, and `cos chief` sets `LEDGER_AS=driver` unless its shell exports one, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
-Known limits: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field;
-a waiver covers the task, so every later head passes on it until the chief clears it;
-`cos queue` labels any `review_waived` field, a lead's or a blank one too, and only `cos evidence`, and `cos queue` for a task with a `check` or a brief, checks who set it and its reason;
-a task named `driver` from before `cos start` refused the name could waive as the chief;
+Known limits: the brief is a file the lead can write, so a lead could drop its `review:` line;
 any local process can write the teammate log, which is cos's record, not the lead's evidence;
 a reviewer that declines to review is still logged `answered`;
 the logged `head` is the asker's checkout, not the copy or diff the reviewer read;

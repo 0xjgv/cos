@@ -6,7 +6,6 @@ an after= PR, which merges only once its after's PR has, left out of the asker's
 a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line;
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
-a ready PR whose task carries `review_waived` led by `[review waived: <reason>]` in its ask and its merge question, another ready PR not;
 a ready PR whose task has a `check` or a `brief` field listed stalled at once as `not verified at <sha7>: <its first problem>: <line>` while `verify.judge` does not verify its head, as `cos evidence` judges it, while a task with neither, and no evidence file, stays ready;
 with a `check` field: no evidence fields,
 then no `cos verify` record at its head (each record written beside the marker a run makes first),
@@ -22,7 +21,7 @@ and escaped (`caf\xe9`) when the listing runs with `LC_ALL=C` and Python's UTF-8
 stalled `fails: c (exit 0): true` when its one criterion says `pass: false`,
 its merge question's title plain,
 its judge posting no commit status (`gh` asked neither `auth status` nor for `statuses`);
-with a `brief` field: the counted review's answer logged before cos read its `## Rules` section,
+with a `brief` whose `## Scope` has a `review:` line: the counted review's answer logged before cos read its `## Rules` section,
 or with a `rules_error` (the one `cos teammate ask` logs for a sample's three sections and deleting row with no `<<<cos-rules>>>` line among them, or after the real section's end marker),
 each naming the one step that gets it through (ask the reviewer again on its thread),
 the step,
@@ -38,12 +37,12 @@ its fields and history together: a show whose `pr` differs from the board's,
 or whose state is done or dropped,
 or whose fields differ on a task either read gives a `check` or `brief`,
 stalls it as `its task changed while it was read`,
-whether the chief clears the lead's own waiver between the two reads,
+whether a field is set between the two reads,
 the show's `pr` is another PR's,
 one `ledger set` moves it to another PR and clears its `check` and `brief`,
 which would leave no gate and read as ready,
 or the chief drops it,
-while the chief's waiver both reads see alike is ready,
+while a task both reads see alike is ready,
 and so is a task with no gate whose `progress` changes between the reads,
 or that moves from active to review between them;
 a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with no such note;
@@ -213,13 +212,8 @@ an answer whose record raises (the state folder unlistable, so reading the queue
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), and the new PR's question then merging it;
 a send-back from a dialog left open while the PR came to wait for another (after=) refused as no question the asker asks now, nothing recorded;
-a ready PR's item carrying as `rules` the rules the counted review logged as unasked or deletes data,
-those that delete data first,
-each group in the review's order,
-and its question naming them before the PR it shows,
-compared as literal text,
-for 5 the first 3 joined by `; ` then `(+2 more in the PR body)`;
-with none that deletes data the review's order kept, an asked rule left out, and a review of asked rules alone adding nothing to the question;
+a ready PR's item carrying as `rules` the rules the counted review logged as unasked or deletes data, those that delete data first, each group in the review's order, and its question naming them before the PR it shows, compared as literal text, for 5 the first 3 joined by `; ` then `(+2 more)`;
+with none that deletes data the review's order kept, an asked rule left out, and a review of asked rules alone adding nothing to the question, and a head with no review, which the task's brief does not ask for, ready with nothing said of it;
 the task's lead started before cos ran proofs (no `evidence_shape`), so its question names `1 criterion on the lead's word: c.` after the rules, and its ask, which the listing, `--next` and `--serve` show, ends `; 1 criterion on the lead's word: c`;
 a ready PR whose task has a brief,
 a check and `evidence_shape=2`,

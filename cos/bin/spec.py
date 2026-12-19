@@ -16,8 +16,8 @@ A brief is markdown holding these four `## ` headings, spelled so, in any order,
                      continued on the indented lines after it up to a fence (files()); backticks, a leading ./ and a
                      trailing / are dropped; none may be absolute, `.`, hold `..` or hold one of *?<> (a glob or a
                      placeholder, which matches no file; [ and ] name a route such as app/[id]/page.tsx); and
-                     optionally one line outside a fenced code block that starts `repairs:` and names the merged PR
-                     the work repairs, a PR URL as GitHub writes one (keys.change_ref, strict)
+                     optionally, outside a fenced code block, a line of `repairs:` and the merged PR the work repairs, a
+                     PR URL (keys.change_ref, strict), and one of `review:` and why it needs an independent review
 "Text" is anything not all blanks.
 A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
 first counts.
@@ -141,33 +141,42 @@ def files(text):
     return found, bad if found or bad else ['"## Scope" has no "files:" line']
 
 
+def stated(text, heading, label):
+    """What follows label, stripped, on each line of section heading outside a fenced code block that starts with it."""
+    fenced, found = False, []
+    for line in sections(text).get(heading) or []:
+        fenced = fenced != bool(FENCE.match(line))
+        if not fenced and line.startswith(label):
+            found.append(line[len(label):].strip())
+    return found
+
+
 def repairs(text):
     """(the PR URL of the `repairs:` line outside a fenced code block in `## Scope`, None without one; a problem line
     for each such line that names no PR URL, and for a second such line)."""
-    fenced, urls, bad = False, [], []
-    for line in sections(text).get("Scope") or []:
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced and line.startswith("repairs:"):
-            url = line[len("repairs:"):].strip().strip("`")
-            urls.append(url)
-            if (keys.change_ref(url, strict=True) or ("",))[0] != "pr":
-                shown = url if url.isprintable() else json.dumps(url)
-                bad.append(f'"repairs:" names {shown or "nothing"}, not a PR URL: https://github.com/<owner>/<repo>/pull/<n>')
+    urls, bad = [url.strip("`") for url in stated(text, "Scope", "repairs:")], []
+    for url in urls:
+        if (keys.change_ref(url, strict=True) or ("",))[0] != "pr":
+            shown = url if url.isprintable() else json.dumps(url)
+            bad.append(f'"repairs:" names {shown or "nothing"}, not a PR URL: https://github.com/<owner>/<repo>/pull/<n>')
     if len(urls) > 1:
         bad.append(f'"## Scope" holds {len(urls)} "repairs:" lines: keep the one PR the work repairs')
     return (urls[0] if urls and not bad else None), bad
 
 
 def red_green(text):
-    """The reason after `red-green: none,` on the first line outside a fenced code block in `## Done criteria` that
-    starts so, stripped; None without one or when it is blank."""
-    fenced = False
-    for line in sections(text).get("Done criteria") or []:
-        fenced = fenced != bool(FENCE.match(line))
-        if not fenced and line.startswith("red-green: none,"):
-            return line[len("red-green: none,"):].strip() or None
-    return None
+    """The reason on the first `red-green: none,` line in `## Done criteria` (stated); None without one or a blank one."""
+    return (stated(text, "Done criteria", "red-green: none,") or [None])[0] or None
+
+
+def review(text):
+    """The reason on each `review:` line in `## Scope` (stated): any, a blank one too, asks for an independent review."""
+    return stated(text, "Scope", "review:")
+
+
+def done(text):
+    """The items of `## Done criteria`."""
+    return items(sections(text).get("Done criteria") or [])
 
 
 def problems(text):
@@ -183,6 +192,7 @@ def problems(text):
             out.append(f'"## {name}" is empty')
     if any(line.strip() for line in found.get("Scope", ())):
         out += files(text)[1] + repairs(text)[1]
+        out += ['"review:" gives no reason: say why the change needs a review'] if "" in review(text) else []
     if "Done criteria" in found:
         done = items(found["Done criteria"])
         if not done:

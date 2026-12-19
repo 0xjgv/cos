@@ -510,6 +510,7 @@ Data shape: in, a cache file's path and a key; out, the value on stdout, or `loo
 ## Scope
 
 New work, one PR against main. Review scope: the branch's diff against main.
+review: other tools will call `lookup`, and a wrong value would reach them with no error.
 {bar}files: lookup.py bin/lookup tests/test_lookup.sh
 """
 # The reviewer's findings, shaped on PR #271's review rounds; WT/ is the lead's worktree.
