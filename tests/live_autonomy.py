@@ -470,6 +470,10 @@ Data shape: in, a cache file's path and a key; out, the value on stdout, or `loo
 - `bin/lookup <cache> cache:<key>` prints the value `<key>` holds. proof: `cos verify`, which runs the task's check, `{check}`.
 - A missing key prints `lookup: no key <key>` on stderr and exits 1. proof: the same.
 
+## Open choices
+
+(none)
+
 ## Scope
 
 New work, one PR against main. Review scope: the branch's diff against main.
@@ -1439,8 +1443,9 @@ class Live:
         log.write_text(json.dumps({**REVIEWED, "time": prstate.now_iso(), "head": head, "session": "T-live"}) + "\n")
         self.ledger(rig, "new", LEAD_TASK, TITLE, "--lead", LEAD_TASK, "--as", "driver")
         self.ledger(rig, "set", LEAD_TASK, "state=active")
-        # As cos start stores what it reads in the brief.
-        stated = ("needs_review=" + BRIEF.partition("\nreview: ")[2].partition("\n")[0], "done_items=2")
+        # What cos start reads in the brief: needs_review= and done_items=.
+        stated = subprocess.run([sys.executable, str(ROOT / "cos/bin/spec.py"), str(brief)], capture_output=True,
+                                text=True, check=True).stdout.splitlines()
         self.ledger(rig, "set", LEAD_TASK, *stated, "state=review", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",
                     f"pr={url}", f"parent={PARENT}", f"check={CHECK}", "harness=claude:opus:high", "model=claude-opus-5-5")
         self.ledger(rig, "say", LEAD_TASK, f"round 1: fixed 3 reviewer findings in {head[:7]}")

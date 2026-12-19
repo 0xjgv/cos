@@ -169,6 +169,7 @@ def cmd_set(store, a):
     fields, conds = dict(parse_pairs(a.pairs)), parse_pairs(a.cond)
     if fields.get("lead"):
         need(NAME.match(fields["lead"]), "bad_name", f"Bad lead name: {fields['lead']}")
+    need(fields.get("needs_review", "-").strip(), "bad_needs_review", "needs_review takes a reason; nothing drops it.")
 
     def build(s):
         t = task_of(s, a.task)

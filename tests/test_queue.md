@@ -6,7 +6,7 @@ an after= PR, which merges only once its after's PR has, left out of the asker's
 a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line;
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
-a ready PR whose task has a `check` or a `brief` field listed stalled at once as `not verified at <sha7>: <its first problem>: <line>` while `verify.judge` does not verify its head, as `cos evidence` judges it, while a task with neither, and no evidence file, stays ready;
+a ready PR whose task has a `check`, `brief`, `needs_review` or `done_items` field listed stalled at once as `not verified at <sha7>: <its first problem>: <line>` while `verify.judge` does not verify its head, as `cos evidence` judges it, while a task with neither, and no evidence file, stays ready;
 with a `check` field: no evidence fields,
 then no `cos verify` record at its head (each record written beside the marker a run makes first),
 a failed one (its first why, or `failed` when that is empty),

@@ -16,7 +16,7 @@ No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first, and, on a task with a check or a brief field, its head
+              nothing open), oldest head first, and, on a task with one of gated's fields, its head
               verified (verify.judge, as cos evidence judges it), its ask ending, on a task with a check,
               `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
               origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
@@ -31,8 +31,8 @@ No gh call and no write. Ranked:
               not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first; and at once a ready PR whose
-              task has a check or a brief field and a head verify.judge does not verify, as not
-              verified at <sha7>: <its first problem>: <line>
+              task has a check, brief, needs_review or done_items field (gated) and a head
+              verify.judge does not verify, as not verified at <sha7>: <its first problem>: <line>
 An open PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
 not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
 PR it names alone, keyed by its change key (keys.change_key: owner and repo in lowercase).
@@ -385,11 +385,11 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if verdicts(s["sha"], url, shown["history"]) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
-            # A ready PR of a task with a check or a brief reaches the human only once its head is verified, as cos
+            # A ready PR of a task with one of gated's fields reaches the human only once its head is verified, as cos
             # evidence judges it.
             ready = s.get("ready")
             g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
-            gated = any(x.get(k) for x in (f, g) for k in ("check", "brief"))
+            gated = any(x.get(k) for x in (f, g) for k in ("check", "brief", "needs_review", "done_items"))
             moved = g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
             problems, _, r, rows, labels, _ = (
                 (["its task changed while it was read"], [], None, [], [], "") if ready and (moved or gated and g != f)

@@ -194,7 +194,9 @@ Leads ring their parent over Reason; it reads `ledger inbox` on each wake and ru
 `cos start` refuses a lead whose brief's files an open task of the same repo touches until the chief orders its merge after that task (`--after`, which records `after=`) or runs it beside it (`--beside`), and the chief can hold the second with `wait_for=` instead ([Leads](#leads)).
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
 `cos queue` lists as stalled a ledger task's open PR at a head no one decided that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120),
-and at once a ready PR of a task with a `check` or a brief whose head `cos evidence` refuses ([Local check and Rules list](#leads)).
+and at once a ready PR of a task with a `check`,
+a brief,
+`needs_review` or `done_items` whose head `cos evidence` refuses ([Local check and Rules list](#leads)).
 Closing a whole Rex session closes the worker panes it contains.
 
 ### Harnesses
@@ -1031,7 +1033,7 @@ Two things supervise a lead.
 `cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes, brings its chief a wake no session takes, and rings its chief again with each `cos tell` item no chief took (The inbox).
 Auto-close closes it once its PR ends.
 Nothing nudges a quiet lead with no PR: the chief reads `cos board`, which marks a pane with no Rex status update for `COS_HUNG_MIN` minutes hung.
-Past that, cos does not chase a quiet lead, and `cos queue` lists a ready PR whether or not `cos evidence` passes, unless its task has a `check` or a brief (Local check and Rules list).
+Past that, cos does not chase a quiet lead, and `cos queue` lists a ready PR whether or not `cos evidence` passes, unless its task has a `check`, a brief, `needs_review` or `done_items` (Local check and Rules list).
 The chief runs `cos evidence` by hand, `cos revive` for a dead lead (see Revive on demand), and `cos close` for what Auto-close leaves.
 `cos close` stops what is left of the lead with TERM, then KILL, and never stops its own caller.
 Each signal goes only to a pid that `ps`, read just before it, shows with the start it was found with, so a pid the system gave to another process since gets none.
@@ -1678,7 +1680,7 @@ A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` m
 A record's `updated_at` is when its last report arrived; it does not track progress.
 `cos board` shows the state as `worker=<state>` and a waiting lead's prompt on its row; `cos queue` lists a lead whose pane waits on a prompt first.
 A task the chief owns itself (`ledger new` with no `--lead`) has no lead: `cos board` shows it `worker=chief`, `cos revive` skips it as `no lead: the chief owns it`, `cos watchdog` files no no-pane item for its PR, and `cos decide` tells the chief.
-`cos verify` and `cos evidence` refuse it as `not a lead's task`, so `cos queue` stalls its ready PR as `not verified at <sha7>: not a lead's task` while it has a `check` or a brief.
+`cos verify` and `cos evidence` refuse it as `not a lead's task`, so `cos queue` stalls its ready PR as `not verified at <sha7>: not a lead's task` while it has a `check`, a brief, `needs_review` or `done_items`.
 `cos start` on such a task sets `lead=<lead>`, and refuses a task that names another lead.
 
 **The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver --ring`), so its parent, or a session that opens the ledger after it ends, reads it there.
@@ -1765,7 +1767,9 @@ each `consults` entry it lists holds `teammate`,
 `question` and `outcome` as strings,
 the file lists as many criteria as the task asks for (below),
 where the task has `needs_review`,
-the head had an independent review that logged its rules (below) and,
+the head had an independent review,
+which on a task with a brief logged its rules (below),
+and,
 with a `check` field,
 `cos verify`'s record at that head passed that command and ran the file's criteria (Local check, below),
 and on a task with a brief and a `check`,
@@ -1865,8 +1869,14 @@ On a task with no `needs_review`, such an answer passes, with `unverified: rules
 A task with `needs_review` and a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
 The `rules` list older lead terms put in the evidence file is not read.
 `cos queue` holds a ready PR to the same verdict.
-On a task with a `check` or a brief, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
-It judges the task as its `ledger show`, read after the board, has it, and stalls the PR as `its task changed while it was read` when that read's stored `pr` differs from the board's or its state is done or dropped, or its fields differ while either read gives the task a `check` or a brief.
+On a task with a `check`, a brief, `needs_review` or `done_items`, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
+It judges the task as its `ledger show`,
+read after the board,
+has it,
+and stalls the PR as `its task changed while it was read` when that read's stored `pr` differs from the board's or its state is done or dropped,
+or its fields differ while either read gives the task a `check`,
+a brief,
+`needs_review` or `done_items`.
 Like every queue row it is cut at 200 characters, in `cos queue --json` too.
 The asker does not ask a stalled PR.
 It stays in `cos queue`, and you can still merge it on GitHub.
@@ -1876,7 +1886,7 @@ The asker's merge question lists the UNASKED rules of the review `cos evidence` 
 `cos start` sets the field from a line `review: <reason>` in the brief's `## Scope` and prints it, and `cos evidence` never reads the brief for it, so a later change to the brief changes nothing.
 The chief writes it for a change that can break silently where no test or proof of the brief would show it, such as a stored shape, a delivery or merge path or a migration.
 A line with no reason, in a fenced block or outside `## Scope` is refused, so indent an example.
-After the start, `ledger set <task> needs_review="<reason>"` asks for the review; nothing drops the field, a rerun of `cos start` on a brief without the line included.
+After the start, `ledger set <task> needs_review="<reason>"` asks for the review; nothing drops the field: `ledger set` refuses a blank one, and a rerun of `cos start` on a brief without the line keeps it.
 With no such field, as on a task an older cos started, a head with no review passes, with no line on rules when the task has a brief.
 A review a reviewer did answer there still counts: with a brief, its rules print and reach the merge question; with none, they do neither.
 A lead whose task has no such field asks no reviewer: it sends a `QUESTION:` when it finds such a risk.
@@ -1910,8 +1920,7 @@ On a task with a brief, whose rules are the counted answer's, no earlier answer 
 Either way a later answer at the head, which needs no git, counts first.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 `cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
-Known limits: any session can write the ledger, so a lead could clear its `needs_review`;
-any local process can write the teammate log, which is cos's record, not the lead's evidence;
+Known limits: any local process can write the teammate log, which is cos's record, not the lead's evidence;
 a reviewer that declines to review is still logged `answered`;
 the logged `head` is the asker's checkout, not the copy or diff the reviewer read;
 and a PR retargeted to another base keeps a review of its exact head.

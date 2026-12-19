@@ -353,6 +353,12 @@ class Queue(unittest.TestCase):
         # g has neither a check nor a brief, and no evidence file: ready as before. r has a check and no evidence.
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled("needs fields pr, worktree and evidence"),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
+        # Either field cos start stores from a brief holds a task with neither a check nor a brief too.
+        kept = (self.ledger / "events.jsonl").read_bytes()
+        for field in ("needs_review", "done_items"):
+            self.append(kind="set", task="g", fields={field: "2"})
+            self.assertIn("cos-x:stalled:g", rows(), field)
+            (self.ledger / "events.jsonl").write_bytes(kept)
         ev = self.verified(self.tmp / "wt r")
         self.assertEqual(rows()["cos-x:stalled:r"], stalled("verify: no record; run cos verify"))
         verify = self.tmp / "state/verify"

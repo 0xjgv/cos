@@ -856,7 +856,7 @@ HELP = (
             "thread in this machine's teammate log)` when that teammate's requests.jsonl here has none logged from the "
             "task (`<task> via <sender>` for a teammate hosted here); a malformed list fails",
             "on a task with `needs_review` (`ledger set <task> needs_review=<reason>` adds it later) it fails without "
-            "an independent review: an answer to the task in that log by a reviewer (a teammate named reviewer or "
+            "an independent review: a listed consult, answered in that log, of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) of another model family than the task's, at the PR head or at an earlier commit whose diff "
             "on the base has the head's patch id, printed as `independent review: <teammate> <thread> (<model>) at "
             "<sha7>`; git failing on that judgment fails as `independent review: could not judge the answer at <sha7>: "
