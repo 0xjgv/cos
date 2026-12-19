@@ -23,7 +23,7 @@ An ended PR keeps its last, acks and told and telling of this machine's entries 
 an entry whose close was delivered or tried REAPS times stays told;
 and the PR keeps Restate's end and stays out of the reads, as Restate left it.
 A branch keeps its entries of this machine, and its pointer only to a PR `wakes.db` holds after the import; a PR that ended a week ago or more, and a PR with only another machine's entries or none naming a machine, are left out.
-The `("Cutover", "restate")` row and the printed lines hold the exact counts, a row with no JSON counted unreadable, and the PR left to another machine is named, then the supported path; the stop gate still owes the session its held wake.
+The `("Cutover", "restate")` row and the printed lines hold the exact counts, a row with no JSON counted unreadable, and the PR left to another machine is named, then the supported path.
 The first pass makes the offer in flight again with its CI round 2 line and hands the other machine's wake on, while the armed timer waits; a pass past the ack delay sets its holder offline (no ack) and offers the wake to the next, and a wake with no one left goes missed.
 The first pass also tells the ended PR's entry still being told its end, and the entry whose close was unfinished though it declined since, then asks each one's close before its bound, carrying how its notice went and its old told or telling as the close's end, and the PR ends at Restate's end.
 A second run exits 0 with one line, sends no query and changes no row.

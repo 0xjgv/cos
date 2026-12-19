@@ -721,6 +721,13 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(len(self.sends(108)), 1)
         self.assertEqual(self.statuses(108), [("1", "active", None), ("2", "active", None)])
 
+    def test_a_push_while_the_wake_is_still_offered_does_not_ack_it(self):
+        self.subscribe(507, 1)
+        self.observe(507)
+        self.put(507, lambda st: st["pending"].update(phase="offered"))
+        wakes.subscribe(URL.format(507), sub(507, 1, push={"sha": "c1", "at": int(self.t) + 1}), now=self.t)
+        self.assertEqual(self.state(507)["pending"]["phase"], "offered")
+
     def test_a_declined_owner_stays_declined_when_its_timeout_fires(self):
         self.subscribe(120, 1, 2)
         self.observe(120)
@@ -1558,140 +1565,6 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual(self.mine(411, 2)["close"]["notice"], "gone")
         self.observe(411, "c2", state="MERGED", flags=())
         self.assertEqual(len(self.deliveries(411)), 2)
-
-
-NOTHING = {"owed": [], "reason": None}
-STOP_AGAIN = ('handled on GitHub: stop again · else: push once or cos ack <url> "<why>" (--ask asks your human), '
-              'then stop')
-
-
-class Stops(Wakes):
-    """wakes.stop, the Stop hook's question: which wakes does this session leave unanswered?"""
-
-    def stop(self, n, k, *seen):
-        return wakes.stop(conv(n, k), [{"pr": URL.format(m), "key": key} for m, key in seen])
-
-    def owed(self, *wakes_):
-        return [{"pr": URL.format(n), "key": s["wake_key"], "flags": s["flags"]} for n, s in wakes_]
-
-
-class StopGateTests(Stops, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.machine_json(stop_gate="block")
-
-    def test_a_delivered_unanswered_wake_is_owed_once_per_key_with_the_reason(self):
-        self.subscribe(501, 1, push={"sha": "c0", "at": 5})
-        s = self.observe(501)
-        got = self.stop(501, 1)
-        self.assertEqual(got["owed"], self.owed((501, s)), "a push older than the offer does not answer it")
-        lines = got["reason"].split("\n")
-        self.assertEqual(len(lines), 2, got["reason"])
-        self.assertIn(f"{URL.format(501)} (ci-failed)", lines[0])
-        self.assertIn("above", lines[0])
-        self.assertEqual(lines[1], STOP_AGAIN)
-        self.assertEqual([line for line in lines if line.startswith("WAKE ")], [], "no second WAKE receipt")
-        self.assertNotIn("failed: unit", got["reason"], "the packet is not repeated")
-        self.assertEqual(self.stop(501, 1, (501, s["wake_key"])), NOTHING, "the hook recorded it")
-        new = self.observe(501, "c2", sha="bbbbbbb2")
-        self.assertEqual(self.stop(501, 1, (501, s["wake_key"]))["owed"], self.owed((501, new)),
-                         "a new wake key is owed again")
-
-    def test_a_wake_a_hook_gave_up_on_is_owed_again_and_one_it_recorded_is_not(self):
-        self.subscribe(521, 1)
-        s = self.observe(521)
-        self.assertEqual(self.stop(521, 1)["owed"], self.owed((521, s)))
-        self.assertEqual(self.stop(521, 1)["owed"], self.owed((521, s)), "the hook that asked recorded no row: owed again")
-        self.assertEqual(self.stop(521, 1, (522, s["wake_key"]))["owed"], self.owed((521, s)), "the same key on another PR")
-        self.assertEqual(self.stop(521, 1, (521, "other"), (521, s["wake_key"])), NOTHING)
-
-    def test_a_push_that_acks_the_wake_leaves_nothing_owed(self):
-        self.subscribe(502, 1)
-        self.observe(502)
-        self.call_subscribe(502, sub(502, 1, push={"sha": "c1", "at": int(self.t)}))
-        self.assertNotIn("pending", self.state(502))
-        self.assertEqual(self.stop(502, 1), NOTHING)
-
-    def test_a_pr_read_healthy_after_its_wake_leaves_nothing_owed(self):
-        self.subscribe(503, 1)
-        self.observe(503)
-        self.observe(503, "c2", flags=())
-        self.assertEqual(self.stop(503, 1), NOTHING)
-
-    def test_a_wake_the_prs_read_moved_past_is_not_owed(self):
-        self.subscribe(511, 1)
-        self.observe(511)
-        self.observe(511, "c2", flags=("ci-failed", "conflict"))
-        self.observe(511, "c3")
-        self.assertNotEqual(self.state(511)["pending"]["key"], self.state(511)["last"]["wake_key"])
-        self.assertEqual(self.stop(511, 1), NOTHING)
-
-    def test_an_acked_wake_leaves_nothing_owed_and_the_next_one_is(self):
-        self.subscribe(512, 1)
-        self.observe(512)
-        self.assertTrue(self.ack(512, 1)["acked"])
-        self.assertEqual(self.stop(512, 1), NOTHING)
-        s = self.observe(512, "c2", sha="bbbbbbb2")
-        self.assertEqual(self.stop(512, 1)["owed"], self.owed((512, s)))
-
-    def test_a_session_that_unwatched_owes_nothing(self):
-        self.subscribe(504, 1)
-        self.observe(504)
-        self.decline(504, 1)
-        self.assertEqual(self.state(504)["pending"]["to"], conv(504, 1), "decline leaves the pending wake")
-        self.assertEqual(self.stop(504, 1), NOTHING)
-
-    def test_a_wake_another_session_took_is_owed_by_that_session_alone(self):
-        self.subscribe(505, 1, 2)
-        s = self.observe(505)
-        self.call_subscribe(505, sub(505, 2), take=True)
-        self.assertEqual(self.stop(505, 1), NOTHING)
-        self.assertEqual(self.stop(505, 2)["owed"], self.owed((505, s)))
-
-    def test_a_wake_still_offered_is_not_owed(self):
-        self.subscribe(506, 1)
-        self.observe(506)
-        self.put(506, lambda st: st["pending"].update(phase="offered"))
-        self.assertEqual(self.stop(506, 1), NOTHING)
-
-    def test_a_push_while_the_wake_was_offered_answers_it(self):
-        self.subscribe(507, 1)
-        self.observe(507)
-        self.put(507, lambda st: st["pending"].update(phase="offered"))
-        wakes.subscribe(URL.format(507), sub(507, 1, push={"sha": "c1", "at": int(self.t) + 1}), now=self.t)
-        self.assertIn("pending", self.state(507), "a push while offered cannot ack")
-        self.put(507, lambda st: st["pending"].update(phase="delivered"))
-        self.assertEqual(self.stop(507, 1), NOTHING)
-
-    def test_two_owed_prs_come_back_in_one_reply(self):
-        both = {"conv": "claude-code:both", "address": "a/both", "worktree": "/w/both", "via": "push"}
-        self.fx.live["claude-code:both"] = "a/both"
-        for n in (508, 509):
-            self.call_subscribe(n, both)
-        a, b = self.observe(508), self.observe(509, flags=("review-threads", "pr-comments"), threads=[THREAD],
-                                                comments=[COMMENT])
-        got = wakes.stop("claude-code:both", [])
-        self.assertEqual(sorted(got["owed"], key=lambda o: o["pr"]), self.owed((508, a), (509, b)))
-        head, again = got["reason"].split("\n")
-        self.assertIn(f"{URL.format(508)} (ci-failed)", head)
-        self.assertIn(f"{URL.format(509)} (review-threads+pr-comments)", head)
-        self.assertEqual(again, STOP_AGAIN)
-
-
-class StopRecordTests(Stops, unittest.TestCase):
-    def test_only_machine_json_at_block_refuses_and_each_stop_reads_it(self):
-        self.subscribe(510, 1)
-        for n, gate in enumerate((False, None, "off", "block", "off"), 1):
-            with self.subTest(stop_gate=gate):
-                if gate is False:
-                    (self.dir / "state" / "machine.json").unlink(missing_ok=True)
-                else:
-                    self.machine_json(**({"stop_gate": gate} if gate else {}))
-                s = self.observe(510, f"c{n}", sha=f"aaaaaaa{n}")
-                got = self.stop(510, 1)
-                self.assertEqual(got["owed"], self.owed((510, s)))
-                self.assertEqual(got["reason"] and got["reason"].split("\n")[1], STOP_AGAIN if gate == "block" else None)
-                self.assertEqual(self.stop(510, 1, (510, s["wake_key"])), NOTHING, "once the hook recorded it")
 
 
 class SettleRuleTests(unittest.TestCase):
