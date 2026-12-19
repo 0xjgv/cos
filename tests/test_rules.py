@@ -175,7 +175,8 @@ class NoteTests(Ruled, unittest.TestCase):
         self.later(60)
         self.assertEqual(len(self.sends(803)), 1)
         request = self.deliveries(803)[0]["request"]
-        self.assertEqual(request["same"], request["packet"].replace("note: second\n", ""), "what off-Reason items key on")
+        self.assertEqual(request["same"], f"{URL.format(803)} {self.state(803)['last']['wake_key']}",
+                         "what off-Reason items key on")
 
     def test_a_replay_carries_the_note_its_pr_has_now(self):
         for n in (804, 805):
@@ -274,21 +275,25 @@ class KindsTests(Ruled, unittest.TestCase):
     def test_a_wake_a_rule_kept_from_a_resume_goes_to_that_session_first_and_is_tried_again(self):
         self.subscribe(852, 1, 2)
         self.observe(852, flags=("review-threads",))
-        self.subscribe(853, 2, 1)
-        self.observe(853, flags=("review-threads",))
-        for k in (2, 1):
-            self.live(853, k, False)
-            self.put(853, lambda doc: doc["pending"].update(due=self.t))
-            self.run_pass()
-        self.assertIn("missed", self.state(853))
-        self.fx.resumable.add(conv(853, 2))
+        for n in (853, 854):
+            self.subscribe(n, 2, 1)
+            self.observe(n, flags=("review-threads",))
+            for k in (2, 1):
+                self.live(n, k, False)
+                self.put(n, lambda doc: doc["pending"].update(due=self.t))
+                self.run_pass()
+            self.assertIn("missed", self.state(n))
+            self.fx.resumable.add(conv(n, 2))
         self.set("o/r", "kinds", "-review-threads", "--for", "1m")
-        for n in (852, 853):
+        for n in (852, 853, 854):
             self.live(n, 1)
             self.assertEqual(self.session(n, 1, True), [])
+        self.observe(854, flags=("review-threads",))  # a read under the rule
         self.fx.replies[conv(852, 1)] = "unknown"
         self.later(60)
-        self.assertEqual(self.sent_to(853)[-1], 1, "not 2, whose gone session a send can resume")
+        for _ in range(2):
+            self.observe(854, flags=("review-threads",))
+        self.assertEqual([self.sent_to(n) for n in (853, 854)], [[2, 1, 1]] * 2, "not 2, which a send can resume")
         self.fx.replies.clear()
         self.later(600)
         self.assertEqual((self.sent_to(852), self.state(852)["owner"]), ([1, 1, 1], conv(852, 1)))
@@ -757,7 +762,33 @@ class HistoryTests(unittest.TestCase):
             ("blip", "ci-failed"), ("resume", 3), ("blip", "review-threads"), ("ack", 3), ("settle",)],
         "late: an ack of a missed wake, as the PR shows a state its sessions got before it": [
             ("watch", 3), ("watch", 1), ("flags", "conflict+ci-failed"), ("die", 3), ("read",), ("read",),
-            ("blip", "conflict"), ("read",), ("end", 1), ("read",), ("end", 3), ("ack", 1)]}
+            ("blip", "conflict"), ("read",), ("end", 1), ("read",), ("end", 3), ("ack", 1)],
+        "back: a resume during a send of unknown outcome, whose session then ends": [
+            ("push", 3, False), ("push", 1, False), ("flags", "conflict"), ("read",), ("wait", 60), ("unread", 3),
+            ("unread", 2), ("meanwhile", "resume", 1), ("watch", 2), ("end", 2), ("wait", 601)],
+        "back: that resume, with the PR clean for one read": [
+            ("push", 2, False), ("push", 1, False), ("flags", "conflict"), ("read",), ("wait", 60), ("unread", 2),
+            ("meanwhile", "resume", 1), ("watch", 2), ("blip", ""), ("read",), ("wait", 601), ("read",), ("wait", 3601),
+            ("read",)],
+        "back: a resume during a send that fails, and the next one, to that session, of unknown outcome": [
+            ("watch", 1), ("flags", "conflict"), ("read",), ("wait", 601), ("unread", 1), ("meanwhile", "resume", 1),
+            ("push", 2, False), ("settle",), ("wait", 601), ("settle",)],
+        "back: a resume under a rule, and the send after the rule of unknown outcome": [
+            ("watch", 1), ("flags", "conflict"), ("settle",), ("wait", 601), ("rule", "o/r", "conflict", 90),
+            ("unread", 1), ("resume", 1), ("wait", 91), ("settle",), ("wait", 601)],
+        "back: a resume elsewhere during a send to where that session ran before": [
+            ("watch", 1), ("flags", "conflict"), ("settle",), ("wait", 601), ("meanwhile", "resume", 1), ("watch", 1),
+            ("settle",), ("wait", 601)],
+        "back: that resume, the missed wake an older one": [
+            ("watch", 1), ("flags", "ci-failed+review-threads"), ("read",), ("read",), ("end", 1), ("flags", "ci-failed"),
+            ("meanwhile", "resume", 1), ("read",), ("read",)],
+        "back: that resume, after one under a rule": [
+            ("flags", "changes-requested+review-threads"), ("watch", 1), ("settle",),
+            ("rule", "o/r", "changes-requested+review-threads", 90), ("resume", 1), ("meanwhile", "resume", 1),
+            ("settle",)],
+        "back: a resume while the PR shows another state for one read": [
+            ("flags", "conflict+ci-failed"), ("join", 2), ("unread", 3), ("read",), ("read",), ("end", 2), ("watch", 3),
+            ("meanwhile", "resume", 2), ("blip", "conflict"), ("resume", 3)]}
 
     def test_no_history_that_once_broke_a_promise_breaks_one(self):
         for name, history in self.BROKE.items():

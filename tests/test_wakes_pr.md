@@ -60,6 +60,10 @@ A wait is a pass at a later clock (`later`).
 - `LastReadTests`: with no rule set, a wake goes only while the last read shows it: one another state replaced is not popped up, shown at a resume or timed, and one shown at a resume has the thread's text as last read.
   The session that missed a wake can still answer it, replaced or not, until it is on its way to another session.
   A failed check's log is read once per run, and again while `gh` could not read it and nobody got the wake.
+  Nothing reads a closed PR's logs, and a log read before a rule that drops `ci-failed` is still there once the rule ends.
+  An ack reads the rules under the lock it answers in.
+  A session that resumes before a pass sends its missed wake to another is shown it, and the other gets nothing.
+  The second hook of one resume shows nothing once the wake reached the session by the send that followed the first.
   A session that resumes while its missed wake is on its way to another is shown nothing: the other takes it and it goes to no second one,
   that send fails and the resumed one gets it in the same pass,
   or its outcome stays unknown and the resumed one gets it an ack delay on and not a second before,

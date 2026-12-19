@@ -230,10 +230,12 @@ def merge(subs, new, take=False):
     return None if merged == subs else merged
 
 
-def walk(subs, owner, tried=(), first=None):
-    """The entries to offer a wake, in order: not declined nor tried, offline ones too, first first, then the owner."""
+def walk(subs, owner, tried=(), first=None, back=None):
+    """The entries to offer a wake, in order: not declined nor tried, offline ones too, first first, then the owner,
+    then back, the session doc's back names, each while active."""
     found = [s for s in subs if s["conv"] not in tried and s["status"] != "declined"]
-    return sorted(found, key=lambda s: (s["conv"] != first, not (s["conv"] == owner and s["status"] == "active")))
+    return sorted(found, key=lambda s: (s["conv"] != first, *(not (s["conv"] == c and s["status"] == "active")
+                                                              for c in (owner, back))))
 
 
 def mark(subs, conv, **fields):
@@ -283,13 +285,13 @@ def packet(url, doc, dropped, fx, ci=None):
 
 
 def logs(doc, s, fx):
-    """The log tails {url: lines} of the failed checks s, a read of doc's PR, shows: its last read's, else read now, as
-    is one gh could not read while no session got s's wake."""
-    urls, have = {c["url"] for c in s["checks"]["failed"]}, (doc.get("last") or {}).get("logs") or {}
-    if "ci-failed" not in s["flags"]:
-        return {}
-    if urls == set(have) and (s["wake_key"] in (doc.get("delivered") or {})
-                              or not any(line.startswith(prstate.UNREAD) for tail in have.values() for line in tail)):
+    """The log tails {url: lines} of s's failed checks, s a read of doc's PR less its dropped kinds: the last read's,
+    else, while s wakes for them, read now, as is one gh could not read while no session got s's wake."""
+    have = (doc.get("last") or {}).get("logs") or {}
+    have = have if set(have) == {c["url"] for c in (s.get("checks") or {}).get("failed") or ()} else {}
+    unread = any(line.startswith(prstate.UNREAD) for tail in have.values() for line in tail)
+    if s["state"] != "OPEN" or "ci-failed" not in s["flags"] or have and not (
+            unread and s["wake_key"] not in (doc.get("delivered") or {})):
         return have
     return fx.logs(s)
 
@@ -335,7 +337,7 @@ def offer(doc, key, now, tried=(), failover=False, first=None):
     """Offers wake key to the first of walk, skipping an offline one backed off from it; an active one backed off holds
     it but in a failover, which never holds (no later read would try a delivered key). True when it offered."""
     subs = subscribers(doc)
-    found = [s for s in walk(subs, doc.get("owner"), tried, first)
+    found = [s for s in walk(subs, doc.get("owner"), tried, first, doc.get("back"))
              if s["conv"] == first or s["status"] == "active" or not backed_off(doc, key, s["conv"], now)]
     if not found:
         # No subscriber takes the wake: it is missed, which pops the human up, and the PR has no owner.
@@ -357,7 +359,8 @@ def assign(doc, to, pending, now):
     doc["owner"] = to
     doc["delivered"] = keep(doc.get("delivered"), to, pending["key"])
     doc["pending"] = dict(pending, due=now + ack_delay())
-    doc.pop("missed", None)
+    for k in ("missed", "back"):
+        doc.pop(k, None)
 
 
 def silenced(wake, dropped):
@@ -412,7 +415,7 @@ def end(doc, now):
     telling = {**(doc.get("telling") or {}), **{s["conv"]: iso(now) for s in untold(doc)}}
     if telling:
         doc["telling"] = telling
-    for k in ("pending", "missed", "backoff"):
+    for k in ("pending", "missed", "backoff", "back"):
         doc.pop(k, None)
     close(doc, now)
 
@@ -475,9 +478,9 @@ def observe(doc, s, now, dropped=frozenset()):
         del mine["ci"]
     key, pending, marks = s["wake_key"], doc.get("pending"), doc.get("delivered") or {}
     if pending and pending["key"] != key and key not in marks and (
-            pending["phase"] == "offered" or pending["phase"] == "retry" and pending.get("back")):
-        # An offer that waited, or that a session is still to get (back), went to nobody: its state is sent when a read
-        # finds it again, and who missed it before may still ack it (ack).
+            pending["phase"] == "offered" or pending["phase"] == "retry" and doc.get("back")):
+        # An offer that waited, or that a session which came back is still to get, went to nobody: its state is sent
+        # when a read finds it again, and who missed it before may still ack it (ack).
         who = marks.pop(pending["key"], None)
         if who and (doc.get("missed") or {}).get("key") == pending["key"]:
             doc["missed"]["to"] = who
@@ -487,7 +490,8 @@ def observe(doc, s, now, dropped=frozenset()):
         return
     if (doc.get("backoff") or {}).get("key", key) != key:
         doc.pop("backoff")
-    if key in marks:
+    back = sub_of(doc, doc.get("back")) or {}
+    if key in marks and not (back.get("status") == "active" and (doc.get("missed") or {}).get("key") == key):
         return
     same = pending is not None and pending["key"] == key
     if same and pending["phase"] != "delivered":  # it is on its way, or its retry timer sends it again
@@ -575,24 +579,27 @@ def declined(doc, conv, now):
 
 def report(doc, who, key, gen, result, why, started, now):
     """Applies who's answer to offer gen of wake key: delivered assigns it, failed marks it offline (deliver failed:
-    why) and offers the next, unread backs off (a failover retries at an ack delay). A session that came back while the
-    offer was out (back) is the next, and the one an unread offer goes to at an ack delay. An answer to any other offer
-    changes nothing."""
+    why) and offers the next, or who again where it came back to since; unread backs off (a failover, or an offer while a session that came back waits for the
+    wake, is retried at an ack delay). An answer to any other offer changes nothing."""
     pending = doc.get("pending")
     if not pending or (pending["key"], pending["gen"], pending["to"], pending["phase"]) != (key, gen, who, "offered"):
         return
+    moved = [pending.pop(k, None) for k in ("out", "moved")][1]
     subs, entry = subscribers(doc), sub_of(doc, who)
-    tried, failover, back = [*pending["tried"], who], pending.get("failover", False), pending.get("back")
+    tried, failover, back = [*pending["tried"], who], pending.get("failover", False), doc.get("back")
     if entry is None or entry["status"] == "declined":
-        offer(doc, key, now, tried, failover, back)
+        offer(doc, key, now, tried, failover)
     elif result == "delivered":
         doc["subscribers"] = mark(subs, who, status="active", offline=None)
         forgive(doc, who)
-        assign(doc, who, dict(pending, phase="delivered", **({"started": True} if started else {})), now)
+        # One that came back gets it in place of the replay its resume held back, so its start had it (started).
+        assign(doc, who, dict(pending, phase="delivered", **({"started": True} if started or who == back else {})), now)
+    elif result == "failed" and moved:
+        offer(doc, key, now, pending["tried"], failover, who)
     elif result == "failed":
         doc["subscribers"] = offline(subs, who, f"deliver failed: {why}", iso(now))
         back_off(doc, key, who, now)
-        offer(doc, key, now, tried, failover, back)
+        offer(doc, key, now, tried, failover)
     else:
         back_off(doc, key, who, now)
         if failover or back:
@@ -624,9 +631,9 @@ def end_report(doc, who, at, ok, notice, now):
 
 def timeout(doc, now):
     """An ack timer sets its holder offline (no ack) and offers the wake on; a retry timer offers it again, to the
-    session that came back (back) first, else to its target."""
+    session that came back, if any, else to its target first."""
     pending = doc["pending"]
-    tried, first = pending["tried"], pending.get("back") or pending["to"]
+    tried, first = pending["tried"], doc.get("back") or pending["to"]
     if pending["phase"] == "delivered":
         doc["subscribers"] = offline(subscribers(doc), pending["to"], "no ack", iso(now))
         tried = [*tried, pending["to"]]
@@ -651,8 +658,8 @@ def gone(doc, conv, now):
 def back(url, doc, conv, at, now, table):
     """A SessionStart resume at at's pane and cwd: conv is active again there and takes a missed wake nobody owns, or
     again the unacked one it holds, its last process having maybe died unread. The packet its hook prints, with the note
-    table, the rules' doc, holds for url; None when there is none, when it is on its way to another session, after which
-    conv is next, or when it waits (waits), and conv is then offered it first."""
+    table, the rules' doc, holds for url; None when there is none, or when it is on its way to another session or waits
+    (waits): doc's back then names conv, next in line (walk) until a session holds a wake of the PR."""
     entry = sub_of(doc, conv)
     if not entry or entry["status"] not in ("active", "offline"):
         return None
@@ -662,16 +669,20 @@ def back(url, doc, conv, at, now, table):
         doc["subscribers"] = subs = mark(subs, conv, status="active", offline=None, **at)
     missed, pending = doc.get("missed"), doc.get("pending")
     again = bool(held(doc, conv)) and not pending.get("started")
+    if not again and pending and pending.get("out") and pending["to"] == conv and (
+            pending["key"] != missed["key"] if missed else doc.get("back") == conv):
+        doc["back"], pending["moved"] = conv, True  # on its way to where conv ran before (report)
+        return None
     if not again and (not missed or doc.get("owner")):
         return None
-    if not again and pending and (pending["phase"] == "offered" or pending["key"] != missed["key"]):
-        # On its way to another session, or to go again at its timer: conv is next (report, timeout).
-        pending.update(back=conv, tried=[c for c in pending["tried"] if c != conv])
+    if not again and pending and (pending["key"] != missed["key"] or pending.get("out") and pending["to"] != conv):
+        doc["back"], pending["tried"] = conv, [c for c in pending["tried"] if c != conv]
         return None
     nxt, key = footer_next(walk(subs, conv, tried=[conv])), (pending if again else missed)["key"]
     drops = rules.dropped(table, url, now)
     if waits(doc, key, drops):
-        offer(doc, key, now, failover=again, first=conv)
+        doc["back"] = conv
+        offer(doc, key, now, failover=again)
         return None
     assign(doc, conv, dict(pending, at=iso(now), gen=new_id(), started=True) if again else {
         "key": key, "to": conv, "at": iso(now), "gen": new_id(), "phase": "delivered", "tried": [],
@@ -755,15 +766,15 @@ def ack(url, conv, reason, ask, fx=None, now=None):
     holding the row's send lock (sending), and records whether it went out in the row's popped. An Error after the
     commit leaves the question owed, for a pass to pop up: unsent holds it when it came before the pop-up was tried,
     and unmarked when that record failed after it."""
-    now = time.time() if now is None else now
     pr_key(url)
     need(conversation(conv) and isinstance(reason, str) and reason.strip() and isinstance(ask, bool),
          f"{conv!r} is no conversation, {reason!r} no non-blank text or {ask!r} no bool")
-    drops = rules.dropped(read_rules(), url, now)
     with editing("PR", url) as doc:
+        now = time.time() if now is None else now
+        drops = rules.dropped(read_rules(), url, now)
         pending, entry = doc.get("pending"), held(doc, conv)
         missed = None if entry else doc.get("missed")
-        if missed and pending and (pending["key"] != missed["key"] or not waits(doc, missed["key"], drops)):
+        if missed and pending and (pending.get("out") or pending["key"] != missed["key"] or not waits(doc, missed["key"], drops)):
             missed = None  # an offer is on its way to another session
         if missed and conv in (missed.get("to"), (doc.get("delivered") or {}).get(missed["key"])):
             entry = next((s for s in subscribers(doc) if s["conv"] == conv and s["status"] != "declined"), None)
@@ -772,7 +783,8 @@ def ack(url, conv, reason, ask, fx=None, now=None):
         if missed:
             doc["subscribers"] = mark(subscribers(doc), conv, status="active", offline=None)
             doc["owner"], doc["delivered"] = conv, keep(doc.get("delivered"), conv, doc.pop("missed")["key"])
-        doc.pop("pending", None)
+        for k in ("pending", "back"):
+            doc.pop(k, None)
         forgive(doc, conv)
         row = {"key": (missed or pending)["key"], "conv": conv, "reason": reason, "ask": ask, "popped": None,
                "at": iso(now), **({"late": True} if missed else {})}
@@ -1056,13 +1068,17 @@ def asked(url, doc, now, table):
 def offer_wake(url, doc, pending, clock, fx):
     """Delivers the offered wake (resuming a gone session), its CI round from 2, its PR's note and its footer naming the
     next, and reports the answer: one to an entry gone or declined since is reported unsent, which offers the wake on.
-    The rules are read here, just before the send: a wake that waits (waits) is left as it is."""
+    The rules are read here, just before the send, in the write that marks the offer out: a wake that waits (waits), or
+    that a hook took since, is left as it is."""
     import effects
     result, why = None, ""
-    to, key, table, now = pending["to"], pending["key"], read_rules(), clock()
-    dropped = rules.dropped(table, url, now)
-    if waits(doc, pending["key"], dropped):
-        return
+    to, key = pending["to"], pending["key"]
+    with editing("PR", url) as doc:
+        table, now, offered = read_rules(), clock(), doc.get("pending") or {}
+        dropped = rules.dropped(table, url, now)
+        if (offered.get("gen"), offered.get("phase")) != (pending["gen"], "offered") or waits(doc, key, dropped):
+            return
+        offered["out"] = True
     last = prstate.only(doc.get("last") or {}, dropped)
     entry, mine = sub_of(doc, to) or {}, (doc.get("sessions") or {}).get(to) or {}
     ci = effects.ci_round(mine.get("ci"), url, to, last) if last.get("wake_key") == key else None
@@ -1070,7 +1086,7 @@ def offer_wake(url, doc, pending, clock, fx):
         note, text = rules.note_line(table, url, now), (packet(url, doc, dropped, fx, ci), pending["next"])
         result, why, *_ = delivered(url, fx, "wake", {
             "conv": to, "pane": entry.get("pane") or None, "cwd": entry.get("cwd") or "", "resume": True,
-            "packet": wake_text(*text, note), **({"same": wake_text(*text)} if note else {})})
+            "packet": wake_text(*text, note), "same": f"{url} {key}"})
     got = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(result, "unread")
     with editing("PR", url) as doc:
         now = clock()

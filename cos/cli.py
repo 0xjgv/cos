@@ -124,8 +124,8 @@ HELP = (
             "same checks), naming the next subscriber, through this machine's deliver (`cos help teammate`), and "
             "records its answer: delivered (for delivered or resumed); failed, which marks the subscriber offline "
             "(`deliver failed: <why>`) and offers the wake to the next; or unread (`unknown`), which leaves it to the "
-            "next read; an offer, end notice or close that does not deliver prints a line naming its PR, session "
-            "and cause",
+            "next read, or to the ack timer (README's Who gets a WAKE); an offer, end notice or close that does not deliver "
+            "prints a line naming its PR, session and cause",
             "a read offers a wake to a subscriber whose offer of it went failed or unread again no sooner than "
             "COS_POLL_HOT_S seconds later, doubling with each miss up to an hour: meanwhile the walk passes over one "
             "whose offer failed and holds the wake for one whose offer went unread (a failover does not hold); that "
@@ -437,7 +437,7 @@ HELP = (
             "new tab of the Rex session cos-sessions",
             "deliver: a live Reason session with no pane here is `failed`; so is a pane that runs a program with no "
             "live Reason session for its conversation, after its packet goes to the ledger inbox of the open task "
-            "the session leads (`--to` its lead, keyed by the packet less its `note:` line, so a retried WAKE reuses the item) and you get "
+            "the session leads (`--to` its lead, keyed by the PR and its state, so a retried WAKE reuses the item) and you get "
             "one pop-up a week per conversation to run `/mcp` in that pane and reconnect reason-network; a Rex or "
             "Reason read that fails is `unknown`, with nothing done",
             "deliver keeps a close's result a week per PR, conversation and end, and the pop-up for a session off "
@@ -759,8 +759,8 @@ HELP = (
             "the branch's PR then wakes this session first (README's Who gets a WAKE); not for a non-GitHub remote "
             "or the default branch",
             "as a SessionEnd hook it takes the session off its PRs and hands a wake it holds on, which the wakes "
-            "loop's next pass offers; as a SessionStart resume hook it puts it back and prints a wake it missed; "
-            "both through wakes.db, with no network call, beside the end record below and a chief's chief.json",
+            "loop's next pass offers; as a SessionStart resume hook it puts it back and prints a wake it missed, "
+            "unless it waits for a read or is on its way to another session; both through wakes.db, with no network call, beside the end record below and a chief's chief.json",
             "SessionEnd records a clean end in .sessions/ended/<conversation> (its reason; a hangup's `other`, from a "
             "closed or killed pane, is not clean), which the next SessionStart removes, so `cos revive` "
             "never resumes it",

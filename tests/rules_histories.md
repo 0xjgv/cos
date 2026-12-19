@@ -19,8 +19,8 @@ It exits 1 when a history breaks a promise, and prints for each promise how many
 A history holds two kinds of event, up to three sessions and these steps: what GitHub shows changes (`flags`, `text`, `thread`, `sha`);
 a pass reads it (`read`, `blip`, a read that finds other kinds than the ones before and after it, or `settle`, which reads until the state is settled with every session reachable);
 the clock moves (`wait`);
-a session acks, pushes (forwarded by its branch, or carried by a subscribe), watches, ends, dies with no hook, resumes, or gets sends that nothing says it read (`unread`);
-a session acks, ends, resumes or watches while the next wake is on its way to another (`meanwhile`);
+a session acks, pushes (forwarded by its branch, or carried by a subscribe), watches, watches with the next step before any pass (`join`), ends, dies with no hook, resumes, or gets sends that nothing says it read (`unread`);
+a session acks, ends, resumes or watches while the next wake is on its way to another, or resumes elsewhere while it is on its way to where that session ran before, a send that then fails (`meanwhile`);
 a rule is set or removed (`rule`).
 
 The promises:
@@ -31,7 +31,12 @@ The promises:
 - `acked`: no event comes again after its ack, unless a rule changed what the PR shows.
 - `late`: the last session shown the missed event can still ack it.
 - `told`: a settled event was shown to somebody, or is missed or waits for its retry, and was shown since a rule's start or end made it new, or since a rule or a send to another session kept it from one that resumed.
-- `back`: when a session resumes while its missed wake is on its way to another that does not take it, the wake is shown to a session in the same pass, or by the first pass after an ack delay when the send's outcome is unknown, while the PR shows it.
+- `back`: a wake that a resume held back,
+  since it was on its way to another session or waited for a read,
+  is shown to a session: in the same pass when that send fails,
+  by the first pass after an ack delay when its outcome is unknown,
+  and in any case once the PR goes on showing it and the sessions that resumed can be reached,
+  which each history ends by making so.
 - `early`: a retry goes no sooner than its timer, unless a session asked for the wake, its target ended or the PR showed another state.
 - `offline`: no session is marked offline for no ack of a wake it was not shown, or that the PR's last read no longer shows.
 - `raised`: no step of a pass raised.

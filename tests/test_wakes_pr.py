@@ -13,6 +13,7 @@ from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Wakes, after_do, conv,
 import effects  # noqa: E402
 import prstate  # noqa: E402
 import review_queue  # noqa: E402
+import rules  # noqa: E402
 import wakes  # noqa: E402
 
 
@@ -1520,6 +1521,59 @@ class LastReadTests(Wakes, unittest.TestCase):
         self.assertEqual(read, ["https://ci.example/1"] * 2 + ["https://ci.example/2"])
         self.assertEqual([r["request"]["packet"].split("\n")[2] for r in self.deliveries(713)], ["  boom", "  bang"])
 
+    def test_a_closed_prs_logs_are_not_read_and_those_of_a_read_under_a_rule_are_kept(self):
+        read = []
+        failed = {"flags": ("ci-failed",), "checks": {"failed": [{"name": "unit", "url": "https://ci.example/1"}]}}
+
+        def rules_end(doc, s, fx, pick=wakes.logs):
+            got = pick(doc, s, fx)
+            with wakes.editing(*rules.ROW) as table:
+                rules.put(table, "o/r#716", "kinds", None, self.t)
+            return got
+        with mock.patch.object(prstate, "log_tail", lambda url, check, budget: read.append(url) or ["boom"]):
+            self.subscribe(715, 1)
+            self.observe(715, state="CLOSED", **failed)
+            self.assertEqual(read, [])
+            self.subscribe(716, 1)
+            self.observe(716, **failed)
+            with wakes.editing(*rules.ROW) as table:
+                rules.put(table, "o/r#716", "kinds", {"value": "-ci-failed", "by": "shell", "at": wakes.iso(self.t),
+                                                      "expires": None}, self.t)
+            with mock.patch.object(wakes, "logs", rules_end):
+                self.observe(716, **failed)
+            for _ in range(2):
+                self.observe(716, **failed)
+        self.assertEqual(len(read), 1)
+        self.assertEqual([r["request"]["packet"].split("\n")[2] for r in self.deliveries(716)], ["  boom"])
+
+    def test_no_rule_nor_offer_changes_between_an_acks_read_of_the_rules_and_its_answer(self):
+        self.subscribe(717, 1)
+        for _ in range(2):
+            self.observe(717, **self.THREADS)
+
+        def read(table=wakes.read_rules):
+            with self.assertRaises(wakes.Error), wakes.write(timeout=.05):
+                pass
+            return table()
+        with mock.patch.object(wakes, "read_rules", side_effect=read) as asked:
+            self.assertTrue(self.ack(717, 1)["acked"])
+        self.assertTrue(asked.called)
+
+    def test_a_session_that_resumes_before_a_pass_sends_the_wake_to_another_is_shown_it(self):
+        self.missed(718)
+        self.live(718, 2)
+        wakes.subscribe(URL.format(718), sub(718, 2), now=self.t)
+        self.live(718, 1)
+        self.assertEqual(len(self.session(718, 1, True)), 1)
+        self.run_pass()
+        self.assertEqual(self.told(718), [(1, "delivered")])
+        self.assertEqual(self.state(718)["owner"], conv(718, 1))
+
+    def test_the_second_hook_of_a_resume_shows_nothing_after_the_wake_reached_that_session(self):
+        self.back_during_a_send(719, "failed")
+        self.assertEqual(self.told(719)[-1], (1, "delivered"))
+        self.assertEqual(self.session(719, 1, True), [])
+
     def back_during_a_send(self, n, result, reached=True):
         """PR n's missed wake goes to session 2, whose deliver answers result; 1 resumes while that send is out."""
         self.missed(n, reached)
@@ -1602,7 +1656,8 @@ class DeliverTests(Wakes, unittest.TestCase):
         req = got["request"]
         self.assertEqual(got["reply"]["result"], "delivered")
         self.assertEqual({k: v for k, v in req.items() if k not in ("id", "packet")},
-                         {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True})
+                         {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True,
+                          "same": f"{URL.format(401)} {s['wake_key']}"})
         self.assertTrue(req["packet"].startswith(f"WAKE ci-failed · {URL.format(401)}"), req["packet"])
         self.assertEqual(after_do(req["packet"]), footer("a401/s2"))
         self.assertEqual(self.sends(401), [f"send a401/s1 {req['packet']}"])
