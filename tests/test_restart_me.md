@@ -63,3 +63,33 @@ a request older than 30 minutes is dropped and its task's chief told, and when n
 a gone registry, or a registry naming another conversation, drops the request and types nothing;
 `--dry-run` and `--name` for another worker type and write nothing, and `--name` with the worker's rex-agents name, not its registry's, restarts it;
 and requests are answered even when `rex-agents status` fails.
+A pass killed while it reopens a chief,
+by an exception no cos code catches at a named step,
+then passes a minute apart (a fresh start, a plain request and a stale chief): killed once `/exit` was entered,
+the next pass types the line once,
+into the pane the record names even when `chief.json` names another,
+and the chief is back on the conversation the line names with its handoff,
+note or restart line as first prompt;
+killed at each step of the reopen (each key, wait, shell read, write, removal and pop-up),
+and at each step of the pass after one killed once `/exit` was entered,
+the chief is back with no pop-up or the human was popped up with the prompt,
+once,
+or twice when the kill fell between a pop-up and the record's removal,
+the line was sent at most once and the record is gone,
+with a pane that shows its shell,
+one that shows it two sleeps after the `/exit`,
+one that shows none and one where the line brings no chief back;
+a pass that was not killed leaves no record, nor does one whose `/exit` was refused before any key, killed at any step;
+a pane with another program in front, one Rex cannot read, one with another Claude Code in it, and a record over 5 minutes old each get no key and one pop-up with the line, while a younger record gets the line typed, and a shell that shows only after the 5 minutes gets none;
+a line Rex fails to type gets no Enter, and one pop-up;
+a chief running again in another pane has the record removed with no key and no pop-up, also when its registry entry comes seconds after its `chief.json` one;
+a line a killed pass already typed is not typed again: the next pass waits for the chief it starts, and one that does not come up gets one pop-up with the line;
+a chief still exiting gets no key and no second `/exit`, and the next pass brings it back;
+while another pass holds `chief.reopen.lock` nothing is typed and the record stays, and a second pass that starts as the first types the line types nothing;
+a record cut in half, or holding `[]` or an object with the line alone, gets no key and one pop-up with its bytes and the line that resumes `chief.json`'s conversation in its directory and account;
+a pass killed between a pop-up and the record's removal sends the same pop-up again, and no pass types the line once its shell shows;
+with the disk full, a first record that cannot be written gets no key, not even the `/exit`'s text, and the human one pop-up with the line;
+a line whose mark cannot be written is not typed, in that pass or in the next once there is space, and the human gets it;
+a pop-up whose mark cannot be written leaves no record, so a kill right after it leaves nothing for a later pass to type;
+a chief still exiting after 5 minutes, gone from the registry, gives one pop-up with the line to run once its shell shows;
+a pop-up that reaches nobody keeps the record, and the next pass sends it again.

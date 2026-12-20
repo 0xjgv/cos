@@ -8,7 +8,8 @@ been idle IDLE_S gets Claude Code's /restart typed into its prompt: the same pro
 installed binary, with no SessionEnd. cos starts leads without Remote Control, which /restart refuses, so a worker a
 human attached it to gets no key, nor does one whose folder is gone. A stale chief idle IDLE_S exits and comes back by
 `cos chief --resume` typed into its pane's shell (reopen_chief), so its Remote Control, the human's, comes back by
-itself on the same link; each failure that leaves it down pops up the human with the line to run by hand. A worker
+itself on the same link; each failure that leaves it down pops up the human with the line to run by hand, and a pass
+killed after the /exit leaves that line in the ledger (OWED), which the next pass types (finish). A worker
 cos cannot restart (Remote Control, its folder gone, a shell held SHELL_S, CAP failed tries, no /restart) is reported
 once per session, installed version and kind: to the chief of the task it leads, else to the human by pop-up. A
 session's record keeps its tries and what was reported per installed version, so a flip back and forth repeats
@@ -91,6 +92,10 @@ NOTE_MAX = 500
 NO_TURN = ("<command-name>", "<local-command-", "<task-notification>")
 # The last restart of each conversation: {conv: {started, version, at, reloads}}, beside the requests.
 RECEIPTS = "receipts.json"
+# In the ledger from a chief's /exit until it is back or the human was told. why: why no pass may type line, "" while
+# one may; none does OWED_S after it was written, when the pane may be in the human's hands.
+OWED, OWED_KEYS = "chief.reopen.json", ("line", "pane", "pid", "start", "sid", "config", "fresh", "stuck", "at", "why")
+OWED_S, UNRECORDED = 300, "cos could not write its record in the ledger, so it went no further"
 
 
 def sleep(s):
@@ -354,7 +359,7 @@ def prompt(pane):
 
 
 def rex_send(pane, text):
-    rex(pane, "send", text)
+    return rex(pane, "send", text)[0]
 
 
 def rex_key(pane, key):
@@ -457,12 +462,12 @@ def ready(pane, pid, config=None):
     return None
 
 
-def type_command(pane, pid, text, check=None):
+def type_command(pane, pid, text, check=None, record=lambda: True):
     """(entered, why, keyed): types text into an idle session's prompt and presses Enter only when the session is idle again
     and its prompt reads exactly text. Any other state gets no further key: a key would answer a dialog that opened
     in between (Enter approves a permission prompt, Esc cancels the tool call and the turn). keyed: whether any key
     went to the pane. check: None when the session is idle with a prompt showing, else why not (Claude Code's
-    registry by default)."""
+    registry by default). record: called right before the first key; False types nothing."""
     check = check or (lambda: ready(pane, pid))
     why = check()
     if why:
@@ -472,6 +477,8 @@ def type_command(pane, pid, text, check=None):
         return False, "no prompt shows", False
     if line not in ("", text):
         return False, f"its prompt holds other text: {line[:60]!r}", False
+    if not record():
+        return False, UNRECORDED, False
     keyed = line == ""
     if keyed:
         rex_send(pane, text)
@@ -574,64 +581,112 @@ def chief_record(ledger):
     return rec if isinstance(rec, dict) else {}
 
 
+@contextmanager
+def reopening(ledger):
+    """Ledger's chief.reopen.lock, or None while another pass holds it: two passes that reach one ledger, linked into
+    another state root, would each type its line into the Claude Code the other's started."""
+    with open(Path(ledger) / "chief.reopen.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock = None
+        yield lock
+
+
 def reopen_chief(s, text, stuck, to=None, fresh=False):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, or with fresh on a
     new one, as /restart cannot while Remote Control is connected, which a chief's is the human's to keep: /exit typed
-    at a safe point (type_command) while its own process is its pane's foreground, then, once its process ended and its
-    pane shows its shell, revive.chief_line, with text as its first prompt, typed there, under its own config. ok once
-    a Claude Code process in its pane runs that conversation, or with fresh the one chief.json then records, once that
-    is not the old one; why names its version when to is given and it runs another. entered: whether /exit was; each
-    failure after it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand; for a
-    chief that has not exited, to run once its pane shows its shell with fresh, else to look at its pane."""
+    at a safe point (type_command) while its own process is its pane's foreground, then bring_back, with text as its
+    first prompt. entered: whether /exit was, or the human was told that OWED, on disk before any key, was not kept."""
     pane, pid, sid, config = s["pane"], s["pid"], s["conv"].split(":", 1)[1], s["config"]
     # The default account is no CLAUDE_CONFIG_DIR: CLAUDE_CONFIG_DIR=~/.claude is another, unconfigured one.
     default = not config or Path(config) == Path.home() / ".claude"
     line = revive.chief_line(s["ledger"], chief_record(s["ledger"]), None if fresh else sid, text,
                              "" if default else config)
-
-    # Two restart passes can reach one ledger, linked into another state root: two reopens at once would type each
-    # one's line into the Claude Code the other's started, so the second waits for its next pass.
-    with open(Path(s["ledger"]) / "chief.reopen.lock", "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return False, "another pass is reopening it", False
+    owed = Path(s["ledger"]) / OWED
+    with reopening(s["ledger"]) as mine:
+        if not mine or owed.exists():
+            return False, "an earlier pass's reopen is not settled" if mine else "another pass is reopening it", False
 
         def check():  # a suspended chief has another program in front of it, which a key would reach instead
             if foreground(pane) != pid:
                 return f"its pane's foreground is not its Claude Code (pid {pid})"
             return ready(pane, pid, config)
-        ok, why, _ = type_command(pane, pid, "/exit", check)
-        if not ok:
-            return False, why, False
+        rec = {"line": line, "pane": pane, "pid": pid, "start": s["start"], "sid": sid, "config": config,
+               "fresh": fresh, "stuck": stuck, "at": now(), "why": ""}
+        ok, why, _ = type_command(pane, pid, "/exit", check, lambda: keep(owed, rec))
+        if ok:
+            return bring_back(s["ledger"], rec, to)
+        owed.unlink(missing_ok=True)
+        return False, why, why == UNRECORDED and popup(f"cos: {s['name']}: {why}. Exit it, then run by hand: {line}")
 
-        def down(why, then=f". By hand: {line}"):
-            popup(f"{stuck}, but {why}{then}")
-            return False, why, True
-        if not until(lambda: not alive(pid, s["start"]), EXIT_S):
-            # A pass that finds it gone drops the request, so the pop-up is where a fresh start's handoff stays.
-            return down(f"it has not exited after {EXIT_S} s",
-                        f"; once its pane shows its shell, run by hand: {line}" if fresh else "; look at its pane.")
-        if not until(lambda: effects.husk(pane), EXIT_S):
-            return down("its pane shows no shell to reopen it in")
-        rex_send(pane, line)
-        rex_key(pane, "enter")
 
-        def back():  # its registry, once a Claude Code in its pane runs the conversation it comes back on
-            fg = foreground(pane)
-            reg = registry(fg, config) if fg else None
-            if not reg:
-                return None
-            if fresh:  # cos chief --fresh records the conversation it starts in chief.json
-                new = reg["sessionId"] != sid and reg["sessionId"] == chief_record(s["ledger"]).get("conv")
-                return reg if new else None
-            return reg if reg["sessionId"] == sid else None
-        reg = until(back, START_S)
+def bring_back(ledger, rec, to=None, later=False):
+    """(ok, why, True): once the process of the chief rec (OWED) ended and its pane shows its shell, rec's line typed
+    there. ok once a Claude Code process in its pane runs that conversation, or with fresh the new one chief.json then
+    records; why names its version when to is given and it runs another. Each failure pops up the human: stuck, why and
+    the line. later: a pass after /exit's, which types it only within OWED_S and while rec has no why."""
+    owed, pane, fresh = Path(ledger) / OWED, rec["pane"], rec["fresh"]
+
+    def down(why, then=". By hand: "):
+        keep(owed, dict(rec, why=why))
+        if popup(f"{rec['stuck']}, but {why}{then}{rec['line']}"):
+            owed.unlink(missing_ok=True)
+        return False, why, True
+
+    def back():  # its registry, once a Claude Code in its pane runs the conversation it comes back on
+        fg = foreground(pane)
+        reg = registry(fg, rec["config"]) if fg else None
         if not reg:
-            return down(("cos chief --fresh did not bring it back on a new conversation" if fresh else
-                         "cos chief did not bring it back") + f" in {START_S} s")
-        version = reg.get("version")
-        return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
+            return None
+        if fresh:  # cos chief --fresh records the conversation it starts in chief.json
+            new = reg["sessionId"] != rec["sid"] and reg["sessionId"] == chief_record(ledger).get("conv")
+            return reg if new else None
+        return reg if reg["sessionId"] == rec["sid"] else None
+    late = lambda: now() - rec["at"] > OWED_S
+    exited = until(lambda: not alive(rec["pid"], rec["start"]), EXIT_S)
+    if later and not exited and not late():
+        return False, "it has not exited yet, so the next pass looks again", True
+    found = until(lambda: "chief" if later and chief_sessions(ledger) else
+                  "shell" if exited and not rec["why"] and not (later and running(chief_record(ledger)))
+                  and effects.husk(pane) else "", EXIT_S if exited else 0)
+    if found == "chief":  # whoever started it
+        owed.unlink(missing_ok=True)
+        return True, "", True
+    if not exited:
+        return down(f"it has not exited after {EXIT_S} s", "; once its pane shows its shell, run by hand: ")
+    if late() or not found:
+        return down(rec["why"] or (f"that was over {OWED_S // 60} min ago" if late() else
+                                   "its pane shows no shell to reopen it in"))
+    if not keep(owed, {**rec, "why": "a pass typed its line, maybe still on its prompt, and ended before it was back"}):
+        return down(UNRECORDED)
+    if rex_send(pane, rec["line"]):
+        rex_key(pane, "enter")
+    reg = until(back, START_S)
+    if not reg:
+        return down(("cos chief --fresh did not bring it back on a new conversation" if fresh else
+                     "cos chief did not bring it back") + f" in {START_S} s")
+    owed.unlink(missing_ok=True)
+    version = reg.get("version")
+    return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
+
+
+def finish(ledger, to):
+    """Bring back the chief an earlier pass left down in ledger, by its OWED record; whether that failed."""
+    owed, ok, why = Path(ledger) / OWED, False, "its record does not parse"
+    with reopening(ledger) as mine:
+        if not mine or not owed.exists():
+            return False
+        rec, head = read(owed, OWED_KEYS), chief_record(ledger)
+        if rec:
+            ok, why, _ = bring_back(ledger, rec, to, later=True)
+        elif popup(f"cos restart-stale: a pass that ended early may have left the chief of {ledger} down, but {why}: "
+                   f"{owed.read_bytes()!r}. If it is down, by hand: "
+                   + revive.chief_line(ledger, head, head.get("conv"), "", head.get("config") or "")):
+            owed.unlink(missing_ok=True)
+    print(f"{Path(ledger).name}: the chief an earlier pass was restarting is {'back' if ok else 'not back'}"
+          + (f": {why}" if why else ""))
+    return not ok
 
 
 def alive(pid, start):
@@ -725,6 +780,15 @@ def store(path, req):
     os.replace(tmp, path)
 
 
+def keep(path, rec):
+    """Whether rec is on disk in path, which a failed write removes: an unlink needs no space."""
+    try:
+        store(path, rec)
+    except OSError:
+        path.unlink(missing_ok=True)
+    return path.exists()
+
+
 def create(path, req):
     """Write the request whole only where no file is, in one step (a link fails on one there); False when one was."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")
@@ -739,13 +803,13 @@ def create(path, req):
         os.unlink(tmp)
 
 
-def read(path):
-    """The request in path, or None when it holds none."""
+def read(path, keys=REQUEST):
+    """The request, or the record of keys, in path, or None when it holds none."""
     try:
         req = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
-    return req if isinstance(req, dict) and set(REQUEST) <= req.keys() else None
+    return req if isinstance(req, dict) and set(keys) <= req.keys() else None
 
 
 def put(path, req, keep=True):
@@ -1096,8 +1160,10 @@ def main(argv):
         return 2
     to = installed()
     with (nullrecords() if dry else records("restarts.json")) as (recs, save):
+        down = 0 if dry or name else sum(finish(d, to) for d in effects.ledgers()[1] if (Path(d) / OWED).exists())
         heads = chiefs()
         asked, failed = answer(name, dry, {s["pid"]: s for s in heads})
+        failed += down
         found = workers(name, effects.SUPERVISOR_S if auto else None)
         if found is None:
             print("cos restart-stale: rex-agents status --all failed", file=sys.stderr)
