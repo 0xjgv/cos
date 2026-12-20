@@ -1,6 +1,8 @@
 """`cos restart-me` (cos/bin/restart.py's me) and the restart-stale pass that acts on its requests. Rex, the Claude
 session registry, the process tree, Reason, the ledgers and the clock are faked by test_restart's pane model."""
+import fcntl
 import io
+import itertools
 import json
 import os
 import shlex
@@ -214,7 +216,9 @@ class Ask(Me):
         self.assertEqual(self.request()["note"], HANDOFF)
 
 
-class Pass(Me):
+class Chiefs(Me):
+    """The pane's session as a ledger's chief."""
+
     def as_chief(self, stack):
         """Make the pane's session the ledger's chief, and no rex-agents worker; the ledger."""
         ledger = self.tmp / "state" / "cos-x"
@@ -282,6 +286,8 @@ class Pass(Me):
             ["env", f"CLAUDE_CONFIG_DIR={self.home}", f"COS_CHIEF_PROMPT={prompt}", f"LEDGER_DIR={ledger}", "cos",
              "chief", "--model", "opus", "--fresh"])
 
+
+class Pass(Chiefs):
     def test_a_fresh_request_reopens_the_chief_on_a_new_conversation_with_its_handoff(self):
         self.env["COS_ROLE"] = "chief"
         with ExitStack() as stack:
@@ -804,6 +810,256 @@ class Pass(Me):
         with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: None), mock.patch("sys.stderr", io.StringIO()):
             code, _ = self.run_main("--auto")
         self.assertEqual((code, self.c.restarts), (1, 1))
+
+
+class Killed(BaseException):
+    """What ends a pass where a SIGKILL would, past every handler cos has."""
+
+
+class Down(Chiefs):
+    """A pass killed while it reopens a chief, then later passes, a minute apart."""
+    CASES = {"fresh": ("--fresh", HANDOFF), "plain": (NOTE,), "stale": None}
+    WANT = {"fresh": HANDOFF, "plain": LINE, "stale": f"cos: restarted onto {NEW}."}
+
+    def begin(self, case, pane="shell"):
+        """The pane's chief with case's request, if any, on a machine where a chief that exits leaves the registry and
+        cos chief records the process it starts. pane: what its /exit leaves there: "shell", "gone", "claude" (its own
+        process, still exiting), or "fails", a shell where the line brings no chief back."""
+        self.doCleanups()
+        self.setUp()
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.env["COS_ROLE"] = "chief"
+        self.ledger = self.fresh(stack)
+        self.fails, self.c.on_exit = pane == "fails", "shell" if pane == "fails" else pane
+        self.owed = self.ledger / "chief.reopen.json"
+        kept, real = restart.registry, self.c.key
+        stack.enter_context(mock.patch.object(
+            restart, "registry", lambda pid, config=None: kept(pid, config) if self.up(pid) else None))
+
+        def key(name):
+            if self.fails and self.c.state == "shell":
+                self.c.keys.append(("key", name))
+                self.c.typed.append(self.c.shell)
+                self.c.shell = ""
+                return
+            pid = self.c.pid
+            real(name)
+            if self.c.pid != pid:
+                self.chief_json(procs=[{"pid": self.c.pid, "start": "s", "pane": "block:b", "config": str(self.home)}])
+        self.c.key = key
+        self.panes, self.steps, self.die = [], [], set()
+        for where, name in ((restart, "sleep"), (restart, "rex_send"), (restart, "rex_key"), (restart, "popup"),
+                            (restart, "store"), (effects, "husk"), (Path, "unlink")):
+            stack.enter_context(mock.patch.object(where, name, self.step(name, getattr(where, name))))
+        if self.CASES[case]:
+            self.assertEqual(self.ask(*self.CASES[case])[0], 0)
+        self.steps.clear()
+
+    def step(self, name, real):
+        """real, which ends the pass instead when its place among the steps taken is in self.die."""
+        def run(*args, **kwargs):
+            self.steps.append(name)
+            if len(self.steps) - 1 in self.die:
+                raise Killed
+            if name in ("rex_send", "rex_key"):
+                self.panes.append(args[0])
+            return real(*args, **kwargs)
+        return run
+
+    def chief_json(self, **fields):
+        path = self.ledger / "chief.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+
+    def run_pass(self):
+        """The output of one pass, or None when it was killed."""
+        try:
+            return self.run_main("--auto")[1]
+        except Killed:
+            return None
+        finally:
+            self.t += 60
+
+    def kill_after_exit(self, case="fresh", pane="shell"):
+        """begin(case, pane), and its pass killed at the first step after it entered /exit."""
+        self.begin(case, pane)
+        real = self.c.key
+
+        def key(name):
+            real(name)
+            if name == "enter" and not self.c.typed:
+                self.die = {len(self.steps)}
+        self.c.key = key
+        with mock.patch.object(restart, "alive", lambda pid, start: self.step("alive", self.up)(pid)):
+            self.assertIsNone(self.run_pass())
+        self.c.key, self.die = real, set()
+        self.assertEqual((self.c.keys, self.popped), ([("send", "/exit"), ("key", "enter")], []))
+
+    def assert_told(self, why, keys=2):
+        """One pop-up with why and the line, no key after the first keys, and the record gone, on every pass after."""
+        for _ in range(3):
+            self.run_pass()
+        (text,) = self.popped
+        self.assertIn(why, text)
+        self.assertIn(f"By hand: cd {shlex.quote(str(self.tmp / 'my repo'))} && env ", text)
+        self.assertIn(HANDOFF, text)
+        self.assertEqual((len(self.c.keys), self.c.typed, self.owed.exists()), (keys, [], False))
+
+    def test_the_pass_after_one_killed_once_exit_was_entered_brings_the_chief_back_with_its_prompt(self):
+        for case, want in self.WANT.items():
+            with self.subTest(case):
+                self.kill_after_exit(case)
+                self.assertEqual(self.c.state, "shell")
+                self.chief_json(pane="block:z")  # the line goes to the pane the record names
+                self.assertIn("cos-x: the chief an earlier pass was restarting is back", self.run_pass())
+                (line,) = self.c.typed
+                self.assertIn(want, line)
+                self.assertTrue(line.endswith(" --fresh" if case == "fresh" else f" --resume {CONV.split(':')[1]}"))
+                self.assertEqual({p["block"] for p in self.panes}, {"block:b"})
+                self.run_pass()
+                self.assertEqual((self.c.state, len(self.c.keys), self.popped, self.owed.exists()),
+                                 ("claude", 4, [], False))
+
+    def settle(self, case, pane, die):
+        """begin(case, pane), then 16 passes, the steps in die killing theirs; how often the human may be told: twice
+        when a kill fell between a pop-up and its record's removal."""
+        self.begin(case, pane)
+        self.die, most = die, 1
+        for _ in range(16):
+            told = len(self.popped)
+            if self.run_pass() is None and self.steps[-1] == "unlink" and len(self.popped) > told:
+                most = 2
+        return most
+
+    def test_killed_at_each_step_the_chief_is_back_or_the_human_has_the_line(self):
+        for name in ("EXIT_S", "START_S"):  # fewer steps to kill at
+            patch = mock.patch.object(restart, name, 2)
+            patch.start()
+            self.addClassCleanup(patch.stop)
+        for case, pane in itertools.product(self.WANT, ("shell", "gone", "fails")):
+            self.begin(case, pane)
+            self.run_pass()
+            self.assertFalse(self.owed.exists())  # a pass that was not killed leaves no record
+            entered, count = self.steps.index("rex_key"), len(self.steps)
+            for die in [{n} for n in range(count)] + [{entered + 1, n} for n in range(entered + 2, count + 4)]:
+                with self.subTest(case=case, pane=pane, die=sorted(die)):
+                    most = self.settle(case, pane, die)
+                    lines = [text for what, text in self.c.keys if what == "send" and text != "/exit"]
+                    self.assertFalse(self.owed.exists())
+                    self.assertLessEqual(len(lines), 1)
+                    self.assertIn(self.c.typed, ([], lines))
+                    if self.c.state == "claude":
+                        self.assertEqual((self.popped, len(lines)), ([], 1))
+                        self.assertIn(self.WANT[case], lines[0])
+                    else:
+                        self.assertIn(len(self.popped), range(1, most + 1))
+                        self.assertIn(self.WANT[case], self.popped[0])
+
+    def test_a_pane_that_shows_no_shell_or_is_gone_gets_no_key(self):
+        for case, husk in (("another program in front", False), ("a pane Rex cannot read", None)):
+            with self.subTest(case):
+                self.kill_after_exit()
+                with mock.patch.object(effects, "husk", lambda pane: husk):
+                    self.assert_told("its pane shows no shell to reopen it in")
+
+    def test_another_claude_code_in_its_pane_gets_no_key(self):
+        self.kill_after_exit()
+        self.c.state, self.c.pid, self.c.sid = "claude", 303, "5e551011-0000-4000-8000-0000000000ff"
+        self.assert_told("its pane shows no shell to reopen it in")
+
+    def test_the_line_is_typed_until_the_limit_and_never_after(self):
+        self.kill_after_exit()
+        self.t += restart.OWED_S - 120  # kill_after_exit's own minute, and some seconds its pass took
+        self.run_pass()
+        self.assertEqual((self.c.state, self.popped), ("claude", []))
+        self.kill_after_exit()
+        self.t += restart.OWED_S
+        self.assert_told("that was over 5 min ago")
+
+    def test_a_chief_already_running_again_elsewhere_is_left_alone_and_nobody_is_told(self):
+        self.kill_after_exit()
+        self.chief_json(procs=[{"pid": 202, "start": "t", "pane": "block:c", "config": str(self.home)}])
+        kept = restart.registry
+        with mock.patch.object(restart, "alive", lambda pid, start: pid == 202), mock.patch.object(
+                restart, "registry", lambda pid, config=None: dict(
+                    self.c.registry(), pid=202, version=NEW) if pid == 202 else kept(pid, config)):
+            self.run_pass()
+        self.assertEqual((len(self.c.keys), self.popped, self.owed.exists()), (2, [], False))
+
+    def test_a_line_already_typed_is_waited_on_and_then_the_human_has_it(self):
+        for comes_up in (True, False):
+            with self.subTest(comes_up=comes_up):
+                self.begin("fresh", "fails")
+                self.run_pass()
+                after_line = [n for n, step in enumerate(self.steps) if step == "rex_key"][1] + 1
+                self.begin("fresh", "fails")
+                self.die = {after_line}
+                self.assertIsNone(self.run_pass())
+                self.assertEqual(len(self.c.typed), 1)
+                slept = restart.sleep
+
+                def sleep(s):  # the chief the killed pass's line started comes up while this pass waits
+                    slept(s)
+                    if comes_up and self.c.state == "shell":
+                        self.c.state, self.c.pid = "claude", 404
+                        self.chief_json(procs=[{"pid": 404, "start": "s", "pane": "block:b", "config": str(self.home)}])
+                with mock.patch.object(restart, "sleep", sleep):
+                    self.run_pass()
+                self.assertEqual((len(self.c.typed), self.owed.exists()), (1, False))
+                self.assertEqual(["the pass that typed its line, maybe still on its prompt, ended before it was back. "
+                                  "By hand: " in text for text in self.popped], [] if comes_up else [True])
+
+    def test_a_chief_still_exiting_is_left_to_the_next_pass_and_gets_no_second_exit(self):
+        self.kill_after_exit(pane="claude")
+        self.assertIn("it has not exited yet, so the next pass looks again", self.run_pass())
+        self.assertEqual((len(self.c.keys), self.popped, self.owed.exists()), (2, [], True))
+        self.c.state = "shell"
+        self.run_pass()
+        self.assertEqual((self.c.state, len(self.c.typed), self.popped), ("claude", 1, []))
+
+    def test_a_chief_another_pass_is_bringing_back_gets_its_line_once(self):
+        self.kill_after_exit()
+        with open(self.ledger / "chief.reopen.lock", "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.run_pass()
+            self.assertEqual((len(self.c.keys), self.popped, self.owed.exists()), (2, [], True))
+        real, seen = self.c.send, []
+
+        def send(text):  # a second pass, from another state root, while the first holds the lock
+            real(text)
+            seen.append(restart.finish(str(self.ledger), NEW))
+        self.c.send = send
+        self.run_pass()
+        self.assertEqual((seen, len(self.c.typed), self.popped, self.owed.exists()), ([False], 1, [], False))
+
+    def test_a_record_that_does_not_parse_gets_the_pop_up_and_no_key(self):
+        for cut in (lambda text: text[:len(text) // 2], lambda text: "[]",
+                    lambda text: json.dumps({"line": json.loads(text)["line"]})):
+            self.kill_after_exit()
+            self.owed.write_text(cut(self.owed.read_text()))
+            torn = self.owed.read_bytes()
+            with self.subTest(torn[:20]):
+                self.run_pass()
+                self.run_pass()
+                (text,) = self.popped
+                self.assertIn(f"its record does not parse: {torn!r}. If it is down, by hand: "
+                              f"LEDGER_DIR={self.ledger} cos chief", text)
+                self.assertEqual((len(self.c.keys), self.owed.exists()), (2, False))
+
+    def test_a_pop_up_that_reaches_nobody_is_sent_again_on_the_next_pass(self):
+        self.kill_after_exit(pane="gone")
+        self.popup_ok = False
+        self.run_pass()
+        self.assertTrue(self.owed.exists())
+        self.popped.clear()
+        self.popup_ok = True
+        self.assert_told("its pane shows no shell to reopen it in")
+
+    def test_an_exit_that_was_not_entered_leaves_no_record(self):
+        self.begin("fresh")
+        self.c.after_type = lambda c: setattr(c, "status", "busy")
+        self.assertIn("not restarted on request: after typing /exit, it is busy", self.run_pass())
+        self.assertFalse(self.owed.exists())
 
 
 if __name__ == "__main__":

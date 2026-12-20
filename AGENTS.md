@@ -88,7 +88,7 @@ One reader per format, in `cos/bin/`:
   which closes a lead (`cos close` through this machine's deliver) once its end notice went and its pane does not read working,
   or whatever it reads once an ack delay after the notice has passed;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
-  Nothing brings a dead session back by itself but a PR wake, which resumes its gone lead (`deliver`): no periodic sweep reopens anything;
+  Nothing brings a dead session back by itself but a PR wake, which resumes its gone lead (`deliver`), and the restart pass, which finishes the reopen of a chief a killed pass had exited (`restart.finish`): no periodic sweep reopens anything else;
   a human or the chief runs `cos revive` for a dead lead, `LEDGER_DIR=<ledger> cos chief` for a dead chief and `cos asker` on the account and directory the chief would use for a dead asker (README's Revive on demand).
   `cos promises --auto`, which `cos serve` runs each minute too, fires a request's `when` or a task's `wait_for` once its trigger holds, to the ledger's chief (README's Promise triggers), so no chief keeps a "later" in its context.
   `cos watchdog --auto` also rings the ledger's chief again,

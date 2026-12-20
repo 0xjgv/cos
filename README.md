@@ -1461,6 +1461,7 @@ A gone lead stays gone until a PR wake brings it back (see Revive on demand), or
 
 **Revive on demand.** A dead session comes back only when someone brings it back or there is work for it, never after a clean exit, and never as a lead whose PR is merged or closed.
 No periodic sweep reopens dead sessions: nothing scans for a dead lead, chief or asker and brings it back on a timer.
+The one chief a pass brings back is one `cos restart-stale` itself exited and was killed before reopening (Stale sessions, below).
 A PR wake is the one event that resumes a session by itself (`deliver`'s resume): it brings back the gone lead of a ledger task whose PR it is for, and a Claude Code subscriber with no rex-agents record whose transcript and directory exist on the machine.
 Anything else stays down until you or the chief run the command for it.
 A lead whose task is active, in review or blocked: `cos revive` (its ledger's `LEDGER_DIR`, or `--all`), or `cos start --recover <task>` once its conversation is lost.
@@ -1563,6 +1564,17 @@ That is a new process, so `cos chief` renders its terms anew, and Remote Control
 A chief that has not exited 30 seconds after `/exit` pops you up to look at its pane; one whose pane shows no shell after it exits, or that is not back within 30 seconds, pops you up with the line to run by hand.
 A chief in no Rex pane is left alone.
 A chief is reopened only while its ledger's `chief.reopen.lock` is held, so when a ledger linked into two state roots has two restart passes, the one that finds it reopening types nothing and leaves it to its next pass.
+A pass killed while it reopens a chief (`cos install-launchd --refresh`, which every install runs, kills a running one) does not leave it down.
+Before the `/exit`, the pass writes `<ledger>/chief.reopen.json`: the line it will type, the pane, the process that exits, what a pop-up would say, the time, and whether the line was typed.
+It removes the file once the chief is back, the human was popped up, or no `/exit` was entered.
+Each later `--auto` or plain pass that finds the file takes the lock and acts on it first:
+- A live chief on the ledger, whoever started it: it removes the file.
+- The old process still running: it leaves the file to the next pass, and no pass types another `/exit` while the file is there; after 5 minutes a chief that still runs is left as it is.
+- The old process gone, the line not typed, its pane showing its shell and the file under 5 minutes old: it types the line, so the chief comes back with the same first prompt, the note or handoff in it.
+- Anything else gets no key and pops you up with the line to run by hand: the line already typed by a pass that ended before the chief was back, a pane with another program in front or gone, a file over 5 minutes old or one that does not parse.
+
+The file stays until a pop-up reaches you, and a pass killed right after one went sends it again.
+cos sees that the pane shows its shell, not what is typed there: the line lands after any text you left on that prompt.
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
 A session gets at most 3 tries per installed version, 10 minutes apart on any version, then the pass names it each minute for a restart by hand; its record, with its tries and what was reported for each version, stays while the session is seen, current or not, and goes once it has been unseen a day.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.
@@ -1622,7 +1634,9 @@ Each restart on request is recorded, for a day, in `<state root>/.sessions/resta
 That check sees no hook script, skill outside a plugin, local plugin directory or project `.claude/settings`, so the refusal names `cos restart-me --force`, which skips it.
 The plain call keeps the check, so a session that asks after each restart cannot loop.
 A request gets 3 tries to restart, and 30 minutes for the restart and its note; then the chief of the task the session leads, else you by pop-up, gets `cos restart-me: <name> (<conv>) asked to restart and cos could not: <why>.`, and the request goes once someone was reached.
-A request whose session is gone, or whose registry names another conversation (after a `/clear`), is dropped; a pass that typed no key takes its try back; `--dry-run` writes nothing, and `--name` acts on that worker's request alone, found by its registry's name or its rex-agents pane.
+A request whose session is gone, or whose registry names another conversation (after a `/clear`), is dropped (a chief that a killed pass exited has its note in `chief.reopen.json`, above);
+a pass that typed no key takes its try back;
+`--dry-run` writes nothing, and `--name` acts on that worker's request alone, found by its registry's name or its rex-agents pane.
 The stale pass leaves a session with a request alone.
 The pane stays shared: a keystroke, or a WAKE, that lands after the pass's last idle check and before its Enter still meets the `/restart`.
 Sending the note over Reason leaves `/restart` the one thing typed, which narrows that window; it does not close it.
@@ -2154,7 +2168,7 @@ The state root is `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}`; the sec
 
 | State file | Purpose |
 |---|---|
-| `cos-<repo dir>/` | A chief's ledger (`LEDGER_DIR`): `events.jsonl`, `chief.json`, `asker.json`, `asks/`, `board-cursor/`, `teammate-waits/`, `briefs/`, `wakes.jsonl` and its locks |
+| `cos-<repo dir>/` | A chief's ledger (`LEDGER_DIR`): `events.jsonl`, `chief.json`, `chief.reopen.json`, `asker.json`, `asks/`, `board-cursor/`, `teammate-waits/`, `briefs/`, `wakes.jsonl` and its locks |
 | `machine.json` | This machine's name, Rex address, notify person and switches (`cos machine --write`) |
 | `wakes.db`, `wakes.lock` | This machine's wakes, the PRs and branches its sessions watch, and the lock one pass of the loop holds |
 | `memory/<owner>-<repo>/` | The repo's chiefs' shared memory |
