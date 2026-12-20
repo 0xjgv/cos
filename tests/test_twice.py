@@ -157,13 +157,13 @@ class Twice(unittest.TestCase):
                 calls = [c for name, verbs in CHANGES.items() for c in lab.calls(name) if c[1:2] and c[1] in verbs]
                 self.assertEqual(calls, [], f"a second `{' '.join(argv)}` called {calls[:1]}")
 
-    def survives(self, before, argv, env={}, skip=(), run=None, snap=Lab.snap):
-        """Killed at each change it makes, then run again, argv ends as one clean run does, less the paths that end with
-        one of skip; run(lab, **kw) runs it."""
+    def survives(self, before, argv, env={}, skip=(), run=None, snap=Lab.snap, at=lambda lab, what: True):
+        """Killed at each change it makes that at(lab, what) keeps, then run again, argv ends as one clean run does, less
+        the paths that end with one of skip; run(lab, **kw) runs it."""
         run = run or (lambda lab, **kw: self.go(lab, argv, env, **kw))
         lab = self.ready(before)
         ok(run(lab))
-        events, clean = lab.events(), snap(lab)
+        events, clean = [e for e in lab.events() if at(lab, e[2])], snap(lab)
         shutil.rmtree(lab.root)
         self.assertTrue(events, "a clean run changes something")
         for n, kind, what in events:
@@ -172,9 +172,9 @@ class Twice(unittest.TestCase):
             self.assertEqual((cut.returncode, lab.events()[-1][:2]), (-signal.SIGKILL, [n, kind]), "killed where it should be")
             again = run(lab)
             changed = [d for d in diff(clean, snap(lab)) if not d.split(": ")[0].endswith(tuple(skip) or "\0")]
-            at = f"`{' '.join(map(str, argv))}` killed at {n} of {len(events)}, {kind} {lab.norm(str(what))}, then run again"
-            self.assertEqual(again.returncode, 0, f"{at}: {again.stdout}{again.stderr}")
-            self.assertFalse(changed, f"{at}, differs from one clean run: {changed[:1]}")
+            case = f"`{' '.join(map(str, argv))}` killed at {n} of {len(events)}, {kind} {lab.norm(str(what))}, then run again"
+            self.assertEqual(again.returncode, 0, f"{case}: {again.stdout}{again.stderr}")
+            self.assertFalse(changed, f"{case}, differs from one clean run: {changed[:1]}")
             shutil.rmtree(lab.root)
 
 
@@ -689,18 +689,49 @@ class Leftovers(Twice):
             self.assertEqual(diff(one.snap(), lab.snap()), [])
 
 
+def sh(*argv, **kw):
+    return subprocess.run(argv, check=True, stdout=subprocess.PIPE, **kw).stdout
+
+
+class Installs(Twice):
+    """A machine where the real uv installs cos, in folders of its own, from what setUpClass builds in dist."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dist = Path(os.path.realpath(tempfile.mkdtemp()))
+        cls.addClassCleanup(shutil.rmtree, cls.dist)
+        cls.uv = {name: sh("uv", *argv, "--color", "never").decode().strip() for name, argv in (
+            ("UV_CACHE_DIR", ["cache", "dir"]), ("UV_PYTHON_INSTALL_DIR", ["python", "dir"]))}
+
+    def blank(self, lab):
+        """A machine with no cos installed, where each step of install.sh is a change the kill counts."""
+        for name in ("cos", "ledger"):
+            (lab.bin / name).unlink()
+        for name in ("cp", "mkdir", "ln", "uv"):
+            lab.stub(name, "os.environ['PATH'] = ':'.join(p for p in os.environ['PATH'].split(':') if p != str(E.parent / 'bin'))\n"
+                           f"os.execvp({name!r}, [{name!r}, *a])")
+        lab.env.update(self.uv, UV_TOOL_DIR=str(lab.home / "tools"), UV_TOOL_BIN_DIR=str(lab.home / "bin"),
+                       PYTHONPATH=str(lab.root / "hook"), PATH=f"{lab.home / 'bin'}:{lab.env['PATH']}")
+
+    def shape(self, lab):
+        """snap, less each log, a pass's time, cos serve's pid, the pop-ups sent, and the tool's own files: which build
+        it is instead."""
+        got = {k: "a pass" if "/.sweeps/" in k else v.partition(" ")[2] if k.endswith("/serve.lock") else v
+               for k, v in lab.snap().items()
+               if not k.startswith("tools/cos/") and not k.endswith(".log") and k not in ("outside: sent", "outside: pid")}
+        got["cos version"] = ok(lab.run("cos", "version")).stdout
+        return got
+
+
 @unittest.skipUnless(shutil.which("uv"), "the installer needs uv")
-class Upgrade(Twice):
+class Upgrade(Installs):
     """v0.19.0, installed and used by its own code, with this tree's install.sh run over it: the installer is the one a
     release ships, uv is the real one in folders of its own, and curl serves the two wheels built here."""
     OLD = "b99f7681a403b8e1696e6ab48768c94ed84c2acc"  # v0.19.0
 
     @classmethod
     def setUpClass(cls):
-        cls.dist = Path(tempfile.mkdtemp())
-        cls.addClassCleanup(shutil.rmtree, cls.dist)
-        def sh(*argv, **kw):
-            return subprocess.run(argv, check=True, stdout=subprocess.PIPE, **kw).stdout
+        super().setUpClass()
         sh("sh", str(ROOT / "scripts/package.sh"), str(cls.dist / "new"))
         src = cls.dist / "src"
         src.mkdir()
@@ -712,19 +743,10 @@ class Upgrade(Twice):
         wheel = "cos-0.19.0-py3-none-any.whl"
         digest = sh("shasum", "-a", "256", wheel, cwd=cls.dist / "old").decode()
         (cls.dist / "old/checksums.txt").write_text(digest)
-        cls.uv = {name: sh("uv", *argv, "--color", "never").decode().strip() for name, argv in (
-            ("UV_CACHE_DIR", ["cache", "dir"]), ("UV_PYTHON_INSTALL_DIR", ["python", "dir"]))}
 
     def blank(self, lab):
-        """A machine with no cos installed, where each step of install.sh is a change the kill counts."""
-        for name in ("cos", "ledger"):
-            (lab.bin / name).unlink()
-        for name in ("cp", "mkdir", "ln", "uv"):
-            lab.stub(name, "os.environ['PATH'] = ':'.join(p for p in os.environ['PATH'].split(':') if p != str(E.parent / 'bin'))\n"
-                           f"os.execvp({name!r}, [{name!r}, *a])")
+        super().blank(lab)
         lab.stub("curl", f"shutil.copy({str(self.dist)!r} + '/' + os.environ['LAB_DIST'] + '/' + a[1].rsplit('/', 1)[1], a[3])")
-        lab.env.update(self.uv, UV_TOOL_DIR=str(lab.home / "tools"), UV_TOOL_BIN_DIR=str(lab.home / "bin"),
-                       PYTHONPATH=str(lab.root / "hook"), PATH=f"{lab.home / 'bin'}:{lab.env['PATH']}")
 
     def install(self, lab, dist="new", **kw):
         return lab.run("sh", str(self.dist / dist / "install.sh"), LAB_DIST=dist, **kw)
@@ -745,15 +767,6 @@ class Upgrade(Twice):
         self.used(lab)
         ok(lab.run(str(lab.home / "tools/cos/bin/python"), "-c",
                    "from cos import serve\nfor n in ('doctor', 'revive', 'failover'): serve.stamp(n, 900)"))
-
-    def shape(self, lab):
-        """snap, less each log, a pass's time, cos serve's pid, the pop-ups sent, and the tool's own files: which build
-        it is instead."""
-        got = {k: "a pass" if "/.sweeps/" in k else v.partition(" ")[2] if k.endswith("/serve.lock") else v
-               for k, v in lab.snap().items()
-               if not k.startswith("tools/cos/") and not k.endswith(".log") and k not in ("outside: sent", "outside: pid")}
-        got["cos version"] = ok(lab.run("cos", "version")).stdout
-        return got
 
     def test_v0_19_0_installed_over_ends_as_a_fresh_install(self):
         new, old = self.ready(self.blank), self.ready(self.old)
@@ -783,6 +796,166 @@ class Upgrade(Twice):
 
     def test_killed_at_each_change_and_run_again_the_install_finishes(self):
         self.survives(self.old, ["sh", "install.sh"], run=self.install, snap=self.shape)
+
+
+class FromMain(Installs):
+    """cos update main on a machine at v9.1.0, the first commit of a local repo made of this tree, whose main is one
+    commit on. Its cos looks for LaunchDaemons in the lab's own folder, never /Library's."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.src = cls.dist / "src"
+        for name in ("cos", "scripts"):
+            shutil.copytree(ROOT / name, cls.src / name, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("install.sh", "pyproject.toml"):
+            shutil.copy(ROOT / name, cls.src)
+        cli, real = cls.src / "cos/cli.py", 'Path("/Library/LaunchDaemons")'
+        if cli.read_text().count(real) != 1:
+            raise AssertionError(f"cli.py names {real} elsewhere")
+        cli.write_text(cli.read_text().replace(real, 'Path(os.environ["LAB_ROOT"], "daemons")'))
+        cls.git("init", "-q", "-b", "main")
+        cls.git("add", ".")
+        cls.git("commit", "-qm", "one")
+        cls.git("tag", "v9.1.0")
+        sh("sh", str(cls.src / "scripts/package.sh"), str(cls.dist / "one"))
+        cls.git("commit", "-q", "--allow-empty", "-m", "two")
+        cls.head = f"9.1.0 ({cls.git('describe', '--always', '--exclude', '*')})\n"
+
+    @classmethod
+    def git(cls, *argv):
+        return sh("git", "-C", str(cls.src), "-c", "user.name=t", "-c", "user.email=t@t", "-c",
+                  "commit.gpgsign=false", *argv).decode().strip()
+
+    def one(self, lab):
+        """The machine at commit one, its cos serve's job loaded."""
+        self.blank(lab)
+        lab.env.update(COS_SOURCE=str(self.src), SOURCE_DATE_EPOCH="1700000000")  # two builds of a commit: the same bytes
+        ok(lab.run("sh", str(self.dist / "one/install.sh"), COS_DOWNLOAD_BASE=str(self.dist / "one")))
+        if sys.platform == "darwin":
+            ok(lab.run("cos", "install-launchd"))
+
+    def update(self, lab, **kw):
+        """cos update main, run in a directory that is no checkout; it leaves no clone behind unless it is killed."""
+        def clones():
+            return list((lab.root / "tmp").glob("*/cos"))
+        before = clones()
+        got = lab.run("cos", "update", "main", cwd=lab.home, **kw)
+        if not kw.get("kill"):
+            self.assertEqual(clones(), before)
+        return got
+
+
+@unittest.skipUnless(shutil.which("uv"), "the installer needs uv")
+class UpdateMain(FromMain):
+    def uv_changes(self, lab):
+        return [c[1:3] for c in lab.calls("uv") if c[1] == "build" or c[1:3] == ["tool", "install"]]
+
+    def test_it_installs_the_head_of_main_and_a_second_run_only_refreshes(self):
+        lab = self.ready(self.one)
+        self.assertNotEqual(ok(lab.run("cos", "version")).stdout, self.head)
+        got = ok(self.update(lab))
+        self.assertEqual(ok(lab.run("cos", "version")).stdout, self.head)
+        self.assertIn(f"\ncos version: {self.head}", got.stdout)
+        self.assertIn("\ncos keeps ", got.stdout)
+        self.assertTrue(got.stdout.endswith("runs `cos restart-me`\n"), got.stdout)
+        if sys.platform == "darwin":
+            self.assertIn("\nRestarted ", got.stdout)
+            self.assertEqual((lab.state / "serve.lock").read_text().split(" ", 1)[1], self.head.replace("(", "").replace(")", ""))
+        once = self.shape(lab)
+        (lab.home / ".agents/skills/teammates").unlink()
+        got = ok(self.update(lab))
+        self.assertIn("/cos is already at main's head: nothing to build or install\n", got.stdout)
+        self.assertIn("\ncos keeps ", got.stdout)
+        self.assertIn(f"\ncos version: {self.head}", got.stdout)
+        self.assertEqual("Unchanged " in got.stdout, sys.platform == "darwin")
+        self.assertEqual((self.uv_changes(lab), [c for c in lab.calls("launchctl") if c[1] in CHANGES["launchctl"]]), ([], []))
+        self.assertEqual(diff(once, self.shape(lab)), [])
+
+    def fails(self, lab, step, cause, **env):
+        got = self.update(lab, **env)
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn(f"cos update: {step}: {cause}", lab.norm(got.stderr))
+        self.assertNotIn("Left to you", got.stdout)
+        return got
+
+    def test_a_clone_or_a_build_that_fails_names_itself_and_changes_nothing(self):
+        untagged = self.dist / "untagged"
+        sh("git", "clone", "-q", "--no-tags", str(self.src), str(untagged))
+        lab = self.ready(self.one)
+        before = self.shape(lab)
+        self.fails(lab, "clone", "fatal: repository '/nonexistent/cos' does not exist", COS_SOURCE="/nonexistent/cos")
+        self.fails(lab, "build", "package: no v* tag reachable from HEAD", COS_SOURCE=str(untagged))
+        self.assertEqual(diff(before, self.shape(lab)), [])
+
+    def test_an_install_that_fails_names_itself_and_keeps_the_cos_that_was_there(self):
+        lab = self.ready(self.one)
+        before = ok(lab.run("cos", "version")).stdout
+        uv = (lab.bin / "uv").read_text()
+        (lab.bin / "uv").write_text(uv.replace("os.environ['PATH'] =", "if a[:2] == ['tool', 'install']: sys.exit('uv: no space')\nos.environ['PATH'] =", 1))
+        self.fails(lab, "install", "uv: no space\ncos install: uv tool install failed for cos-9.1.0-py3-none-any.whl\n")
+        self.assertEqual(ok(lab.run("cos", "version")).stdout, before)
+
+    @MAC
+    def test_a_refresh_that_fails_names_itself_after_an_install_and_at_the_head(self):
+        lab = self.ready(self.one)
+        job = lab.home / "Library/LaunchAgents/com.0xjgv.cos-doctor.plist"
+        job.write_text(job.with_name("com.0xjgv.cos.plist").read_text().replace("<string>com.0xjgv.cos<", "<string>com.0xjgv.cos-doctor<"))
+        lab.put("jobs", {**lab.get("jobs"), "com.0xjgv.cos-doctor": job.read_text()})
+        lab.put("stuck", ["com.0xjgv.cos-doctor"])
+        for installs in (True, False):
+            self.fails(lab, "refresh", f"cos install-launchd: kept {lab.norm(str(job))}: ")
+            self.assertEqual(bool(self.uv_changes(lab)), installs)
+            self.assertEqual(ok(lab.run("cos", "version")).stdout, self.head)
+
+    @MAC
+    def test_from_a_pane_it_restarts_a_launch_daemon_with_no_admin_and_not_the_panes_ssh_agent(self):
+        lab = self.ready(self.blank)
+        lab.env["COS_SOURCE"] = str(self.src)
+        lab.put("no-screen", 1)
+        ok(lab.run("sh", str(self.dist / "one/install.sh"), COS_DOWNLOAD_BASE=str(self.dist / "one")))
+        self.assertIn("sudo launchctl bootstrap", ok(lab.run("cos", "install-launchd")).stdout)
+        staged, daemon = lab.state / "boot/com.0xjgv.cos.plist", lab.root / "daemons/com.0xjgv.cos.plist"
+        daemon.parent.mkdir()
+        shutil.copy(staged, daemon)
+        lab.put("jobs", {"com.0xjgv.cos": daemon.read_text()})
+        serving = subprocess.Popen(["sleep", "600"])
+        self.addCleanup(serving.kill)
+        lab.put("pid", serving.pid)
+        got = ok(self.update(lab, SSH_AUTH_SOCK="/pane.sock"))
+        self.assertIn(f"\nRestarted {daemon} ", got.stdout)
+        self.assertNotIn("sudo", got.stdout + got.stderr)
+        self.assertEqual(serving.wait(timeout=5), -signal.SIGTERM)
+        self.assertNotIn("/pane.sock", staged.read_text())
+
+    def test_it_prints_the_asker_line_of_a_ledger_whose_chief_runs_without_one(self):
+        lab = self.ready(self.one)
+        lab.chief()
+        rec = json.loads((lab.ledger / "chief.json").read_text())
+        dead = [dict(rec["procs"][0], start="Thu Jan  1 00:00:00 1970")]
+        config = lab.home / ".claude-work"
+        for name, procs, asker in (("cos-repo", rec["procs"], dead), ("cos-new", rec["procs"], None),
+                                   ("cos-asked", rec["procs"], rec["procs"]), ("cos-gone", dead, None)):
+            (lab.state / name).mkdir(exist_ok=True)  # cos-new: a chief that has filed nothing yet
+            (lab.state / name / "chief.json").write_text(json.dumps(dict(rec, procs=procs, config=str(config))))
+            if asker:
+                (lab.state / name / "asker.json").write_text(json.dumps({"procs": asker, "conv": "c", "config": None}))
+        for _ in range(2):  # after an install, and at the head
+            got = ok(self.update(lab))
+            lines = [line.strip() for line in got.stdout.splitlines() if line.endswith(" cos asker")]
+            self.assertEqual(lines, [f"cd {lab.repo} && env CLAUDE_CONFIG_DIR={config} COS_STATE={lab.state} "
+                                     f"LEDGER_DIR={lab.state / name} cos asker" for name in ("cos-new", "cos-repo")])
+            self.assertEqual([c for name in ("rex", "rex-agents", "claude", "reason-network") for c in lab.calls(name)], [])
+        ok(lab.run("sh", "-c", lines[1]))
+        self.assertEqual(json.loads((lab.ledger / "asker.json").read_text())["config"], str(config))
+
+
+@unittest.skipUnless(shutil.which("uv"), "the installer needs uv")
+class UpdateMainKilled(FromMain):
+    def test_run_again_it_finishes(self):
+        # In the build, then at each change to the machine: the calls that only read, or write in the clone, are left out.
+        self.survives(self.one, ["cos", "update", "main"], run=self.update, snap=self.shape, at=lambda lab, what: (
+            what[:2] == ["uv", "build"] or str(lab.home) in str(what) or what[:2] == ["launchctl", "kickstart"]))
 
 
 if __name__ == "__main__":
