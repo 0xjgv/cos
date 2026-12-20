@@ -340,7 +340,7 @@ class LeadRuleTests(Fixture):
         for phrase in ("A review is one full-diff round: fix nothing it finds, however severe or easy, until `me/x` picks "
                        "what goes back.",
                        "Fix only what `me/x` sends back, in one fix, and what a `WAKE` or a failing `cos verify` requires, "
-                       "without waiting for a pick."):
+                       "at once."):
             self.assertIn(phrase, self.text)
 
     def test_a_lead_sends_every_finding_with_its_origin_and_its_pick_in_one_question(self):
@@ -354,18 +354,17 @@ class LeadRuleTests(Fixture):
             self.assertIn(phrase, self.text)
 
     def test_a_lead_records_what_the_pick_leaves_open(self):
-        for phrase in ("after the pick, record each left open with `ledger say \"$LEDGER_AS\" \"open_risk: [<origin>] "
-                       "<finding>\"`;", "List what stays open under `open_risks`, in that form."):
-            self.assertIn(phrase, self.text)
+        self.assertIn("after the pick, record each left open, in that form, under `open_risks` and with `ledger say "
+                      "\"$LEDGER_AS\" \"open_risk: [<origin>] <finding>\"`;", self.text)
 
     def test_no_pr_is_ready_while_a_round_a_pick_or_a_fix_is_due(self):
         self.assertIn("While a round, pick or fix is due, open no PR and keep the review out of the evidence's "
                       "`consults`, so `cos evidence` refuses the head.", self.text)
 
     def test_a_fix_gets_one_delta_round_whose_findings_wait_for_a_pick_and_no_cap_is_named(self):
-        for phrase in ("A fix that moves the reviewed head gets one fix-delta round at the new head, on the same `--thread` "
-                       "(one answered fresh lacks the first question: ask the full review again without `--thread`) and by "
-                       "any review subagent of yours, resumed.",
+        for phrase in ("After a fix that moves the reviewed head, and before the PR opens, ask for one fix-delta round at the "
+                       "new head on the same `--thread` (one answered fresh lacks the first question: ask the full review "
+                       "again without `--thread`) and of any review subagent of yours, resumed.",
                        "What it finds goes the same way, unfixed before its pick."):
             self.assertIn(phrase, self.text)
         self.assertNotRegex(self.text, r"(?i)\bcap below|after the cap|at most two|two fix-delta|second fix-delta")
