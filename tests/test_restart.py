@@ -179,7 +179,7 @@ class Base(unittest.TestCase):
             mock.patch.object(restart, "registry", lambda pid, config=None: self.c.registry() if self.up(pid) else None),
             mock.patch.object(restart, "screen", lambda pane: self.c.screen()),
             mock.patch.object(restart, "vt", lambda pane: self.c.vt()),
-            mock.patch.object(restart, "rex_send", lambda pane, text: self.c.send(text)),
+            mock.patch.object(restart, "rex_send", lambda pane, text: (self.c.send(text), True)[1]),
             mock.patch.object(restart, "rex_key", lambda pane, key: self.c.key(key)),
             mock.patch.object(restart, "foreground", lambda pane: self.c.pid if self.c.state == "claude" else None),
             mock.patch.object(restart, "alive", lambda pid, start: self.up(pid)),

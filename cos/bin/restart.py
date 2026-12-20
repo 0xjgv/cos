@@ -360,7 +360,7 @@ def prompt(pane):
 
 
 def rex_send(pane, text):
-    rex(pane, "send", text)
+    return rex(pane, "send", text)[0]
 
 
 def rex_key(pane, key):
@@ -663,8 +663,8 @@ def bring_back(ledger, rec, to=None, later=False):
                     else f"that was over {OWED_S // 60} min ago" if late else
                     "its pane shows no shell to reopen it in")
     store(owed, dict(rec, typed=True))  # on disk before the line is typed, so no later pass types it again
-    rex_send(pane, rec["line"])
-    rex_key(pane, "enter")
+    if rex_send(pane, rec["line"]):  # an Enter alone would run whatever its prompt holds
+        rex_key(pane, "enter")
     reg = until(back, START_S)
     if not reg:
         return down(("cos chief --fresh did not bring it back on a new conversation" if fresh else

@@ -962,6 +962,11 @@ class Down(Chiefs):
                 with mock.patch.object(effects, "husk", lambda pane: husk):
                     self.assert_told("its pane shows no shell to reopen it in")
 
+    def test_a_line_rex_could_not_type_gets_no_enter(self):
+        self.kill_after_exit()
+        with mock.patch.object(restart, "rex_send", lambda pane, text: False):
+            self.assert_told("cos chief --fresh did not bring it back on a new conversation")
+
     def test_another_claude_code_in_its_pane_gets_no_key(self):
         self.kill_after_exit()
         self.c.state, self.c.pid, self.c.sid = "claude", 303, "5e551011-0000-4000-8000-0000000000ff"

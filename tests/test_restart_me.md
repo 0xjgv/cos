@@ -80,6 +80,7 @@ with a pane that shows its shell,
 one that shows none and one where the line brings no chief back;
 a pass that was not killed, and one whose `/exit` was not entered, leave no record;
 a pane with another program in front, one Rex cannot read, one with another Claude Code in it, and a record over 5 minutes old each get no key and one pop-up with the line, while a younger record gets the line typed;
+a line Rex fails to type gets no Enter, and one pop-up;
 a chief running again in another pane has the record removed with no key and no pop-up;
 a line a killed pass already typed is not typed again: the next pass waits for the chief it starts, and one that does not come up gets one pop-up with the line;
 a chief still exiting gets no key and no second `/exit`, and the next pass brings it back;
