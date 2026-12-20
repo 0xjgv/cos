@@ -52,7 +52,7 @@ and a line that starts with a three-backtick code span),
 leaves the real `R7` logged,
 and so does a fence under the marked `## Writers`.
 A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong;
-the stderr line says the answer was logged, how to end one (`<<<cos-rules>>>`, the three headings, `<<<end-cos-rules>>>`) and that `cos evidence` needs the section on a task with a brief and no review waiver, and asks for no new run.
+the stderr line says the answer was logged, how to end one (`<<<cos-rules>>>`, the three headings, `<<<end-cos-rules>>>`) and that `cos evidence` needs the section on a task with a brief and `needs_review`, and asks for no new run.
 An answer with no `<<<cos-rules>>>` line is refused with its own sentence: no marker at all, a bold `**Rules**`, the three sections unmarked, a sample's three sections quoted with no marker, an end marker alone, and a start marker indented, quoted or with text after it, each of which counts as none.
 An answer whose last nonblank line is not `<<<end-cos-rules>>>` is refused with its own sentence: text after the end marker, a fenced sample after it, the end before the start, no end, an indented end, and a fenced marked sample's `(none)` followed by the real deleting `R7` unmarked.
 A block that more than one start marker opens is refused with its own sentence: a deleting `R7` whose `## Deleting paths` quote a marked `(none)` sample left open, and a sample left open before the real block.

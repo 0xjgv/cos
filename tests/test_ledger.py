@@ -92,6 +92,16 @@ class Ledger(unittest.TestCase):
             self.run_l("set", "x", f"state={state}")
         self.assertEqual(self.json("show", "x")["state"], "done")
 
+    def test_needs_review_is_never_blanked(self):
+        self.run_l("new", "a", "A")
+        self.run_l("set", "a", "needs_review=a merge gate", "done_items=2")
+        for blank in ("", "  "):
+            r = self.run_l("set", "a", f"needs_review={blank}", "done_items=", ok=False)
+            self.assertEqual((r.returncode, "nothing drops it" in r.stderr), (1, True), r.stderr)
+            self.assertEqual(self.json("show", "a")["fields"], {"needs_review": "a merge gate", "done_items": "2"})
+        self.run_l("set", "a", "done_items=")
+        self.assertEqual(self.json("show", "a")["fields"], {"needs_review": "a merge gate"})
+
     def test_wait_for_must_name_another_live_task(self):
         self.run_l("new", "a", "A")
         self.run_l("new", "b", "B")

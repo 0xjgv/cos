@@ -2,6 +2,7 @@
 its `LEDGER_DIR` the repo's `.git/ledger` and Git's repository overrides (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`) cleared,
 so a direct run under another checkout's writes only its own ledger: task lifecycle and checked transitions,
 `wait_for` naming a live other task,
+a blank `needs_review` refused while another field clears,
 field clears,
 `set --if` (conditions on state, lead, title and fields, an empty value as unset, a failed one writing nothing),
 inbox routing and answers returned once,

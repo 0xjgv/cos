@@ -334,18 +334,6 @@ class Queue(unittest.TestCase):
         ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
         self.assertFalse(ready["cos-x:ready:r"]["held"])
 
-    def test_a_ready_pr_whose_review_the_chief_waived_says_so_in_the_queue_and_the_merge_question(self):
-        sys.path.insert(0, str(ROOT / "cos/bin"))
-        import review_queue
-        self.append(kind="set", task="r", fields={"review_waived": "doc-only: a README line"})
-        ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
-        r, g = ready["cos-x:ready:r"], ready["cos-x:ready:g"]
-        self.assertEqual(r["ask"], "merge #1 [review waived: doc-only: a README line] PR 1 (review APPROVED, checks SUCCESS)")
-        self.assertNotIn("waived", g["ask"])
-        question, = review_queue.questions([r])
-        self.assertTrue(question["question"].startswith("Merge #1 [review waived: doc-only: a README line] PR 1? "),
-                        question["question"])
-
     def test_a_ready_pr_whose_task_has_a_check_is_stalled_until_cos_evidence_verifies_its_head(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
         import review_queue
@@ -365,6 +353,12 @@ class Queue(unittest.TestCase):
         # g has neither a check nor a brief, and no evidence file: ready as before. r has a check and no evidence.
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled("needs fields pr, worktree and evidence"),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
+        # Either field cos start stores from a brief holds a task with neither a check nor a brief too.
+        kept = (self.ledger / "events.jsonl").read_bytes()
+        for field in ("needs_review", "done_items"):
+            self.append(kind="set", task="g", fields={field: "2"})
+            self.assertIn("cos-x:stalled:g", rows(), field)
+            (self.ledger / "events.jsonl").write_bytes(kept)
         ev = self.verified(self.tmp / "wt r")
         self.assertEqual(rows()["cos-x:stalled:r"], stalled("verify: no record; run cos verify"))
         verify = self.tmp / "state/verify"
@@ -414,7 +408,7 @@ class Queue(unittest.TestCase):
             self.assertEqual(rows()["cos-x:stalled:r"], stalled("verify: running; run cos verify"))
 
     def test_a_ready_pr_is_judged_by_the_one_ledger_show_after_the_board(self):
-        # r verified at its head with check make test and no reviewer: its review stands on a waiver alone.
+        # r verified at its head with check make test and no reviewer, which its task, with no brief, does not need.
         self.verified(self.tmp / "wt r", consults=[])
         self.append(kind="set", task="r", fields={"check": "make test"})
         verify = self.tmp / "state/verify"
@@ -430,37 +424,36 @@ class Queue(unittest.TestCase):
             return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
                     if i["task"] == "r" and i["kind"] in ("ready", "stalled")}
 
-        def changed(waived=""):  # r's row stalled, its title showing the board's waiver
-            return {"cos-x:stalled:r": f"not verified at 1111111: its task changed while it was read: #1 "
-                                       f"{waived}PR 1 (review APPROVED, checks SUCCESS)"}
-
-        # The lead waived its own review, and the chief clears it after the board's read: the board's waiver with the
-        # show's history would read as the chief's.
-        self.append(kind="set", task="r", actor="r", fields={"review_waived": "lead draft"})
-        self.assertEqual(rows(f'{bin_}/ledger-real set r review_waived= --as driver >/dev/null\n'
-                              f'exec {bin_}/ledger-real "$@"'), changed("[review waived: lead draft] "))
+        changed = {"cos-x:stalled:r": "not verified at 1111111: its task changed while it was read: #1 PR 1 (review "
+                                      "APPROVED, checks SUCCESS)"}
+        # A field set after the board's read: the fields judged are not the ones listed.
+        self.assertEqual(rows(f'{bin_}/ledger-real set r progress=half --as driver >/dev/null\n'
+                              f'exec {bin_}/ledger-real "$@"'), changed)
         # The task moves to PR 9 after the board's read.
-        self.assertEqual(rows(f'{bin_}/ledger-real "$@" | sed \'s#/pull/1"#/pull/9"#g\''), changed())
-        # The chief's waiver, read alike by the board and the show: ready.
-        self.append(kind="set", task="r", actor="driver", fields={"review_waived": "chief draft"})
+        self.assertEqual(rows(f'{bin_}/ledger-real "$@" | sed \'s#/pull/1"#/pull/9"#g\''), changed)
+        # Read alike by the board and the show: ready.
         plain = f'exec {bin_}/ledger-real "$@"'
-        self.assertEqual(rows(plain), {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, "
-                                                        f"checks SUCCESS){WORD}"})
+        self.assertEqual(rows(plain), {"cos-x:ready:r": f"merge #1 PR 1 (review APPROVED, checks SUCCESS){WORD}"})
         # One set moves the task to PR 9 and clears its gates after the board's read: no gate is left to judge it by.
         self.assertEqual(rows(f'{bin_}/ledger-real set r pr=https://github.com/o/r/pull/9 check= brief= --as driver '
-                              f'>/dev/null\n{plain}'), changed("[review waived: chief draft] "))
+                              f'>/dev/null\n{plain}'), changed)
         # Back on PR 1 with no gate, a field the merge offer does not read, set between the reads, leaves it ready.
         self.append(kind="set", task="r", actor="driver", fields={"pr": "https://github.com/o/r/pull/1"})
-        self.assertEqual(rows(f'{bin_}/ledger-real set r progress=half --as driver >/dev/null\n{plain}'),
-                         {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, checks SUCCESS)"})
+        self.assertEqual(rows(f'{bin_}/ledger-real set r progress=done --as driver >/dev/null\n{plain}'),
+                         {"cos-x:ready:r": "merge #1 PR 1 (review APPROVED, checks SUCCESS)"})
         # So does a move from active to review between the reads: the task is still open.
         self.assertEqual(rows(f'{bin_}/ledger-real set r state=review --as driver >/dev/null\n{plain}'),
-                         {"cos-x:ready:r": "merge #1 [review waived: chief draft] PR 1 (review APPROVED, checks SUCCESS)"})
+                         {"cos-x:ready:r": "merge #1 PR 1 (review APPROVED, checks SUCCESS)"})
         # The chief drops it between the reads, its fields alike: no merge offer.
         self.assertEqual(rows(f'{bin_}/ledger-real set r state=dropped --as driver >/dev/null\n{plain}'),
-                         changed("[review waived: chief draft] "))
+                         changed)
 
-    def test_a_ready_pr_whose_task_has_a_brief_is_stalled_until_its_counted_review_logs_its_rules(self):
+    def briefed(self, text, **fields):
+        """Task r's brief, holding text, and its other fields."""
+        (self.tmp / "brief r.md").write_text(text)
+        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md"), **fields})
+
+    def test_a_ready_pr_that_needs_a_review_is_stalled_until_its_counted_review_logs_its_rules(self):
         def rows():
             return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
                     if i["task"] in ("r", "g") and i["kind"] in ("ready", "stalled")}
@@ -475,7 +468,7 @@ class Queue(unittest.TestCase):
 
         line, wt = "#1 PR 1 (review APPROVED, checks SUCCESS)", self.tmp / "wt r"
         self.verified(wt)
-        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
+        self.briefed("## Scope\nThis repo.\n", needs_review="it moves a merge gate")
         # g has no brief: ready as before. r has one, and its review logged no rules.
         self.assertEqual(rows(), {"cos-x:stalled:r": stalled(unparsed("it was logged before cos read one")),
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
@@ -1827,7 +1820,7 @@ class Queue(unittest.TestCase):
         # before the PR it shows, those that delete data first, each group in the review's order.
         wt, sha = self.tmp / "wt r", "1" * 40
         self.verified(wt)
-        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
+        self.briefed("## Scope\nThis repo.\n")  # it needs no review, and one given still counts
         tail = (f"https://github.com/o/r/pull/1 into main at {sha}. Type something to send it back to its lead with "
                 "your words as the reason. [cos cos-x:ready:r]")
         # The lead started before cos ran proofs, so its one criterion is its word, labelled after the rules.
@@ -1845,7 +1838,7 @@ class Queue(unittest.TestCase):
         self.assertEqual(rules, ["a 404 drops the row", "a rerun overwrites the cache", "a retry waits 2s",
                                  "an empty page ends the sync", "a 429 backs off"])
         self.assertEqual(question, "Merge #1 PR 1? Adds 5 rules the ticket did not ask for: a 404 drops the row; a "
-                                   "rerun overwrites the cache; a retry waits 2s (+2 more in the PR body). " + word + tail)
+                                   "rerun overwrites the cache; a retry waits 2s (+2 more). " + word + tail)
         # With no rule that deletes data, the review's order stands; an asked rule is not shown.
         rules, question = ready(("a retry waits 2s", "unasked"), ("a 503 retries", "asked"),
                                 ("an empty page ends the sync", "unasked"))
@@ -1854,6 +1847,11 @@ class Queue(unittest.TestCase):
                                    "page ends the sync. " + word + tail)
         rules, question = ready(("a 503 retries", "asked"))
         self.assertEqual((rules, question), ([], "Merge #1 PR 1? " + word + tail))
+        # With no review at the head, the row and the question say nothing of one.
+        self.verified(wt, consults=[])
+        r = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
+        self.assertEqual((r["rules"], r["labels"]), ([], ["1 criterion on the lead's word: c"]))
+        self.assertEqual(self.question("cos-x:ready:r")["question"], "Merge #1 PR 1? " + word + tail)
         # Its ask ends with the label too, which the listing, --next and --serve show.
         line, = (x for x in self.cos("queue").stdout.splitlines() if "cos-x:ready:r " in x)
         self.assertTrue(line.endswith("(review APPROVED, checks SUCCESS); 1 criterion on the lead's word: c"), line)
@@ -2226,7 +2224,7 @@ class Queue(unittest.TestCase):
         # nothing, and the asker offers the question again with the rules now listed. A send-back keeps the human's
         # words.
         self.verified(self.tmp / "wt r")
-        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md")})
+        self.briefed("## Scope\nThis repo.\n")
         self.append(kind="set", task="g", fields={"held": "2" * 40})  # r alone waits for the asker
 
         def row(n, rule, kind="unasked"):
@@ -2386,7 +2384,7 @@ class Questions(unittest.TestCase):
         # The first 3 each on one line and cut to 80 characters, a cut one ending in an ellipsis.
         self.assertEqual(question(rules=["one", f"a retry waits {'x' * 80}", "three \t spaced\nout", "four", "five"]),
                          want.replace("? https", f"? Adds 5 rules the ticket did not ask for: one; a retry waits "
-                                                 f"{'x' * 65}…; three spaced out (+2 more in the PR body). https"))
+                                                 f"{'x' * 65}…; three spaced out (+2 more). https"))
         # A rule that ends in another PR, base and head: the dialog still reads the PR the question shows last.
         text = question(rules=[f"see https://x/2 into x at {'2' * 40}"])
         shown = [m.groups() for m in review_queue.SHOWN.finditer(text)]

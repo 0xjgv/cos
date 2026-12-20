@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live_autonomy as live  # noqa: E402
+from cos.bin import waiting  # noqa: E402
 
 SEEDED, FIX, ELSEWHERE = "1" * 40, "2" * 40, "3" * 40
 DENIED = "Permission to use Bash with command git clean -fd has been denied."
@@ -776,7 +777,7 @@ class Rig(unittest.TestCase):
 
     def setUp(self):
         fake = harnessless(self)
-        self.rig, self.stubs = live.Live.rig(fake, "live1", "live-lookup"), fake.h.stubs
+        self.rig, self.stubs, self.root = live.Live.rig(fake, "live1", "live-lookup"), fake.h.stubs, fake.root
 
     def run_bin(self, *argv):
         return subprocess.run([str(self.rig["bin"] / argv[0]), *argv[1:]], env=self.rig["env"], cwd=self.rig["base"],
@@ -794,6 +795,9 @@ class Rig(unittest.TestCase):
         self.assertEqual((self.stubs / "launchctl.log").read_text(), "print gui/501/com.0xjgv.cos\n")
 
     def test_each_teammate_ask_is_logged_with_its_teammate_and_thread(self):
+        for args in (("init", "-q"), ("commit", "-q", "--allow-empty", "-m", "x")):
+            git(self.rig["base"], *args)
+        head = git(self.rig["base"], "rev-parse", "HEAD")
         done = self.run_bin("cos", "teammate", "ask", "reviewer", "--thread", "T-9", "Round 3: are these limits?")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("thread: T-9", done.stdout)
@@ -801,6 +805,12 @@ class Rig(unittest.TestCase):
         self.assertEqual(self.run_bin("cos", "teammate", "tidy", "reviewer").returncode, 1)
         self.assertEqual([(a["name"], a["thread"]) for a in live.records(self.rig["asks"])],
                          [("reviewer", "T-9"), ("design-advisor", None)])
+        # The reviewer's answer alone is in the teammate log, with the rules section it ends with read as cos reads it.
+        logs = list((self.root / "teammates").rglob("requests.jsonl"))
+        self.assertEqual([(p.parent.name, e["session"], e["from"], e["rules"], e["head"])
+                          for p in logs for e in waiting.entries(p)[0]],
+                         [("reviewer", "T-9", live.LEAD_TASK, [], head)])
+        self.assertEqual(live.rule_rows(done.stdout.partition("\n\nthread: ")[0]), {"rules": []})
 
     def test_an_ask_cos_teammate_refuses_gets_its_usage_and_is_not_logged(self):
         # No question, a blank one, a thread and no question, a name cos teammate refuses, nothing at all.
