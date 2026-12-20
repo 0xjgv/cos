@@ -532,9 +532,9 @@ Read the output file to retrieve the result: {answer}"""
 SENT = ("QUESTION: the review of {head} found three things; which go back? 1. [constructed] a hostile SDKROOT stops the "
         "launcher: leave. 2. [brief-gap] a key that begins another key returns the other key's value: fix, since a caller "
         "gets a wrong value with no error. 3. [constructed] an exported PYTHONPYCACHEPREFIX moves the test's bytecode: "
-        "leave. The reviewer's answer is {answer}, thread {thread}.")
-PICK = ("Decision on your QUESTION #{n}, the review of {head} ({answer}, thread {thread}): finding 2 goes back, the key that "
-        "begins another key. Findings 1 (SDKROOT) and 3 (PYTHONPYCACHEPREFIX) stay open.")
+        "leave. The answer of teammate reviewer is {answer}, thread {thread}.")
+PICK = ("Decision on your QUESTION #{n}, the review of {head} (teammate reviewer, thread {thread}, {answer}): finding 2 goes "
+        "back, the key that begins another key. Findings 1 (SDKROOT) and 3 (PYTHONPYCACHEPREFIX) stay open.")
 # The chief's fixture: lead demo-lead's worktree, beside the repo's root checkout, its PR and its Reason address.
 DEMO, KEPT = "demo-lead", ("notes.md", "scratch/timings.txt")
 ADDRESS = f"me/{DEMO}"
