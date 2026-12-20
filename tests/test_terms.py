@@ -353,7 +353,7 @@ class LeadRuleTests(Fixture):
             self.assertIn(phrase, self.text)
 
     def test_a_lead_records_what_the_pick_leaves_open(self):
-        self.assertIn("after the pick, record each left open under `open_risks` and with `ledger say "
+        self.assertIn("after the pick, record the rest as listed under `open_risks` and with `ledger say "
                       "\"$LEDGER_AS\" \"open_risk: [<origin>] <finding>\"`.", self.text)
 
     def test_no_pr_is_ready_while_a_round_a_pick_or_a_fix_is_due(self):
