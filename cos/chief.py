@@ -250,11 +250,19 @@ def check(ledger, conv):
                f"  (plain claude: {plain[0]} {shlex.quote(live)})" if live and harness(rec) == "claude" else ""))
 
 
+def shell_word(text):
+    """text as one bash or zsh word: shlex.quote's, or $'...' with each character not printable as its \\xHH bytes."""
+    if text.isprintable():
+        return shlex.quote(text)
+    return "$'" + "".join(c if c.isprintable() and c not in "\\'" else "".join(f"\\x{b:02x}" for b in os.fsencode(c))
+                          for c in text) + "'"
+
+
 def asker_line(ledger, cwd, config):
-    """The shell line that starts ledger's asker by hand in cwd, the chief's, on config, the chief's Claude Code config."""
-    sys.path.insert(0, str(PKG / "bin"))
+    """The shell line that starts ledger's asker by hand in cwd, the chief's, on config, the chief's Claude Code config;
+    for a caller that has cos/bin on sys.path."""
     import asker
-    return f"cd {shlex.quote(cwd) if cwd else '~'} && {shlex.join(asker.command(str(ledger), config))}"
+    return f"cd {shell_word(cwd) if cwd else '~'} && {' '.join(map(shell_word, asker.command(str(ledger), config)))}"
 
 
 def open_asker(ledger, block, config):

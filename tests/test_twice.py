@@ -933,21 +933,25 @@ class UpdateMain(FromMain):
         lab.chief()
         rec = json.loads((lab.ledger / "chief.json").read_text())
         dead = [dict(rec["procs"][0], start="Thu Jan  1 00:00:00 1970")]
-        config = lab.home / ".claude-work"
-        for name, procs, asker in (("cos-repo", rec["procs"], dead), ("cos-new", rec["procs"], None),
-                                   ("cos-asked", rec["procs"], rec["procs"]), ("cos-gone", dead, None)):
+        config, odd = lab.home / ".claude-work", lab.home / "a\nb\x1b[2J\u061c'\\"
+        odd.mkdir()
+        for name, procs, asker, cwd in (("cos-repo", rec["procs"], dead, lab.repo), ("cos-new", rec["procs"], None, odd),
+                                        ("cos-asked", rec["procs"], rec["procs"], odd), ("cos-gone", dead, None, odd)):
             (lab.state / name).mkdir(exist_ok=True)
-            (lab.state / name / "chief.json").write_text(json.dumps(dict(rec, procs=procs, config=str(config))))
+            (lab.state / name / "chief.json").write_text(json.dumps(dict(rec, procs=procs, config=str(config), cwd=str(cwd))))
             if asker:
                 (lab.state / name / "asker.json").write_text(json.dumps({"procs": asker, "conv": "c", "config": None}))
         for _ in range(2):
             got = ok(self.update(lab))
             lines = [line.strip() for line in got.stdout.splitlines() if line.endswith(" cos asker")]
-            self.assertEqual(lines, [f"cd {lab.repo} && env CLAUDE_CONFIG_DIR={config} COS_STATE={lab.state} "
-                                     f"LEDGER_DIR={lab.state / name} cos asker" for name in ("cos-new", "cos-repo")])
+            self.assertEqual(lines, [f"cd {cwd} && env CLAUDE_CONFIG_DIR={config} COS_STATE={lab.state} LEDGER_DIR={lab.state / name} cos asker"
+                                     for name, cwd in (("cos-new", rf"$'{lab.home}/a\x0ab\x1b[2J\xd8\x9c\x27\x5c'"),
+                                                       ("cos-repo", lab.repo))])
             self.assertEqual([c for name in ("rex", "rex-agents", "claude", "reason-network") for c in lab.calls(name)], [])
-        ok(lab.run("sh", "-c", lines[1]))
-        self.assertEqual(json.loads((lab.ledger / "asker.json").read_text())["config"], str(config))
+        for shell, line, name, cwd in (("bash", lines[0], "cos-new", odd), ("sh", lines[1], "cos-repo", lab.repo)):
+            ok(lab.run(shell, "-c", line))
+            started = json.loads((lab.state / name / "asker.json").read_text())
+            self.assertEqual((started["config"], started["cwd"]), (str(config), str(cwd)))
 
 
 @unittest.skipUnless(shutil.which("uv"), "the installer needs uv")
