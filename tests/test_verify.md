@@ -249,6 +249,18 @@ an answer at an earlier head is unjudged and the verdict goes on: with no brief 
 naming the cause on the `not required` line,
 with a brief that asks for a review it fails `could not judge the answer at <sha7>: [Errno 20] Not a directory`,
 and a later answer at the head stands.
+`Moved`,
+`verify.moved` in this process on a real repo (`wake_harness.Moving`): the paths both sides change (a deleted one too) and the base's newest commit to a file of the head's,
+one that puts a file back included,
+the same for a tip that changes none further and from a later base,
+the paths kept when that commit cannot be asked,
+its fetch making no ref nor tag;
+none for a tip older than the record's base;
+paths holding a newline, a quote and a byte that is not UTF-8, compared as bytes and shown escaped on one line;
+no rule for the record's own base, another branch, a failed record or one with no `clone`;
+each source that fails named with its cause and no path (no tip from GitHub, the clone gone, a tip not in the clone with no fetch, a fetch that fails over ssh or hangs, tried once a process, a head the clone lacks);
+a PR's own result taken for the same commits alone, and a failed one tried again;
+and in `EvidenceGit`, `cos evidence` refusing a head whose base moved over its file, passing it with no shared path, once verified on the tip, and with the label when the fetch fails;
 `PatchId`, `verify.keeps` in this process on commits made with plumbing: a base change far from the change keeps;
 one inside the change's 3 lines of context voids though git merges it cleanly;
 the lead's edit voids, and so does a re-indent of the change's line (`git patch-id --verbatim`; `--stable` keeps it);

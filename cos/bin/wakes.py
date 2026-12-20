@@ -907,34 +907,43 @@ def apply(reads, why, clock, fx, seen, start):
 
 
 def observed(key, facts, seen, start, clock, fx):
-    """Applies a read of PR key begun at start (observe), the logs of its failed checks read first, outside the
-    transaction (logs); its next read is due HOT or POLL after start (hot), facts None (a failed read) too. A due
-    asked for since the read began (hurry: a hurried count other than seen, the
-    one it was read at) stands. True when it stored a read."""
+    """Applies a read of PR key begun at start (observe), the logs of its failed checks (logs) and, each time it reads
+    ready, whether its base moved over its files (fx.moved) read first, outside the transaction; its next read is due
+    HOT or POLL after start (hot), facts None (a failed read) too. A due asked for since the read began (hurry: a
+    hurried count other than seen, the one it was read at) stands. True when it stored a read."""
     def derived(doc, now):
-        return facts and prstate.derive(prstate.check_facts(facts), prstate.object_prior(doc), now)
+        return facts and prstate.derive(prstate.check_facts(facts), dict(prstate.object_prior(doc), moved=moved), now)
 
-    doc, now = read_pr(key), clock()
-    s = derived(doc, now)
-    tails = s and logs(doc, prstate.only(s, rules.dropped(read_rules(), key, now)), fx)
-    with write() as tx:
-        doc, now = tx.get("PR", key), clock()
-        s, dropped = derived(doc, now), rules.dropped(tx.get(*rules.ROW), key, now)
-        if s and "viewer" in facts:
-            s["viewer"] = facts["viewer"]
-        if tails:
-            s["logs"] = tails
-        asked, hurried = doc.get("due"), doc.get("hurried", 0)
-        if "due" in doc:
-            last = s or doc.get("last") or {}
-            doc["due"] = start + (HOT if last.get("state") and hot(last, now) else POLL)
-        if s:
-            rearm(doc, s, dropped)
-            observe(doc, s, now, dropped)
-        if "due" in doc and asked is not None and seen is not None and hurried != seen:
-            doc["due"] = min(doc["due"], asked)
-        tx.put("PR", key, doc)
-        return bool(s)
+    def unasked(s):
+        return moved is None and s and s["state"] == "OPEN" and s["ready"]
+    moved = None  # fx.moved's answer, {} for none, once asked
+    while True:
+        doc, now = read_pr(key), clock()
+        s = derived(doc, now)
+        if unasked(s):
+            moved = fx.moved(s) or {}
+            s = derived(doc, now)
+        tails = s and logs(doc, prstate.only(s, rules.dropped(read_rules(), key, now)), fx)
+        with write() as tx:
+            doc, now = tx.get("PR", key), clock()
+            s, dropped = derived(doc, now), rules.dropped(tx.get(*rules.ROW), key, now)
+            if unasked(s):  # an ack since the first derive left it ready
+                continue
+            if s and "viewer" in facts:
+                s["viewer"] = facts["viewer"]
+            if tails:
+                s["logs"] = tails
+            asked, hurried = doc.get("due"), doc.get("hurried", 0)
+            if "due" in doc:
+                last = s or doc.get("last") or {}
+                doc["due"] = start + (HOT if last.get("state") and hot(last, now) else POLL)
+            if s:
+                rearm(doc, s, dropped)
+                observe(doc, s, now, dropped)
+            if "due" in doc and asked is not None and seen is not None and hurried != seen:
+                doc["due"] = min(doc["due"], asked)
+            tx.put("PR", key, doc)
+            return bool(s)
 
 
 def branch_read(key, facts, why, start, clock, prs):
@@ -1293,8 +1302,8 @@ def marked(url, change):
 
 
 class Effects:
-    """The outside a pass reaches: this machine's deliver, the human's pop-up, GitHub's reviewers, the WAKE packet and
-    Reason."""
+    """The outside a pass reaches: this machine's deliver, the human's pop-up, GitHub's reviewers, the WAKE packet,
+    Reason, and the verify records and clones verify.moved reads."""
 
     def __init__(self):
         import deliver
@@ -1310,6 +1319,10 @@ class Effects:
 
     def rerequest(self, url, number, who):
         return self.effects.request_reviewers(url, number, who, timeout=60)
+
+    def moved(self, s):
+        import verify
+        return verify.moved(verify.read(s["sha"]) or {}, s, fetch=True)
 
     def address(self, conv):
         found = self.effects.conversation_address(conv, timeout=60)

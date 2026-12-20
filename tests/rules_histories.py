@@ -109,6 +109,8 @@ class History(h.Wakes, unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.t = START
+        self.fx.moved = lambda s: {"sha": s["sha"], "base": "a" * 40, "branch": s["base"], "tip": s["base_sha"],
+                                   "paths": ["a.py"], "change": "c" * 12, "why": ""} if "base-moved" in self.pr["flags"] else None
         self.pr = {"flags": "", "text": "one", "thread": "T1", "sha": "1aaaaaa"}  # what GitHub shows
         self.last = dict(self.pr)                           # what the last read found
         self.periods, self.now, self.seen = 1, (0, frozenset()), (0, frozenset())  # (period, the open kinds dropped)
@@ -178,6 +180,7 @@ class History(h.Wakes, unittest.TestCase):
         self.last = dict(self.pr)
         if self.last["sha"] in self.commented:
             self.last["flags"] = re.sub(r"\+?pr-comments", "", self.last["flags"])
+        self.last["flags"] = re.sub(r"(?<=.)\+base-moved$", "", self.last["flags"]).lstrip("+")  # it comes alone
         flags, shown = tuple(f for f in self.pr["flags"].split("+") if f), self.last["flags"].split("+")
         turned = turned.intersection(shown)  # a kind that closed as its rule ended changes nothing the PR shows
         period = self.now[0] if turned else self.read_at[0]
@@ -187,7 +190,8 @@ class History(h.Wakes, unittest.TestCase):
             self.new[self.event()] = self.checks
         threads = [dict(h.THREAD, id=self.last["thread"], url=self.last["thread"], body=self.last["text"])]
         waited, self.waiting = self.waiting, None
-        self.observe(N, sha=self.last["sha"], flags=flags, threads=threads if "review-threads" in flags else [])
+        self.observe(N, sha=self.last["sha"], flags=flags, threads=threads if "review-threads" in flags else [],
+                     review="APPROVED" if "base-moved" in flags else "REVIEW_REQUIRED")
         pending = self.state(N).get("pending")
         if waited and waited != self.event() and (not pending or about(pending) != waited):  # the read took its place
             self.keep(waited)

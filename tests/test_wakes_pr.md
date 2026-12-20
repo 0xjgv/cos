@@ -40,6 +40,21 @@ A wait is a pass at a later clock (`later`).
   then pruned with its send locks,
   and a reopen waking again,
   after an end whose every notice went unknown too.
+- `BaseMovedTests`: a ready PR of a real repo (`wake_harness.Moving`: an origin, a clone that lacks its new tips, and the verify records) whose main changes a file it changes,
+  flagged `base-moved` and its lead sent the whole wake text once,
+  not again for a second pass or a tip that changes no shared file further,
+  once more for one that does,
+  and nothing for a push of a head verified on the tip,
+  which reads ready;
+  a re-check that passes at the same head after the ack delay, acked first, with no second send, hand-on or pop-up (and, not acked, handed on);
+  no flag for no shared path, no record, a record with no `clone` or that failed, a stacked PR, or a PR waiting on review;
+  a fetch that fails leaving the PR ready with its cause and tried again;
+  a state an older cos stored sending nothing until a read;
+  a shared change reverted and landed again waking again after each re-check, and a re-check begun before a tip its lead was told of sending nothing more;
+  a comment answered while the base moved handed to nobody, nor replayed while that wake settles, and a base-moved wake handed to nobody once a review told of before holds again;
+  a comment answered during the read that then finds the PR ready, its base checked in that read;
+  a retargeted PR's live read with no flag;
+  a `kinds` rule that drops the wake and leaves the PR not ready;
 - `BackoffTests`, `BackoffFailoverTests`: an unreachable or unread target's doubling backoff from the hot delay to the cap, per wake key, reset by a push, a resume or an ack;
   an unread target holds the wake, a failed one is skipped, a failover reaches either, and the human gets one pop-up per head, one that fails tried once a pass.
 - `AckTests`: the ack timer's failover and its retry when the deliver cannot be read, the owner's push answering, nobody left (missed, one pop-up per head), a late `cos ack`, and a push of another head answering the missed wake, whoever pushes it.

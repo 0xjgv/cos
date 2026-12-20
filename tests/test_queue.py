@@ -3,6 +3,7 @@ import errno
 import fcntl
 import hashlib
 import http.client
+import io
 import json
 import os
 import sqlite3
@@ -23,7 +24,7 @@ from cos.bin import prstate
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import wakes  # noqa: E402
-from wake_harness import seed  # noqa: E402
+from wake_harness import Moving, Outside, pr_facts, seed  # noqa: E402
 
 ME = "claude-code:me"
 
@@ -2329,6 +2330,142 @@ class Queue(unittest.TestCase):
         self.corrupt()
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live()],
                          ["cos-x:ask:#13]", "cos-x:ask:#15]"])
+
+
+class BaseMoved(unittest.TestCase):
+    """Queue's ledgers, with r's PR a head of a real repo whose main moves past the tip cos verify recorded."""
+    setUp, sync, on_github, cos, append, verified, reviewed, log, read, decide = (
+        Queue.setUp, Queue.sync, Queue.on_github, Queue.cos, Queue.append, Queue.verified, Queue.reviewed, Queue.log,
+        Queue.read, Queue.decide)
+
+    def test_a_ready_pr_leaves_the_queue_while_its_base_moved_over_its_files_since_cos_verify(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        repo, url = Moving(self.tmp), "https://github.com/o/r/pull/1"
+        sha = repo.head({"a.py": "mine", "b.py": "mine"})
+        ev = self.verified(self.tmp / "wt", sha=sha)
+        self.reviewed(head=sha)
+        self.append(kind="set", task="r", fields={"check": "make test", "evidence": str(ev)})
+        self.prs["r"]["sha"] = sha
+        repo.verified(sha)
+
+        def row(tip=None):
+            """r's items, after a pass that read main at tip (none for None)."""
+            if tip:
+                with at(self.tmp / "state"), wakes.editing("PR", url) as doc:
+                    doc["due"] = 0
+                facts = pr_facts(1, sha=sha, flags=(), review="APPROVED", title="PR 1", base_sha=tip)
+                with at(self.tmp / "state"):
+                    wakes.tick(fx=Outside(), github=lambda keys: ({k: facts if k == url else None for k in keys}, {}))
+            return [i for i in json.loads(self.cos("queue", "--json").stdout)
+                    if i["task"] == "r" and i["kind"] in ("ready", "stalled")]
+
+        self.sync()
+        line = f"merge #1 PR 1 (review APPROVED, checks SUCCESS) (verified on main@{repo.base[:7]}){WORD}"
+        self.assertEqual([i["ask"] for i in row(repo.base)], [line])
+        self.assertEqual([i["ask"] for i in row(repo.land({"c.py": "theirs"}))], [line], "no file of the PR")
+        tip = repo.land({"a.py": "theirs"})
+        self.assertEqual(row(tip), [])
+        repo.verified(sha, base=tip)
+        self.assertEqual([i["ask"] for i in row(tip)], [line.replace(repo.base[:7], tip[:7])])
+        # A pass whose fetch of the tip failed leaves it ready, the row and the merge question saying why.
+        repo.origin.rename(self.tmp / "away")
+        item, = row("d" * 40)
+        self.assertEqual(item["kind"], "ready")
+        why = item["ask"].partition("; base check could not run: ")[2]
+        self.assertTrue(why.startswith("git fetch -q failed: fatal: "), item["ask"])
+        question, = review_queue.questions([item])
+        self.assertIn("base check could not run: git fetch -q failed: fatal: ", question["question"])
+        # A state an older cos stored, with no result of that tip: the queue looks in the clone and fetches nothing.
+        (self.tmp / "away").rename(repo.origin)
+        self.prs["r"]["base_sha"] = new = repo.land({"b.py": "theirs"})
+        self.sync()
+        item, = row()
+        self.assertIn("; base check could not run: git cat-file -e failed: fatal: ", item["ask"])
+        repo.git(repo.clone, "fetch", "-q", "origin", new)
+        self.assertEqual(row(), [], "the next pass flags it")
+        self.prs["r"].update(updated_at=iso(9 * 3600), moved={
+            "sha": sha, "base": tip, "branch": "main", "tip": new, "paths": [], "change": "", "why": "git fetch failed"})
+        self.sync()
+        self.assertEqual(row(), [], "the pass's fetch failed and the clone holds the tip since; quiet for 9 hours")
+        self.verified(self.tmp / "wt", sha=sha, review=[])
+        self.reviewed(head=sha)
+        self.assertEqual(row(), [], "its evidence has a problem of its own too")
+
+    def second(self, files):
+        """(repo, r's head, main's new tip): r's PR and g's read ready and verified on one tip; g's merged since by cos
+        decide and changed files, which GitHub has and no pass read."""
+        repo = Moving(self.tmp)
+        for task in ("r", "g"):
+            self.prs[task].update(sha=repo.head({"a.py": f"{task}'s"}, branch=task), base_sha=repo.base)
+            repo.verified(self.prs[task]["sha"])
+        self.sync()
+        self.decide("cos-x:ready:g", "approve")
+        self.assertEqual(self.merges(), [self.prs["g"]["url"]])
+        sha, tip = self.prs["r"]["sha"], repo.land(files)
+        (self.tmp / "github-1.json").write_text(json.dumps(
+            {"baseRefName": "main", "headRefOid": sha, "baseRef": {"target": {"oid": tip}}}))
+        return repo, sha, tip
+
+    def merges(self):
+        return [line.split()[2] for line in self.read("gh.log").splitlines() if line.startswith("pr merge")]
+
+    def test_a_merge_decided_before_the_pass_reads_the_base_another_pr_just_moved_is_refused(self):
+        # As #236 and #218 merged, 105 s apart, where the pass reads a PR up to 330 s later.
+        repo, sha, tip = self.second({"a.py": "g's"})
+        url, before = self.prs["r"]["url"], self.log()
+        self.assertIn("cos-x:ready:r", [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)])
+        out = self.decide("cos-x:ready:r", "approve", code=1)
+        self.assertIn(f"base moved: main @ {tip[:7]} changed 1 file this PR changes since cos verify ran on "
+                      f"{repo.base[:7]}: a.py; run cos verify; if it fails, merge origin/main, fix, push", out)
+        self.assertEqual((self.merges(), self.log()), ([self.prs["g"]["url"]], before))
+        fx, facts = Outside(), pr_facts(1, sha=sha, flags=(), review="APPROVED", base_sha=tip)
+        fx.live["claude-code:c1"] = "lead@m"
+        with at(self.tmp / "state"), mock.patch.object(wakes.prstate, "SETTLE_MAX_S", 0):
+            wakes.subscribe(url, {"conv": "claude-code:c1", "via": "push", "address": "lead@m"})
+            with wakes.editing("PR", url) as doc:
+                doc["due"] = 0
+            wakes.tick(fx=fx, github=lambda keys: ({k: facts if k == url else None for k in keys}, {}))
+        self.assertEqual([line.partition(" · ")[0] for line in fx.log], ["send lead@m WAKE base-moved"])
+
+    def test_each_merge_one_process_decides_fetches_the_base_anew(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        repo, sha, _ = self.second({"a.py": "g's"})
+        pr = json.loads((self.tmp / "github-1.json").read_text())
+        github = json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": pr}}})
+
+        def run(*args, **kw):
+            return (True, github, "") if "graphql" in args else (False, "", "GitHub is down")
+        item = {"pr": self.prs["r"]["url"], "sha": sha, "base": "main"}
+        with at(self.tmp / "state"), mock.patch.object(review_queue, "run", run):
+            repo.origin.rename(self.tmp / "away")
+            self.assertEqual(review_queue.merge(item), (False, "GitHub is down"), "the fetch failed, so the merge went on")
+            (self.tmp / "away").rename(repo.origin)
+            self.assertIn("base moved: main @ ", review_queue.merge(item)[1])
+
+    def test_a_base_check_that_raises_is_named_on_stderr_and_the_merge_goes_on(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        pr = {"baseRefName": "main", "headRefOid": "1" * 40, "baseRef": {"target": {"oid": "2" * 40}}}
+        github = json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": pr}}})
+        item = {"pr": self.prs["r"]["url"], "sha": "1" * 40, "base": "main"}
+        with at(self.tmp / "state"), mock.patch.object(review_queue, "run", return_value=(True, github, "")) as run, \
+                mock.patch.object(review_queue.verify, "moved", side_effect=RuntimeError("odd\nrecord")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(review_queue.merge(item), (True, "squash"))
+        self.assertEqual((run.call_args.args[2:5], item["merged"]), (("pr", "merge", item["pr"]), "squash"))
+        self.assertEqual(err.getvalue(), "cos decide: base check could not run: RuntimeError('odd\\nrecord')\n")
+
+    def test_a_merge_goes_on_when_the_base_moved_elsewhere_or_the_check_cannot_run(self):
+        for files, gone in (({"c.py": "g's"}, False), ({"a.py": "g's"}, True)):
+            with self.subTest(gone=gone):
+                self.setUp()
+                repo, _, _ = self.second(files)
+                if gone:
+                    repo.origin.rename(self.tmp / "away")
+                self.decide("cos-x:ready:r", "approve")
+                self.assertEqual(self.merges(), [self.prs["g"]["url"], self.prs["r"]["url"]])
 
 
 class Questions(unittest.TestCase):

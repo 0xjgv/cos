@@ -19,7 +19,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY = ROOT / "cos/bin/verify.py"
 sys.path.insert(0, str(ROOT / "cos/bin"))
+import prstate  # noqa: E402
 import verify  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "tests"))
+from wake_harness import Moving  # noqa: E402
 
 # The scratch repo's one Python test file.
 TEST_B = """import unittest
@@ -153,6 +157,7 @@ class Verify(unittest.TestCase):
                                               "command", "exit", "verdict", "why")},
                          {"sha": sha, "base": base, "default_branch": "main", "merge_base": base, "merged": sha,
                           "verifier": "0.0.0@", "command": "make test", "exit": 0, "verdict": "pass", "why": []})
+        self.assertTrue(os.path.samefile(rec["clone"], self.wt / ".git"))  # the repo's git dir, which outlives a worktree
         self.assertEqual((rec["units"], rec["skipped"]), (None, None))  # the shape an older cos read
         self.assertEqual(len(rec["load"]), 2)
         # The log is this attempt's own: its SHA, the UTC time and the pid.
@@ -1585,6 +1590,35 @@ class EvidenceGit(Fixture, unittest.TestCase):
         return subprocess.run(["git", "-C", str(self.wt), *args], env=self.env, check=True, capture_output=True,
                               input=data, text=True).stdout.strip()
 
+    def test_a_head_whose_base_moved_over_its_files_is_refused_until_cos_verify_passes_it_there(self):
+        repo = Moving(self.tmp)
+        sha = repo.head({"a.py": "mine", "b.py": "mine"})
+        repo.verified(sha, proofs=[PROVEN])
+        self.evidence(sha=sha)
+        self.retask(check="make test")
+
+        def cos(tip):
+            (self.tmp / "reply.json").write_text(json.dumps({"data": {"p0": {"pullRequest": {
+                "state": "OPEN", "headRefOid": sha, "url": PR, "baseRefOid": repo.base, "baseRefName": "main",
+                "baseRef": {"target": {"oid": tip}}}}}}))
+            return self.cos()
+
+        ready = cos(repo.base)
+        self.assertEqual((ready[0], ready[2]), (0, ""), ready)
+        self.assertEqual(cos(repo.land({"c.py": "theirs"})), ready, "no shared path")
+        tip = repo.land({"b.py": "theirs"})
+        self.assertEqual(cos(tip), (1, "", f"cos-evidence: a: base moved: main @ {tip[:7]} changed 1 file this PR changes "
+                                           f"since cos verify ran on {repo.base[:7]}: b.py; run cos verify; if it fails, "
+                                           "merge origin/main, fix, push\n"))
+        repo.verified(sha, base=tip, proofs=[PROVEN])
+        self.assertEqual(cos(tip), ready)
+        # A check that could not run says so on a line of its own, and refuses nothing.
+        repo.origin.rename(self.tmp / "away")
+        code, out, err = cos("d" * 40)
+        self.assertEqual((code, err), (0, ""))
+        mine, = set(out.splitlines()) - set(ready[1].splitlines())
+        self.assertTrue(mine.startswith("base check could not run: git fetch -q failed: fatal: "), mine)
+
     def test_a_rule_a_fix_delta_round_adds_is_read_from_that_rounds_answer(self):
         # The full review at the first head lists R1; a fix moves the head, and the fix-delta round on the thread
         # lists the whole PR's rules again, with R2 the fix added. The first answer keeps no head with the fix.
@@ -1731,6 +1765,122 @@ class EvidenceGit(Fixture, unittest.TestCase):
         code, out, err = cos()
         self.assertEqual((code, err), (0, ""), out)
         self.assertEqual(out.splitlines()[1], f"independent review: reviewer th-9 (gpt-6.2-astra) at {head[:7]}")
+
+
+class Moved(unittest.TestCase):
+    """verify.moved on a real repo: the head changes a.py, b.py and two paths of odd bytes; main then moves on."""
+    ODD = (b"a\nb", b"c\xff", b'q"q')
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = Moving(self.tmp)
+        self.sha = self.repo.head({"a.py": "mine", "b.py": "mine", **dict.fromkeys(self.ODD, "mine")})
+        self.r = self.repo.verified(self.sha)
+
+    def moved(self, tip, r=None, fetch=True, **pr):
+        return verify.moved(r or self.r, {"sha": self.sha, "base": "main", "base_sha": tip, **pr}, fetch)
+
+    def test_it_names_the_paths_both_sides_change_and_the_bases_newest_commit_to_one_of_them(self):
+        self.repo.git(self.repo.origin, "tag", "v1", self.repo.base)
+        self.repo.git(self.repo.clone, "config", "remote.origin.tagOpt", "--tags")
+        refs = self.repo.git(self.repo.clone, "for-each-ref")
+        one = self.repo.land({"a.py": "theirs", "c.py": "theirs"})
+        m = self.moved(one)
+        self.assertEqual({k: m[k] for k in m if k != "change"}, {
+            "sha": self.sha, "base": self.repo.base, "branch": "main", "tip": one, "paths": ["a.py"], "why": ""})
+        self.assertEqual(self.repo.git(self.repo.clone, "for-each-ref"), refs, "the fetch of the tip moved no ref")
+        self.assertFalse((self.repo.clone / "FETCH_HEAD").exists())
+        self.assertEqual(m["change"], one[:12])
+        self.assertEqual(self.moved(self.repo.land({"c.py": "again"}))["change"], one[:12])
+        # An older record's base, so the same newest change: cos verify finished on a tip main has left since.
+        later = self.repo.verified(self.sha, base=self.repo.land({"b.py": "theirs"}))
+        two = self.repo.land({"a.py": "again"})
+        self.assertEqual([self.moved(two)["paths"], self.moved(two, later)["paths"]], [["a.py", "b.py"], ["a.py"]])
+        self.assertEqual([self.moved(two)["change"], self.moved(two, later)["change"]], [two[:12]] * 2)
+        both = self.moved(self.repo.land({"b.py": None}))
+        self.assertEqual(both["paths"], ["a.py", "b.py"], "a path main deletes is one it changes")
+        # A file main puts back is no path it changes since base, yet a newer change than the last, from either base.
+        three = self.repo.land({"a.py": "1"})
+        self.assertEqual([(m["paths"], m["change"]) for m in (self.moved(three), self.moved(three, later))],
+                         [(["b.py"], three[:12]), (["a.py", "b.py"], three[:12])])
+
+    def test_shared_paths_stand_when_the_newest_commit_to_one_cannot_be_asked(self):
+        tip, real = self.repo.land({"a.py": "theirs"}), verify.git
+
+        def git(*args, **kw):
+            if "rev-list" in args:
+                raise OSError(7, "Argument list too long")  # a PR of some 10,000 files
+            return real(*args, **kw)
+        with mock.patch.object(verify, "git", git):
+            m = self.moved(tip)
+        self.assertEqual((m["paths"], m["change"], m["why"]), (["a.py"], tip[:12], ""))
+
+    def test_no_path_is_shared_by_a_tip_that_changes_other_files_or_one_older_than_the_base(self):
+        self.assertEqual(self.moved(self.repo.land({"c.py": "theirs"}))["paths"], [])
+        # GitHub's read of main came before cos verify's fetch of it: a.py changed between, under the record's base.
+        old, new = (self.repo.land({"a.py": text}) for text in ("one", "two"))
+        self.repo.git(self.repo.clone, "fetch", "-q", "origin", new)
+        m = self.moved(old, self.repo.verified(self.sha, base=new))
+        self.assertEqual((m["paths"], m["why"]), ([], ""))
+
+    def test_paths_are_compared_as_bytes_and_shown_escaped_on_one_line(self):
+        m = self.moved(self.repo.land({**dict.fromkeys(self.ODD, "theirs"), b"c\xfe": "theirs"}))
+        self.assertEqual(m["paths"], ["a\\x0ab", "c\\xff", 'q"q'])  # c\\xfe is no path of the head's
+        line = prstate.moved_line(m)
+        self.assertTrue(line.isprintable(), line)
+        self.assertTrue(line.endswith(f'changed 3 files this PR changes since cos verify ran on {self.repo.base[:7]}: a\\x0ab, '
+                                      'c\\xff, q"q; run cos verify; if it fails, merge origin/main, fix, push'), line)
+        self.assertTrue(prstate.moved_line(m, 1).endswith(": a\\x0ab and 2 more"))
+        self.assertIn("base moved: main @", prstate.moved_line(dict(m, branch="ma\u061cin")))
+
+    def test_no_rule_holds_for_the_records_own_base_another_branch_or_a_record_with_no_clone(self):
+        tip = self.repo.land({"a.py": "theirs"})
+        self.assertIsNone(self.moved(self.repo.base))
+        self.assertIsNone(self.moved(tip, base="feat/below"))
+        self.assertIsNone(self.moved(tip, {k: v for k, v in self.r.items() if k != "clone"}))
+        self.assertIsNone(self.moved(tip, dict(self.r, verdict="fail")))
+        self.assertIsNone(self.moved(tip, {"sha": self.sha}))
+
+    def test_each_source_that_cannot_be_read_is_named_with_its_cause_and_no_path(self):
+        tip, r = self.repo.land({"a.py": "theirs"}), self.r
+        self.assertTrue(self.moved(tip, fetch=False)["why"].startswith("git cat-file -e failed: fatal: "))
+        stub(self.tmp / "ssh", "echo 'ssh: Could not resolve hostname github.com' >&2; exit 255")
+        stub(self.tmp / "slow", "exec sleep 20")
+        self.repo.git(self.repo.clone, "config", "remote.origin.url", "git@github.com:o/r.git")
+        self.addCleanup(verify.env.cache_clear)
+        for command, limit, why in (
+                ("ssh", 30, "git fetch -q failed: ssh: Could not resolve hostname github.com; fatal: Could not read from "
+                            "remote repository."), ("slow", 1, "git fetch ran past 1 s")):
+            verify.env.cache_clear()
+            verify.fetched.cache_clear()
+            with mock.patch.dict(os.environ, GIT_SSH=str(self.tmp / command)), mock.patch.object(verify, "FETCH_S", limit):
+                self.assertEqual((self.moved(tip)["why"], self.moved(tip)["paths"]), (why, []))
+                (self.tmp / command).rename(self.tmp / "gone")  # a second PR of the clone and tip asks for no second fetch
+                self.assertEqual(self.moved(tip)["why"], why)
+        self.repo.git(self.repo.clone, "fetch", "-q", str(self.repo.origin), tip)
+        for what, why, to, record in (
+                ("GitHub names no tip", "GitHub named no tip of main", "", r),
+                ("the clone is gone", "git fetch -q failed: fatal: cannot change to ", tip, dict(r, clone=str(self.tmp / "x"))),
+                ("the clone lacks the head", "git diff-tree -r failed: fatal: ", tip, dict(r, sha="e" * 40))):
+            with self.subTest(what):
+                m = self.moved(to, record)
+                self.assertTrue(m["why"].startswith(why), m["why"])
+                self.assertEqual(m["paths"], [])
+
+    def test_a_prs_own_result_for_the_same_commits_stands_and_one_for_others_is_made_again(self):
+        tip = self.repo.land({"a.py": "theirs"})
+        had = dict(self.moved(tip), paths=[], why="git fetch ran past 30 s")
+        # A failed one is tried again in the clone, its own cause kept while the clone still lacks the tip.
+        self.assertEqual(self.moved(tip, moved=had)["paths"], ["a.py"])
+        lacks = self.repo.land({"a.py": "again"})
+        self.assertEqual(self.moved(lacks, fetch=False, moved=dict(had, tip=lacks))["why"], had["why"])
+        gone = self.moved(tip, dict(self.r, merge_base="e" * 40), fetch=False, moved=had)
+        self.assertTrue(gone["why"].startswith("git diff-tree -r failed: fatal: "), gone["why"])
+        done = dict(had, why="")
+        self.assertEqual(self.moved(tip, moved=done), done)
+        self.assertEqual(self.moved(tip, moved=dict(had, tip="f" * 40))["paths"], ["a.py"])
+        self.assertEqual(self.moved(tip, moved=dict(had, base="f" * 40))["paths"], ["a.py"])
 
 
 class PatchId(unittest.TestCase):

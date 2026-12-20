@@ -56,8 +56,8 @@ verdict, reason, the PR head sha, time), then acts:
   ready            approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
                    and records nothing when the merge fails or GitHub, read right before it, has
-                   another base or head than the item, or the loop read no base for it; a page
-                   decision whose head moved since the page showed it records nothing
+                   another base or head than the item, or a base that moved over its files since cos verify, or
+                   the loop read no base for it; a page decision whose head moved since it showed records nothing
   stalled          approve prints the PR to merge on GitHub and tells the task's lead
   watch:ready      approve merges as above; every verdict is recorded in the PR's doc
                    (wakes.decide, once per head: approve or reject, and each distinct note), which sends a
@@ -407,8 +407,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                     rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
                            if x["kind"] != "asked"], labels=labels)
             elif problems:
-                add("stalled", t["id"], t, s.get("updated_at"),
-                    f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])
+                if not any(p.startswith("base moved: ") for p in problems):  # the next pass flags it
+                    add("stalled", t["id"], t, s.get("updated_at"),
+                        f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -863,7 +864,8 @@ def in_ledger(ledger):
 def merge(item):
     """Merge a ready PR at the head the human saw, by the repo's default merge method, read here with the PR's base and
     head on GitHub: refused unless each is the item's, an item with no base included, since the loop's read may predate
-    a retarget or a push. Returns (merged, method or why not); a merge marks the item merged (its method)."""
+    a retarget or a push, and when the base moved over its files since cos verify (verify.moved, at the tip read here).
+    Returns (merged, method or why not); a merge marks the item merged (its method)."""
     ref, gh = keys.change_ref(item["pr"], strict=True), str(prstate.HERE / "cos-gh")
     if not ref or ref[0] != "pr" or not item["sha"]:
         return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
@@ -872,17 +874,26 @@ def merge(item):
     o, r, n = ref[1]
     ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}",
                        "-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
-                       "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid}}}", timeout=60)
+                       "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid baseRef{target{oid}}}}}",
+                       timeout=60)
     try:
         repo = json.loads(out)["data"]["repository"]
         method, pr = repo["viewerDefaultMergeMethod"].lower(), repo["pullRequest"]
         now = {"base": pr["baseRefName"], "head": pr["headRefOid"]}
+        tip = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
     except (ValueError, KeyError, TypeError, AttributeError):
         return False, (f"cannot read the repo's merge method and the PR's base and head: "
                        f"{(err or out).strip() or 'no output'}")
     for what, was in (("base", item["base"]), ("head", item["sha"])):
         if now[what] != was:
             return False, f"its {what} is {now[what]} on GitHub, not {was} as shown"
+    try:
+        verify.fetched.cache_clear()  # this process may have decided another merge, as the page's does
+        over = verify.moved(verify.read(item["sha"]) or {}, {"base": now["base"], "base_sha": tip}, fetch=True) or {}
+        if over.get("paths"):
+            return False, prstate.moved_line(over)
+    except Exception as e:  # a bug in this check, or a record it cannot take, must not stop every merge
+        print(f"cos decide: base check could not run: {e!r}", file=sys.stderr)
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],

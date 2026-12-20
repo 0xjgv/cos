@@ -196,7 +196,9 @@ When a parent exits, its leads' panes, worktrees and ledger entries stay.
 `cos queue` lists as stalled a ledger task's open PR at a head no one decided that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120),
 and at once a ready PR of a task with a `check`,
 a brief,
-`needs_review` or `done_items` whose head `cos evidence` refuses ([Local check and Rules list](#leads)).
+`needs_review` or `done_items` whose head `cos evidence` refuses ([Local check and Rules list](#leads)),
+but one whose base moved over its files,
+which the pass reads not ready and sends back to its lead.
 Closing a whole Rex session closes the worker panes it contains.
 
 ### Harnesses
@@ -358,7 +360,8 @@ and a merge records nothing once its question is no longer the one the item asks
 the question then asked again,
 and a merge merges only at that head (`--match-head-commit`) and is refused when the chief held the PR meanwhile or when GitHub,
 read right before the merge,
-shows another base or head than the question (a PR retargeted before the loop read it);
+shows another base or head than the question (a PR retargeted before the loop read it),
+or a base that moved over the PR's files since `cos verify` (another PR merged a minute ago: Local check, under [Leads](#leads));
 Hold, or a question left unanswered, records nothing and the item stays in `cos queue`;
 the asker asks each question once per conversation,
 however many wait (`asked` in its state file, from the moment its dialog shows, so a dialog you dismiss is not asked again either, and a wait whose ledger read failed keeps them all),
@@ -1103,11 +1106,12 @@ Other tools read it with `wakes.read()`:
 | `diff` | `additions`, `deletions`, `files` (counts over the whole PR) and `top[]` (`path`, `additions`, `deletions`): the 5 most-changed of its first 100 files |
 | `comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment and an approving review's body are left out. Those an ack answered stay here too |
 | `acked[]` | Each of `comments` that a `cos ack` answered at this head, with the ack's `reason` beside its fields: it sets no `pr-comments` and is not in `wake_key` |
-| `flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, in that order |
+| `flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, `base-moved`, in that order |
+| `moved` | On an open PR ready but for its base, once the base's head is past the tip `cos verify` recorded for this head: `sha`, `base` (that tip), `branch`, `tip` (the base's head), `paths[]` (the files both changed since, escaped), `change` (the base's newest commit to a file the PR changes) and `why` (what kept the check from running, else empty) |
 | `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no actionable flag |
 | `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
 | `rerequest` | Logins to re-request now |
-| `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/ci:<12 hex digits>` while a check failed (of the SHA-256 of each failed check's name and URL, so a run that fails again at one head, whose jobs have new URLs, is a new key), then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for. A state stored under a key an earlier build wrote keeps it while it stands |
+| `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/ci:<12 hex digits>` while a check failed (of the SHA-256 of each failed check's name and URL, so a run that fails again at one head, whose jobs have new URLs, is a new key), or `/m:<moved's change>` while its base moved, then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for. A state stored under a key an earlier build wrote keeps it while it stands |
 
 Anyone who can comment on the PR writes a `body`, and whoever opened it its `title`, so neither reaches a pane as written.
 A `body` (and a `reply`'s) is the first line of the comment that shows anything,
@@ -1130,6 +1134,7 @@ until a job runs again),
 `review-threads` (unresolved threads) and `pr-comments` (a PR conversation comment or a review body from someone but the PR's author that the lead has not answered: it came after the head commit and after the author's own newest comment;
 a bot's conversation comment, such as a coverage report, and an approving review's body never count, a bot's review body does;
 nor does one a `cos ack` answered: see Answering without a push).
+`base-moved` (the base branch changed a file the PR changes since the tip `cos verify` recorded for the head: see Local check, under [Leads](#leads)) is set only on a PR that would otherwise read ready, so it comes alone.
 When they are non-empty and differ from the last wake for that head SHA,
 flags and set of open threads,
 and a later read finds the same key with no checks pending (a conflict alone at once; at most `COS_SETTLE_MAX_MIN` minutes, 10, after the hold began),
@@ -1153,9 +1158,15 @@ no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url
 The header holds the PR's URL once, and an item under it prints its `#<fragment>` alone; any other URL prints whole.
 The `next if you don't answer:` line names the next candidate's Reason address, or its conversation id when it has none, and is left out when there is none.
 A log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`.
-Each wake key (`wake_key`, below) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, a check that fails again in a new run, or a new head of the base branch while the PR conflicts wakes again;
+Each wake key (`wake_key`, below) wakes once: a push,
+a new flag,
+a new thread or a reviewer's answer in an open thread,
+a new PR comment or review body,
+a check that fails again in a new run,
+a new head of the base branch while the PR conflicts,
+or one that changes a shared file again while the PR's base moved wakes again;
 the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.
-Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
+Green checks, running checks, a pending review and a base that moved without a conflict or a file it shares with the PR never wake a lead.
 
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).
 A green read, another failing check or a new owner starts the count over; pending CI holds it; other flags never count.
@@ -1201,7 +1212,7 @@ cos rules https://github.com/owner/repo/pull/12
 
 - `note`: every wake of a PR in scope, and the replay a resumed session prints, carries `note: <text>` after its `do:` line.
   It is read when the wake is sent and is no part of the wake key, so a changed note sends no wake again.
-- `kinds`: a comma-separated list of `-conflict`, `-ci-failed`, `-changes-requested`, `-review-threads` and `-pr-comments`.
+- `kinds`: a comma-separated list of `-conflict`, `-ci-failed`, `-changes-requested`, `-review-threads`, `-pr-comments` and `-base-moved`.
   A dropped kind sends no wake, resumes no session, pops nobody up and files nothing for the chief.
   A wake for the kinds that remain names only those.
   The PR's stored read keeps every flag, so `cos queue`, `cos board`, `cos watches` and `cos pr` still show a dropped kind and the PR does not read ready.
@@ -1806,6 +1817,7 @@ one `review: <where>: <why>` line per place and one `unproven: <risk>` line per 
 else it exits 1 with one `cos-evidence: <task>: <problem>` line per problem on stderr.
 A criterion marked `run: false`, and every criterion of a task with no `check`, is on the lead's word, since cos did not run it.
 `cos evidence` labels them after the rules, `1 criterion on the lead's word: <criterion>` or `<k> criteria on the lead's word: <c1>; <c2>`.
+After that label it prints `base check could not run: <cause>` when it could not tell whether the base moved over the PR's files (Local check, below).
 On a task with a brief and a `check`,
 `cos evidence` fails with `red-green: no proof went red on the base and green at the head; ...` unless a proof went red on the base and green at the head (Local check, below),
 or a line `red-green: none, <reason>` under the brief's `## Done criteria`,
@@ -1888,6 +1900,7 @@ A task with `needs_review` and a brief (its `brief` field a non-empty string) is
 The `rules` list older lead terms put in the evidence file is not read.
 `cos queue` holds a ready PR to the same verdict.
 On a task with a `check`, a brief, `needs_review` or `done_items`, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
+It leaves out one whose base moved over its files, which the pass sends back to its lead (Local check, below).
 It judges the task as its `ledger show`,
 read after the board,
 has it,
@@ -1996,7 +2009,7 @@ or one whose `sha` is not 7 or more characters of the head (`evidence: at <sha>,
 on a task without it, no proof runs then and nothing is added.
 `cos verify` prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, and 130 when interrupted, writing no record unless it had published one already.
 When the task's PR head is that SHA, it posts the commit status after the whys and prints its line (above).
-The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`, `merge_base`, `merged`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `proofs`, `wall_s`, `load`, `log` and `at`;
+The verdict is `<state root>/verify/<sha>.json`: `sha`, `clone`, `base`, `default_branch`, `merge_base`, `merged`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `proofs`, `wall_s`, `load`, `log` and `at`;
 a record an older cos wrote holds `units` and `skipped` too, which nothing reads, and no `proofs`, which reads as none.
 `proofs` holds,
 in order,
@@ -2015,6 +2028,32 @@ Beside it are its run's log, `<sha>.<attempt>.log` (the UTC time and the pid), w
 and `<sha>.running`, whose `flock` a run holds while it runs at that SHA;
 every run leaves its marker behind, so only a run's lock on it marks a run live, and a SHA with no marker reads `no record`, since a run makes its marker before its record.
 A record passes only while no run holds its marker (a rerun reads `running`, whatever the record says, until it ends), read under a shared lock on the marker that no run can take meanwhile, and only when it is a pass throughout: verdict `pass`, exit 0, and no why (an empty one reads `failed`).
+A head passes only until the default branch changes a file the PR changes.
+Then, with `base` the record's and the tip as GitHub has it, `cos evidence` refuses the head: `base moved: <default> @ <sha7> changed <n> files this PR changes since cos verify ran on <sha7>: <paths>; run cos verify; if it fails, merge origin/<default>, fix, push`.
+A wakes pass that reads such a PR otherwise ready flags it `base-moved`, so it is not ready, `cos queue` leaves it out, `cos board` shows `lead fixing base-moved`, and its lead gets one wake:
+
+```
+WAKE base-moved · https://github.com/o/r/pull/12 @ 03ffe30
+base moved: main @ 9c1d2e4 changed 2 files this PR changes since cos verify ran on 1f2e3d4: README.md, a.py
+do: cos ack <url> "re-checking", then cos verify, which checks your head merged onto that tip; if it passes, end your turn with no push; if it fails, merge main in, fix, cos verify, push once.
+no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>
+```
+
+The wake names 5 paths at most, then `and <n> more`; `cos evidence` names them all.
+The ack comes first since a check can outlast the ack delay.
+A pass at the same head replaces its record with one on the tip, and the PR reads ready again at the loop's next read of it, up to `COS_POLL_S` later, with its CI run, approvals and review kept.
+A later tip that changes no shared file again sends nothing; one that does sends one more wake.
+The paths are the bytes git gives for the head since `merge_base` and for the default branch since `base`, a rename counting under both names, read in `clone`, the repo's git dir, which outlives the lead's worktree.
+The pass and `cos evidence` fetch a tip that clone lacks (30 s at most, onto no ref, once a pass for each clone and tip); `cos queue` takes the pass's result, or looks in the clone when the pass has none or could not tell, leaves the PR out on a shared file, and fetches nothing.
+The loop reads a PR up to `COS_POLL_S` after another one merges,
+so `cos decide` checks once more right before it merges,
+against the tip GitHub has then,
+with one such fetch at most: a shared file refuses the merge with that `base moved: ...` line and records nothing,
+and the lead gets its wake once the loop reads the PR.
+A merge made on github.com itself is outside this check.
+When that check cannot run (a fetch or git fails, the clone is gone, GitHub names no tip), the PR stays ready, a merge goes on, the pass tries again at its next read, and `cos evidence`, the queue's row and the merge question carry the label `base check could not run: <cause>`.
+An error `cos decide`'s check does not foresee stops no merge either, and one line on stderr names it; a failed fetch or git prints none there.
+A PR into another branch than the default one, a head with no passing record, and a record an older cos wrote, with no `clone`, get no such check.
 `cos queue` ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it; the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
 Keyed by the SHA alone,
 a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`),
@@ -2035,7 +2074,8 @@ a replace ref in the lead's repo reaches a unit that runs git itself, since `scr
 a check that reapplies sparse checkout in the verification worktree narrows it again, since that worktree inherits the lead's `core.sparseCheckout`;
 a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` (`git -c`) runs without it, since git lists both as repository-local;
 the merge onto the tip reads the lead repo's `info/attributes` and global attributes file beside the tip's `.gitattributes`, and runs any merge driver the lead's repo configures;
-a record stays a pass once the tip moves on, so a head verified on an older tip shows only as `n behind`, counted against the lead clone's last fetch of origin, not origin itself;
+a record stays a pass once the tip moves on in files the PR does not change, so two PRs that break one behaviour from different files still land, and the head shows only as `n behind`, counted against the lead clone's last fetch of origin, not origin itself;
+a default branch force-pushed back past `base` is compared from where the two fork, so a file only a dropped commit changed is not seen;
 the record is written on the machine that runs `cos verify`, so a lead on another machine than the chief's leaves its PR stalled in that chief's `cos queue`.
 In cos, `test.yml` runs `make test` on Linux for every pull request: when it opens or reopens, on each push to it, and when a draft is marked ready.
 A draft gets no run, a push cancels the run of the pull request's earlier head, and a label starts none, so no head runs twice for one.
