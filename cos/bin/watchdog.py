@@ -9,12 +9,13 @@ For each open task with a PR, its PR doc in this machine's wakes.db (one read a 
 read fails), unless it is read merged or closed: when it lists no entry for the lead's conversation (its push went
 unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`, after any session there, as its push
 would have; wakes.subscribe changes no entry already there, so a declined one stays declined.
-When the PR, read open, holds a flagged wake no live session takes (missed and on offer to none, or a flagged head
-while its lead has no live pane; a kind a `cos set` rule drops counts in neither, and a paused PR has none; a task with
-no lead, the chief's own, has no pane to lose; a PR only ready to merge waits in cos queue instead), no other active
-subscriber owns the PR, and its lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item per wake key goes to the driver, keyed
-orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
-item is answered first; the task's record keeps the item rung, and goes once its task ends or leaves the ledger.
+When the PR, read open, holds a flagged wake no live session takes (missed and on offer to none, or a flagged head while
+its lead has no live pane; a kind a `cos set` rule drops counts in neither, and a paused PR has none; a task with no
+lead, the chief's own, has no pane to lose; a PR only ready to merge waits in cos queue instead), no other active
+subscriber owns the PR, and its lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item per wake
+key goes to the driver, keyed orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or
+finds no live chief, unless the item is answered first; the task's record keeps the item rung, and goes once its task
+ends or leaves the ledger.
 Then each open inbox item whose ring is pending (filed with ledger ask --ring, as cos tell and cos flag file theirs,
 when no live chief took their ring) rings the ledger's chief through review_queue.ring_item, which never waits here for
 the ledger's deliver.lock, until a ring reaches it (ledger rung) or the item closes.
