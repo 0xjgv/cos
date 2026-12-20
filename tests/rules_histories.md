@@ -28,15 +28,13 @@ The promises:
 - `dropped`: no send, replay or pop-up names a kind a rule drops then.
 - `state`, `text`, `popup`: a wake sent or replayed, and a pop-up, name what the PR's last read shows, a thread in that read's words.
 - `once`: an event shown to a session is shown to nobody again, unless the next one asked for it, the first one ended, its ack delay passed or a rule changed what the PR shows.
+  One case is let through: a session that resumes while the event is on its way to another is shown it too.
 - `acked`: no event comes again after its ack, unless a rule changed what the PR shows.
-- `late`: the last session shown the missed event can still ack it.
-- `told`: a settled event was shown to somebody, or is missed or waits for its retry, and was shown since a rule's start or end made it new, or since a rule or a send to another session kept it from one that resumed.
-- `back`: a wake that a resume held back,
-  since it was on its way to another session or waited for a read,
-  is shown to a session: in the same pass when that send fails,
-  by the next read or the one after when its outcome is unknown,
-  and in any case within ten reads once the PR goes on showing it and the sessions that resumed can be reached,
-  which each history ends by making so.
+- `late`: the last session shown the missed event can still ack it, until another is offered one.
+- `unseen`: an ack answers only an event that some session was shown since a rule last made it new.
+- `told`: a settled event was shown to somebody, or is missed or waits for its retry, and was shown since a rule's start or end made it new, or since a rule kept it from one that resumed.
+- `back`: a session that resumes is shown the wake it missed or holds whenever the last read shows it, unless its process started with that wake.
+- `reached`: each history ends with reads past every miss's hour, by which the wake the last read shows was shown to a session, or acked, when a live one that can be reached is subscribed; it may wait only for an active session whose sends nothing says it read, which holds it.
 - `early`: a retry goes no sooner than its timer, unless a session asked for the wake, its target ended or the PR showed another state.
 - `offline`: no session is marked offline for no ack of a wake it was not shown, or that the PR's last read no longer shows.
 - `raised`: no step of a pass raised.

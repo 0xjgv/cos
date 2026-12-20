@@ -1162,8 +1162,7 @@ A green read, another failing check or a new owner starts the count over; pendin
 
 **Who gets a WAKE.** Each PR's packet goes to one candidate at a time, in this order, with failover:
 
-1. A subscriber in the PR's doc in this machine's `wakes.db`, from `cos serve`'s loop (see `cos help wakes`): the owner, else the first active subscriber, with failover;
-   while a session that resumed is yet to be shown the wake, the active subscriber whose offers of it went unanswered the fewest times, and such an offer holds nobody up.
+1. A subscriber in the PR's doc in this machine's `wakes.db`, from `cos serve`'s loop (see `cos help wakes`): the owner, else the first active subscriber, with failover.
    `cos claim-hook` subscribes the session that pushes a branch,
    through `cd <dir> &&` or `git -C <dir>` too,
    when git shows the push (the remote-tracking ref's newest reflog entry is `update by push`,
@@ -1184,13 +1183,7 @@ A green read, another failing check or a new owner starts the count over; pendin
 
 A wake goes out only while the PR's last read shows it, and its text is built from that read as it is sent.
 A wake that a newer read replaced is not sent, shown to a resumed session or popped up, its ack timer takes no session offline, and the state that replaced it gets a wake of its own once it settles.
-A session that resumes while a pass is sending the wake it missed to another one is shown nothing, so one wake does not reach both.
-When the other session takes it, that is the end of it.
-When that send fails, the resumed session gets the wake in the same pass.
-When its outcome is `unknown`, the resumed session gets it at the PR's next read: within `COS_POLL_S` (330 s) of the last one, plus the minute between two passes, so about 6.5 minutes.
-A slow pass, or a read of GitHub that fails, puts it off.
-If the PR shows another state meanwhile, the wake comes back with the read that finds its state settled again.
-Each later read offers it until a session takes it, however many sends fail.
+A session that resumes while a pass is sending the wake it missed to another one is shown it at once and owns it, so both sessions can have it, and no session is sent it again for that.
 
 <a id="rules-on-the-fly"></a>
 **Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, or which kinds of event wake anyone, from the next pass on, with no restart.
@@ -1216,11 +1209,12 @@ cos rules https://github.com/owner/repo/pull/12
 When a `kinds` rule starts or ends, by removal or once its `--for <number>m|h|d` passes, and drops or gives back a kind that the PR's last read found open, the PR's next read decides what goes out.
 Until that read no wake of the PR is sent, timed, replayed or popped up, not even one that names no dropped kind.
 If the kind is still open, the read then sends one wake for the kinds that show, if any, even when they woke their session before and it answered: at that read and the one that confirms it, about 6.5 minutes at most, or up to `COS_SETTLE_MAX_MIN`, 10, more while the PR's checks run.
-If the kind has closed, nothing new shows, and a wake already sent goes on as it was, with its ack timer.
+If the kind has closed and the rest shows as before, a wake already sent for that rest goes on as it was, with its ack timer; a read that finds the PR needing nothing clears the wake.
 A wake that names a kind a rule drops waits for as long as the rule holds.
 A session resumed while its wake waits is shown nothing, and no ack timer runs on it.
 The read that finds the wake again, once the rule is over, sends it, to the PR's owner first, if it has one.
-A `cos ack` before that from a session that held the wake prints `cos ack: this session holds no delivered wake on <url>, so nothing was acked; …`, exits 1 and changes nothing, and the wake still comes once, while one from the session that missed it answers it.
+Until that read a `cos ack` from the session that holds the wake, or that missed it, answers it, which does not keep the read from sending what a rule changed.
+From a session that held it, then resumed and was shown nothing, `cos ack` prints `cos ack: this session holds no delivered wake on <url>, so nothing was acked; …`, exits 1 and changes nothing.
 A rule set and ended between two reads of a PR brings back no wake its session already got, unless that session resumed meanwhile and was shown nothing.
 `cos rules` lists each rule with its value, its end, when it was set and by whom: the conversation that ran `cos set`, else `shell`.
 Any shell or session may set one.
@@ -1256,7 +1250,7 @@ The pass hands deliver `{conv, pane, cwd, packet, resume: true, same}`, `same` t
 deliver sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` (15 minutes; `COS_ACK_S` seconds overrides it) to ack;
 `failed` marks it `offline` (`deliver failed: <deliver's cause>`) and the next candidate is offered the wake in the same pass;
-`unknown`, or any other answer, holds the wake, which the next eligible read offers again (during a failover the ack timer does, unless a session that missed it resumed).
+`unknown`, or any other answer, holds the wake, which the next eligible read offers again (during a failover, the ack timer does).
 Each offer, end notice or close that does not deliver prints one line to `cos serve`'s log naming the PR, the session and the cause.
 Each failed or unanswered offer backs that subscriber off the wake: a later read offers it again no sooner than the hot interval (`COS_POLL_HOT_S`, 60 s, or `COS_POLL_S` when smaller) after the miss, doubling with each miss up to an hour (the ack timer's failover does not wait on it);
 a new wake key, a delivery to that subscriber, or its push, watch, ack or session start, starts over.
@@ -1382,7 +1376,7 @@ When `claude --resume` reopens the session (same session id),
 each PR where it is active or offline takes it back with its pane and cwd,
 so the next wake finds the pane it resumed in: it is active again,
 a live owner keeps the PR,
-and with no owner a wake that went missed while it was closed is printed into the resumed session's context (not while it waits for a read or is being sent, see Who gets a WAKE),
+and with no owner a wake that went missed while it was closed is printed into the resumed session's context (not while it waits for a read, see Who gets a WAKE),
 recorded as delivered to it (and in the doc's `sessions[<conv>]`),
 with `COS_ACK_MIN` to answer.
 An `offline` session is looked up again when a later wake reaches it in the order, and comes back active when it is live, so a resume whose hook failed still comes back.

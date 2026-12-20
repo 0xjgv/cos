@@ -272,32 +272,28 @@ class KindsTests(Ruled, unittest.TestCase):
             self.observe(828, flags=("review-threads",))
         self.assertEqual(len(self.deliveries(828)), 2)
 
-    def test_a_wake_a_rule_kept_from_a_resume_goes_to_that_session_first_and_is_tried_again(self):
-        self.subscribe(852, 1, 2)
-        self.observe(852, flags=("review-threads",))
-        for n in (853, 854):
-            self.subscribe(n, 2, 1)
+    def test_a_wake_a_rule_kept_from_a_resume_goes_to_a_session_and_is_tried_again(self):
+        for n, under in ((852, False), (853, True)):  # whether a read sees the rule
+            self.subscribe(n, 1)
             self.observe(n, flags=("review-threads",))
-            for k in (2, 1):
-                self.live(n, k, False)
-                self.put(n, lambda doc: doc["pending"].update(due=self.t))
-                self.run_pass()
+            self.live(n, 1, False)
+            self.later(600)
             self.assertIn("missed", self.state(n))
-            self.fx.resumable.add(conv(n, 2))
-        self.set("o/r", "kinds", "-review-threads", "--for", "1m")
-        for n in (852, 853, 854):
+            self.set("o/r", "kinds", "-review-threads", "--for", "1m")
             self.live(n, 1)
             self.assertEqual(self.session(n, 1, True), [])
-        self.observe(854, flags=("review-threads",))  # a read under the rule
-        self.fx.replies[conv(852, 1)] = "unknown"
-        self.later(60)
-        for n in (852, 853, 854, 854):
-            self.observe(n, flags=("review-threads",))
-        self.assertEqual([self.sent_to(n) for n in (853, 854)], [[2, 1, 1]] * 2, "not 2, which a send can resume")
-        self.fx.replies.clear()
-        self.later(60)
-        self.observe(852, flags=("review-threads",))
-        self.assertEqual((self.sent_to(852), self.state(852)["owner"]), ([1, 1, 1], conv(852, 1)))
+            if under:
+                self.observe(n, flags=("review-threads",))
+            self.t += 60
+            self.fx.replies[conv(n, 1)] = "unknown"
+            for _ in range(2):
+                self.observe(n, flags=("review-threads",))
+            self.fx.replies.clear()
+            self.later(60)
+            for _ in range(2):
+                self.observe(n, flags=("review-threads",))
+            self.assertEqual([r["reply"]["result"] for r in self.deliveries(n)], ["delivered", "unknown", "delivered"])
+            self.assertEqual(self.state(n)["owner"], conv(n, 1))
 
     def test_the_wake_after_a_rule_shows_its_thread_as_the_last_read_has_it(self):
         self.subscribe(829, 1)
@@ -681,6 +677,28 @@ class KindsTests(Ruled, unittest.TestCase):
         self.assertIs(wakes.prstate.only(s, rules.dropped({}, URL.format(824), self.t)), s)
 
 
+class SettledKindsTests(Ruled, unittest.TestCase):
+    ACK_S, SETTLE_MIN = "600", "5"  # so a state another read replaced waits for the read that confirms it
+
+    def test_a_late_ack_after_a_rule_does_not_answer_a_thread_edited_since_its_session_saw_it(self):
+        self.subscribe(854, 1)
+        for _ in range(2):
+            self.observe(854, flags=("review-threads",))
+        self.live(854, 1, False)
+        self.later(600)
+        self.set("o/r", "kinds", "-review-threads")
+        self.live(854, 1)
+        self.assertEqual(self.session(854, 1, True), [])
+        self.observe(854, flags=("review-threads",))
+        self.set("o/r", "kinds")
+        edited = {"flags": ("review-threads",), "threads": [dict(THREAD, body="leave the name alone")]}
+        self.observe(854, **edited)
+        self.ack(854, 1)
+        for _ in range(3):
+            self.observe(854, **edited)
+        self.assertEqual(["leave the name alone" in r["request"]["packet"] for r in self.deliveries(854)], [False, True])
+
+
 class HistoryTests(unittest.TestCase):
     # Steps of tests/rules_histories.py, each history with the promise it broke once.
     BROKE = {
@@ -748,80 +766,34 @@ class HistoryTests(unittest.TestCase):
             ("rule", "o/r", "pr-comments", None), ("thread", "T2"), ("flags", "review-threads+pr-comments"), ("read",),
             ("read",), ("unread", 2), ("wait", 601), ("rule", "o/r", "", None), ("flags", "review-threads"),
             ("thread", "T1"), ("read",), ("thread", "T2"), ("read",)],
-        "back: a resume during a send whose outcome stays unknown": [
-            ("watch", 1), ("flags", "review-threads+pr-comments"), ("read",), ("die", 1), ("read",), ("unread", 3),
-            ("meanwhile", "resume", 1), ("push", 3, False), ("wait", 601)],
-        "told: that resume, with the PR clean for one read": [
-            ("flags", "ci-failed+pr-comments"), ("settle",), ("watch", 1), ("wait", 601), ("unread", 3),
-            ("meanwhile", "resume", 1), ("watch", 3), ("blip", ""), ("settle",)],
-        "back: that resume, then one more, the missed wake an older one": [
-            ("flags", "conflict+changes-requested"), ("push", 2, False), ("settle",), ("wait", 601), ("sha", "2aaaaaa"),
-            ("meanwhile", "resume", 1), ("unread", 2), ("read",), ("push", 1, False), ("read",), ("resume", 1),
-            ("wait", 601)],
         "acked: a late ack of a missed wake that two other states replaced, and the PR back in its state": [
             ("flags", "ci-failed+review-threads"), ("read",), ("read",), ("watch", 3), ("wait", 601),
             ("blip", "ci-failed"), ("resume", 3), ("blip", "review-threads"), ("ack", 3), ("settle",)],
         "late: an ack of a missed wake, as the PR shows a state its sessions got before it": [
             ("watch", 3), ("watch", 1), ("flags", "conflict+ci-failed"), ("die", 3), ("read",), ("read",),
             ("blip", "conflict"), ("read",), ("end", 1), ("read",), ("end", 3), ("ack", 1)],
-        "back: a resume during a send of unknown outcome, whose session then ends": [
-            ("push", 3, False), ("push", 1, False), ("flags", "conflict"), ("read",), ("wait", 60), ("unread", 3),
-            ("unread", 2), ("meanwhile", "resume", 1), ("watch", 2), ("end", 2), ("wait", 601)],
-        "back: that resume, with the PR clean for one read": [
-            ("push", 2, False), ("push", 1, False), ("flags", "conflict"), ("read",), ("wait", 60), ("unread", 2),
-            ("meanwhile", "resume", 1), ("watch", 2), ("blip", ""), ("read",), ("wait", 601), ("read",), ("wait", 3601),
-            ("read",)],
-        "back: a resume during a send that fails, and the next one, to that session, of unknown outcome": [
-            ("watch", 1), ("flags", "conflict"), ("read",), ("wait", 601), ("unread", 1), ("meanwhile", "resume", 1),
-            ("push", 2, False), ("settle",), ("wait", 601), ("settle",)],
-        "back: a resume under a rule, and the send after the rule of unknown outcome": [
-            ("watch", 1), ("flags", "conflict"), ("settle",), ("wait", 601), ("rule", "o/r", "conflict", 90),
-            ("unread", 1), ("resume", 1), ("wait", 91), ("settle",), ("wait", 601)],
-        "back: a resume elsewhere during a send to where that session ran before": [
-            ("watch", 1), ("flags", "conflict"), ("settle",), ("wait", 601), ("meanwhile", "resume", 1), ("watch", 1),
-            ("settle",), ("wait", 601)],
-        "back: that resume, the missed wake an older one": [
-            ("watch", 1), ("flags", "ci-failed+review-threads"), ("read",), ("read",), ("end", 1), ("flags", "ci-failed"),
-            ("meanwhile", "resume", 1), ("read",), ("read",)],
-        "back: that resume, after one under a rule": [
-            ("flags", "changes-requested+review-threads"), ("watch", 1), ("settle",),
-            ("rule", "o/r", "changes-requested+review-threads", 90), ("resume", 1), ("meanwhile", "resume", 1),
-            ("settle",)],
-        "back: a resume while the PR shows another state for one read": [
-            ("flags", "conflict+ci-failed"), ("join", 2), ("unread", 3), ("read",), ("read",), ("end", 2), ("watch", 3),
-            ("meanwhile", "resume", 2), ("blip", "conflict"), ("resume", 3)],
         "once: two sessions resume during one send, and the one it was for resumes again": [
             ("watch", 1), ("watch", 2), ("flags", "ci-failed+changes-requested"), ("settle",),
             ("meanwhile", "resume", 1), ("blip", "changes-requested"), ("blip", "changes-requested"), ("settle",),
             ("settle",), ("settle",), ("blip", "changes-requested"), ("read",), ("meanwhile", "resume", 1),
             ("meanwhile", "resume", 2), ("resume", 2), ("flags", "changes-requested")],
-        "back: a session shown nothing for one missed wake, with another missed since": [
-            ("watch", 2), ("flags", "conflict+ci-failed"), ("end", 2), ("blip", "conflict"), ("read",),
-            ("resume", 2), ("settle",), ("resume", 2)],
-        "back: a resume while the PR shows another state, one session's sends of unknown outcome": [
-            ("watch", 1), ("flags", "conflict+review-threads"), ("meanwhile", "resume", 1), ("watch", 3), ("end", 3),
-            ("read",), ("read",), ("unread", 1), ("blip", "review-threads"), ("resume", 1), ("resume", 3), ("read",),
-            ("read",), ("read",)],
-        "back: a resume under a rule, two other sessions' sends of unknown outcome": [
-            ("watch", 3), ("watch", 1), ("flags", "changes-requested+review-threads"), ("die", 3), ("die", 1),
-            ("meanwhile", "watch", 2), ("read",), ("read",), ("end", 2), ("rule", "o/r#1", "changes-requested", 90),
-            ("unread", 3), ("push", 3, False), ("resume", 2), ("unread", 1), ("push", 1, True),
-            ("rule", "o/r#1", "review-threads", 400)],
-        "back: two sessions resume, one that watches as its sends stay unknown": [
-            ("watch", 2), ("flags", "conflict+review-threads"), ("settle",), ("blip", "conflict"), ("end", 2),
-            ("settle",), ("resume", 2), ("join", 3), ("die", 2), ("unread", 3),
-            ("rule", "*", "review-threads", None), ("meanwhile", "resume", 3)],
-        "back: a resume while a missed wake waits for its retry": [
-            ("flags", "ci-failed+pr-comments"), ("settle",), ("unread", 3), ("push", 3, False), ("join", 2),
-            ("end", 2), ("join", 1), ("resume", 1)],
-        "back: a resume during a failover's send of unknown outcome": [
-            ("watch", 3), ("flags", "changes-requested+review-threads"), ("settle",), ("wait", 601),
-            ("blip", "review-threads"), ("join", 1), ("unread", 3), ("end", 1), ("meanwhile", "resume", 1), ("read",)],
-        "back: a resume under a rule, an end and a second resume": [
-            ("watch", 1), ("flags", "conflict+ci-failed"), ("meanwhile", "watch", 2), ("settle",), ("die", 2),
-            ("wait", 300), ("wait", 300), ("rule", "*", "conflict", 400), ("read",), ("resume", 2),
-            ("rule", "o/r#1", "conflict+ci-failed", None), ("settle",), ("end", 2),
-            ("rule", "o/r#1", "conflict+ci-failed", 90), ("settle",), ("resume", 2)]}
+        "back: two resumes during one send, and the thread edited": [
+            ("flags", "changes-requested+review-threads"), ("settle",), ("text", "two"), ("read",),
+            ("meanwhile", "resume", 1), ("meanwhile", "resume", 1), ("watch", 1)],
+        "unseen: a late ack after a resume and two reads under a rule": [
+            ("flags", "review-threads+pr-comments"), ("join", 2), ("settle",), ("wait", 601),
+            ("rule", "o/r#1", "review-threads+pr-comments", 90), ("resume", 2), ("read",), ("read",), ("ack", 2)],
+        "unseen: a late ack after a resume under a rule on one of two kinds, and one read": [
+            ("flags", "review-threads+pr-comments"), ("join", 2), ("settle",), ("wait", 601),
+            ("rule", "o/r", "pr-comments", None), ("resume", 2), ("read",), ("rule", "o/r", "", None), ("text", "two"),
+            ("read",), ("ack", 2)],
+        "late: an ack after another session was shown nothing at its resume": [
+            ("watch", 3), ("join", 1), ("flags", "pr-comments"), ("settle",), ("end", 3),
+            ("flags", "changes-requested+pr-comments"), ("end", 1), ("read",), ("resume", 3), ("ack", 1)],
+        "reached: a wake held through a rule, an end and a read that shows nothing": [
+            ("watch", 3), ("flags", "review-threads+pr-comments"), ("push", 1, False), ("settle",),
+            ("flags", "review-threads"), ("wait", 601), ("settle",),
+            ("rule", "*", "review-threads+pr-comments", 90), ("end", 1), ("blip", ""), ("read",)]}
 
     def test_no_history_that_once_broke_a_promise_breaks_one(self):
         for name, history in self.BROKE.items():

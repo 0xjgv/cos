@@ -760,8 +760,8 @@ HELP = (
             "or the default branch",
             "as a SessionEnd hook it takes the session off its PRs and hands a wake it holds on, which the wakes "
             "loop's next pass offers; as a SessionStart resume hook it puts it back and prints a wake it missed, but "
-            "not one that waits for a read or is being sent; both through wakes.db, with no network call, beside the "
-            "end record below and a chief's chief.json",
+            "not one that waits for a read; both through wakes.db, with no network call, beside the end record below "
+            "and a chief's chief.json",
             "SessionEnd records a clean end in .sessions/ended/<conversation> (its reason; a hangup's `other`, from a "
             "closed or killed pane, is not clean), which the next SessionStart removes, so `cos revive` "
             "never resumes it",

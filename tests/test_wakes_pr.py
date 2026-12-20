@@ -1439,7 +1439,7 @@ class RecheckTests(Wakes, unittest.TestCase):
 
 class LastReadTests(Wakes, unittest.TestCase):
     """With no rule set, a wake is sent, shown at a resume, timed and popped up only while the PR's last read shows it,
-    in that read's words, and reaches one session. A state that another read replaced waits SETTLE_MIN here."""
+    in that read's words. A state that another read replaced waits SETTLE_MIN here."""
     SETTLE_MIN = "5"
     THREADS, CHANGES = {"flags": ("review-threads",), "threads": [THREAD]}, {"flags": ("changes-requested",)}
 
@@ -1492,20 +1492,6 @@ class LastReadTests(Wakes, unittest.TestCase):
         self.assertEqual(self.told(704), [(1, "delivered")] * 2)
         self.assertEqual(self.statuses(704), [("1", "active", None)])
 
-    def test_a_missed_wake_can_be_answered_until_it_is_on_its_way_to_another_session(self):
-        for n, replaced in ((711, True), (712, False)):
-            self.missed(n)
-            if replaced:  # so the offer to 2 waits
-                self.observe(n, **self.CHANGES)
-            got = []
-            self.live(n, 2)
-            self.fx.during = lambda r, n=n: got.append(self.ack(n, 1)["acked"])
-            self.call_subscribe(n, sub(n, 2))
-            self.fx.during = None
-            if replaced:
-                got.append(self.ack(n, 1)["acked"])
-            self.assertEqual((got, "missed" in self.state(n)), ([replaced], False))
-
     def test_a_failed_checks_log_is_read_once_per_run_and_again_while_gh_could_not_and_nobody_got_the_wake(self):
         read, lines = [], [["(log not read: gh timed out)"], ["boom"], ["bang"]]
 
@@ -1523,8 +1509,9 @@ class LastReadTests(Wakes, unittest.TestCase):
 
     def test_a_log_gh_could_not_read_is_not_tried_again_once_the_wake_is_missed(self):
         with mock.patch.object(prstate, "log_tail", return_value=["(log not read: gh timed out)"]) as tail:
-            while "missed" not in self.state(728):
+            for _ in range(2):
                 self.observe(728, flags=("ci-failed",))
+            self.assertIn("missed", self.state(728))
             read = tail.call_count
             for _ in range(3):
                 self.observe(728, flags=("ci-failed",))
@@ -1555,18 +1542,29 @@ class LastReadTests(Wakes, unittest.TestCase):
         self.assertEqual(len(read), 1)
         self.assertEqual([r["request"]["packet"].split("\n")[2] for r in self.deliveries(716)], ["  boom"])
 
-    def test_no_rule_nor_offer_changes_between_an_acks_read_of_the_rules_and_its_answer(self):
-        self.subscribe(717, 1)
-        for _ in range(2):
-            self.observe(717, **self.THREADS)
+    def test_a_missed_wake_that_another_state_replaced_can_still_be_answered(self):
+        self.missed(711)
+        self.observe(711, **self.CHANGES)
+        self.assertTrue(self.ack(711, 1)["acked"])
+        self.assertNotIn("missed", self.state(711))
 
-        def read(table=wakes.read_rules):
-            with self.assertRaises(wakes.Error), wakes.write(timeout=.05):
-                pass
-            return table()
-        with mock.patch.object(wakes, "read_rules", side_effect=read) as asked:
-            self.assertTrue(self.ack(717, 1)["acked"])
-        self.assertTrue(asked.called)
+    def test_a_session_that_resumes_while_its_missed_wake_goes_to_another_is_shown_it_and_nobody_gets_it_again(self):
+        for n, result in ((705, "delivered"), (706, "failed"), (707, "unknown")):
+            self.missed(n)
+            self.fx.replies[conv(n, 2)], shown = result, []
+
+            def resumes(r, n=n, shown=shown):
+                self.fx.during = None
+                self.live(n, 1)
+                for _ in range(2):  # the second hook of one resume shows nothing
+                    shown.extend(wakes.session(conv(n, 1), True, now=self.t))
+            self.fx.during = resumes
+            self.call_subscribe(n, sub(n, 2))
+            for _ in range(5):
+                self.t += 60
+                self.observe(n, **self.THREADS)
+            self.assertEqual((len(shown), self.told(n), self.state(n)["owner"]),
+                             (1, [(1, "delivered"), (2, result)], conv(n, 1)))
 
     def test_a_session_that_resumes_before_a_pass_sends_the_wake_to_another_is_shown_it(self):
         self.missed(718)
@@ -1613,141 +1611,6 @@ class LastReadTests(Wakes, unittest.TestCase):
                 self.run_pass()
             self.assertEqual((got, self.told(n)[-1], self.state(n)["owner"]), ([False], (2, "delivered"), conv(n, 2)))
 
-    def test_the_second_hook_of_a_resume_shows_nothing_after_the_wake_reached_that_session(self):
-        self.back_during_a_send(719, "failed")
-        self.assertEqual(self.told(719)[-1], (1, "delivered"))
-        self.assertEqual(self.session(719, 1, True), [])
-
-    def back_during_a_send(self, n, result, reached=True):
-        """PR n's missed wake goes to session 2, whose deliver answers result; 1 resumes while that send is out."""
-        self.missed(n, reached)
-        self.fx.replies[conv(n, 2)], shown = result, []
-
-        def resumes(r):
-            if r["conv"] == conv(n, 2):
-                self.fx.during = None
-                self.live(n, 1)
-                shown.extend(wakes.session(conv(n, 1), True, now=self.t))
-        self.fx.during = resumes
-        self.call_subscribe(n, sub(n, 2))
-        self.assertEqual(shown, [], "nobody knows yet whether 2 takes the wake")
-
-    def test_a_wake_on_its_way_to_one_session_is_not_shown_to_another_that_resumes(self):
-        self.back_during_a_send(705, "delivered")
-        self.later(60)
-        self.assertEqual(self.told(705), [(1, "delivered"), (2, "delivered")])
-        self.assertEqual(self.state(705)["owner"], conv(705, 2))
-
-    def test_a_session_that_resumes_during_a_send_that_fails_gets_the_wake_in_the_same_pass(self):
-        self.back_during_a_send(706, "failed")
-        self.assertEqual(self.told(706), [(1, "delivered"), (2, "failed"), (1, "delivered")])
-        self.later(599)
-        self.assertEqual((len(self.told(706)), self.state(706)["owner"]), (3, conv(706, 1)))
-
-    def test_a_session_that_resumes_during_a_send_comes_before_the_others_though_tried_before(self):
-        # Session 3 ended before 1 did, and can be resumed by a send, so it would be next. 1 was tried, then came back.
-        for n, declines in ((709, False), (710, True)):
-            self.subscribe(n, 3, 1)
-            for _ in range(2):
-                self.observe(n, **self.THREADS)
-            for k in (3, 1):
-                self.live(n, k, False)
-                self.later(600)
-            self.assertIn("missed", self.state(n))
-            self.fx.resumable.add(conv(n, 3))
-
-            def resumes(r, n=n, declines=declines):
-                self.fx.during = None
-                self.put(n, lambda doc: doc["pending"]["tried"].append(conv(n, 1)))
-                self.live(n, 1)
-                self.assertEqual(list(wakes.session(conv(n, 1), True, now=self.t)), [])
-                if declines:
-                    wakes.decline(URL.format(n), conv(n, 2), now=self.t)
-            self.fx.during = resumes
-            self.fx.replies[conv(n, 2)] = "failed"
-            self.call_subscribe(n, sub(n, 2))
-            self.assertEqual(self.told(n)[-2:], [(2, "failed"), (1, "delivered")])
-
-    def reads(self, n, count):
-        """PR n read count times, a minute apart, with nothing about it changed."""
-        for _ in range(count):
-            self.t += 60
-            self.observe(n, **self.THREADS)
-
-    def test_a_session_that_resumes_during_a_send_of_unknown_outcome_gets_the_wake_at_the_next_read(self):
-        for n, blip, reached in ((707, False, True), (708, True, True), (714, False, False)):
-            self.back_during_a_send(n, "unknown", reached)
-            self.later(60)
-            self.assertEqual(len(self.told(n)), 2, "no pass sends it before a read")
-            if blip:  # the PR shows no wake for one read, so the state is settled again by the second one after it
-                self.observe(n, flags=())
-                self.reads(n, 1)
-                self.assertEqual(len(self.told(n)), 2)
-            self.reads(n, 1)
-            self.assertEqual(self.told(n)[2:], [(1, "delivered")])
-            self.reads(n, 3)
-            self.assertEqual((len(self.told(n)), self.state(n)["owner"]), (3, conv(n, 1)))
-
-    def test_a_wake_held_from_a_resume_is_tried_until_it_reaches_a_session_whichever_sends_fail(self):
-        for n, result in ((723, "unknown"), (724, "failed")):  # what session 2's sends answer, and 1's fail at first
-            self.fx.replies[conv(n, 1)] = "failed"
-            self.back_during_a_send(n, result, False)
-            self.reads(n, 1)
-            self.assertEqual(self.told(n)[:3], [(1, "failed"), (2, result), (1, "failed")])
-            del self.fx.replies[conv(n, 1)]
-            self.reads(n, 8)  # each miss doubles its wait
-            self.assertEqual([k for k, r in self.told(n) if r == "delivered"], [1])
-
-    def test_a_live_session_comes_before_an_ended_one_though_a_send_to_it_went_unanswered(self):
-        self.back_during_a_send(733, "unknown")
-        self.put(733, lambda doc: doc["subscribers"].append(
-            dict(doc["subscribers"][0], conv=conv(733, 3), status="offline", offline={"why": "session ended"})))
-        self.fx.resumable.add(conv(733, 3))
-        self.fx.replies[conv(733, 1)] = "unknown"
-        self.reads(733, 1)
-        self.fx.replies.clear()
-        self.reads(733, 1)
-        self.assertEqual(self.told(733)[2:], [(1, "unknown"), (1, "delivered")])
-
-    def test_a_session_that_watches_comes_before_one_that_was_shown_nothing_at_its_resume(self):
-        self.back_during_a_send(734, "unknown")
-        self.live(734, 3)
-        self.call_subscribe(734, sub(734, 3))
-        self.assertEqual(self.told(734)[2:], [(3, "delivered")])
-
-    def test_of_two_sessions_that_resume_during_a_send_the_one_that_can_be_reached_gets_the_wake(self):
-        for n, out in ((725, 3), (735, 1)):  # the one whose sends go unanswered
-            self.subscribe(n, 1, 3)
-            self.reads(n, 2)
-            for k in (1, 3):
-                self.live(n, k, False)
-                self.later(600)
-            self.assertIn("missed", self.state(n))
-            shown = []
-
-            def resume(r, n=n):
-                for k in (1, 3) if r["conv"] == conv(n, 2) else (int(r["conv"][-1]),):  # or its second hook
-                    self.live(n, k)
-                    shown.extend(wakes.session(conv(n, k), True, now=self.t))
-            self.fx.during = resume
-            self.fx.replies.update({conv(n, k): "unknown" for k in (2, out)})
-            self.call_subscribe(n, sub(n, 2))
-            self.reads(n, 2)
-            self.fx.during = None
-            self.assertEqual((shown, [k for k, r in self.told(n) if r == "delivered"][-1]), ([], 4 - out))
-
-    def test_the_second_hook_of_a_resume_shows_nothing_while_the_wake_is_sent_to_that_session(self):
-        self.missed(726)
-        self.fx.replies[conv(726, 2)], shown = "failed", []
-
-        def hook(r):
-            self.fx.during = hook if r["conv"] == conv(726, 2) else None
-            self.live(726, 1)
-            shown.extend(wakes.session(conv(726, 1), True, now=self.t))
-        self.fx.during = hook
-        self.call_subscribe(726, sub(726, 2))
-        self.assertEqual((shown, self.told(726)), ([], [(1, "delivered"), (2, "failed"), (1, "delivered")]))
-
     def test_a_session_that_resumes_elsewhere_during_a_send_to_where_it_ran_is_shown_the_wake_at_once(self):
         self.missed(729)
         shown = []
@@ -1759,38 +1622,14 @@ class LastReadTests(Wakes, unittest.TestCase):
         self.fx.replies[conv(729, 1)] = "failed"
         self.call_subscribe(729, sub(729, 1))
         self.assertEqual((len(shown), self.state(729)["owner"]), (1, conv(729, 1)))
-        self.reads(729, 3)
+        for _ in range(3):
+            self.t += 60
+            self.observe(729, **self.THREADS)
         self.assertEqual(self.told(729), [(1, "delivered"), (1, "failed")])
-
-    def test_a_session_shown_nothing_at_its_resume_can_still_answer_the_wake_it_missed(self):
-        for n, resumes in ((730, 1), (731, 2)):
-            for _ in range(resumes):
-                if not self.deliveries(n):
-                    self.back_during_a_send(n, "unknown")
-                else:
-                    def again(r, n=n):
-                        self.fx.during = None
-                        self.assertEqual(list(wakes.session(conv(n, 1), True, now=self.t)), [])
-                    self.fx.during = again
-                    self.t += 600
-                    self.call_subscribe(n, sub(n, 2))
-            self.assertTrue(self.ack(n, 1)["acked"])
 
     def test_a_missed_wake_holds_the_packet_an_older_cos_hook_reads(self):
         self.missed(732)
         self.assertIn("WAKE", self.state(732)["missed"]["packet"])
-
-    def test_a_resume_that_was_shown_nothing_changes_nothing_for_a_later_wake(self):
-        self.back_during_a_send(727, "unknown")
-        self.call_subscribe(727, sub(727, 1, push={"sha": "b" * 40, "at": int(self.t)}), branch=True)
-        new = dict(self.THREADS, sha="b" * 40)
-        for _ in range(2):
-            self.t += 60
-            self.observe(727, **new)
-        self.assertEqual(self.told(727)[2:], [(1, "delivered")])
-        self.live(727, 1, False)
-        self.live(727, 1)
-        self.assertEqual(len(self.session(727, 1, True)), 1, "its process died with the new wake unread")
 
 
 class DeliverTests(Wakes, unittest.TestCase):
