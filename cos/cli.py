@@ -1535,7 +1535,9 @@ def install_launchd(args):
         subprocess.run(["launchctl", "print", f"gui/{os.getuid()}"], capture_output=True).returncode == 0
     domain, folder = (f"gui/{os.getuid()}", agents) if gui else ("system", LAUNCH_DAEMONS)
     labels = {label for label, _ in JOBS}
-    mine = {path.stem: job for path in sorted(folder.glob("*.plist")) if (job := _cos_job(path, cos))}
+    # By lower-case name where that is the same file, or a job file in another case reads as a retired one.
+    mine = {low.stem if (low := path.with_name(path.name.lower())).exists() and low.samefile(path) else path.stem: job
+            for path in sorted(folder.glob("*.plist")) if (job := _cos_job(path, cos))}
     # launchd's own PATH finds neither rex nor rex-agents, ledger, gh or reason-network where this shell does, and no
     # job reads ~/.zshenv.
     env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "SSH_AUTH_SOCK")}
@@ -1610,9 +1612,12 @@ def install_launchd(args):
         new = job if job.is_symlink() else job.with_name(f".{label}.new")  # a link you made is written through
         new.write_text(text)
         if not _bootout(domain, label, job):
+            if new != job:
+                new.unlink()
             failed = True
             continue
-        os.replace(new, job)
+        if new != job:
+            os.replace(new, job)
         if subprocess.run(["launchctl", "bootstrap", domain, str(job)]).returncode:
             print(f"cos install-launchd: launchctl bootstrap {domain} {job} failed", file=sys.stderr)
             failed = True

@@ -37,7 +37,12 @@ A write by Bash redirection, by git or by uv is no kill point of its own.
   a flag found by its key rings with the words it holds, a hand-off its chief already has rings no one, whatever else is asked on it, and one whose board cannot be read says so and exits 1.
 - `Launchd` (macOS): a job launchd will not let go, cos's own or a retired one, keeps its file and is named with exit 1 until it goes;
   a refresh restarts `cos serve` unless `serve.lock` names the running pid and this build;
-  an install that cannot write the job's file leaves the job running, a file that is a link is written where it points and nowhere else, a retired job is stopped by the label its file names, and six installs at once leave one whole file and its job.
+  an install that cannot write the job's file leaves the job running,
+  a file that is a link is written where it points and nowhere else,
+  in a folder cos may not write too,
+  a file in another letter case is the job's own,
+  a retired job is stopped by the label its file names,
+  and six installs at once leave one whole file and its job.
 - `Leftovers`: the listing writes nothing, mtimes included;
   `--remove` deletes one file of each name older versions wrote,
   and the wheels older than this cos while its own is there,

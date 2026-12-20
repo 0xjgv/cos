@@ -396,6 +396,7 @@ class Launchd(Twice):
                     self.assertEqual(got.returncode, 1)
                     self.assertIn(f"kept {job}: `launchctl bootout gui/{os.getuid()}/{label}` left it loaded", got.stderr)
                     self.assertEqual(job.read_text(), old)
+                    self.assertEqual([p.name for p in agents.glob(".*")], [], "the file it did not put in place is gone")
                 lab.put("stuck", [])
                 ok(lab.run("cos", "install-launchd", REX_SERVER="unix:///r"))
                 self.assertEqual(list(lab.get("jobs")), ["com.0xjgv.cos"])
@@ -418,6 +419,12 @@ class Launchd(Twice):
         ok(lab.run("cos", "install-launchd", REX_SERVER="unix:///new"))
         self.assertTrue(job.is_symlink())
         self.assertIn("unix:///new", real.read_text())
+        # With the link in a folder it may not write, the job still loads.
+        agents.chmod(0o500)
+        self.addCleanup(agents.chmod, 0o700)
+        ok(lab.run("cos", "install-launchd", REX_SERVER="unix:///locked"))
+        self.assertIn("unix:///locked", lab.get("jobs")["com.0xjgv.cos"])
+        agents.chmod(0o700)
         # One whose folder is gone is not written anywhere else.
         job.unlink()
         job.symlink_to(lab.home / "gone/../serve.plist")
@@ -425,6 +432,19 @@ class Launchd(Twice):
         self.assertNotEqual(lab.run("cos", "install-launchd", REX_SERVER="unix:///newer").returncode, 0)
         self.assertEqual((lab.home / "serve.plist").read_text(), "mine")
         self.assertEqual(list(lab.get("jobs")), ["com.0xjgv.cos"])
+
+    @MAC
+    def test_a_job_file_in_another_case_is_the_job_not_a_retired_one(self):
+        lab, agents = self.installed()
+        job = agents / "com.0xjgv.cos.plist"
+        os.rename(job, agents / "Com.0xjgv.cos.plist")
+        if not job.exists():
+            self.skipTest("this disk tells case apart")
+        for argv, server in ((["--refresh"], "unix:///r"), ([], "unix:///new")):
+            got = ok(lab.run("cos", "install-launchd", *argv, REX_SERVER=server))
+            self.assertNotIn("Removed", got.stdout)
+            self.assertIn(server, job.read_text())
+            self.assertEqual(lab.get("jobs"), {"com.0xjgv.cos": job.read_text()})
 
     @MAC
     def test_a_retired_job_is_stopped_by_the_label_its_file_names(self):
