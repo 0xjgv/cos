@@ -4,7 +4,8 @@
 `cos promises --auto` the same with `auto_promises` while restart-stale runs on;
 `supervised`'s answer and source: on by default, `machine.json`'s `on` or `off`, `COS_AUTO_RESTART` at `1` or `0` over it both ways, any other value ignored, and the same for `auto_watchdog` and `COS_AUTO_WATCHDOG`;
 a part that stops (a failing `reason-network team`) ending the process with exit 1 and one `cos serve: host stopped` line;
-a second `cos serve` while one runs exiting 1 with one line naming `serve.lock`, and one started after the first is killed running;
+`serve.lock` naming the pid and build of the `cos serve` that holds it;
+a second one exiting 1 with one line naming that file, and one started after the first is killed running;
 with and without `--host-only`, its host and cos commands stubbed in the child, running `cos wakes`, `cos watchdog --auto` and `cos promises --auto` (`COS_AUTO_RESTART=0`) and no other command while no part ends, and writing no `.sweeps` stamp;
 one pass of `supervise`, its `cos` and `time.sleep` patched, running its command switched on and not switched off, writing nothing under the state root;
 a supervised loop starting each tick a minute after the last one started, or at once after one that ran longer (ticks of 20 s, 90 s and none sleep 40 s, none and 60 s);

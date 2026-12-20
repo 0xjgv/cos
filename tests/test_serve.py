@@ -178,6 +178,7 @@ sys.exit(serve.main({args!r}))
                                                                                      for c in self.calls()}
         first = self.spawn()
         wait_for(listening)
+        self.assertEqual((self.dir / "state/serve.lock").read_text(), serve.build(first.pid))
         second = self.spawn()
         _, err = second.communicate(timeout=30)
         self.assertEqual((second.returncode, err),
@@ -189,6 +190,7 @@ sys.exit(serve.main({args!r}))
         third = self.spawn()
         wait_for(listening)
         self.assertIsNone(third.poll())
+        self.assertEqual((self.dir / "state/serve.lock").read_text(), serve.build(third.pid))
 
     def ticks(self):
         """A serve whose cos commands log to ran.log, ticking each 0.2 s; its log's lines so far."""

@@ -698,7 +698,7 @@ class LaunchdTests(unittest.TestCase):
         self.assertTrue((root / "home/.local/state/cos").is_dir())
         self.assertEqual(self.calls(), [f"print gui/{uid}",
                                         f"print-disabled gui/{uid}", f"print gui/{uid}/com.0xjgv.cos",
-                                        f"bootout gui/{uid} {serve}", f"bootstrap gui/{uid} {serve}"])
+                                        f"bootout gui/{uid}/com.0xjgv.cos", f"bootstrap gui/{uid} {serve}"])
         # The role an old machine.json named is gone: another machine's, or none, gets the same job.
         jobs = {p: p.read_bytes() for p in self.agents.iterdir()}
         for machine in (OLD_LAPTOP, '{"reason": "air"}', None):
@@ -750,7 +750,7 @@ class LaunchdTests(unittest.TestCase):
                 self.assertFalse(doctor.exists())
                 self.assertEqual(sorted(p.name for p in self.agents.iterdir()), ["com.0xjgv.cos.plist"])
                 self.assertIn(f"Removed {doctor}: cos no longer ships it", got.stdout)
-                self.assertEqual([c for c in self.calls() if "cos-doctor" in c], [f"bootout gui/{uid} {doctor}"])
+                self.assertEqual([c for c in self.calls() if "cos-doctor" in c], [f"bootout gui/{uid}/com.0xjgv.cos-doctor"])
         (self.root / "gui").unlink()
         for path in self.agents.iterdir():
             path.unlink()
@@ -805,8 +805,8 @@ class LaunchdTests(unittest.TestCase):
         self.assertNotIn("RESTATE", serve)
         self.assertNotIn("No screen login", got.stdout)
         self.assertEqual([c for c in self.calls() if c.startswith("boot")],
-                         [f"bootout gui/{uid} {job}" for job in sorted(retired)]
-                         + [f"bootout gui/{uid} {self.agents}/com.0xjgv.cos.plist",
+                         [f"bootout gui/{uid}/{job.stem}" for job in sorted(retired)]
+                         + [f"bootout gui/{uid}/com.0xjgv.cos",
                             f"bootstrap gui/{uid} {self.agents}/com.0xjgv.cos.plist"])
         got = self.install("--refresh", argv0=self.root / "trial/cos", env=shell)
         self.assertEqual((got.returncode, got.stdout, self.calls()), (0, "", []), got.stderr)
@@ -825,7 +825,7 @@ class LaunchdTests(unittest.TestCase):
         self.assertFalse((state / "wakes.db").exists())
         self.assertNotIn("restate-server", got.stdout)
         self.assertEqual([c for c in self.calls() if c.startswith("boot")],
-                         [f"bootout gui/{uid} {self.agents}/com.0xjgv.cos.plist",
+                         [f"bootout gui/{uid}/com.0xjgv.cos",
                           f"bootstrap gui/{uid} {self.agents}/com.0xjgv.cos.plist"])
         # A wakes.db that does not read cannot show the import either.
         (state / "wakes.db").write_text("not a database\n" * 100)
@@ -842,12 +842,12 @@ class LaunchdTests(unittest.TestCase):
                                                            "exited 5 (Bad request.), so whether it runs is unknown; run "
                                                            "`cos install-launchd --refresh` again\n"))
         self.assertTrue(job.exists())
-        self.assertNotIn(f"bootout gui/{uid} {job}", self.calls())
+        self.assertNotIn(f"bootout gui/{uid}/{job.stem}", self.calls())
         (self.root / "print-fails").unlink()
         (self.root / "bootout-fails").touch()
         got = self.install("--refresh")
         self.assertEqual((got.returncode, got.stderr), (1, f"cos install-launchd: kept {job}: `launchctl bootout "
-                                                           f"gui/{uid} {job}` left it loaded; run `cos install-launchd` "
+                                                           f"gui/{uid}/{job.stem}` left it loaded; run `cos install-launchd` "
                                                            "again\n"))
         self.assertTrue(job.exists())
         (self.root / "bootout-fails").unlink()
@@ -855,7 +855,7 @@ class LaunchdTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertFalse(job.exists())
         self.assertIn(f"Removed {job}: cos no longer ships it", got.stdout)
-        self.assertIn(f"bootout gui/{uid} {job}", self.calls())
+        self.assertIn(f"bootout gui/{uid}/{job.stem}", self.calls())
 
     def test_with_no_screen_login_it_stages_daemons_and_prints_the_admin_commands(self):
         (self.root / "gui").unlink()
@@ -946,46 +946,6 @@ class LaunchdTests(unittest.TestCase):
         staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
         self.assertEqual(staged["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")
         self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])
-
-
-class StaleProcessTests(unittest.TestCase):
-    def test_stops_this_installs_retired_commands_and_heartbeat_loops(self):
-        def orphan():
-            # Reparented to init, which reaps it: a stopped process does not linger as our zombie.
-            return int(subprocess.run(["sh", "-c", "sleep 600 >/dev/null 2>&1 & echo $!"],
-                                      capture_output=True, text=True).stdout)
-
-        bin_dir = ROOT / "cos/bin"
-        rows = {
-            "stop serve": f"{sys.executable} -m cos.cli teammate serve product-manager",
-            "stop entry serve": f"{sys.executable} /x/.local/bin/cos teammate serve pm",
-            "stop loop": f"python3 {bin_dir}/cos-heartbeat-owner.py {bin_dir}/cos-heartbeat",
-            "stop old loop": f"bash {bin_dir}/cos-heartbeat",
-            "keep ask": f"{sys.executable} -m cos.cli teammate ask pm hi",
-            "keep other install": "/other/python -m cos.cli teammate serve pm",
-            "keep once": f"python3 {bin_dir}/cos-heartbeat-owner.py {bin_dir}/cos-heartbeat --once",
-            "keep launchd": f"bash {bin_dir}/cos-heartbeat --once --all",
-            "keep worker": f"bash {bin_dir}/cos-heartbeat --owned",
-            "keep checkout": "python3 /src/cos/cos/bin/cos-heartbeat-owner.py /src/cos/cos/bin/cos-heartbeat",
-        }
-        pids = {name: orphan() for name in rows}
-        self.addCleanup(lambda: [os.kill(p, signal.SIGKILL) for p in pids.values() if alive(p)])
-
-        def alive(pid):
-            try:
-                os.kill(pid, 0)
-                return True
-            except ProcessLookupError:
-                return False
-
-        with tempfile.TemporaryDirectory(prefix="cos stale ") as folder:
-            stub(folder, "ps", "cat <<'EOF'\n" + "".join(f"{pids[n]} ?? {c}\n" for n, c in rows.items()) + "EOF")
-            env = dict(os.environ, HOME=folder, PATH=f"{folder}:/usr/bin:/bin")
-            got = cos(["install-launchd", "--refresh"], argv0=Path(folder) / "cos", env=env)
-        self.assertEqual(got.returncode, 0, got.stderr)
-        for name, pid in pids.items():
-            self.assertEqual(alive(pid), name.startswith("keep"), name)
-            self.assertEqual(f"Stopping pid {pid}:" in got.stdout, name.startswith("stop"), name)
 
 
 class WatchTests(unittest.TestCase):

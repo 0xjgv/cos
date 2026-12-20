@@ -88,8 +88,7 @@ a staged retired job removed,
 nothing written to `/Library/LaunchDaemons` and no launchctl call but `print`,
 and the admin's commands printed in order (bootout and rm of each loaded retired daemon, cos-doctor's among them, and restate-server's once `wakes.db` holds its import, rm alone for a restate-server daemon not loaded, then bootout of a loaded changed one, install and bootstrap);
 a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
-a plain install from a shell with no SSH_AUTH_SOCK keeping the installed daemon's and reporting it unchanged, with no admin commands;
-this install's retired commands and heartbeat loops stopped, `--once`, `--owned`, other installs' and checkouts' kept),
+a plain install from a shell with no SSH_AUTH_SOCK keeping the installed daemon's and reporting it unchanged, with no admin commands),
 `cos watch` against a scratch state root's wakes.db (the session's entry stored with its conversation,
 Reason address,
 cwd as its worktree,

@@ -252,7 +252,8 @@ class InstallTests(unittest.TestCase):
         for args in ([], [f"v{self.cos_version}"]):
             self.log.write_text("")
             out = self.install(str(self.bin / "cos"), "update", *args)
-            self.assertEqual(out.strip(), f"{self.bin}/cos is already up to date: {self.cos_version}")
+            self.assertEqual(out, f"{self.bin}/cos is already up to date: {self.cos_version}\ncos keeps 0 files of verify "
+                                  "records, 0 ledgers, and 0 worktrees and 0 branches of closed tasks\n")
             calls = self.log.read_text().splitlines()
             self.assertEqual(len(calls), 2, calls)
             self.assertTrue(all("checksums.txt" in c for c in calls), calls)

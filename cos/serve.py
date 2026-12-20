@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import teammate
+from . import __commit__, __version__, teammate
 from .bin import profiles
 
 USAGE = "usage: cos serve [--host-only]"
@@ -61,6 +61,11 @@ def keep(name, target):
     threading.Thread(target=run, name=name, daemon=True).start()
 
 
+def build(pid):
+    """What serve.lock holds while process pid is a cos serve of this build."""
+    return f"{pid} {__version__} {__commit__}\n"
+
+
 def main(args):
     if args not in ([], ["--host-only"]):
         print(USAGE, file=sys.stderr)
@@ -74,6 +79,9 @@ def main(args):
     except BlockingIOError:
         print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
         return 1
+    lock.truncate(0)
+    lock.write(build(os.getpid()))
+    lock.flush()
     keep("host", teammate.host)
     keep("wakes", lambda: supervise(None, "wakes"))
     # On unless switched off: `cos machine --write --auto-restart off` (restart-stale types into agent panes),

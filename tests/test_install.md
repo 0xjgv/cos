@@ -19,5 +19,5 @@ a rerun included,
 so no uninstall of it can delete cos's `ledger`;
 a private release (stub `curl` failing, stub `gh` serving dist/) installs through gh as the repo owner's account when the active one cannot read it (only for the default release URL), or as the active account when the owner is not logged in or its token fails, a set `GH_TOKEN` kept;
 the install's service refresh calling no `launchctl` for the machine's own jobs;
-`cos update`, latest or pinned, stops at checksums.txt when installed and installs the wheel as the owner when not.
+`cos update`, latest or pinned, downloads only checksums.txt when installed, then refreshes and lists leftovers, and installs the wheel as the owner when not.
 Needs uv (skipped without it); every uv call in it sets `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR`, and every install `CLAUDE_CONFIG_DIR` and a temp `HOME`, uv keeping the machine's cache and Pythons and the refresh its LaunchAgents.
