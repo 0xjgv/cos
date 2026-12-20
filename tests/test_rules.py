@@ -94,7 +94,8 @@ class CommandTests(Ruled, unittest.TestCase):
     def test_bad_input_writes_nothing_and_exits_2_with_the_usage_line(self):
         self.set("o/r", "note", "kept")
         before = wakes.read()
-        bad = [(), ("o/r",), ("o/r", "pause", "x"), ("o/r", "nope"),
+        bad = [(), ("o/r",), ("o/r", "stop", "x"), ("o/r", "nope"),
+               *(("o/r", "pause", value) for value in ("x", "ON", "on off", "")), ("o/r", "pause", "--for", "2h"),
                *((scope, "note", "x") for scope in ("o", "o/", "/r", "*/r", "o/*#3", "o/r#", "o/r#0", "o/r#x", "o/..",
                                                     "o/r/s", "", "https://github.com/o/r",
                                                     "https://github.com/o/r/compare/main...b#l/t")),
@@ -699,6 +700,533 @@ class SettledKindsTests(Ruled, unittest.TestCase):
         self.assertEqual(["leave the name alone" in r["request"]["packet"] for r in self.deliveries(854)], [False, True])
 
 
+class PauseTests(Ruled, unittest.TestCase):
+    """What a pass sends of a PR paused for an hour, a pass a minute, and what goes once the pause ended each way."""
+    ACK_S = "600"
+
+    def calls(self, n):
+        return self.sends(n), self.deliveries(n), self.deliveries(n, close=True), self.gh_posts(n)
+
+    def each_end(self, first):
+        for n, how in ((first, "removal"), (first + 1, "expiry")):
+            with self.subTest(how):
+                yield n, how
+
+    def pause(self, n):
+        self.set(f"o/r#{n}", "pause", "on", "--for", "1h")
+        self.until, self.before = self.t + 3600, self.calls(n)
+
+    def through(self, n, how):
+        """The pause's passes; nobody was reached since it was set. Then it is removed a minute early, or its hour is
+        over."""
+        while self.t < self.until - 60:
+            self.later(60)
+        self.assertEqual(self.calls(n), self.before)
+        if how == "removal":
+            self.set(f"o/r#{n}", "pause")
+        else:
+            self.t = self.until
+
+    def told(self, n):
+        """The session each message of PR n went to, resumes and end notices included."""
+        return [r["request"]["conv"][-1] for r in self.deliveries(n)]
+
+    def after(self, n, **kw):
+        """Two reads and a pass, the first just after the pause: what it held goes once."""
+        for _ in range(2):
+            self.observe(n, **kw)
+        self.later(60)
+
+    def test_a_wake_found_in_a_pause_resumes_its_session_once_after_it(self):
+        for n, how in self.each_end(901):
+            self.call_subscribe(n, sub(n, 1))
+            self.fx.resumable.add(conv(n, 1))
+            self.pause(n)
+            self.observe(n, flags=("conflict",))
+            self.assertEqual(self.state(n)["pending"]["phase"], "offered", "recorded, and not sent")
+            self.through(n, how)
+            self.assertNotIn("backoff", self.state(n), "a held wake is no send that nothing read")
+            self.after(n, flags=("conflict",))
+            self.assertEqual([r["reply"]["result"] for r in self.deliveries(n)], ["resumed"])
+
+    def test_an_owner_has_a_whole_ack_delay_again_after_a_pause(self):
+        for n, how in self.each_end(903):
+            self.subscribe(n, 1, 2)
+            self.observe(n)
+            self.later(590)
+            self.pause(n)
+            self.run_pass()
+            self.through(n, how)
+            self.later(500)
+            self.assertEqual((self.statuses(n), self.told(n)), ([("1", "active", None), ("2", "active", None)], ["1"]))
+            self.later(100)
+            self.assertEqual((self.statuses(n)[0], self.told(n)), (("1", "offline", "no ack"), ["1", "2"]))
+
+    def test_a_wake_answered_before_or_in_a_pause_does_not_come_again(self):
+        for n, how in self.each_end(905):
+            for pr, paused_first in ((n, False), (n + 10, True)):
+                self.subscribe(pr, 1)
+                self.observe(pr)
+                if paused_first:
+                    self.pause(pr)
+                self.assertTrue(self.ack(pr, 1)["acked"])
+                if not paused_first:
+                    self.pause(pr)
+                self.observe(pr)
+                self.through(pr, how)
+                self.after(pr)
+                self.assertEqual(self.told(pr), ["1"])
+
+    def test_a_session_resumed_in_a_pause_is_shown_nothing_and_gets_its_wake_after_it(self):
+        for n, how in self.each_end(907):
+            self.subscribe(n, 1, 2)
+            self.observe(n)
+            self.pause(n)
+            self.assertEqual(self.session(n, 1, True), [])
+            self.observe(n)
+            self.through(n, how)
+            self.assertEqual(self.told(n), ["1"])
+            self.after(n)
+            self.assertEqual((self.told(n), self.statuses(n)[0]), (["1", "1"], ("1", "active", None)))
+
+    def test_a_wake_handed_on_in_a_pause_goes_to_the_next_session_though_one_read_showed_another_state(self):
+        for n, how in self.each_end(909):
+            self.subscribe(n, 1, 2)
+            self.observe(n, flags=("conflict",))
+            self.pause(n)
+            self.live(n, 1, False)
+            self.session(n, 1, False)
+            self.observe(n, flags=("ci-failed",))
+            self.observe(n, flags=("conflict",))
+            self.through(n, how)
+            self.after(n, flags=("conflict",))
+            self.assertEqual([e.split(" ")[1:4] for e in self.sends(n)],
+                             [[f"a{n}/s{k}", "WAKE", "conflict"] for k in (1, 2)])
+
+    def test_a_wake_held_until_its_pause_ends_within_a_pass_is_not_lost_to_the_read_of_that_pass(self):
+        self.subscribe(934, 1, 2)
+        self.observe(934, flags=("conflict",))
+        self.pause(934)
+        self.live(934, 1, False)
+        self.session(934, 1, False)
+        self.t = self.until - 1
+
+        def over(*args, pick=wakes.logs):
+            self.assertEqual(self.calls(934), self.before)
+            self.t = self.until
+            return pick(*args)
+        with mock.patch.object(wakes, "logs", over):
+            self.observe(934, flags=("ci-failed",))
+        self.after(934, flags=("conflict",))
+        self.assertEqual([e.split(" ")[1:4] for e in self.sends(934)],
+                         [[f"a934/s{k}", "WAKE", kind] for k, kind in ((1, "conflict"), (2, "ci-failed"), (2, "conflict"))])
+
+    def test_a_wake_handed_on_while_a_read_of_another_state_is_taken_in_a_pause_goes_after_it(self):
+        self.subscribe(935, 1, 2)
+        self.observe(935, flags=("conflict",))
+        self.pause(935)
+
+        def ends(*args, pick=wakes.logs):
+            self.live(935, 1, False)
+            list(wakes.session(conv(935, 1), False, now=self.t))
+            return pick(*args)
+        with mock.patch.object(wakes, "logs", ends):
+            self.observe(935, flags=("ci-failed",))
+        self.observe(935, flags=("conflict",))
+        self.through(935, "expiry")
+        self.after(935, flags=("conflict",))
+        self.assertEqual([e.split(" ")[1:4] for e in self.sends(935)],
+                         [[f"a935/s{k}", "WAKE", "conflict"] for k in (1, 2)])
+
+    def test_a_wake_handed_on_as_a_pause_starts_within_a_read_of_another_state_goes_after_it(self):
+        self.subscribe(943, 1, 2)
+        self.observe(943, flags=("conflict",))
+
+        def ends(*args, pick=wakes.logs):
+            self.pause(943)
+            self.live(943, 1, False)
+            list(wakes.session(conv(943, 1), False, now=self.t))
+            return pick(*args)
+        with mock.patch.object(wakes, "logs", ends):
+            self.observe(943, flags=("ci-failed",))
+        self.observe(943, flags=("conflict",))
+        self.through(943, "expiry")
+        self.after(943, flags=("conflict",))
+        self.assertEqual([e.split(" ")[1:4] for e in self.sends(943)],
+                         [[f"a943/s{k}", "WAKE", "conflict"] for k in (1, 2)])
+
+    def test_a_wake_handed_on_goes_after_a_pause_that_came_and_went_within_one_pass(self):
+        # Session 1 ends with no pass after, handing its wake to 2. The pass's first drain lists that send, a pause comes
+        # just before it goes, and the CI log lookup of the read removes the pause before the read is stored.
+        self.subscribe(952, 1, 2)
+        for _ in range(2):
+            self.observe(952, flags=("conflict",))
+        self.live(952, 1, False)
+        list(wakes.session(conv(952, 1), False, now=self.t))
+        steps = []
+
+        def comes(url, read=wakes.read_pr):
+            if not steps:
+                steps.append(self.set("o/r#952", "pause", "on"))
+            return read(url)
+
+        def goes(*args, pick=wakes.logs):
+            if len(steps) == 1:
+                steps.append(self.set("o/r#952", "pause"))
+            return pick(*args)
+        with mock.patch.object(wakes, "read_pr", comes), mock.patch.object(wakes, "logs", goes):
+            self.observe(952, flags=("ci-failed",))
+        sent = lambda: [e.split(" ")[1:4] for e in self.sends(952)]  # noqa: E731
+        self.assertEqual((len(steps), sent()), (2, [["a952/s1", "WAKE", "conflict"], ["a952/s2", "WAKE", "ci-failed"]]))
+        for _ in range(2):
+            self.observe(952, flags=("conflict",))
+        self.assertEqual(sent()[-1], ["a952/s2", "WAKE", "conflict"])
+
+    def test_a_wake_or_pop_up_a_pause_kept_from_the_first_drain_goes_though_the_pause_ends_before_its_next_round(self):
+        # Session 1 ends with no pass after: PR 955's wake is handed to 2, and 956's, with nobody left, is missed. A pause
+        # comes just before the drain runs each, and goes before the drain's next round lists the PR again; the read
+        # that follows shows ci-failed for 955 and nothing for 956.
+        for n, ks in ((955, (1, 2)), (956, (1,))):
+            self.subscribe(n, *ks)
+            for _ in range(2):
+                self.observe(n, flags=("conflict",))
+            self.live(n, 1, False)
+            list(wakes.session(conv(n, 1), False, now=self.t))
+            steps = []
+
+            def comes(url, read=wakes.read_pr):
+                if not steps:
+                    steps.append(self.set(f"o/r#{n}", "pause", "on"))
+                return read(url)
+
+            def goes(*args, pick=wakes.read, **more):
+                if len(steps) == 1 and not more.get("only"):  # the next round's list, not read_pr
+                    steps.append(self.set(f"o/r#{n}", "pause"))
+                return pick(*args, **more)
+            with mock.patch.object(wakes, "read_pr", comes), mock.patch.object(wakes, "read", goes):
+                self.observe(n, flags=("ci-failed",) if n == 955 else ())
+            self.assertEqual(len(steps), 2)
+        self.assertEqual(([e.split(" ")[1:4] for e in self.sends(955)][-2], len(self.popups(956))),
+                         (["a955/s2", "WAKE", "conflict"], 1), "the pass sent each once the pause was gone")
+        self.subscribe(956, 2)
+        for _ in range(2):
+            for n in (955, 956):
+                self.observe(n, flags=("conflict",))
+        for n in (955, 956):
+            self.assertIn([f"a{n}/s2", "WAKE", "conflict"], [e.split(" ")[1:4] for e in self.sends(n)])
+
+    def test_a_wake_handed_on_goes_after_a_pause_that_held_its_send_alone(self):
+        # Session 1 ends with no pass after, handing its wake to 2. The pause comes as the send reads its PR's doc, and
+        # goes once the send returns, so only the send's own check sees it; in PR 959 a rule that drops the wake's kind
+        # comes and goes with it.
+        for n, more in ((958, ()), (959, ("kinds", "-conflict"))):
+            self.subscribe(n, 1, 2)
+            for _ in range(2):
+                self.observe(n, flags=("conflict",))
+            self.live(n, 1, False)
+            list(wakes.session(conv(n, 1), False, now=self.t))
+            reads, steps = [], []
+
+            def comes(url, read=wakes.read_pr):
+                reads.append(url)
+                if len(reads) == 2:  # the drain's read, then the send's own
+                    steps.append(self.set(f"o/r#{n}", "pause", "on"))
+                    if more:
+                        self.set("o/r", *more)
+                return read(url)
+
+            def sends(*args, send=wakes.offer_wake):
+                got = send(*args)
+                if len(steps) == 1:
+                    steps.append(self.set(f"o/r#{n}", "pause"))
+                    if more:
+                        self.set("o/r", more[0])
+                return got
+            with mock.patch.object(wakes, "read_pr", comes), mock.patch.object(wakes, "offer_wake", sends):
+                self.observe(n, flags=("ci-failed",))
+            self.assertEqual(len(steps), 2)
+            for _ in range(2):
+                self.observe(n, flags=("conflict",))
+            self.assertIn([f"a{n}/s2", "WAKE", "conflict"], [e.split(" ")[1:4] for e in self.sends(n)])
+
+    def test_a_wake_handed_on_goes_after_a_pause_its_first_drain_met_between_two_clock_reads(self):
+        # PR 957 exempts itself from a wider pause until just before that pause ends. The pass's first drain reads the
+        # clock as the exemption runs out, and its read is stored after the wider pause ended too.
+        self.subscribe(957, 1, 2)
+        for _ in range(2):
+            self.observe(957, flags=("conflict",))
+        self.live(957, 1, False)
+        list(wakes.session(conv(957, 1), False, now=self.t))
+        self.set("o/r#957", "pause", "off", "--for", "1m")
+        start = self.t
+        self.t += 1
+        self.set("*", "pause", "on", "--for", "1m")
+        ticks = iter((59.9, 60.5))
+        self.t = start + 59.9
+
+        def clock():
+            self.t = start + next(ticks, 62)
+            return self.t
+
+        def lookup(*args, pick=wakes.logs):
+            self.t = start + 62
+            return pick(*args)
+        with mock.patch.object(wakes, "logs", lookup):
+            wakes.apply({URL.format(957): pr_facts(957, flags=("ci-failed",))}, {}, clock, self.fx, {}, self.t)
+        for _ in range(2):
+            self.observe(957, flags=("conflict",))
+        self.assertIn(["a957/s2", "WAKE", "conflict"], [e.split(" ")[1:4] for e in self.sends(957)])
+
+    def test_a_wake_handed_on_as_its_pause_ends_within_a_read_goes_to_the_session_it_was_handed_to(self):
+        self.subscribe(940, 1, 2, 3)
+        self.observe(940, flags=("conflict",))
+        self.pause(940)
+        self.live(940, 1, False)
+        self.session(940, 1, False)
+        self.t = self.until - 1
+
+        def ends(*args, pick=wakes.logs):
+            self.live(940, 2, False)
+            list(wakes.session(conv(940, 2), False, now=self.t))
+            self.t = self.until
+            return pick(*args)
+        with mock.patch.object(wakes, "logs", ends):
+            self.observe(940, flags=("ci-failed",))
+        self.after(940, flags=("conflict",))
+        self.assertEqual(self.sends(940)[-1].split(" ")[1:4], ["a940/s3", "WAKE", "conflict"])
+
+    def test_a_push_after_a_resume_in_a_pause_takes_back_the_missed_wake_it_answers(self):
+        for n, watches in ((941, False), (942, True)):
+            self.subscribe(n, 1)
+            self.observe(n, flags=("conflict",))
+            self.pause(n)
+            self.session(n, 1, False)
+            if watches:
+                self.call_subscribe(n, sub(n, 2))
+            self.assertEqual(self.session(n, 1, True), [])
+            wakes.subscribe(URL.format(n), sub(n, 1, push={"sha": "bbbbbbb2", "at": int(self.t)}), now=self.t, branch=True)
+            doc = self.state(n)
+            self.assertEqual((doc.get("pending"), doc.get("missed"), doc["owner"], doc["due"]),
+                             (None, None, conv(n, 1), self.t))
+
+    def test_a_session_back_for_a_missed_wake_in_a_pause_leaves_nobody_told_that_none_can_take_it(self):
+        self.subscribe(936, 1, 2)
+        self.observe(936)
+        self.pause(936)
+        for k in (1, 2):
+            self.session(936, k, False)
+        self.assertIn("missed", self.state(936))
+        self.assertEqual(self.session(936, 1, True), [])
+        self.through(936, "removal")
+        self.run_pass()
+        self.assertEqual((self.popups(936), "missed" in self.state(936)), ([], False))
+        self.assertEqual(self.told(936), ["1", "1"])
+        self.after(936)
+        self.assertEqual(self.told(936), ["1", "1"])
+
+    def test_a_pause_set_after_the_pass_chose_the_send_still_stops_it(self):
+        self.subscribe(937, 1)
+
+        def paused(*args, send=wakes.offer_wake):
+            self.pause(937)
+            send(*args)
+        with mock.patch.object(wakes, "offer_wake", paused):
+            self.observe(937)
+        self.through(937, "expiry")
+        self.after(937)
+        self.assertEqual(self.told(937), ["1"])
+
+    def test_an_end_notice_carried_over_a_week_is_not_pruned_before_it_is_told(self):
+        # What the cutover writes of an end whose close it found unfinished: told, and telling again (end_report).
+        self.subscribe(938, 1)
+        self.pause(938)
+        at = wakes.iso(self.t - wakes.PRUNE_S)
+        self.put(938, lambda st: (st.pop("due"), st.update(
+            last=dict(pr_facts(938, state="MERGED", flags=()), flags=[]), ended={"at": at},
+            told={conv(938, 1): at}, telling={conv(938, 1): at})))
+        self.fx.replies[conv(938, 1)] = "unknown"
+        self.through(938, "removal")
+        self.run_pass()
+        self.fx.replies.clear()
+        self.run_pass()
+        self.assertEqual((self.told(938), len(self.deliveries(938, close=True))), (["1", "1"], 1))
+
+    def test_an_end_told_a_week_ago_is_pruned_in_a_pause(self):
+        self.subscribe(943, 1)
+        self.observe(943, state="MERGED", flags=())
+        self.run_pass()
+        self.set("o/r#943", "pause", "on")
+        self.t += wakes.PRUNE_S
+        self.run_pass()
+        self.assertEqual(self.state(943), {})
+
+    def test_a_wake_missed_in_a_pause_pops_up_once_after_it(self):
+        for n, how in self.each_end(911):
+            self.subscribe(n, 1)
+            self.observe(n)
+            self.pause(n)
+            self.session(n, 1, False)
+            self.assertIn("missed", self.state(n))
+            self.through(n, how)
+            self.after(n)
+            self.assertEqual([e.split(" needs ")[1].split(".")[0] for e in self.popups(n)],
+                             ["ci-failed and no subscriber can take it"])
+
+    def test_a_pr_that_ended_in_a_pause_tells_and_closes_each_session_once_after_it(self):
+        for n, how in self.each_end(913):
+            self.subscribe(n, 1, 2)
+            self.pause(n)
+            self.observe(n, state="MERGED", flags=())
+            self.through(n, how)
+            self.assertEqual((self.told(n), self.deliveries(n, close=True)), ([], []))
+            self.after(n, state="MERGED", flags=())
+            self.assertEqual((sorted(self.told(n)), len(self.deliveries(n, close=True))), (["1", "2"], 2))
+            self.assertIn("ended", self.state(n))
+
+    def test_a_pr_closed_and_reopened_in_a_pause_tells_nobody_it_ended(self):
+        for n, how in self.each_end(915):
+            self.subscribe(n, 1)
+            self.pause(n)
+            self.observe(n, state="CLOSED", flags=())
+            self.observe(n, flags=())
+            self.through(n, how)
+            self.after(n, flags=())
+            self.assertEqual(self.calls(n), ([], [], [], []))
+
+    def test_a_close_asked_for_before_a_pause_goes_after_it_though_its_bound_passed(self):
+        for n, how in self.each_end(917):
+            self.subscribe(n, 1)
+            self.fx.closes["close_idle", conv(n, 1)] = "busy: its pane reads working"
+            self.observe(n, state="MERGED", flags=())
+            self.pause(n)
+            self.through(n, how)
+            self.run_pass()
+            self.assertEqual([next(k for k in ("close", "close_idle") if k in r["request"])
+                              for r in self.deliveries(n, close=True)], ["close_idle", "close"])
+
+    def test_a_close_left_unknown_pops_up_after_the_pause(self):
+        for n, how in self.each_end(919):
+            self.subscribe(n, 1)
+            self.fx.closes.update({(k, conv(n, 1)): "unknown: no answer" for k in ("close", "close_idle")})
+            self.fx.failing.add("--notify")
+            self.observe(n, state="MERGED", flags=())
+            for _ in range(3):
+                self.later(600)
+            self.assertIsNotNone(wakes.close_popup(self.state(n), conv(n, 1)))
+            self.fx.failing.clear()
+            self.fx.log.clear()
+            self.pause(n)
+            self.through(n, how)
+            self.run_pass()
+            self.run_pass()
+            self.assertEqual([" was not closed here: no answer; " in e for e in self.popups(n)], [True])
+
+    def test_a_review_request_and_a_ready_pop_up_due_in_a_pause_go_once_after_it(self):
+        ready = {"flags": (), "review": "APPROVED", "rerequest": ["rev"]}
+        for n, how in self.each_end(921):
+            self.subscribe(n, 1)
+            self.pause(n)
+            self.observe(n, **ready)
+            self.assertEqual(self.state(n)["ready"]["sha"], "aaaaaaa1", "cos queue reads it")
+            self.through(n, how)
+            self.assertEqual(self.calls(n), ([], [], [], []))
+            self.after(n, **ready)
+            self.assertEqual((len(self.gh_posts(n)), [" is ready to merge " in e for e in self.popups(n)]), (1, [True]))
+
+    def test_a_pause_set_during_a_failed_review_request_holds_its_pop_up_and_asks_again_after_it(self):
+        self.subscribe(923, 1)
+        self.fx.gh_down, ask = True, self.fx.rerequest
+
+        def paused(*args):
+            self.pause(923)
+            return ask(*args)
+        self.fx.rerequest = paused
+        self.observe(923, flags=(), rerequest=["rev"])
+        self.assertEqual((len(self.gh_posts(923)), self.popups(923)), (1, []))
+        self.before = self.calls(923)
+        self.fx.gh_down, self.fx.rerequest = False, ask
+        self.through(923, "expiry")
+        self.after(923, flags=(), rerequest=["rev"])
+        self.assertEqual((len(self.gh_posts(923)), self.popups(923)), (2, []))
+
+    def test_a_question_and_a_rejection_their_commands_left_unsent_go_once_after_the_pause(self):
+        for n, how in self.each_end(925):
+            self.subscribe(n, 1)
+            at = wakes.iso(self.t)
+            self.put(n, lambda st: st.update(
+                acks=[{"key": "k", "conv": conv(n, 1), "reason": "which one?", "ask": True, "popped": None, "at": at}],
+                decisions=[{"sha": "aaaaaaa1", "verdict": "reject", "reason": "no test", "at": at, "told": None}]))
+            self.pause(n)
+            self.through(n, how)
+            self.run_pass()
+            self.run_pass()
+            self.assertEqual([("asks you: which one?" in e, ": no test\n" in e) for e in self.sends(n)],
+                             [(True, False), (False, True)])
+
+    def test_what_a_human_or_a_session_asks_for_goes_at_once_in_a_pause(self):
+        self.subscribe(927, 1)
+        self.observe(927)
+        self.pause(927)
+        self.assertEqual(self.ack(927, 1, "which one?", ask=True)["popped"], True)
+        got = wakes.decide(URL.format(927), "aaaaaaa1", "reject", "no test", fx=self.fx, now=self.t)
+        self.assertEqual(got, {"recorded": True, "told": "a927/s1"})
+        self.assertEqual([("asks you: which one?" in e, ": no test\n" in e) for e in self.sends(927)[1:]],
+                         [(True, False), (False, True)])
+        self.subscribe(927, 2)
+        self.assertEqual([s["conv"][-1] for s in self.state(927)["subscribers"]], ["1", "2"])
+        self.before = self.calls(927)
+        self.through(927, "expiry")
+        self.run_pass()
+        self.assertEqual(len(self.sends(927)), 3, "each went once")
+
+    def test_a_pause_set_while_a_wake_is_out_holds_the_one_it_is_handed_on_to(self):
+        self.subscribe(928, 1, 2)
+        self.fx.replies[conv(928, 1)] = "failed"
+        self.fx.during = lambda _: self.pause(928)
+        self.observe(928)
+        self.fx.during = None
+        self.assertEqual((self.told(928), self.state(928)["pending"]["to"]), (["1"], conv(928, 2)))
+        self.before = self.calls(928)
+        self.through(928, "expiry")
+        self.after(928)
+        self.assertEqual(self.told(928), ["1", "2"])
+
+    def test_a_kinds_rule_set_in_a_pause_decides_what_goes_after_it(self):
+        for n, how in self.each_end(929):
+            self.subscribe(n, 1)
+            self.observe(n, flags=BOTH)
+            self.pause(n)
+            self.set(f"o/r#{n}", "kinds", "-review-threads")
+            self.through(n, how)
+            self.after(n, flags=BOTH)
+            self.assertEqual([e.split(" ")[3] for e in self.sends(n)], ["conflict+review-threads", "conflict"])
+
+    def test_a_kinds_rule_over_in_a_pause_sends_an_answered_wake_again_only_if_a_read_saw_the_rule(self):
+        for n, reads, want in ((931, 0, ["1"]), (939, 1, ["1", "1"])):
+            self.subscribe(n, 1)
+            self.observe(n, flags=BOTH)
+            self.ack(n, 1)
+            self.pause(n)
+            self.set(f"o/r#{n}", "kinds", "-review-threads", "--for", "10m")
+            for _ in range(reads):
+                self.observe(n, flags=BOTH)
+            self.through(n, "expiry")
+            self.after(n, flags=BOTH)
+            self.assertEqual(self.told(n), want)
+
+    def test_off_at_a_narrower_scope_exempts_a_pr_and_cos_rules_says_which_rule_holds(self):
+        self.set("*", "pause", "on")
+        self.set("o/r#933", "pause", "off")
+        for n in (932, 933):
+            self.subscribe(n, 1)
+            self.observe(n)
+        self.assertEqual((self.told(932), self.told(933)), ([], ["1"]))
+        self.assertEqual([self.listed(URL.format(n))[2].split("; ")[0] for n in (932, 933)],
+                         ["pause: on (from *", "pause: off (from o/r#933"])
+        self.set("*", "pause")
+        self.assertEqual(self.listed(URL.format(932))[2], "pause: no rule")
+
+
 class HistoryTests(unittest.TestCase):
     # Steps of tests/rules_histories.py, each history with the promise it broke once.
     BROKE = {
@@ -797,7 +1325,32 @@ class HistoryTests(unittest.TestCase):
         "reached: a wake held through a rule, an end and a read that shows nothing": [
             ("watch", 3), ("flags", "review-threads+pr-comments"), ("push", 1, False), ("settle",),
             ("flags", "review-threads"), ("wait", 601), ("settle",),
-            ("rule", "*", "review-threads+pr-comments", 90), ("end", 1), ("blip", ""), ("read",)]}
+            ("rule", "*", "review-threads+pr-comments", 90), ("end", 1), ("blip", ""), ("read",)],
+        "paused: the chief's ring": [
+            ("join", 1), ("flags", "conflict"), ("pause", "*", "on", None), ("die", 1), ("read",), ("read",), ("chief",)],
+        "offline: an ack delay that ran out in a pause": [
+            ("watch", 1), ("flags", "conflict"), ("settle",), ("pause", "o/r#1", "on", 400), ("wait", 601)],
+        "reached: a wake handed on in a pause, and another state for one read": [
+            ("watch", 2), ("watch", 3), ("flags", "changes-requested"), ("settle",), ("pause", "*", "on", None), ("end", 2),
+            ("blip", "conflict"), ("read",)],
+        "told: a session that ends and a pause that runs out, both during one read of another state": [
+            ("watch", 1), ("watch", 3), ("flags", "conflict"), ("read",), ("lookup", 1, 400), ("pause", "*", "on", 400),
+            ("blip", ""), ("settle",)],
+        "reached: the last session in line ends in a pause during a read that shows nothing": [
+            ("flags", "changes-requested+review-threads"), ("watch", 2), ("end", 2), ("meanwhile", "watch", 1), ("read",),
+            ("join", 3), ("read",), ("settle",), ("pause", "o/r#1", "on", None), ("end", 3), ("lookup", 1, 400),
+            ("blip", "")],
+        "late: an ack of a wake missed in a pause, after a read of fewer kinds": [
+            ("flags", "conflict+changes-requested"), ("read",), ("read",), ("watch", 3), ("pause", "*", "on", 400),
+            ("end", 3), ("blip", "changes-requested"), ("ack", 3)],
+        "reached: a wake handed on in a pause, then a read of nothing, on a head whose other wake popped up": [
+            ("watch", 1), ("flags", "ci-failed"), ("read",), ("read",), ("end", 1), ("resume", 1), ("watch", 2),
+            ("flags", "conflict"), ("read",), ("pause", "*", "on", None), ("end", 1), ("lookup", 2, 0), ("blip", ""),
+            ("watch", 3)],
+        "alarm: the pop-up, with the missed wake on offer to a session that joined in a pause": [
+            ("flags", "review-threads"), ("pausing", 90), ("chief",), ("read",), ("read",), ("read",), ("join", 3)],
+        "alarm: the chief's item, with the missed wake on offer to a session that joined": [
+            ("flags", "changes-requested"), ("chief",), ("lookup", 1, 0), ("settle",), ("join", 3), ("chief",)]}
 
     def test_no_history_that_once_broke_a_promise_breaks_one(self):
         for name, history in self.BROKE.items():

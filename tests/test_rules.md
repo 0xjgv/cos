@@ -23,7 +23,29 @@ Each test runs the commands in its own process on `tests/wake_harness.py`'s scra
   a rule that ends between two replays of one resume;
   the stored read whole, as `cos watches` and `cos queue` show it;
   and a store with no rules row, whose wakes and keys are those of a pass with no rules.
+- `PauseTests`: a PR paused for an hour, a pass a minute, by its own rule, and what goes once the pause ended by removal and by expiry: a wake found in it resumes its gone session once, and was recorded, not counted as unread;
+  its holder has a whole ack delay again;
+  a wake answered before or in it does not come again;
+  a session resumed in it is shown nothing, then gets its wake;
+  a wake handed on in it reaches the next session though one read showed another state,
+  whether the read came later,
+  during the hand-on,
+  as the pause began or ended,
+  or both,
+  or the pause came and went within the pass's first sends,
+  between two of its rounds,
+  between two clock reads or within one send's own check;
+  a push after a resume in it takes back the missed wake it answers;
+  a missed wake pops up once, and not when a session that can take it came back in the pause;
+  a PR that ended in it tells and closes each session once, and one that closed and reopened in it tells nobody;
+  a busy lead's close goes after it though its bound passed, a close left unknown pops up, a week-old end still to be told is not pruned, and one told is;
+  a reviewer re-request and a ready pop-up go once, and one that failed as the pause began is asked for again;
+  an `ack --ask` question and a rejection left unsent go once.
+  In it `cos ack`, `cos ack --ask`, `cos decide` and a subscribe work at once;
+  a pause set once the pass chose a send stops it, and one set while a wake is out holds the one it is handed on to;
+  a `kinds` rule set in it decides what goes after it, and one that started and ended in it sends an answered wake again only if a read saw it;
+  `off` at a narrower scope exempts a PR, and `cos rules <PR url>` names the rule that holds and its scope.
 - `SettledKindsTests`: a late ack by a session that resumed under a rule, and was shown nothing, does not answer a thread edited since it saw it, whose wake still goes.
-- `HistoryTests`: on `tests/rules_histories.py`'s promises, the histories written out as its steps, each of which broke one once, and 150 seeds of its random histories in mode `rules`, in a few seconds.
+- `HistoryTests`: on `tests/rules_histories.py`'s promises, the histories written out as its steps, each of which broke one once, a wake lost or a false alarm around a pause included, and 150 seeds of its random histories in mode `rules`, in a few seconds.
 
-`tests/test_watchdog.py` covers what `cos watchdog` files for the chief under a `kinds` rule.
+`tests/test_watchdog.py` covers what `cos watchdog` files for the chief under a `kinds` rule and after a pause.

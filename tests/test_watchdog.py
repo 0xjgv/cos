@@ -271,6 +271,19 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
         self.assertEqual(self.docs(), {("PR", self.PR): state}, "an offline lead is listed: no subscribe")
 
+    def test_a_missed_wake_on_offer_to_a_session_is_filed_only_once_the_offer_is_over(self):
+        missed = {"key": "b" * 40 + "/conflict/", "packet": "WAKE conflict"}
+        doc = dict(last=self.read(flags=("conflict",), sha="b" * 40), missed=missed,
+                   subscribers=[{"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}},
+                                {"conv": CHIEF, "status": "active", "via": "watch"}])
+        self.pr_task(**doc, pending={"key": missed["key"], "to": CHIEF, "at": iso(self.t), "gen": "g", "phase": "offered",
+                                     "tried": []})
+        self.tick()
+        self.assertEqual((self.items(), self.sent()), ([], []))
+        self.put(**doc)
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed["key"]), "open")], [CHIEF_AT]))
+
     def test_a_missed_wake_is_not_filed_while_its_lead_waits_on_a_teammate(self):
         missed = "b" * 40 + "/conflict/"
         gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
@@ -336,6 +349,37 @@ class Watchdog(unittest.TestCase):
         self.tick(60 * MIN)
         self.assertEqual([key for _, key, _ in self.items()], [self.orphan(left), self.orphan(wake_key)],
                          "the rule's end files the missed wake")
+
+    def test_a_paused_pr_files_and_rings_nothing_and_goes_to_the_chief_once_after_the_pause(self):
+        last = self.read(flags=("conflict",))
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+
+        def pause(value, seconds=None):
+            with wakes.editing(*rules.ROW) as doc:
+                rules.put(doc, "o/r", "pause", {"value": value, "expires": iso(self.t + seconds) if seconds else None,
+                                                "by": "shell", "at": iso(self.t)} if value else None, self.t)
+        pause("on", 10 * MIN)
+        self.pr_task(last=last)
+        self.assertIn("lists no entry for its lead: subscribed it", self.tick())
+        self.assertNotIn("would file it", self.tick(MIN, argv=()))
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.sent()), ([], []))
+        self.tick(8 * MIN)
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(last["wake_key"]), "open")], [CHIEF_AT]))
+
+    def test_a_pause_set_while_the_ledger_is_read_files_and_rings_nothing(self):
+        self.pr_task(last=self.read(flags=("conflict",)), subscribers=[{"conv": LEAD}])
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+
+        def paused(check, *command, read=effects.read_json, **more):
+            if command[:2] == ("ledger", "show"):
+                with wakes.editing(*rules.ROW) as doc:
+                    rules.put(doc, "*", "pause", {"value": "on", "expires": None, "by": "shell", "at": iso(self.t)}, self.t)
+            return read(check, *command, **more)
+        with mock.patch.object(effects, "read_json", paused):
+            self.tick()
+        self.assertEqual((self.items(), self.sent()), ([], []))
 
     def lead_pane_gone(self, last):
         """A pass over PR 7 read as last, its lead subscribed with no live pane: (its items, the rings it sent)."""

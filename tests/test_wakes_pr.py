@@ -1865,6 +1865,28 @@ class LastReadTests(Wakes, unittest.TestCase):
         self.assertEqual(self.told(724), [(1, "delivered")])
 
 
+    def test_a_wake_handed_on_as_a_read_shows_a_state_its_last_read_did_not_goes_to_the_next_session(self):
+        # The last read shows threads session 1 answered, so the conflict it holds waits; the next read's checks fail.
+        self.subscribe(733, 1, 2)
+        for _ in range(2):
+            self.observe(733, **self.THREADS)
+        self.ack(733, 1)
+        for _ in range(2):
+            self.observe(733, flags=("conflict",))
+        self.observe(733, **self.THREADS)
+
+        def ends(doc, s, fx, pick=wakes.logs):
+            self.live(733, 1, False)
+            list(wakes.session(conv(733, 1), False, now=self.t))
+            return pick(doc, s, fx)
+        with mock.patch.object(wakes, "logs", ends):
+            self.observe(733)
+        for _ in range(3):
+            self.observe(733, flags=("conflict",))
+        self.assertEqual(self.told(733)[-1], (2, "delivered"))
+        self.assertIn("WAKE conflict ", self.sends(733)[-1])
+
+
 class DeliverTests(Wakes, unittest.TestCase):
     """Each wake goes to its session through this machine's deliver, resuming it when it is gone."""
 

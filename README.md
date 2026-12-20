@@ -163,7 +163,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos watch <PR url> [--take]` | Has the wakes loop wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
-| `cos set <scope> <key> [<value>] [--for <duration>]` | Sets a rule for the wakes of one PR, a repo, an owner or every PR: a `note` they carry, or `kinds` that wake nobody ([Rules](#rules-on-the-fly)) |
+| `cos set <scope> <key> [<value>] [--for <duration>]` | Sets a rule for the wakes of one PR, a repo, an owner or every PR: a `note` they carry, `kinds` that wake nobody, or a `pause` ([Rules](#rules-on-the-fly)) |
 | `cos rules [<PR url>]` | The rules `cos set` wrote, or those that hold for a PR |
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
 | `cos handoff <brief> \| --where <name>` | Hands a thread's brief to its repo's chief as a request and rings that chief ([Hand-offs](#leads)) |
@@ -964,6 +964,7 @@ In order, it first runs each effect a doc already asks for (one an earlier pass 
 fires each timer due (an ack or retry timer, an ended PR's row a week after its end, whatever its reads, once no ack's question or reject it holds is left to send and no close is left to run or pop up, a branch's a week after its last push);
 runs each effect a doc asks for (a wake to offer, an end notice, a close, a missed wake's pop-up, and an ack's question or a reject's message once 10 minutes have passed since its record, the time its `cos ack` or `cos decide` has to send it),
 each outside any transaction on its doc read again just before it,
+and none of a paused PR ([Rules](#rules-on-the-fly)),
 each tried once a pass,
 so one that does not go stays asked for and goes again at the next pass,
 sent only while that doc still asks for it (a wake only to a target that has not declined, an end notice only to an entry not declined but the cutover's to a session told before it, a close whether or not its entry declined since),
@@ -1173,7 +1174,10 @@ A green read, another failing check or a new owner starts the count over; pendin
    The poller hands the branch's subscribers to the PR once it opens; each later push goes to that PR at once, so the owner's own push acks its pending wake.
    `cos watch <url>` subscribes a session directly, and `cos unwatch <url>` declines it for good: its later pushes and watches stay declined until `cos watch <url> --take`.
    A lead is a subscriber like any session: its push subscribes it, and a wake it does not answer with a push or `cos ack` within `COS_ACK_MIN` passes on as a session's does.
-2. Nobody left: the PR keeps the wake as `missed`, and once per head pops you up with the resume line of each offline subscriber, a pop-up that does not go again at each pass while the wake stays missed, and a read that finds the PR needing nothing ends it;
+2. Nobody left: the PR keeps the wake as `missed`,
+   and once per head pops you up with the resume line of each offline subscriber,
+   a pop-up that waits while the wake is on offer to a session that came since and does not go again at each pass while the wake stays missed,
+   and a read that finds the PR needing nothing ends it;
    `cos watchdog --auto` files it for the chief (see PR tasks).
    A session on the PR's branch that never pushed it runs `cos watch <url>`.
 
@@ -1182,15 +1186,16 @@ A wake that a newer read replaced is not sent, shown to a resumed session or pop
 A session that resumes while a pass is sending the wake it missed to another one is shown it at once and owns it, so both sessions can have it, and no session is sent it again for that.
 
 <a id="rules-on-the-fly"></a>
-**Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, or which kinds of event wake anyone, from the next pass on, with no restart.
+**Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, which kinds of event wake anyone, or whether cos sends anything about them, from the next pass on, with no restart.
 The scope is `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's URL, kept in lower case.
-For one PR and one key the narrowest scope's rule holds alone: a narrower rule replaces a wider one and cannot cancel it.
+For one PR and one key the narrowest scope's rule holds alone: a narrower rule replaces a wider one, and only `pause off` cancels one.
 
-The first two lines below set a rule, the third, with no value, removes one, and the last prints what holds for a PR, from which scope, set by whom and when:
+The first three lines below set a rule, the fourth, with no value, removes one, and the last prints what holds for a PR, from which scope, set by whom and when:
 
 ```
 cos set owner/repo#12 kinds -review-threads
 cos set owner/repo note "keep the diff under 300 lines" --for 2d
+cos set owner/repo#12 pause on --for 2h
 cos set owner/repo#12 kinds
 cos rules https://github.com/owner/repo/pull/12
 ```
@@ -1201,6 +1206,20 @@ cos rules https://github.com/owner/repo/pull/12
   A dropped kind sends no wake, resumes no session, pops nobody up and files nothing for the chief.
   A wake for the kinds that remain names only those.
   The PR's stored read keeps every flag, so `cos queue`, `cos board`, `cos watches` and `cos pr` still show a dropped kind and the PR does not read ready.
+- `pause`: `on`, or `off` to exempt a narrower scope from a wider pause.
+  While it is on, cos sends nothing about the PR by itself: no wake, no resume of a gone session, no replay at a session's start, no end notice, no close of its lead, no reviewer re-request, no pop-up and no item or ring for the chief.
+
+A paused PR is still read, so `cos queue`, `cos board`, `cos watches` and `cos pr` stay current, and the merge question still asks you about a ready one.
+What you or a session asks for goes at once: `cos decide`, `cos ack` (with `--ask` too), `cos watch`, `cos unwatch` and a push, which subscribes its session.
+Only a rejection or an `--ask` question whose command stopped before its send was recorded, which a pass sends 10 minutes after the record, waits for the pause's end.
+A message already on its way when the pause starts still arrives.
+When the pause ends, by removal or once its `--for` passes, the next pass sends what is due then, once each: the wake the PR's last read shows, unless it was answered (a `kinds` rule that a read in the pause saw start or end makes it due again, as below);
+the end notice of a PR that merged or closed meanwhile, then its lead's close (neither for a PR that a read in the pause found open again);
+a reviewer re-request or a ready pop-up, at the PR's next read.
+A session that holds a wake gets a whole ack delay again, counted from the last pass that ran its timers in the pause, so no session goes offline for a delay that ran out in the pause.
+Each pass moves that delay on, so a pause in which none ran its timers, one a few minutes long during a slow pass or one with `cos serve` off, leaves it where it was.
+A session resumed during the pause is shown nothing: a wake it held goes to it again after the next read, and one no session had taken once the pause ends.
+A close waiting on a busy lead keeps its bound: one that passed in the pause closes the lead at the first pass after, whatever its pane reads.
 
 When a `kinds` rule starts or ends, by removal or once its `--for <number>m|h|d` passes, and drops or gives back a kind that the PR's last read found open, the PR's next read decides what goes out.
 Until that read no wake of the PR is sent, timed, replayed or popped up, not even one that names no dropped kind.
@@ -1646,7 +1665,7 @@ When that doc lists no entry for the task's lead conversation, in any status, it
 `wakes.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included.
 That covers a push `cos claim-hook` never saw: a `git push` the lead ran in the background fires its `PostToolUse` hook when it starts, before the push lands, so the hook finds no fresh push and subscribes nothing.
 A lead that declined the PR stays declined.
-A PR read open whose flagged wake no live session takes is `missed` (no subscriber could take it), or flagged while the lead has no live pane (a wake the lead acked with `cos ack` before it died stays delivered and never sets `missed`);
+A PR read open whose flagged wake no live session takes is `missed` (no subscriber could take it) and on offer to none, or flagged while the lead has no live pane (a wake the lead acked with `cos ack` before it died stays delivered and never sets `missed`);
 a PR only ready to merge files nothing, since `cos queue` holds it for you;
 one that another active subscriber owns is not, since that session holds the wake, and neither is one whose lead has a `cos teammate ask` in flight that started under an hour ago.
 For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex digits of the SHA-256 of the PR and wake key (a wake key can outrun the 128 characters an item key holds), and rings the chief with the same text.

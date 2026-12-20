@@ -26,7 +26,11 @@ def kinds(value):
     return f"{bad[0]!r} is none of {', '.join('-' + f for f in prstate.FLAGS)}" if bad else None
 
 
-KEYS = {"note": note, "kinds": kinds}  # each key's check of a value: why it refuses it, or None
+def pause(value):
+    return None if value in ("on", "off") else f"{value!r} is neither on nor off"
+
+
+KEYS = {"note": note, "kinds": kinds, "pause": pause}  # each key's check of a value: why it refuses it, or None
 
 
 def scope_of(text):
@@ -96,6 +100,12 @@ def dropped(doc, url, now):
     """The kinds (prstate.FLAGS) that wake nobody for the PR url."""
     held = holds(doc, url, now).get("kinds")
     return {k[1:] for k in held[1]["value"].split(",")} if held else set()
+
+
+def paused(doc, url, now):
+    """Whether cos originates nothing about the PR url: its pause rule is on."""
+    held = holds(doc, url, now).get("pause")
+    return bool(held) and held[1]["value"] == "on"
 
 
 def note_line(doc, url, now):
