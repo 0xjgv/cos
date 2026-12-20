@@ -306,7 +306,6 @@ class PromptTests(unittest.TestCase):
         lines = out.splitlines()
         self.assertEqual([lines[0], *(line.split(".**")[0] for line in lines[1:])],
                          ["# Writing a brief", "- **Brief", "- **Sharpen", "- **Start"])
-        # The three bullets word for word.
         self.assertEqual(hashlib.sha256(out.partition("\n")[2].encode()).hexdigest(),
                          "21b4c6c8eeec400e07b9d35285f887a78afd570ee0796df97f3c9f75524e4da6")
         chief = (ROOT / "cos/agents/cos.md").read_text().splitlines()

@@ -334,7 +334,6 @@ holds a active "$repo" feat-a >"$tmp/board.cos-chief"
 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "its own task holds the branch: $(cat "$tmp/err")"
 rm "$tmp/board.cos-chief"
 
-# --after and --beside are flags cos start does not know, refused with the usage.
 for flag in --after --beside; do
   refuses "$flag" "cos-start: $usage" a "${ok_args[@]}" "$flag" b --dry-run
 done

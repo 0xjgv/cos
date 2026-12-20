@@ -2131,8 +2131,6 @@ class Queue(unittest.TestCase):
         self.assertEqual((self.merges(), self.decisions()), ([], []))
 
     def test_a_merge_whose_question_named_other_labels_than_the_heads_evidence_is_refused(self):
-        # New evidence at the same head changes the labels while the human reads the dialog: its merge records
-        # nothing, and the asker offers the question again with the labels of now. A send-back keeps the human's words.
         wt = self.tmp / "wt r"
         self.briefed("## Scope\nThis repo.\n")
         self.append(kind="set", task="g", fields={"held": "2" * 40})  # r and h alone wait for the asker

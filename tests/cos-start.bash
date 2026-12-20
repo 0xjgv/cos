@@ -255,7 +255,7 @@ brief_of() {
     i=$((i + 1))
   done
 }
-scope='This repo.'  # a fixture brief's Scope
+scope='This repo.'
 # spec <line>: a brief in that shape, <line> first.
 spec() { printf '%s\n\n' "$1"; brief_of "Ship it." "- It works. proof: a test." "(none)" "$scope"; }
 spec 'Do the thing.' >"$tmp/brief a.md"
