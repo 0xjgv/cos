@@ -1564,14 +1564,14 @@ That is a new process, so `cos chief` renders its terms anew, and Remote Control
 A chief that has not exited 30 seconds after `/exit` pops you up to look at its pane; one whose pane shows no shell after it exits, or that is not back within 30 seconds, pops you up with the line to run by hand.
 A chief in no Rex pane is left alone.
 A chief is reopened only while its ledger's `chief.reopen.lock` is held, so when a ledger linked into two state roots has two restart passes, the one that finds it reopening types nothing and leaves it to its next pass.
-A pass killed while it reopens a chief (`cos install-launchd --refresh`, which every install runs, kills a running one) does not leave it down.
-Before the `/exit`, the pass writes `<ledger>/chief.reopen.json`: the line it will type, the pane, the process that exits, what a pop-up would say, the time, and whether the line was typed.
-It removes the file once the chief is back, the human was popped up, or no `/exit` was entered.
+A pass killed while it reopens a chief (one that ran when `cos serve` was restarted, say) does not leave it down.
+Right before it enters the `/exit`, the pass writes `<ledger>/chief.reopen.json`: the line it will type, the pane, the process that exits, what a pop-up would say, the time, and why no pass may type the line, once one typed it or popped you up.
+It removes the file once the chief is back or you were popped up.
 Each later `--auto` or plain pass that finds the file takes the lock and acts on it first:
 - A live chief on the ledger, whoever started it: it removes the file.
-- The old process still running: it leaves the file to the next pass, and no pass types another `/exit` while the file is there; after 5 minutes a chief that still runs is left as it is.
+- The old process still running: it leaves the file to the next pass, and no pass types another `/exit` while the file is there; after 5 minutes one that Claude Code's registry still lists is left as it is, and any other pops you up.
 - The old process gone, the line not typed, its pane showing its shell and the file under 5 minutes old: it types the line, so the chief comes back with the same first prompt, the note or handoff in it.
-- Anything else gets no key and pops you up with the line to run by hand: the line already typed by a pass that ended before the chief was back, a pane with another program in front or gone, a file over 5 minutes old or one that does not parse.
+- Anything else gets no key and pops you up with the line to run by hand: the line already typed by a pass that ended before the chief was back, a pop-up that reached nobody, a pane with another program in front or gone, a file over 5 minutes old or one that does not parse.
 
 The file stays until a pop-up reaches you, and a pass killed right after one went sends it again.
 cos sees that the pane shows its shell, not what is typed there: the line lands after any text you left on that prompt.

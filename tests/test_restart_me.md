@@ -77,13 +77,16 @@ once,
 or twice when the kill fell between a pop-up and the record's removal,
 the line was sent at most once and the record is gone,
 with a pane that shows its shell,
+one that shows it two sleeps after the `/exit`,
 one that shows none and one where the line brings no chief back;
-a pass that was not killed, and one whose `/exit` was not entered, leave no record;
-a pane with another program in front, one Rex cannot read, one with another Claude Code in it, and a record over 5 minutes old each get no key and one pop-up with the line, while a younger record gets the line typed;
+a pass that was not killed leaves no record, nor does one whose `/exit` was not entered, killed at any step;
+a pane with another program in front, one Rex cannot read, one with another Claude Code in it, and a record over 5 minutes old each get no key and one pop-up with the line, while a younger record gets the line typed, and a shell that shows only after the 5 minutes gets none;
 a line Rex fails to type gets no Enter, and one pop-up;
-a chief running again in another pane has the record removed with no key and no pop-up;
+a chief running again in another pane has the record removed with no key and no pop-up, also when its registry entry comes seconds after its `chief.json` one;
 a line a killed pass already typed is not typed again: the next pass waits for the chief it starts, and one that does not come up gets one pop-up with the line;
 a chief still exiting gets no key and no second `/exit`, and the next pass brings it back;
 while another pass holds `chief.reopen.lock` nothing is typed and the record stays, and a second pass that starts as the first types the line types nothing;
-a record cut in half, or holding `[]` or an object with the line alone, gets no key and one pop-up with its bytes and `LEDGER_DIR=<ledger> cos chief`;
+a record cut in half, or holding `[]` or an object with the line alone, gets no key and one pop-up with its bytes and the line that resumes `chief.json`'s conversation in its directory and account;
+a pass killed between a pop-up and the record's removal sends the same pop-up again, and no pass types the line once its shell shows;
+a full disk does not stop the pop-up;
 a pop-up that reaches nobody keeps the record, and the next pass sends it again.
