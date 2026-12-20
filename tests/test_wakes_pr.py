@@ -1711,27 +1711,30 @@ class LastReadTests(Wakes, unittest.TestCase):
 
     def test_a_session_that_watches_comes_before_one_that_was_shown_nothing_at_its_resume(self):
         self.back_during_a_send(734, "unknown")
+        self.live(734, 3)
         self.call_subscribe(734, sub(734, 3))
         self.assertEqual(self.told(734)[2:], [(3, "delivered")])
 
     def test_of_two_sessions_that_resume_during_a_send_the_one_that_can_be_reached_gets_the_wake(self):
-        self.subscribe(725, 1, 3)
-        self.reads(725, 2)
-        for k in (1, 3):
-            self.live(725, k, False)
-            self.later(600)
-        self.assertIn("missed", self.state(725))
-
-        def resume(r):
-            self.fx.during = None
+        for n, out in ((725, 3), (735, 1)):  # the one whose sends go unanswered
+            self.subscribe(n, 1, 3)
+            self.reads(n, 2)
             for k in (1, 3):
-                self.live(725, k)
-                self.assertEqual(list(wakes.session(conv(725, k), True, now=self.t)), [])
-        self.fx.during = resume
-        self.fx.replies.update({conv(725, k): "unknown" for k in (2, 3)})
-        self.call_subscribe(725, sub(725, 2))
-        self.reads(725, 2)
-        self.assertEqual(self.told(725)[-1], (1, "delivered"))
+                self.live(n, k, False)
+                self.later(600)
+            self.assertIn("missed", self.state(n))
+            shown = []
+
+            def resume(r, n=n):
+                for k in (1, 3) if r["conv"] == conv(n, 2) else (int(r["conv"][-1]),):  # or its second hook
+                    self.live(n, k)
+                    shown.extend(wakes.session(conv(n, k), True, now=self.t))
+            self.fx.during = resume
+            self.fx.replies.update({conv(n, k): "unknown" for k in (2, out)})
+            self.call_subscribe(n, sub(n, 2))
+            self.reads(n, 2)
+            self.fx.during = None
+            self.assertEqual((shown, [k for k, r in self.told(n) if r == "delivered"][-1]), ([], 4 - out))
 
     def test_the_second_hook_of_a_resume_shows_nothing_while_the_wake_is_sent_to_that_session(self):
         self.missed(726)

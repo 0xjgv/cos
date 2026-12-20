@@ -365,7 +365,8 @@ class History(h.Wakes, unittest.TestCase):
 
     def finish(self):
         """Each session that came back for a wake can be reached from now on, and every one when it goes in the usual
-        order: the event, while the PR shows it, gets to a session within a few reads, some after every miss's hour."""
+        order: the event, while the PR shows it, gets to a session within ten reads, since one marked offline gets its
+        turn only once each active one waits longer, by its misses, than the minute between two reads."""
         if not self.owed:
             return
         self.fx.during = None  # a step that still waits for a send is not taken
@@ -375,7 +376,9 @@ class History(h.Wakes, unittest.TestCase):
             if owed["usual"]:
                 self.fx.replies.clear()
             owed["usual"] = True
-        for step, *args in (("read",), ("read",), ("wait", 3601), ("read",), ("read",), ("read",)):
+        for step, *args in (("read",), ("read",), ("wait", 3601), *[("read",)] * 10):
+            if not self.owed:
+                break
             getattr(self, step)(*args)
             self.check()
         owed = self.owed.get(self.event())

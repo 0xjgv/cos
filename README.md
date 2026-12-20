@@ -1163,7 +1163,7 @@ A green read, another failing check or a new owner starts the count over; pendin
 **Who gets a WAKE.** Each PR's packet goes to one candidate at a time, in this order, with failover:
 
 1. A subscriber in the PR's doc in this machine's `wakes.db`, from `cos serve`'s loop (see `cos help wakes`): the owner, else the first active subscriber, with failover;
-   while a session that resumed is yet to be shown the wake, the active subscriber that missed it the fewest times, that session first among equals, and one whose offer went unanswered holds nobody up.
+   while a session that resumed is yet to be shown the wake, the active subscriber whose offers of it went unanswered the fewest times, and such an offer holds nobody up.
    `cos claim-hook` subscribes the session that pushes a branch,
    through `cd <dir> &&` or `git -C <dir>` too,
    when git shows the push (the remote-tracking ref's newest reflog entry is `update by push`,
@@ -1219,7 +1219,7 @@ If the kind is still open, the read then sends one wake for the kinds that show,
 If the kind has closed, nothing new shows, and a wake already sent goes on as it was, with its ack timer.
 A wake that names a kind a rule drops waits for as long as the rule holds.
 A session resumed while its wake waits is shown nothing, and no ack timer runs on it.
-The read that finds the wake again, once the rule is over, sends it, to that session first when it missed the wake, else to the PR's owner first.
+The read that finds the wake again, once the rule is over, sends it, to the PR's owner first, if it has one.
 A `cos ack` before that from a session that held the wake prints `cos ack: this session holds no delivered wake on <url>, so nothing was acked; …`, exits 1 and changes nothing, and the wake still comes once, while one from the session that missed it answers it.
 A rule set and ended between two reads of a PR brings back no wake its session already got, unless that session resumed meanwhile and was shown nothing.
 `cos rules` lists each rule with its value, its end, when it was set and by whom: the conversation that ran `cos set`, else `shell`.

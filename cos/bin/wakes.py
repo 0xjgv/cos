@@ -341,14 +341,14 @@ def back_for(doc, key):
 def offer(doc, key, now, tried=(), failover=False, first=None):
     """Offers wake key to the first of walk, skipping an offline one backed off from it; an active one backed off holds
     it but in a failover, which never holds (no later read would try a delivered key). While a session is back for it
-    (back_for), it skips each one backed off, and active ones go first, by how often they missed it, then those back for
-    it. True when it offered."""
+    (back_for), it skips each one backed off, and active ones go first, by how often they missed it. True when it
+    offered."""
     subs, came = subscribers(doc), back_for(doc, key)
     found = [s for s in walk(subs, doc.get("owner"), tried, first)
              if s["conv"] == first or s["status"] == "active" and not came or not backed_off(doc, key, s["conv"], now)]
     if came:
         n = {who: b["n"] for who, b in ((doc.get("backoff") or {}).get("to") or {}).items()}
-        found.sort(key=lambda s: (s["conv"] != first, s["status"] != "active", n.get(s["conv"], 0), s["conv"] not in came))
+        found.sort(key=lambda s: (s["conv"] != first, s["status"] != "active", n.get(s["conv"], 0)))
     if not found:
         # No subscriber takes the wake: it is missed, which pops the human up, and the PR has no owner.
         doc.pop("owner", None)
