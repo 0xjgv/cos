@@ -52,7 +52,7 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   as a kill ends it,
   between a wake's send and its record (the next pass sends it once more and records it),
   after the offer is written and before the send (the next pass sends it with no new read),
-  and while the read's packet is built (the next tick reads it again and sends it);
+  and while the read's logs are read (the next tick reads it again and sends it);
   a wake a killed pass left unsent sent first by the next pass, before a newer read of its PR replaces it;
   a missed wake's pop-up a killed pass left unsent popped up first by the next pass, before a green read clears the missed wake;
   an ack question (`cos ack --ask`) and a reject (`cos decide`) a killed call left unsent sent once by the first pass 10 minutes after their record, and by no later one;

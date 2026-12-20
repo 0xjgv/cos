@@ -505,6 +505,9 @@ def find_pr(snaps, repo, branch, sha):
     return hits[-1] if hits else None
 
 
+UNREAD = "(log not read: "
+
+
 def log_tail(url, check_url, budget):
     """The last nonblank lines of a failed Actions job's failed steps, at most budget of them: with two or more to
     spend, a cut log's first line says how many lines were cut, and a log gh could not read is one line that says why;
@@ -517,13 +520,26 @@ def log_tail(url, check_url, budget):
     try:
         out = gh(url, *args, check=True)
     except Failed as exc:
-        return [f"(log not read: {one_line(exc)}; run gh {' '.join(args)})"]
+        return [f"{UNREAD}{one_line(exc)}; run gh {' '.join(args)})"]
     lines = [re.sub(r"^\S+Z ", "", line.split("\t")[-1]).rstrip() for line in out.splitlines()]
     lines = [line for line in lines if line.strip()]
     if len(lines) <= budget or budget < 2:
         return lines[-budget:]
     kept = lines[len(lines) - budget + 1:]
     return [f"({len(lines) - len(kept)} earlier lines cut; gh {' '.join(args)} prints them)", *kept]
+
+
+def logs(s):
+    """{url: its log_tail, or why that broke} for each of s's failed checks, LOG_LINES lines in all."""
+    tails, budget = {}, LOG_LINES
+    for c in s["checks"]["failed"]:
+        if c["url"] not in tails:
+            try:
+                tails[c["url"]] = log_tail(s["url"], c["url"], budget)
+            except Exception as e:
+                tails[c["url"]] = [f"{UNREAD}{type(e).__name__}: {one_line(e)})"]
+            budget -= len(tails[c["url"]])
+    return tails
 
 
 def wake_header(s):
@@ -550,12 +566,10 @@ def packet(s, ci_round=0):
     if "conflict" in s["flags"]:
         lines.append(f"conflict: {s['branch']} conflicts with {s['base']} @ {s['base_sha'][:7]}")
     if "ci-failed" in s["flags"]:
-        budget = LOG_LINES
+        tails = dict(s["logs"] if "logs" in s else logs(s))
         for c in s["checks"]["failed"]:
             lines.append(f"failed: {c['name']} {item_url(s, c['url'])}".rstrip())
-            tail = log_tail(s["url"], c["url"], budget)
-            budget -= len(tail)
-            lines += ["  " + line for line in tail]
+            lines += ["  " + line for line in tails.pop(c["url"], [])]
     if "changes-requested" in s["flags"]:
         lines.append("review: CHANGES_REQUESTED")
     if "review-threads" in s["flags"]:

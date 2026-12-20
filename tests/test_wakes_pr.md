@@ -8,8 +8,7 @@ A wait is a pass at a later clock (`later`).
 - `WakeTextTests`: a wake's whole text as a literal (the PR's URL in the header alone, one footer line);
   the `next if you don't answer:` line there only when a next subscriber is;
   an item's URL under the PR's, its owner and repo in another case, cut to its `#<fragment>`, while a check's Actions URL, another repo's thread and PR 30312's thread print whole;
-  the packet of a state `prstate.packet` raises on, its PR's URL once and the same footer;
-  and a stored packet whose header holds no URL (`PR #<n>`, as an older cos wrote it) sent with the URL in its header.
+  and the packet of a state `prstate.packet` raises on, its PR's URL once and the same footer.
 - `PRWakeTests`: who a wake goes to (the first subscriber, the owner again for a new key, the next after a failed send, an offline entry the walk reaches),
   the next subscriber the packet names,
   the URL cos holds a renamed repo's PR by,
@@ -58,6 +57,14 @@ A wait is a pass at a later clock (`later`).
   one session's records on two PRs stay apart,
   the CI round shows from 2,
   and a resume cut short after its first PR's packet leaves the next PR's wake for the next resume.
+- `LastReadTests`: with no rule set, a wake goes only while the last read shows it: one another state replaced is not popped up, shown at a resume or timed, and one shown at a resume has the thread's text as last read.
+  The session that missed a wake can still answer it, replaced or not, but not while any wake of the PR is out, nor once a rule or a newer read kept it from a session.
+  The failed checks' logs are read once while the same runs stay failed, and all of them again while `gh` could not read one and the wake was offered to nobody.
+  Nothing reads a closed PR's logs, and a log read before a rule that drops `ci-failed` is still there once the rule ends.
+  A session that resumes before a pass sends its missed wake to another is shown it, and the other gets nothing.
+  One that resumes while that send is out is shown it at once, by the first hook alone, and no session gets it again, whether the send is delivered, fails or stays unknown; one that resumes elsewhere while the wake is sent to where it ran is shown it at once too.
+  A missed wake keeps a `packet`, and the doc a `wake` for the one missed or held, one shown at a resume included, which an older cos reads.
+  A wake a session had is not sent again when that session ends as a read that no longer shows it is being stored.
 - `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up;
   a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
@@ -74,7 +81,7 @@ A wait is a pass at a later clock (`later`).
   An ack row answers a `ci-failed` key with its `ci:` part, after a conflict's base too, or one an earlier build wrote without it, but not a `ci:` part with no `ci-failed` flag, in capitals or before a conflict's base.
 - `SettleTests`, `SettleAckTests`: the settle across reads, the settle kept after a failed send even while a check reruns, the hot delay for a held wake or a running check and the cold one for an idle PR, and a settling key retiring the pending wake.
 - `BranchPushTests`: a branch's pushes kept per conversation until a tree read promotes them to the PR, later pushes forwarded to it until it ends, and the branch pruned a week after its last push.
-- `AckAnswersCommentsTests`: an ack answers the comments its key named at its head, so the PR reads ready and is a `cos queue` item; an ack that lands while a read's packet is built outside the transaction is read with that read.
+- `AckAnswersCommentsTests`: an ack answers the comments its key named at its head, so the PR reads ready and is a `cos queue` item; an ack that lands while a read's logs are read, outside the transaction, is read with that read.
 - `StoreTests`: a write that raises writes nothing,
   a file that is no database raises `wakes.Error` naming it,
   a read of a file a first create left empty writes nothing and the next writer makes its shape,

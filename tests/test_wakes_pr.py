@@ -13,6 +13,7 @@ from wake_harness import COMMENT, E2E, THREAD, UNIT, URL, Wakes, after_do, conv,
 import effects  # noqa: E402
 import prstate  # noqa: E402
 import review_queue  # noqa: E402
+import rules  # noqa: E402
 import wakes  # noqa: E402
 
 
@@ -33,7 +34,7 @@ class WakeTextTests(unittest.TestCase):
     KEY = DOGHOUSE.lower()
 
     def wake(self, s, nxt="none"):
-        return wakes.wake_text(self.KEY, effects.packet(s), nxt)
+        return wakes.wake_text(effects.packet(s), nxt)
 
     def test_a_wake_says_each_thing_once(self):
         s = doghouse(
@@ -80,12 +81,6 @@ no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url
 WAKE ci-failed · {self.KEY} @ eb2f0ca
 do: run cos pr "$LEDGER_AS" and fix what it shows; push once, end your turn.
 no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>""")
-
-    def test_a_packet_an_older_cos_stored_with_no_url_in_its_header_gets_it_there(self):
-        body = f"thread: a.py:3 rev: see {self.KEY} {DOGHOUSE}#discussion_r1\ndo: reply to and resolve each thread; push once"
-        old = "WAKE review-threads · PR #3031 @ eb2f0ca\n" + body
-        self.assertEqual(wakes.wake_text(self.KEY, old, "none"),
-                         f"WAKE review-threads · PR #3031 @ eb2f0ca {self.KEY}\n{body}\n{footer()[0]}")
 
 
 class PRWakeTests(Wakes, unittest.TestCase):
@@ -156,7 +151,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertNotEqual(s["wake_key"], old)
         # As an earlier build left a failed PR: its wake delivered, pending, and its last read, all under its key.
         self.put(107, lambda st: (st["last"].update(wake_key=old), st["pending"].update(key=old),
-                                  st["wake"].update(key=old), st.update(delivered={old: conv(107, 1)})))
+                                  st.update(delivered={old: conv(107, 1)})))
         for cycle in ("c2", "c3"):
             self.observe(107, cycle, checks=first)
             st = self.state(107)
@@ -745,8 +740,6 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(109), [("1", "offline", "no ack")])
         self.assertEqual((st["missed"]["key"], st["notified"], "owner" in st, "pending" in st),
                          (s["wake_key"], {"aaaaaaa1": True}, False, False))
-        self.assertTrue(st["missed"]["packet"].startswith("WAKE ci-failed"))
-        self.assertNotIn("no push:", st["missed"]["packet"])
         [pop] = self.popups(109)
         self.assertIn("cd /w/109/1 && claude --resume c109-1", pop)
         other = self.observe(109, "c2", sha="aaaaaaa1", flags=("ci-failed", "conflict"))
@@ -1419,21 +1412,20 @@ class RecheckTests(Wakes, unittest.TestCase):
         self.observe(147, flags=(), review="APPROVED")
         self.fx.failing.discard("--notify")
 
-        def broke(s):
-            raise RuntimeError("packet broke")
-        self.fx.building = broke
-        with contextlib.redirect_stderr(io.StringIO()) as err:
+        with contextlib.redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(wakes, "logs", side_effect=RuntimeError("logs broke")):
             self.observe(147, "c2", flags=("conflict",), review="APPROVED")
-        self.assertIn("observed: RuntimeError: packet broke", err.getvalue())
+        self.assertIn("observed: RuntimeError: logs broke", err.getvalue())
         self.assertEqual((len(self.popups(147)), self.state(147)["last"]["flags"]), (1, []),
                          "the failed ready pop-up of the older read alone")
 
     def test_a_missed_wake_answered_while_another_prs_pop_up_goes_pops_up_nothing(self):
-        wake = {"key": "aaaaaaa1/ci-failed", "packet": "WAKE ci-failed"}
         for n in (148, 149):
+            last = pr_state(n)
             wakes.subscribe(URL.format(n), sub(n, 1), now=self.t)
-            self.put(n, lambda st, n=n: st.update(subscribers=[dict(s, status="offline") for s in st["subscribers"]],
-                                                  missed=wake, wake=wake, delivered={wake["key"]: conv(n, 1)}))
+            self.put(n, lambda st, n=n, last=last: st.update(
+                subscribers=[dict(s, status="offline") for s in st["subscribers"]], last=last,
+                missed={"key": last["wake_key"]}, delivered={last["wake_key"]: conv(n, 1)}))
         popup = self.fx.popup
 
         def acking(text):
@@ -1443,6 +1435,234 @@ class RecheckTests(Wakes, unittest.TestCase):
         self.fx.popup = acking
         self.run_pass()
         self.assertEqual((len(self.popups(148)), self.popups(149), "missed" in self.state(149)), (1, [], False))
+
+
+class LastReadTests(Wakes, unittest.TestCase):
+    """With no rule set, a wake is sent, shown at a resume, timed and popped up only while the PR's last read shows it,
+    in that read's words. A state that another read replaced waits SETTLE_MIN here."""
+    SETTLE_MIN = "5"
+    THREADS, CHANGES = {"flags": ("review-threads",), "threads": [THREAD]}, {"flags": ("changes-requested",)}
+
+    def missed(self, n, reached=True):
+        """Session 1's wake on PR n, about its thread, went unanswered, or, not reached, failed: it is missed."""
+        self.live(n, 1, reached)
+        self.call_subscribe(n, sub(n, 1))
+        for _ in range(2):
+            self.observe(n, **self.THREADS)
+        self.live(n, 1, False)
+        self.later(600)
+        self.assertEqual((self.told(n), "missed" in self.state(n)), ([(1, "delivered" if reached else "failed")], True))
+
+    def told(self, n):
+        return [(int(r["request"]["conv"][-1]), r["reply"]["result"]) for r in self.deliveries(n)]
+
+    def test_a_missed_wake_that_another_state_replaced_is_not_popped_up(self):
+        self.fx.failing.add("--notify")  # so each pop-up stays owed
+        self.missed(701)
+        self.observe(701, **self.CHANGES)
+        before = len(self.popups(701))
+        self.later(1)
+        self.assertEqual(len(self.popups(701)), before, "the new state is not settled, the old one is gone")
+        self.observe(701, **self.CHANGES)
+        self.assertIn(" needs changes-requested and no subscriber", self.popups(701)[before])
+
+    def test_a_missed_wake_that_another_state_replaced_is_not_shown_at_a_resume(self):
+        self.missed(702)
+        self.observe(702, **self.CHANGES)
+        self.live(702, 1)
+        self.assertEqual(self.session(702, 1, True), [])
+        self.observe(702, **self.CHANGES)
+        self.assertEqual([r["request"]["packet"].split(" ")[1] for r in self.deliveries(702)],
+                         ["review-threads", "changes-requested"])
+
+    def test_a_wake_shown_at_a_resume_is_in_the_words_of_the_last_read(self):
+        self.missed(703)
+        self.observe(703, flags=("review-threads",), threads=[dict(THREAD, body="leave the name alone")])
+        self.live(703, 1)
+        [(_, text)] = self.session(703, 1, True)
+        self.assertIn("leave the name alone", text)
+        self.assertNotIn("rename this", text)
+
+    def test_the_ack_timer_of_a_wake_the_pr_no_longer_shows_takes_nobody_offline(self):
+        self.subscribe(704, 1)
+        for state in (self.THREADS, self.CHANGES, self.THREADS):  # the last one was sent before, so it is not sent again
+            for _ in range(2):
+                self.observe(704, **state)
+        self.later(600)
+        self.assertEqual(self.told(704), [(1, "delivered")] * 2)
+        self.assertEqual(self.statuses(704), [("1", "active", None)])
+
+    def test_a_failed_checks_log_is_read_once_per_run_and_again_while_gh_could_not_and_nobody_got_the_wake(self):
+        read, lines = [], [["(log not read: gh timed out)"], ["boom"], ["bang"]]
+
+        def log_tail(url, check, budget):
+            read.append(check)
+            return lines.pop(0)
+        first, again = ({"flags": ("ci-failed",), "checks": {"failed": [{"name": "unit", "url": f"https://ci.example/{r}"}]}}
+                        for r in (1, 2))
+        self.subscribe(713, 1)
+        with mock.patch.object(prstate, "log_tail", log_tail):
+            for checks in (first, first, first, again, again, again):
+                self.observe(713, **checks)
+        self.assertEqual(read, ["https://ci.example/1"] * 2 + ["https://ci.example/2"])
+        self.assertEqual([r["request"]["packet"].split("\n")[2] for r in self.deliveries(713)], ["  boom", "  bang"])
+
+    def test_a_log_gh_could_not_read_is_not_tried_again_once_the_wake_is_missed(self):
+        with mock.patch.object(prstate, "log_tail", return_value=["(log not read: gh timed out)"]) as tail:
+            for _ in range(2):
+                self.observe(728, flags=("ci-failed",))
+            self.assertIn("missed", self.state(728))
+            read = tail.call_count
+            for _ in range(3):
+                self.observe(728, flags=("ci-failed",))
+        self.assertEqual(tail.call_count, read)
+
+    def test_a_closed_prs_logs_are_not_read_and_those_of_a_read_under_a_rule_are_kept(self):
+        read = []
+        failed = {"flags": ("ci-failed",), "checks": {"failed": [{"name": "unit", "url": "https://ci.example/1"}]}}
+
+        def rules_end(doc, s, fx, pick=wakes.logs):
+            got = pick(doc, s, fx)
+            with wakes.editing(*rules.ROW) as table:
+                rules.put(table, "o/r#716", "kinds", None, self.t)
+            return got
+        with mock.patch.object(prstate, "log_tail", lambda url, check, budget: read.append(url) or ["boom"]):
+            self.subscribe(715, 1)
+            self.observe(715, state="CLOSED", **failed)
+            self.assertEqual(read, [])
+            self.subscribe(716, 1)
+            self.observe(716, **failed)
+            with wakes.editing(*rules.ROW) as table:
+                rules.put(table, "o/r#716", "kinds", {"value": "-ci-failed", "by": "shell", "at": wakes.iso(self.t),
+                                                      "expires": None}, self.t)
+            with mock.patch.object(wakes, "logs", rules_end):
+                self.observe(716, **failed)
+            for _ in range(2):
+                self.observe(716, **failed)
+        self.assertEqual(len(read), 1)
+        self.assertEqual([r["request"]["packet"].split("\n")[2] for r in self.deliveries(716)], ["  boom"])
+
+    def test_a_missed_wake_that_another_state_replaced_can_still_be_answered(self):
+        self.missed(711)
+        self.observe(711, **self.CHANGES)
+        self.assertTrue(self.ack(711, 1)["acked"])
+        self.assertNotIn("missed", self.state(711))
+
+    def test_a_session_that_resumes_while_its_missed_wake_goes_to_another_is_shown_it_and_nobody_gets_it_again(self):
+        for n, result in ((705, "delivered"), (706, "failed"), (707, "unknown")):
+            self.missed(n)
+            self.fx.replies[conv(n, 2)], shown = result, []
+
+            def resumes(r, n=n, shown=shown):
+                self.fx.during = None
+                self.live(n, 1)
+                for _ in range(2):  # the second hook of one resume shows nothing
+                    shown.extend(wakes.session(conv(n, 1), True, now=self.t))
+            self.fx.during = resumes
+            self.call_subscribe(n, sub(n, 2))
+            for _ in range(5):
+                self.t += 60
+                self.observe(n, **self.THREADS)
+            self.assertEqual((len(shown), self.told(n), self.state(n)["owner"]),
+                             (1, [(1, "delivered"), (2, result)], conv(n, 1)))
+
+    def test_a_session_that_resumes_before_a_pass_sends_the_wake_to_another_is_shown_it(self):
+        self.missed(718)
+        self.live(718, 2)
+        wakes.subscribe(URL.format(718), sub(718, 2), now=self.t)
+        self.live(718, 1)
+        self.assertEqual(len(self.session(718, 1, True)), 1)
+        self.run_pass()
+        self.assertEqual(self.told(718), [(1, "delivered")])
+        self.assertEqual(self.state(718)["owner"], conv(718, 1))
+
+    def test_a_hook_that_lands_before_a_chosen_send_stops_it(self):
+        self.missed(720)
+        self.live(720, 2)
+        wakes.subscribe(URL.format(720), sub(720, 2), now=self.t)
+        shown = []
+
+        def resumes(*args, send=wakes.offer_wake):
+            self.live(720, 1)
+            shown.extend(wakes.session(conv(720, 1), True, now=self.t))
+            send(*args)
+        with mock.patch.object(wakes, "offer_wake", resumes):
+            self.run_pass()
+        self.assertEqual((len(shown), self.told(720)), (1, [(1, "delivered")]))
+
+    def test_a_missed_wake_cannot_be_answered_once_it_is_to_go_to_another_session_though_a_rule_starts(self):
+        for n, sending in ((721, False), (722, True)):
+            self.missed(n)
+            self.live(n, 2)
+            got = []
+
+            def acks(_, n=n):
+                with wakes.editing(*rules.ROW) as table:
+                    rules.put(table, f"o/r#{n}", "kinds", {"value": "-review-threads", "by": "shell",
+                                                           "at": wakes.iso(self.t), "expires": None}, self.t)
+                got.append(self.ack(n, 1)["acked"])
+            if sending:
+                self.fx.during = acks
+                self.call_subscribe(n, sub(n, 2))
+                self.fx.during = None
+            else:
+                wakes.subscribe(URL.format(n), sub(n, 2), now=self.t)
+                got.append(self.ack(n, 1)["acked"])
+                self.run_pass()
+            self.assertEqual((got, self.told(n)[-1], self.state(n)["owner"]), ([False], (2, "delivered"), conv(n, 2)))
+
+    def test_a_session_that_resumes_elsewhere_during_a_send_to_where_it_ran_is_shown_the_wake_at_once(self):
+        self.missed(729)
+        shown = []
+
+        def resumes(r):
+            self.fx.during = None
+            shown.extend(wakes.session(conv(729, 1), True, now=self.t))
+        self.fx.during = resumes
+        self.fx.replies[conv(729, 1)] = "failed"
+        self.call_subscribe(729, sub(729, 1))
+        self.assertEqual((len(shown), self.state(729)["owner"]), (1, conv(729, 1)))
+        for _ in range(3):
+            self.t += 60
+            self.observe(729, **self.THREADS)
+        self.assertEqual(self.told(729), [(1, "delivered"), (1, "failed")])
+
+    def test_a_missed_or_held_wake_holds_the_packet_an_older_cos_reads(self):
+        self.missed(732)
+        self.subscribe(723, 1)
+        for flags in (("conflict",), ("review-threads",)):
+            for _ in range(2):
+                self.observe(723, flags=flags)
+        for n, field in ((732, "missed"), (723, "pending")):
+            doc = self.state(n)
+            self.assertEqual(doc["wake"], {"key": doc[field]["key"], "packet": "WAKE " + doc[field]["key"]})
+        self.assertIn("packet", self.state(732)["missed"])
+
+    def test_a_missed_wake_shown_at_a_resume_after_another_was_offered_is_the_one_an_older_cos_would_hand_on(self):
+        self.missed(725)
+        self.live(725, 1)
+        self.fx.replies[conv(725, 1)] = "unknown"
+        for state in (self.CHANGES, self.CHANGES, self.THREADS):
+            self.observe(725, **state)
+        self.assertEqual(self.told(725), [(1, "delivered"), (1, "unknown")])
+        self.assertEqual(len(self.session(725, 1, True)), 1)
+        doc = self.state(725)
+        self.assertEqual((doc["pending"]["phase"], doc["wake"]["key"]), ("delivered", doc["pending"]["key"]))
+
+    def test_a_wake_a_session_had_is_not_sent_again_when_that_session_ends_as_a_read_takes_its_place(self):
+        self.subscribe(724, 1, 2)
+        for _ in range(2):
+            self.observe(724, **self.THREADS)
+
+        def ends(doc, s, fx, pick=wakes.logs):
+            self.live(724, 1, False)
+            list(wakes.session(conv(724, 1), False, now=self.t))
+            return pick(doc, s, fx)
+        with mock.patch.object(wakes, "logs", ends):
+            self.observe(724, flags=())
+        for _ in range(3):
+            self.observe(724, **self.THREADS)
+        self.assertEqual(self.told(724), [(1, "delivered")])
 
 
 class DeliverTests(Wakes, unittest.TestCase):
@@ -1455,7 +1675,8 @@ class DeliverTests(Wakes, unittest.TestCase):
         req = got["request"]
         self.assertEqual(got["reply"]["result"], "delivered")
         self.assertEqual({k: v for k, v in req.items() if k not in ("id", "packet")},
-                         {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True})
+                         {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True,
+                          "same": f"{URL.format(401)} {s['wake_key']}"})
         self.assertTrue(req["packet"].startswith(f"WAKE ci-failed · {URL.format(401)}"), req["packet"])
         self.assertEqual(after_do(req["packet"]), footer("a401/s2"))
         self.assertEqual(self.sends(401), [f"send a401/s1 {req['packet']}"])
@@ -1840,16 +2061,16 @@ class AckAnswersCommentsTests(Wakes, unittest.TestCase):
         self.assertEqual([w.split(" · ")[0] for w in self.wakes(245)],
                          ["send a245/s1 WAKE ci-failed", "send a245/s1 WAKE ci-failed+pr-comments"])
 
-    def test_an_ack_that_lands_while_a_reads_packet_is_built_is_read_with_that_read(self):
-        # The packet is built outside the transaction; the ack lands meanwhile, so the read is derived again with it.
+    def test_an_ack_that_lands_while_a_reads_logs_are_read_is_read_with_that_read(self):
+        # The logs are read outside the transaction; the ack lands meanwhile, and the read is derived again in it.
         self.subscribe(246, 1)
         self.observe(246, "c1", **NO_FINDINGS)
 
-        def acks(s):
-            self.fx.building = None
+        def acks(*args, read=wakes.logs):
             self.assertTrue(self.ack(246, 1)["acked"])
-        self.fx.building = acks
-        self.observe(246, "c2", **dict(NO_FINDINGS, comments=[COMMENT, REVIEW]))
+            return read(*args)
+        with mock.patch.object(wakes, "logs", acks):
+            self.observe(246, "c2", **dict(NO_FINDINGS, comments=[COMMENT, REVIEW]))
         st = self.state(246)
         self.assertEqual((st["last"]["acked"], prstate.unacked(st["last"])),
                          ([dict(REVIEW, reason="nothing to push")], [COMMENT]))

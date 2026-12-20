@@ -368,6 +368,10 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.missed_older_head(self.read()),
                          ([("driver", self.orphan("b" * 40 + "/conflict/"), "open")], [CHIEF_AT]))
 
+    def test_a_missed_wake_of_a_kind_the_last_read_no_longer_shows_files_and_rings_nothing(self):
+        for flags, files in ((("review-threads",), 0), (("conflict", "review-threads"), 1)):
+            self.assertEqual([len(got) for got in self.missed_older_head(self.read(flags=flags))], [files] * 2, flags)
+
     def test_a_task_with_no_lead_is_the_chiefs_and_never_reads_as_a_gone_lead(self):
         # The chief's own task (ledger new with no --lead): no lead, no lead conversation, no pane of its own. The
         # rex-agents record of a former lead named after it stays, and is not its lead.
