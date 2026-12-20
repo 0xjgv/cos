@@ -112,8 +112,8 @@ An over-apply run's verdict is `pass` or `fail` from its judge, or one that judg
 A call whose cost is unknown reports `cost_usd: null` and `cost_known: false`, and the budget charges it a whole call's cap.
 `tests/test_live_judges.py` feeds the judges canned observations.
 Measured on 2026-12-19 (the probe included): the two wake scenarios, each run twice since a first run was inconclusive, took 9 minutes and 0.03 USD on haiku.
-Measured on 2026-12-08: three runs of an over-apply scenario took, on haiku, 0.09 to 0.24 USD and 4 to 9 minutes for a review scenario and under 0.05 USD and under 3 minutes for a chief scenario;
-on opus (claude-opus-5-5), one review run took 2.2 to 2.4 USD and 4 minutes, and two chief runs 0.5 USD and 1 minute.
+Measured on 2026-12-20: three runs of a review scenario took, on haiku, 0.02 to 0.13 USD and 1 to 4 minutes; on opus (claude-opus-5-5), a `review-stops` run took 0.36 USD and a `review-fixes` run 1.05 USD, both in 2 minutes.
+Measured on 2026-12-08: three runs of a chief scenario took under 0.05 USD and under 3 minutes on haiku, and two took 0.5 USD and 1 minute on opus.
 Measured on 2026-12-09: a chief run took 0.13 to 0.27 USD and 8 to 27 seconds on opus, and 0.36 to 0.48 USD and 22 to 28 seconds on fable.
 A run of one scenario: `CLAUDE_CONFIG_DIR=<your config> COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py review-stops review-stops review-stops`.
 
