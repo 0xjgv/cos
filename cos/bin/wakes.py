@@ -911,8 +911,7 @@ def observed(key, facts, seen, start, clock, fx, left=None):
     """Applies a read of PR key begun at start (observe), the logs of its failed checks (logs) and, each time it reads
     ready, whether its base moved over its files (fx.moved) read first, outside the transaction; its next read is due
     HOT or POLL after start (hot), facts None (a failed read) too. A due asked for since the read began (hurry: a
-    hurried count other than seen, the one it was read at) stands. left is the pending offer the pass's first drain left. True
-    when it stored a read."""
+    hurried count other than seen, the one it was read at) stands. left is observe's. True when it stored a read."""
     def derived(doc, now):
         return facts and prstate.derive(prstate.check_facts(facts), dict(prstate.object_prior(doc), moved=moved), now)
 
