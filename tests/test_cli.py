@@ -921,7 +921,7 @@ class LaunchdTests(unittest.TestCase):
         self.addCleanup(serving.kill)
         (self.root / "pid-com.0xjgv.cos").write_text(f"\tstate = running\n\tpid = {serving.pid}\n")
         self.loaded("cos")
-        got = self.install("--refresh", env=dict(shell, SSH_AUTH_SOCK="/pane.sock"))  # a Rex pane's own, not the job's
+        got = self.install("--refresh", env=dict(shell, SSH_AUTH_SOCK="/pane.sock"))
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist ({self.SERVE}): stopped pid "
                                      f"{serving.pid}\n")

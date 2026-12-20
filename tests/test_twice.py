@@ -694,7 +694,7 @@ def sh(*argv, **kw):
 
 
 class Installs(Twice):
-    """A machine where the real uv installs cos, in folders of its own, from what setUpClass builds in dist."""
+    """A machine where the real uv installs cos, in folders of its own, from the builds a subclass's setUpClass puts in dist."""
 
     @classmethod
     def setUpClass(cls):
@@ -936,11 +936,11 @@ class UpdateMain(FromMain):
         config = lab.home / ".claude-work"
         for name, procs, asker in (("cos-repo", rec["procs"], dead), ("cos-new", rec["procs"], None),
                                    ("cos-asked", rec["procs"], rec["procs"]), ("cos-gone", dead, None)):
-            (lab.state / name).mkdir(exist_ok=True)  # cos-new: a chief that has filed nothing yet
+            (lab.state / name).mkdir(exist_ok=True)
             (lab.state / name / "chief.json").write_text(json.dumps(dict(rec, procs=procs, config=str(config))))
             if asker:
                 (lab.state / name / "asker.json").write_text(json.dumps({"procs": asker, "conv": "c", "config": None}))
-        for _ in range(2):  # after an install, and at the head
+        for _ in range(2):
             got = ok(self.update(lab))
             lines = [line.strip() for line in got.stdout.splitlines() if line.endswith(" cos asker")]
             self.assertEqual(lines, [f"cd {lab.repo} && env CLAUDE_CONFIG_DIR={config} COS_STATE={lab.state} "
@@ -952,10 +952,14 @@ class UpdateMain(FromMain):
 
 @unittest.skipUnless(shutil.which("uv"), "the installer needs uv")
 class UpdateMainKilled(FromMain):
+    @staticmethod
+    def changes_the_machine(lab, what):
+        """Whether a change or call is one of the build, or to the machine: not one that only reads, or writes in the clone."""
+        return what[:2] in (["uv", "build"], ["launchctl", "kickstart"]) or str(lab.home) in str(what)
+
     def test_run_again_it_finishes(self):
-        # In the build, then at each change to the machine: the calls that only read, or write in the clone, are left out.
-        self.survives(self.one, ["cos", "update", "main"], run=self.update, snap=self.shape, at=lambda lab, what: (
-            what[:2] == ["uv", "build"] or str(lab.home) in str(what) or what[:2] == ["launchctl", "kickstart"]))
+        self.survives(self.one, ["cos", "update", "main"], run=self.update, snap=self.shape,
+                      at=self.changes_the_machine)
 
 
 if __name__ == "__main__":

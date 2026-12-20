@@ -85,11 +85,11 @@ link_skill() {
         done
     done
 }
-# Reload this cos's launchd jobs on the new code, exit 3 when that fails, then list what older versions left (a rollback's
-# cos may lack that).
+REFRESH_FAILED=3  # the exit that says cos is installed and its service refresh failed
+# Reload this cos's launchd jobs on the new code, then list what older versions left (a rollback's cos may lack that).
 refresh() {
     "$bin_dir/cos" install-launchd --refresh ||
-        { echo "cos install: installed, but the service refresh failed: run \`cos install-launchd\`" >&2; exit 3; }
+        { echo "cos install: installed, but the service refresh failed: run \`cos install-launchd\`" >&2; exit $REFRESH_FAILED; }
     if "$bin_dir/cos" help leftovers >/dev/null 2>&1; then
         "$bin_dir/cos" leftovers || echo "cos install: the list of leftovers above is not whole" >&2
     fi
@@ -101,15 +101,14 @@ step() {
     name=$1 code=0
     shift
     { err=$("$@" 2>&1 >&3) || code=$?; } 3>&1
-    if [ "$code" -eq 3 ]; then name=refresh; fi
+    if [ "$name $code" = "install $REFRESH_FAILED" ]; then name=refresh; fi
     if [ "$code" -ne 0 ]; then echo "cos update: $name: ${err:-exit $code}" >&2; exit 1; fi
     if [ -n "$err" ]; then printf '%s\n' "$err" >&2; fi
 }
-# COS_VERSION=main, as `cos update main` sets it: what `make install` does, in a clone of main.
 if [ "$version" = main ]; then
     src=$tmp/cos
     step clone env GIT_TERMINAL_PROMPT=0 git clone -q --branch main "${COS_SOURCE:-https://github.com/$REPO}" "$src"
-    # The line `cos version` prints for a build of it, stamped as scripts/package.sh does.
+    # As scripts/package.sh stamps a build of it.
     tag=$(git -C "$src" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null) || tag=
     build="${tag#v} ($(git -C "$src" describe --always --exclude '*'))"
     wheel_version=${tag#v}

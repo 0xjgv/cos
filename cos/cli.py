@@ -1568,13 +1568,14 @@ def install_launchd(args):
     # launchd's own PATH finds neither rex nor rex-agents, ledger, gh or reason-network where this shell does, and no
     # job reads ~/.zshenv.
     env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "SSH_AUTH_SOCK")}
-    # --refresh keeps the installed job's values; a plain install takes this shell's, but not its blanks: a shell
-    # with no ssh agent must not stage a daemon that drops the one it has.
+    # --refresh keeps the installed job's values, and its lack of an ssh agent: this shell's may be a Rex pane's own.
+    # A plain install takes this shell's, but not its blanks: a shell with no ssh agent must not stage a daemon that
+    # drops the one it has.
     for label in (*RETIRED_LABELS, COS_LABEL):
         saved = (mine.get(label) or {}).get("EnvironmentVariables", {})
         env.update((key, value) for key, value in saved.items() if refresh or not env.get(key))
-    if refresh and COS_LABEL in mine:  # one that names no agent keeps none: a pane's socket dies with it
-        env["SSH_AUTH_SOCK"] = saved.get("SSH_AUTH_SOCK", "")
+    if refresh and COS_LABEL in mine:
+        env["SSH_AUTH_SOCK"] = mine[COS_LABEL].get("EnvironmentVariables", {}).get("SSH_AUTH_SOCK", "")
     # A retired job goes when it runs this cos, as any other; restate-server's, which runs no cos, by its label.
     retired = sorted(set(mine) - labels | ({RESTATE_LABEL} if (folder / f"{RESTATE_LABEL}.plist").exists() else set()))
     kept = RESTATE_LABEL in retired and _unimported_restate(domain)
