@@ -338,7 +338,7 @@ def fired_text(s, t, field):
 
 
 def cmd_fire(store, a):
-    """Open the FIRED item on the task for the driver from cos, keyed fired:<task>, in one write while the event a.armed
+    """Open the FIRED item on the task for the driver from cos, keyed fired:<task>, its ring pending, in one write while the event a.armed
     still arms field (a request's when, a blocked task's wait_for: no later set of it, nor FIRED item since), the task
     still waits on it (a request held, a task blocked) and each term the ledger judges holds; else refuse with not_due,
     or key_conflict while another open item holds the key. cos promises --auto runs it, as cos alone (else not_cos)."""
@@ -355,7 +355,7 @@ def cmd_fire(store, a):
         if i := keyed(s, f"fired:{a.task}", a.task, "driver"):  # another's ask: an open FIRED item disarms
             raise Refuse("key_conflict", f"Key fired:{a.task} is on open item #{i['n']} from {i['from'] or '-'}.")
         return {"kind": "ask", "task": a.task, "to": "driver", "text": fired_text(s, t, a.field), "options": [],
-                "key": f"fired:{a.task}"}
+                "key": f"fired:{a.task}", "ring": True}
     e = write(store, a.actor, build)
     return e, f"#{e['seq']} fired {a.task} for driver"
 

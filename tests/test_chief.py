@@ -498,21 +498,6 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         second.communicate("\n", timeout=5)
         self.launched(self.cli("chief", "--report"))
 
-    def test_a_chief_from_cos_0_9_0_holding_chief_lock_refuses(self):
-        import fcntl
-        (self.root / "ledger").mkdir()
-        lease = open(self.root / "ledger" / "chief.lock", "a+")
-        self.addCleanup(lease.close)
-        lease.write('{"pid": 7, "block": "block:legacy", "token": "secret"}')
-        lease.flush()
-        fcntl.flock(lease, fcntl.LOCK_EX)
-        result = self.cli("chief", "--report")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("block:legacy", result.stderr)
-        self.assertNotIn("secret", result.stderr)
-        fcntl.flock(lease, fcntl.LOCK_UN)
-        self.launched(self.cli("chief", "--report"))
-
     def test_resuming_an_exited_chief_records_it(self):
         self.record(live=False)
         self.launched(self.cli("chief", "--report", "--resume", "old-chief"))

@@ -652,9 +652,7 @@ def running(rec):
 
 
 def chief_sessions(ledger):
-    """The ledger's live chief processes, from <ledger>/chief.json, as sessions with their ledger and start. A chief
-    from cos 0.9.0 holds chief.lock instead, which carries its token, so it is not read: such a chief is not
-    restarted."""
+    """The ledger's live chief processes, from <ledger>/chief.json, as sessions with their ledger and start."""
     rec = chief_record(ledger)
     found = []
     for proc in running(rec):

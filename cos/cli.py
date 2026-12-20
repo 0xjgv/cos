@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import platform
@@ -33,14 +34,11 @@ SCRIPTS = {"close": "close.py", "start": "cos-start", "verify": "verify.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py", "wakes": "wakes.py",
-           "report": "report.py"}
+           "report": "report.py", "leftovers": "leftovers.py"}
 PROMPTS = ("cos", "brief", "lead", "lead-codemode")
 COS_LABEL = "com.0xjgv.cos"
 JOBS = ((COS_LABEL, "cos serve: the wakes loop, the host and minute loops"),)
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
-# Long-running commands cos no longer ships, as their first two arguments. Retiring one, add it
-# here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
-RETIRED_COMMANDS = (("teammate", "serve"),)
 RESTATE_LABEL = "com.0xjgv.restate-server"
 RETIRED_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.cos-teammates", "com.0xjgv.cos-durable",
                   "com.0xjgv.cos-doctor", RESTATE_LABEL)
@@ -72,21 +70,21 @@ HELP = (
             "macOS only, the job kept running from login: com.0xjgv.cos keeps `cos serve` running, with this shell's "
             "PATH and REX_SERVER, since its parts run gh, rex and reason-network",
             "run it again when PATH or REX_SERVER changes: com.0xjgv.cos keeps this shell's values",
-            "first stops this install's heartbeat loops and retired commands, and boots out and removes each job "
+            "first boots out and removes each job "
             "file that runs this cos and is not this one (com.0xjgv.distill, cos-durable, cos-teammates, "
             "cos-heartbeat and cos-doctor), and restate-server's whatever it runs, whose state dir stays; "
-            "a job loaded with the same file keeps running, a disabled one stays off",
+            "a job loaded with the same file keeps running, a disabled one stays off, one that will not stop exits 1",
             "a loaded restate-server stays while <state root>/wakes.db holds no import of its state: the other jobs "
             "are refreshed and it exits 1 naming the fix, `python3 scripts/restate_cutover.py` from a cos checkout, "
             "then `cos install-launchd --refresh`; it stays too, with exit 1 and the cause, while `launchctl` cannot "
             "say whether it runs or its bootout leaves it loaded",
             "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
-            "installs the jobs with their PATH and REX_SERVER, and restarts `cos serve` on the new code",
+            "installs the jobs with their PATH and REX_SERVER, and restarts a `cos serve` that runs another build",
             "with no screen login (no gui/<uid> domain, as on the mini) no LaunchAgent loads, so it writes the jobs "
             "as LaunchDaemons that run as you (UserName, with your HOME) to <state root>/boot/, changes nothing else, "
             "and prints the commands an admin runs once: `launchctl bootout` of each retired daemon joined by `&&` "
             "to the `rm` of its file (the `rm` alone when launchd says it has no such job), then `install` and `launchctl bootstrap` of each new or changed one; after that, "
-            "`--refresh` restarts `cos serve` with no sudo while its daemon file is unchanged")),
+            "`--refresh` restarts a `cos serve` of another build with no sudo while its daemon file is unchanged")),
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "its parts run in threads: `cos teammate host`, and, from a minute after start, `cos wakes` (the "
@@ -160,8 +158,15 @@ HELP = (
             "else 0, a pass another one held included")),
         ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
-            "does nothing when that version is already installed; needs a gh login that can read the repo",
-            "after installing, runs `cos install-launchd --refresh`")),
+            "downloads no wheel when that version is already installed; needs a gh login that can read the repo",
+            "then runs `cos install-launchd --refresh` and `cos leftovers`, so a second run finishes one cut short")),
+        ("leftovers", "[--remove]", "list what older cos versions left here that no cos code uses now", "w",
+         ("leftovers [--remove]",), (
+            "lists and writes nothing; every install runs it last: a `remove` line counts files of one name cos can "
+            "prove it made, a `kept` line names one it cannot, or a record no rerun can make again; the last line "
+            "counts what cos keeps: verify records, ledgers, and the worktrees and branches of closed tasks",
+            "`--remove` deletes the `remove` lines' files alone, and a second run finds none left; one it cannot read "
+            "or delete is named with the cause on stderr, exit 1")),
         ("version", "", "print the cos version and the commit it was built from", "r", ("version",), (
             "as `0.9.0 (16002b9)`; the commit ends in -dirty when the build had uncommitted changes",
             "`cos --version` prints the same")),
@@ -230,7 +235,7 @@ HELP = (
             "unfenced `## Scope` lines `repairs: <PR URL>`, the merged PR the work repairs, and `review: <reason>` go "
             "on the task as `repairs=` and `needs_review=`, the number of done criteria as `done_items=`, each printed",
             "refused before any change, `--dry-run` included (a lead with a live worker of yours is started already, "
-            "skips it and records neither flag, saying so), while an open task of the repo on the ledger shares a "
+            "skips it, records neither flag, saying so, and sets its task active if a run cut short left it todo), while an open task of the repo on the ledger shares a "
             "path with the brief's `files:` (a directory covers what lies under it), as declared in its brief, "
             "committed on its branch or uncommitted in its worktree, until each task is answered, or while a git read "
             "of the repo or such a task's work fails; it prints the lines `cos overlap` prints, one per task with the "
@@ -701,8 +706,8 @@ HELP = (
             "it is); several or none is refused (exit 2), since a ledger lives on its chief's machine",
             "files `ledger ask - --to driver --as flag --ring` there, an open inbox item naming you (ledger, LEDGER_AS, "
             "conversation, repo, branch, commit) and each evidence path, keyed by `--key`, else flag:<hash of the "
-            "ledger and the issue>: the same issue flagged again, by anyone, finds the open item and rings no one",
-            "a new item rings the ledger's live chief at its current Reason address (review_queue.ring_item), never "
+            "ledger and the issue>: the same issue flagged again, by anyone, finds the open item, and sends its ring if still pending",
+            "it rings the ledger's live chief at its current Reason address (review_queue.ring_item), never "
             "a session name; with none reached it prints the lines `cos tell` does, and each `cos watchdog --auto` "
             "pass rings that chief with it until one is reached, once",
             "exits 1 when the ledger refuses the write")),
@@ -728,15 +733,16 @@ HELP = (
             "brief included, and prints each hit as `overlap: <line>`; a hit "
             "never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request",
             "files `ledger request --as handoff --key handoff:<brief stem>` (`handoff#<hash>` for a stem past 112 characters or holding a character no key can) naming the brief, its evidence, you (as "
-            "`cos flag` names a sender) and the overlap lines; a second run finds that request and rings no one",
-            "a new request rings the ledger's live chief at its current Reason address (review_queue.send_chief); "
-            "with none it waits on the ledger's board for the chief's next start",
-            "exits 0 filed or found, 1 when the ledger refuses the write, 2 refused, 3 when the repo has no ledger on "
+            "`cos flag` names a sender) and the overlap lines; a second run finds that request, and sends its ring if still pending",
+            "the ring is an inbox item on the request, handoff-ring:<request>, given to the ledger's live chief as "
+            "`cos flag` gives its item; with none reached, each `cos watchdog --auto` pass rings again",
+            "exits 0 filed or found, 1 when the ledger refuses the write or a second run cannot read its board, 2 refused, 3 when the repo has no ledger on "
             "this machine: then build the change in this session")),
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
          ('tell "<message>"',), (
             "a lead's every `DONE:`, `FAILED:` and `QUESTION:`, from its own shell: files `ledger ask - "
-            "\"$LEDGER_AS: <message>\" --to driver --ring`, which stays open after the lead's task ends",
+            "\"$LEDGER_AS: <message>\" --to driver --ring`, open past its task's end; the same words from the same "
+            "sender find that item while it is open, and send its ring if still pending",
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
             "restarted under a new address still gets it, and Reason names the lead as the sender (a retry that "
             "`cos serve` runs does not come from the lead)",
@@ -994,7 +1000,7 @@ HELP = (
             "one it cannot read does not hold this pass",
             "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>, for a done wait_for naming `ledger set <task> --if wait_for=<wait_for> --if state=blocked state=active wait_for=`), with `ledger "
             "fire`, which writes it only while the trigger is still due and unfired since it was set, then rings the "
-            "ledger's live chief once; with none it waits in the inbox",
+            "ledger's live chief once; with none reached, each `cos watchdog --auto` pass rings again",
             "`--auto` runs in `cos serve` each minute on every machine unless `cos machine --write --auto-promises "
             "off` or COS_AUTO_PROMISES=0 in its environment")),
     )),
@@ -1423,62 +1429,6 @@ def _output(*command):
     return (done.stdout + done.stderr).strip() if done.returncode == 0 else None
 
 
-def _processes():
-    """(pid, tty, argv) per process; tty is `??` (Linux `?`) for none."""
-    out = _output("ps", "-axww", "-o", "pid=,tty=,command=") or ""
-    procs = []
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[0].isdigit():
-            procs.append((int(parts[0]), parts[1], parts[2:]))
-    return procs
-
-
-def _stale_processes():
-    """This install's processes that must not outlive an install: a retired command, or a loop of the
-    retired heartbeat (a `--once` run ends by itself). Another install's or checkout's are left alone."""
-    python, pkg = os.path.abspath(sys.executable), str(PKG) + os.sep
-    stale = []
-    for pid, _, argv in _processes():
-        if pid == os.getpid():
-            continue
-        if os.path.abspath(argv[0]) == python:
-            rest = argv[3:] if argv[1:3] == ["-m", "cos.cli"] else argv[2:] if argv[1:2] and Path(argv[1]).name == "cos" else []
-            if tuple(rest[:2]) in RETIRED_COMMANDS:
-                stale.append((pid, argv))
-            continue
-        # A loop's supervisor; its --owned worker stops with it. --once runs end by themselves.
-        script = next((a for a in argv[:2] if Path(a).name in ("cos-heartbeat", "cos-heartbeat-owner.py")), None)
-        if script and os.path.realpath(script).startswith(pkg) \
-                and not {"--once", "--board", "--owner", "--owned"} & set(argv):
-            stale.append((pid, argv))
-    return stale
-
-
-def _stop(procs, wait=5.0):
-    """SIGTERM each process and wait for it; return the ones still alive. No SIGKILL: a process
-    cut mid-write is worse than one left running and reported."""
-    for pid, _ in procs:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            pass
-
-    def alive(pid):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        return True
-
-    deadline = time.monotonic() + wait
-    while (left := [p for p in procs if alive(p[0])]) and time.monotonic() < deadline:
-        time.sleep(0.1)
-    return left
-
-
 def _cos_job(agent, cos):
     """The launchd job at agent if it runs this cos, else None."""
     try:
@@ -1512,7 +1462,6 @@ def _daemon(text, home):
     return job
 
 
-# shortcut: delete once no machine runs restate-server
 def _launchd_job(domain, label):
     """True while launchd has label's job loaded in domain, None while it has none (no such job, or no such domain: a
     gui domain with no screen login), else why launchctl did not say."""
@@ -1526,6 +1475,16 @@ def _launchd_job(domain, label):
             f"({' '.join(done.stderr.split())[-200:] or 'no message'})")
 
 
+def _bootout(domain, label, path):
+    """Boot label's job, whose file is path, out of domain: whether launchd has it no more, else it prints why it stays."""
+    out = subprocess.run(["launchctl", "bootout", f"{domain}/{label}"], capture_output=True)
+    if job := out.returncode and _launchd_job(domain, label):
+        print(f"cos install-launchd: kept {path}: `launchctl bootout {domain}/{label}` " + (
+            f"left it loaded (exit {out.returncode})" if job is True else f"ran, then {job}") + "; run `cos install-launchd` again", file=sys.stderr)
+    return not job
+
+
+# shortcut: delete once no machine runs restate-server
 def _unimported_restate(domain):
     """Why domain's restate-server job stays, else None: launchctl did not say whether it is loaded, or it is and
     wakes.db holds no ("Cutover", "restate") row, so retiring it now would leave its state uncarried (`cos update`'s
@@ -1543,21 +1502,25 @@ def _unimported_restate(domain):
     return f"{why}; run `python3 scripts/restate_cutover.py` from a cos checkout, then `cos install-launchd --refresh`"
 
 
+def _current(shown):
+    """Whether the cos serve launchctl printed as shown runs this build; a build of uncommitted changes never counts."""
+    pid = re.search(r"^\s*pid = (\d+)$", shown, re.M)
+    try:
+        return bool(pid) and (profile_config.state_root() / "serve.lock").read_text() == serve_loop.build(pid[1]) \
+            and not __commit__.endswith("-dirty")
+    except (OSError, ValueError):
+        return False
+
+
 def install_launchd(args):
     if args not in ([], ["--refresh"]):
         print(usage("install-launchd"), file=sys.stderr)
         return 2
     refresh = bool(args)
     failed = False
-    stale = _stale_processes()
-    for pid, argv in stale:
-        print(f"Stopping pid {pid}: {' '.join(argv)}")
-    for pid, argv in _stop(stale):
-        print(f"cos install-launchd: pid {pid} did not stop on SIGTERM: {' '.join(argv)}", file=sys.stderr)
-        failed = True
     if platform.system() != "Darwin":
         if refresh:
-            return int(failed)
+            return 0
         print("cos install-launchd: launchd is macOS only", file=sys.stderr)
         return 1
     home = Path.home()
@@ -1565,7 +1528,9 @@ def install_launchd(args):
     agents = home / "Library/LaunchAgents"
     daemons = any(_cos_job(path, cos) for path in LAUNCH_DAEMONS.glob("*.plist"))
     if refresh and not daemons and not any(_cos_job(path, cos) for path in agents.glob("*.plist")):
-        return int(failed)
+        return 0
+    (home / ".local/state/cos").mkdir(parents=True, exist_ok=True)
+    fcntl.flock(_turn := open(home / ".local/state/cos/install-launchd.lock", "a"), fcntl.LOCK_EX)  # until this returns
     # With no screen login (the mini: FileVault on, no auto-login) there is no gui domain and no LaunchAgent loads:
     # the jobs are LaunchDaemons that run as this user, which only an admin installs. A machine whose daemons run
     # this cos keeps them when someone logs in at its screen.
@@ -1573,7 +1538,9 @@ def install_launchd(args):
         subprocess.run(["launchctl", "print", f"gui/{os.getuid()}"], capture_output=True).returncode == 0
     domain, folder = (f"gui/{os.getuid()}", agents) if gui else ("system", LAUNCH_DAEMONS)
     labels = {label for label, _ in JOBS}
-    mine = {path.stem: job for path in sorted(folder.glob("*.plist")) if (job := _cos_job(path, cos))}
+    # By lower-case name where that is the same file, or a job file in another case reads as a retired one.
+    mine = {low.stem if (low := path.with_name(path.name.lower())).exists() and low.samefile(path) else path.stem: job
+            for path in sorted(folder.glob("*.plist")) if (job := _cos_job(path, cos))}
     # launchd's own PATH finds neither rex nor rex-agents, ledger, gh or reason-network where this shell does, and no
     # job reads ~/.zshenv.
     env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "SSH_AUTH_SOCK")}
@@ -1588,20 +1555,17 @@ def install_launchd(args):
     if kept:
         retired.remove(RESTATE_LABEL)
         kept = f"kept {domain}/{RESTATE_LABEL}: {kept}"
+    gone = []
     if gui:
         for label in retired:
             agent = folder / f"{label}.plist"
-            out = subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True)
-            if label == RESTATE_LABEL and out.returncode and (job := _launchd_job(domain, RESTATE_LABEL)):
-                kept = f"kept {agent}: `launchctl bootout {domain} {agent}` " + (
-                    "left it loaded" if job is True else f"ran, then {job}") + "; run `cos install-launchd` again"
-                continue
-            agent.unlink()
-            print(f"Removed {agent}: cos no longer ships it")
+            if _bootout(domain, (mine.get(label) or {}).get("Label") or label, agent):
+                gone.append(agent)
+            else:
+                failed = True
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"], "__REX_SERVER__": env["REX_SERVER"]}
     boot = profile_config.state_root() / "boot"
     admin = []
-    (home / ".local/state/cos").mkdir(parents=True, exist_ok=True)
     for label, what in JOBS:
         disabled = subprocess.run(["launchctl", "print-disabled", domain], capture_output=True, text=True).stdout
         if f'"{label}" => disabled' in disabled:
@@ -1621,7 +1585,7 @@ def install_launchd(args):
             (boot / f"{label}.plist").write_bytes(plistlib.dumps(daemon))
             if shown is None or _unset_dropped(_plist(job)) != _unset_dropped(daemon):
                 admin.append((label, shown is not None))
-            elif not (refresh and label == COS_LABEL):
+            elif not refresh or _current(shown):
                 print(f"Unchanged {job} ({what})")
             else:
                 pid = re.search(r"^\s*pid = (\d+)$", shown, re.M)
@@ -1638,7 +1602,7 @@ def install_launchd(args):
                 print(f"Restarted {job} ({what})" + (f": stopped pid {pid[1]}" if pid else ""))
             continue
         if shown is not None and job.exists() and job.read_text() == text:
-            if not (refresh and label == COS_LABEL):
+            if not refresh or _current(shown):
                 print(f"Unchanged {job} ({what})")
             elif subprocess.run(["launchctl", "kickstart", "-k", f"{domain}/{label}"]).returncode:
                 print(f"cos install-launchd: launchctl kickstart -k {domain}/{label} failed", file=sys.stderr)
@@ -1646,9 +1610,17 @@ def install_launchd(args):
             else:
                 print(f"Restarted {job} ({what})")
             continue
+        # The file lands whole, once its job is out: a run cut here leaves no job, which the next one loads.
         job.parent.mkdir(parents=True, exist_ok=True)
-        job.write_text(text)
-        subprocess.run(["launchctl", "bootout", domain, str(job)], capture_output=True)
+        new = job if job.is_symlink() else job.with_name(f".{label}.new")  # a link you made is written through
+        new.write_text(text)
+        if not _bootout(domain, label, job):
+            if new != job:
+                new.unlink()
+            failed = True
+            continue
+        if new != job:
+            os.replace(new, job)
         if subprocess.run(["launchctl", "bootstrap", domain, str(job)]).returncode:
             print(f"cos install-launchd: launchctl bootstrap {domain} {job} failed", file=sys.stderr)
             failed = True
@@ -1657,6 +1629,9 @@ def install_launchd(args):
     if kept:
         print(f"cos install-launchd: {kept}", file=sys.stderr)
         failed = True
+    for agent in gone:  # last, so a run cut before the new job is in leaves a file --refresh still finds
+        agent.unlink()
+        print(f"Removed {agent}: cos no longer ships it")
     if gui:
         return int(failed)
     for label in RETIRED_LABELS:

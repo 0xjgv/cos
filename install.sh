@@ -91,6 +91,13 @@ link_skill() {
         done
     done
 }
+# Reload this cos's launchd jobs on the new code, then list what older versions left (a rollback's cos may lack that).
+refresh() {
+    "$bin_dir/cos" install-launchd --refresh || die "installed, but the service refresh failed: run \`cos install-launchd\`"
+    if "$bin_dir/cos" help leftovers >/dev/null 2>&1; then
+        "$bin_dir/cos" leftovers || echo "cos install: the list of leftovers above is not whole" >&2
+    fi
+}
 # `cos version` prints `<version> (<commit>)`, `ledger version` the version alone.
 at_version() { v=$("$bin_dir/$1" version 2>/dev/null) && [ "${v%% *}" = "$wheel_version" ]; }
 case $release in
@@ -98,6 +105,7 @@ case $release in
 *) if at_version cos && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
        link_skill
        echo "$bin_dir/cos is already up to date: $wheel_version"
+       refresh  # an install cut short, or one whose refresh failed, stops here the next time
        exit 0
    fi
    version=$wheel_version
@@ -130,8 +138,7 @@ for cmd in cos ledger; do
 done
 link_skill
 echo "Installed $bin_dir/cos and $bin_dir/ledger: $wheel_version"
-# Stop what the old install left running and reload this cos's launchd jobs on the new code.
-"$bin_dir/cos" install-launchd --refresh || die "installed, but the service refresh failed: run \`cos install-launchd\`"
+refresh
 case :$PATH: in
 *":$bin_dir:"*) ;;
 *) echo "Add $bin_dir to PATH: export PATH=\"$bin_dir:\$PATH\"" ;;

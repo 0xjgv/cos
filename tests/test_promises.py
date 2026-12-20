@@ -175,9 +175,11 @@ class Promises(unittest.TestCase):
         rid = self.promise("Rerun when build ends", "build")
         out = self.sweep("--auto")
         [(n, *_)] = self.fired(rid)
-        self.assertIn(f"fired: filed #{n} in cos-x; no live chief reached, so it waits in cos-x's inbox", out)
+        self.assertIn(f"fired: filed #{n} in cos-x; no live chief reached, so the next cos watchdog --auto pass "
+                      "that reads this ledger rings its chief", out)
         inbox = json.loads(self.l("inbox", "--json"))
-        self.assertEqual([(i["n"], i["task"], i["to"], i["status"]) for i in inbox], [(n, rid, "driver", "open")])
+        self.assertEqual([(i["n"], i["task"], i["to"], i["status"], i["ring"]) for i in inbox],
+                         [(n, rid, "driver", "open", "pending")])
         self.assertEqual(self.sweep("--auto"), "")
         self.assertEqual((len(self.fired(rid)), self.sends()), (1, []))
 

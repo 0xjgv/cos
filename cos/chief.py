@@ -108,29 +108,6 @@ def reason_address(conv, cli):
     return None if address is effects.READ_FAILED else address
 
 
-def legacy(ledger):
-    """The owner text of a chief from cos 0.9.0, which holds chief.lock for its life, or None."""
-    if not (ledger / "chief.lock").exists():
-        return None
-    try:
-        with (ledger / "chief.lock").open("a+") as lease:
-            try:
-                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                lease.seek(0)
-                try:
-                    owner = json.loads(lease.read())
-                except ValueError:
-                    owner = {}
-                owner = owner if isinstance(owner, dict) else {}
-                # Its token stays out: it was the old chief's credential.
-                return ", ".join(f"{k} {owner[k]}" for k in ("pid", "session", "block") if owner.get(k)) \
-                    or "(no owner written)"
-    except OSError:
-        pass
-    return None
-
-
 def home(name):
     """The ledger a chief takes in a repo whose ledger is <state>/<name>: that one, unless a chief on another harness
     (Codex or agy, as chief.json's harness names it) recorded it first; then <name>.claude, its own. A ledger is one
@@ -239,9 +216,6 @@ def check(ledger, conv):
     """(None when a chief may start as conv and be recorded, "join" when it may start as another process of the
     live chief's conversation, "unrecorded" when it may start but the record stays, or the refusal). The recorded
     chief is live while one of its processes runs: the pid cos chief exec'd into, with the start time it had."""
-    old = legacy(ledger)
-    if old:
-        return f"cos chief: {ledger.name} has a chief from cos 0.9.0, which holds chief.lock: {old}"
     rec = recorded(ledger)
     if rec is None:
         return None
@@ -325,7 +299,6 @@ def launch(args):
     root, name, ledger = repo_ledger()
     target, before = ledger / "chief.json", None
     try:
-        ledger.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ, LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver",
                    COS_ROLE="chief")
         env.pop("COS_PROFILE", None)
@@ -336,20 +309,20 @@ def launch(args):
         first_prompt = env.pop("COS_CHIEF_PROMPT", None)
         # The terms, after Claude Code's preface, which says how it does what they name.
         prompt = chief_terms("claude-code")
-        # Every chief of the repo shares one memory folder, which Claude Code reads as its own memory.
-        try:
-            memory_dir = memory.folder(root)
-        except OSError as exc:
-            memory_dir = None
-            print(f"cos chief: warning: no shared memory folder: {exc}", file=sys.stderr)
+        memory_dir = None
         if args[:1] and args[0] in NO_SESSION:
             conv = None
         else:
             if BACKGROUND & set(args[:args.index("--")] if "--" in args else args):
                 print("cos chief: a chief runs in the foreground: --bg and --background are refused", file=sys.stderr)
                 return 1
+            ledger.mkdir(parents=True, exist_ok=True)
+            # Every chief of the repo shares one memory folder, which Claude Code reads as its own memory.
+            try:
+                memory_dir = memory.folder(root)
+            except OSError as exc:
+                print(f"cos chief: warning: no shared memory folder: {exc}", file=sys.stderr)
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.
-            # Not chief.lock: a cos 0.9.0 chief holds that for its life.
             lock = open(ledger / "chief.json.lock", "w")
             fcntl.flock(lock, fcntl.LOCK_EX)
             args = args if "--fresh" in own else resumed(ledger, args)

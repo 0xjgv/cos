@@ -40,19 +40,32 @@ gh release download -R 0xjgv/cos -p install.sh -O - | COS_VERSION=v0.4.0 sh
 ```
 
 Once installed, `cos update` runs the installer bundled with the installed version for the latest release, and `cos update vX.Y.Z` installs that release.
-When a release download finds `cos` and `ledger` already at that version and no standalone `ledger` tool left, either only relinks the skills and prints `<bin dir>/cos is already up to date: <version>`.
+When a release download finds `cos` and `ledger` already at that version and no standalone `ledger` tool left, either relinks the skills, prints `<bin dir>/cos is already up to date: <version>` and runs the two steps below, so running it again finishes an update that was cut short.
 On a new macOS machine, run `cos install-launchd` once, and add the Claude Code hook block ([Leads](#leads)) to each Claude Code config by hand: the installer writes neither.
-Every install then runs `cos install-launchd --refresh`: it stops this install's old heartbeat loops and retired commands (such as an old `cos teammate serve`),
-removes launchd jobs that run this cos but that it no longer ships (the distill, durable, teammate host, heartbeat and doctor jobs, and `com.0xjgv.restate-server` whatever it runs, its state dir left in place, once `wakes.db` holds its import (below);
+Every install then runs `cos install-launchd --refresh`: it removes launchd jobs that run this cos but that it no longer ships (the distill,
+durable,
+teammate host,
+heartbeat and doctor jobs,
+and `com.0xjgv.restate-server` whatever it runs,
+its state dir left in place,
+once `wakes.db` holds its import (below);
 a LaunchDaemon only once an admin runs the commands it prints),
 and,
 when a job here runs this cos,
 installs this machine's jobs with their own `PATH` and `REX_SERVER` (a LaunchDaemon's `cos serve` also keeps the installing shell's `SSH_AUTH_SOCK`).
 A job loaded with the same file keeps running, and a job disabled in launchd stays off;
-an enabled `com.0xjgv.cos` is restarted even when its file is unchanged, so `cos serve` runs the new code: `launchctl kickstart -k` for a LaunchAgent, a SIGTERM to its pid for a LaunchDaemon (it runs as you, so no `sudo`; launchd's `KeepAlive` starts it again).
+an enabled `com.0xjgv.cos` whose file is unchanged is restarted when its `cos serve` runs another build than this one (`serve.lock` names the one it runs; a build from a checkout with uncommitted changes always restarts),
+so `cos serve` runs the new code: `launchctl kickstart -k` for a LaunchAgent,
+a SIGTERM to its pid for a LaunchDaemon (it runs as you, so no `sudo`; launchd's `KeepAlive` starts it again).
 A LaunchDaemon whose file changed waits for the admin's commands, which restart `cos serve`.
 Until they run, the old `cos serve` keeps the old code.
-On a machine where no job runs this cos, a refresh only stops those old processes.
+A job launchd will not let go keeps its file, is named on stderr with the cause, and makes the refresh exit 1; run it again.
+On a machine where no job runs this cos, a refresh does nothing.
+Last, every install runs `cos leftovers`, which lists what older versions left here and writes nothing.
+`cos leftovers --remove` deletes the rows it marks `remove`: files no cos code uses now, under names only cos gives, that hold what cos wrote there (the doctor's, the old revive's and the heartbeat's state, the wheels of earlier versions), and dead skill links into a cos install.
+A file it cannot prove cos's is named `kept` with the reason, and so is each record no rerun can make again (old logs, `distill/`, `improve/`, Restate's data), which is yours to delete.
+A file it cannot read or delete is named on stderr with the cause, and it exits 1.
+Its last line counts what cos keeps on purpose: verify records, ledgers, and the worktrees and branches of closed tasks.
 A running `cos queue --serve` or `cos queue --next` keeps the code it started with, and the refresh leaves it running.
 After an update, stop each one and start it again.
 Each machine updates on its own, since no wake crosses machines.
@@ -63,7 +76,7 @@ and the same for `com.0xjgv.cos-doctor` where an older install left it,
 and delete their files in `~/Library/LaunchAgents` (for a LaunchDaemon an admin runs `sudo launchctl bootout system/<label>` and removes `/Library/LaunchDaemons/<label>.plist`),
 the `cos claim-hook` entries in each Claude Code config's `settings.json`,
 and each `skills/teammates` and `skills/handoff` link there and in `~/.agents` that points into the cos install.
-Then run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept wheels.
+Then run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the installed version's wheel.
 Releases are not signed: the checksums come from the same release as the wheel.
 
 `cos serve` runs its parts in threads: `cos teammate host`, and `cos wakes` (the wakes loop, [Leads](#leads)), `cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto` each minute; `--host-only`, which an older `com.0xjgv.cos` passes, changes nothing.
@@ -176,6 +189,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos terms lead … \| --hook` | Prints a lead's terms; as a hook, points a session at its changed terms |
 | `cos install-launchd [--refresh]` | Installs the launchd job that runs `cos serve` |
 | `cos update [vX.Y.Z]` | Installs the latest release, or that one ([Install](#install)) |
+| `cos leftovers [--remove]` | Lists what older cos versions left on this machine, and with `--remove` deletes what is provably cos's ([Install](#install)) |
 | `cos serve [--host-only]` | The one long-running cos process, which launchd keeps alive |
 | `cos wakes` | Runs one pass of the loop that wakes sessions for their PRs, as `cos serve` does each minute |
 | `cos ledger <verb>` | Runs [ledger](#ledger), the same as `ledger <verb>` |
@@ -514,7 +528,7 @@ A record that cannot be read or names no model resumes.
 
 Two chiefs can run for one repo at once, each on its own ledger: `LEDGER_DIR=<state>/cos-<repo dir>.<name> cos chief` runs a second.
 With no `LEDGER_DIR`, `cos chief` takes `cos-<repo dir>` unless a Codex or agy chief, which an earlier cos opened, recorded it first, live or exited; then it takes `cos-<repo dir>.claude` (a repo's ledger name never holds a `.`, so it is no other repo's), and that ledger stays the other chief's.
-A ledger whose chief record cos cannot read (a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record) is the chief's own, and a second chief on one ledger is refused unless `COS_CHIEF_FORCE=1`, which joins the live chief's record.
+A ledger whose chief record cos cannot read (a cos 0.9 `chief.json`, or tasks and no record) is the chief's own, and a second chief on one ledger is refused unless `COS_CHIEF_FORCE=1`, which joins the live chief's record.
 The ledger split is what makes this safe: everything a chief owns lives in its ledger (its `driver` inbox, `chief.json`, board, held starts, auto-close refusals and the human's answers to its `-` asks), and what is not per ledger goes by conversation (Owner objects, revive, a close's task lookup).
 Two chiefs on one ledger share all of that: in a scratch race one chief answered the other's lead once its chief had exited, and a forced second chief joined the first's `chief.json`, so the human's answers to its own asks reach the first.
 Each chief owns the tasks its ledger holds, so tasks that predate the second chief stay the first's; a chief that exits leaves its leads' items waiting in its ledger, and the other chief never sees them.
@@ -1015,7 +1029,7 @@ A git read of the repo or a task's work that fails refuses too, naming the task;
 A rerun keeps both fields and the newest answer wins: `--after` takes its task out of `beside=`, `--beside` clears an `after=` of its task, and only a field that changes is written.
 Only the lead's own answers count, so a task whose own `after=` names the lead, and so waits on it, is answered with `--beside`.
 A name that is no open task sharing a path, a done or dropped task's included, or one task under both flags, is refused, as is an `after=` that leads back to the lead through the open tasks' `after=` fields, since none of those PRs could merge first.
-A lead that already runs records neither flag and says so.
+A lead that already runs records neither flag and says so; a second run only sets its task `active` when a run cut short left it `todo`.
 A worktree on a branch that no task of the repo names prints as `other:` and needs no answer; one git cannot read, or reads as another repository, prints a warning and is left out.
 `cos overlap --brief <file>`, or `cos overlap <path>...`, prints the same lines from any session while a brief is drafted: it finds the ledger from the repo as `cos flag` resolves a directory, exits 1 when it prints a line and writes nothing.
 `--repo <dir>` names the repo (default: the current directory), and `--brief` leaves out the task whose brief is that file, or a `.recover-<n>.md` brief written from it.
@@ -1547,7 +1561,7 @@ and Enter.
 It counts once a Claude Code process in that pane runs the same conversation, on any version: the installed one can flip while it starts, and the pass's output names one other than it.
 That is a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
 A chief that has not exited 30 seconds after `/exit` pops you up to look at its pane; one whose pane shows no shell after it exits, or that is not back within 30 seconds, pops you up with the line to run by hand.
-A chief in no Rex pane is left alone, and one from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found.
+A chief in no Rex pane is left alone.
 A chief is reopened only while its ledger's `chief.reopen.lock` is held, so when a ledger linked into two state roots has two restart passes, the one that finds it reopening types nothing and leaves it to its next pass.
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
 A session gets at most 3 tries per installed version, 10 minutes apart on any version, then the pass names it each minute for a restart by hand; its record, with its tries and what was reported for each version, stays while the session is seen, current or not, and goes once it has been unseen a day.
@@ -1667,7 +1681,7 @@ A held request whose stored `when` holds such a term, filed by an older cos, sta
 A request whose `when` has not fired since it was set reads `held`, owned by `cos`, on `cos board`, with `when <terms>` after its title, where it would read `pending` for the chief; an open ask or a live child task still comes first, and a done child still closes it.
 `cos promises --auto` reads each held promise in every ledger here.
 Once every term holds, it runs `ledger fire`, which files one item on the request for the driver, from `cos` and keyed `fired:<req>`: `FIRED req-<n>: <text> (when <terms>)`, the text cut at 2000 characters, which the ledger composes from the request as it writes.
-Then it rings the ledger's live chief at its address now with that text and `(inbox #<n>)`, once; with none the item waits in `ledger inbox`, which the chief reads at its next start.
+Then it rings the ledger's live chief at its address now with that text and `(inbox #<n>)`, once; with none reached the item's ring stays `pending`, and `cos watchdog --auto` rings until one is (The inbox).
 The request then reads `waiting` on the driver until the chief answers the item, and `pending` for the chief after.
 `ledger fire` checks and writes in one ledger write,
 under the ledger's own lock: it files the item only while the set the pass judged still arms the request's `when`,
@@ -1702,7 +1716,7 @@ an open ask on a request itself makes the request `waiting`, not held, so `cos p
 cos only tells the chief: starting the work stays the chief's.
 `cos promises` alone prints each held promise and blocked task's `wait_for`, each term and whether it holds now, and what `--auto` would fire or that it fired already (`ledger board --json` gives a task whose `wait_for` fired since it was set `armed: null`); it writes and sends nothing.
 `cos serve` runs `--auto` each minute on every machine, over its own ledgers, unless `cos machine --write --auto-promises off` (read each minute, so with no restart) or `COS_AUTO_PROMISES=0` in its environment switches it off; `COS_AUTO_PROMISES=1` keeps it on whatever `machine.json` says.
-Known gaps: a trigger is seen up to a minute late, plus the time a pass takes, and a ring Reason fails is not sent again: the item waits in the inbox.
+Known gaps: a trigger is seen up to a minute late, plus the time a pass takes.
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
 A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` minutes (30): its newest report, root or child, arrived that long ago.
@@ -1715,8 +1729,10 @@ A task the chief owns itself (`ledger new` with no `--lead`) has no lead: `cos b
 **The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver --ring`), so its parent, or a session that opens the ledger after it ends, reads it there.
 `cos tell` then rings the ledger's live chief at the Reason address it has at that moment, never the address `cos start` gave the lead, so a parent that restarts with a new address still gets its leads' messages.
 `cos flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]`, from any agent here, files a defect it found in another repo as an open `driver` item on that repo's ledger, naming the sender and each evidence path, and rings its live chief;
-the same issue again, by `--key` or else a hash of the ledger and the issue, finds the open item and rings no one.
-Both file their item with `--ring`: its ring is `pending` until one reaches the ledger's chief, which `ledger rung` records as `rung`.
+the same issue again, by `--key` or else a hash of the ledger and the issue, finds the open item.
+So does the same message told again by the same sender: while its first item is open, it files no second one, so a lead that timed out can send it again, and one that means to repeat itself changes the words.
+A second run rings no one the first one reached, and sends a ring still pending.
+Both file their item with `--ring`, as `cos handoff` and `cos promises --auto` do: its ring is `pending` until one reaches the ledger's chief, which `ledger rung` records as `rung`.
 A ring holds the ledger's `deliver.lock` from its read of the item to its `ledger rung`,
 and sends only while that read shows the item open and its ring pending,
 so two rings at once send it once and an item answered before that read is never rung (`ledger answer` takes no such lock, so an answer during the send does not stop it).
@@ -1764,10 +1780,10 @@ a brief in a subfolder of `<ledger>/briefs/` or not named `*.md`, since its stem
 a brief whose evidence holds no folder, where the chief and the thread write answers (default evidence: `<ledger>/briefs/evidence/<brief stem>/` when it exists);
 and a brief out of the spec's shape, with `spec.py`'s lines and template.
 It runs `cos overlap`'s lookup on the brief's `files:` line against every open task, one started from this brief included, and prints each hit as `overlap: <line>`; a hit never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request as such.
-The request names the brief, its evidence, the sender as `cos flag` names one and the overlap lines; its key is `handoff:<brief stem>`, or `handoff#<hash of the stem>` for a stem past 112 characters or holding a character a key cannot, so a second run finds it and rings no one.
+The request names the brief, its evidence, the sender as `cos flag` names one and the overlap lines; its key is `handoff:<brief stem>`, or `handoff#<hash of the stem>` for a stem past 112 characters or holding a character a key cannot, so a second run finds it.
 A request with that key that the chief closed (done or dropped) is found too: the run files and rings nothing, and a brief for new work needs a name of its own.
-A new request rings the ledger's live chief; with none it waits on the board for the chief's next start.
-It exits 0 once the request is filed or found, 1 when the ledger refuses the write, 2 when refused, and 3 with one line when the repo has no ledger on this machine.
+The ring is an inbox item on the request, keyed `handoff-ring:<request>`: it goes to the ledger's live chief once, and with none reached from a second run or from `cos watchdog --auto` (The inbox).
+It exits 0 once the request is filed or found, 1 when the ledger refuses a write or a second run cannot read its board, 2 when refused, and 3 with one line when the repo has no ledger on this machine.
 The command cannot tell whether you asked for the hand-off: the `handoff` skill (`cos/skills/handoff/`) carries that rule, with when a thread hands off and when it builds the change itself.
 
 cos reads, merges and re-requests reviews on the PRs of a repo whose owner is a logged-in gh account with that account's token (`cos/bin/cos-gh`); an owner with no login gets gh's active account.
@@ -2118,7 +2134,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/chief.py` | `cos chief`: picks the repo's ledger, records `chief.json`, opens the asker beside it and launches the chief |
 | `cos/memory.py` | A repo's chief memory under `<state root>/memory/`, shared by every chief of the repo, `cos memory migrate` and `cos memory prune` |
 | `cos/directory.py` | `cos directory`: task assignments, each PR's last state and subscribers in this machine's `wakes.db`, and current Reason addresses |
-| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `wakes.py` is `cos wakes`, the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute, `rules.py` is the one reader of the rules `cos set` writes there, and `deliver.py` the deliver a pass runs on a session of its machine; `board.py` is `cos board` and the readers of a PR doc that `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which writes each push to its branch's doc; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close`, which shares `shell.py`, what the Bash tools got from the shell, with `cos evidence` |
+| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `wakes.py` is `cos wakes`, the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute, `rules.py` is the one reader of the rules `cos set` writes there, and `deliver.py` the deliver a pass runs on a session of its machine; `board.py` is `cos board` and the readers of a PR doc that `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which writes each push to its branch's doc; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close`, which shares `shell.py`, what the Bash tools got from the shell, with `cos evidence`; `leftovers.py` is `cos leftovers`, with the table of the names older versions wrote |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `brief.md` (the chief's rules for a brief and `cos start`, printed by `cos prompt brief`), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`), `lead-codemode.md` (a Code Mode lead's terms), `harness/` (each harness's preface: `claude-code.md`, `codex.md`), `poteto/` (the lead's `LEAD.md` and its overlay per harness) and `teammates/` (the packaged roles `reviewer.md`, `design-advisor.md`, `optimizer.md`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |

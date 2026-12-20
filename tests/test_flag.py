@@ -129,11 +129,11 @@ class FlagTests(unittest.TestCase):
                                      "that reads this ledger rings its chief\n")
         self.assertEqual([(i["status"], i["ring"]) for i in self.items(self.cos_x)], [("open", "pending")])
         self.assertEqual(self.sends(), [])
-        # Flagged again, the open item rings no one, and its ring stays pending for the watchdog.
+        # Flagged again, the open item's pending ring goes to the chief there is now.
         self.chief(self.cos_x)
         self.assertEqual(self.flag("cos-x", "x breaks").stdout,
-                         f"#1 already open in cos-x (key {self.items(self.cos_x)[0]['key']}); not rung again\n")
-        self.assertEqual(([i["ring"] for i in self.items(self.cos_x)], self.sends()), (["pending"], []))
+                         f"#1 already open in cos-x (key {self.items(self.cos_x)[0]['key']}); rang its chief\n")
+        self.assertEqual(([i["ring"] for i in self.items(self.cos_x)], len(self.sends())), (["rung"], 1))
 
     def test_the_same_issue_flagged_again_finds_its_open_item_and_rings_once(self):
         self.chief(self.cos_x)
@@ -143,7 +143,7 @@ class FlagTests(unittest.TestCase):
         again = self.flag("x", "  board  drops a LINE ", env=other)
         self.assertEqual((again.returncode, again.stderr), (0, ""))
         key = self.items(self.cos_x)[0]["key"]
-        self.assertEqual(again.stdout, f"#1 already open in cos-x (key {key}); not rung again\n")
+        self.assertEqual(again.stdout, f"#1 already open in cos-x (key {key}); its chief was rung with it already\n")
         self.assertEqual((len(self.items(self.cos_x)), len(self.sends())), (1, 1))
         # Once the chief answers it, the same issue is a new item and rings again.
         subprocess.run(["ledger", "answer", "1", "fixed"], check=True, capture_output=True,
@@ -153,7 +153,8 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(len(self.sends()), 2)
         # --key names the item: another issue under it is the same one.
         self.assertEqual(self.flag("x", "one", "--key", "k-1").stdout, "filed #6 in cos-x; rang its chief\n")
-        self.assertEqual(self.flag("x", "two", "--key", "k-1").stdout, "#6 already open in cos-x (key k-1); not rung again\n")
+        self.assertEqual(self.flag("x", "two", "--key", "k-1").stdout,
+                         "#6 already open in cos-x (key k-1); its chief was rung with it already\n")
 
     def test_a_target_is_a_ledger_its_repo_name_a_repo_directory_or_its_github_repo(self):
         worktree = self.tmp / "x-wt"

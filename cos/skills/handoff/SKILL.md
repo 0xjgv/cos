@@ -17,12 +17,12 @@ You are a thread: a session the human opened outside any cos lead. The repo may 
 
 5. **Send only when the human asked.** Run `cos handoff <brief path>` only after the human asked, in this thread, to hand this off. If they have not, show them the brief and ask. The command cannot check this; you carry the rule. Read its exit code:
    - 0, `filed ... rang its chief`: done; go to step 7.
-   - 0, `... waits on <ledger>'s board for its chief's next start`: the chief is offline and gets it when it starts. Go to step 7; do not build (step 6).
+   - 0, `... the next cos watchdog --auto pass that reads this ledger rings its chief`: the chief is offline and gets it when it is back. Go to step 7; do not build (step 6).
    - 0, `already open`: it was filed before. Nothing more to send.
    - 0, `already filed ... and done`: a brief of that name was handled before. Pick a new name with `--where` for new work.
    - 2: refused. Fix what it names (the brief's shape, a path outside the folder it names, no evidence folder) and run it again.
    - 3: no ledger. Go to step 6.
-   - 1: the ledger refused the write. Tell the human, with the error.
+   - 1: the ledger refused a write, or its board cannot be read. Run it again once; if it fails again, tell the human, with the error.
 
 6. **No ledger: build it here.** The repo has no chief, so you are the lead. Build the change in this session, with its tests. In your final report, name the lead gates you skipped: the other-model reviewer and `cos verify`.
 

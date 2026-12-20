@@ -25,10 +25,10 @@ path in bytes that are no UTF-8 as a backslash escape, the sender named as cos f
   evidence: <path> ...
   overlap: <line>, one per hit, else overlap: none
 Its key is handoff:<brief stem>, or handoff#<hash of the stem> for a stem past 112 characters or holding one a ledger
-key may not, so a second run finds that request, open or closed, and rings no one. A new request rings the ledger's
-live chief (review_queue.send_chief); with none it waits on the ledger's board for its chief's next start.
+key may not, so a second run finds that request, open or closed. Its ring is an item on it, handoff-ring:<request>,
+which flag.ring gives the ledger's live chief; while none is reached a second run or cos watchdog --auto rings again.
 It cannot tell whether the human asked for the hand-off: the handoff skill carries that rule.
-Exits 0 once the request is filed or found, 1 when the ledger refuses it, 2 when refused, 3 with no ledger for the repo
+Exits 0 once the request is filed or found, 1 when the ledger refuses a write or the board cannot be read, 2 when refused, 3 with no ledger for the repo
 on this machine.
 
 Runs under the system python3 (3.9); stdlib only."""
@@ -79,14 +79,10 @@ def overlap_lines(ledger, repo, text):
     return [overlap.line(h) for h in hits], unread
 
 
-def ended(ledger, req):
-    """req's status when the ledger closed it (done, dropped), None while open, "of unknown status" when the board
-    cannot be read."""
-    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
-    if board is None:
-        return "of unknown status (its board cannot be read)"
-    return next((r["status"] for r in board.get("requests", []) if r.get("id") == req
-                 and r.get("status") in overlap.ENDED), None)
+def view(ledger, req):
+    """req's row on the ledger's board, {status, children, ...}; None when the board cannot be read."""
+    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) or {}
+    return next((r for r in board.get("requests", []) if r.get("id") == req), None)
 
 
 def main(argv):
@@ -196,17 +192,31 @@ def main(argv):
         return 1
     req = json.loads(done.stdout)
     if req.get("existing"):
-        status = ended(ledger, req["task"])
-        print(f"{req['task']} already filed in {name} (key {key}) and {status}; not filed or rung again: a brief for "
-              f"new work needs a name of its own" if status else
-              f"{req['task']} already open in {name} (key {key}); not rung again")
-        return 0
-    import review_queue  # here, not at the top: only a new request rings, and review_queue imports most of cos/bin
-    reached, _ = review_queue.send_chief(ledger, f"HANDOFF {req['task']} in {name}: start a lead from the brief "
-                                                 f"{shlex.quote(brief)}. Read it with `ledger show {req['task']}`.")
-    print(f"filed {req['task']} in {name}; " + ("rang its chief" if reached else
-                                                f"no live chief reached, so it waits on {name}'s board for its "
-                                                f"chief's next start"))
+        row = view(ledger, req["task"])
+        if row is None:
+            print(f"cos handoff: {req['task']} already filed in {name} (key {key}), but the board cannot be read, so "
+                  f"whether its chief was rung is unknown; run this again", file=sys.stderr)
+            return 1
+        if row["status"] in overlap.ENDED:
+            print(f"{req['task']} already filed in {name} (key {key}) and {row['status']}; not filed or rung again: a "
+                  f"brief for new work needs a name of its own")
+            return 0
+        if row["children"]:  # its first item is the ring below; one with none, which an older cos filed, has a lead
+            bell = next((c[1:] for c in row["children"] if c[0] == "#"), None)
+            print(f"{req['task']} already open in {name} (key {key}); "
+                  + (flag.ring(ledger, bell) if bell else "its chief has it, so not rung again"))
+            return 0
+    # The ring is an item on the request, so one cut or missed goes again: from a rerun, or from cos watchdog --auto.
+    ok, out, err = effects.run("ledger", "ask", req["task"], f"HANDOFF {req['task']} in {name}: start a lead from the "
+                               f"brief {shlex.quote(brief)}. Read it with `ledger show {req['task']}`.", "--to", "driver",
+                               "--as", "handoff", "--json", "--key", f"handoff-ring:{req['task']}", "--ring",
+                               env=dict(os.environ, LEDGER_DIR=ledger))
+    if not ok:
+        print(f"cos handoff: filed {req['task']} in {name}, but ledger ask failed, so its chief is not rung: "
+              f"{err.strip()}; run this again", file=sys.stderr)
+        return 1
+    print(f"{req['task']} already open in {name} (key {key}); " if req.get("existing") else
+          f"filed {req['task']} in {name}; ", flag.ring(ledger, json.loads(out)["seq"]), sep="")
     return 0
 
 

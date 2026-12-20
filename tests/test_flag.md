@@ -1,7 +1,7 @@
 `tests/test_flag.py`: `cos flag` (`cos/bin/flag.py`), run through `cos` on the real ledger over temp ledgers and git repos, with Reason and the chief's session registry faked.
 A flag files one open item `--to driver` from `flag`, its text naming the sender's ledger, task, conversation, repo, branch and commit, then each evidence path made absolute and shell-quoted; it rings the live chief at the address Reason lists for its conversation, not the ledger's name.
 A sender outside a ledger, a session and a repo is named by dashes.
-With no live chief the item's ring stays `pending` and the output says, literally, that the next `cos watchdog --auto` pass that reads this ledger rings its chief, with no send; flagged again once a chief is live, it rings no one and its ring stays `pending`.
+With no live chief the item's ring stays `pending` and the output says, literally, that the next `cos watchdog --auto` pass that reads this ledger rings its chief, with no send; flagged again once a chief is live, it rings that chief and its ring reads `rung`.
 The same issue flagged again by another agent, in other case and spacing, finds the open item and rings no one; once the chief answers it, the issue is a new item and rings again; `--key` names the item whatever the issue.
 A target is a ledger's name, `cos-<target>`, a worktree or relative path of the chief's repo, or `owner/repo` in any case or a GitHub URL.
 A repo directory finds the ledger whose chief.json records its chief's cwd through a symlink.
