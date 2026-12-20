@@ -10,8 +10,8 @@ read fails), unless it is read merged or closed: when it lists no entry for the 
 unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`, after any session there, as its push
 would have; wakes.subscribe changes no entry already there, so a declined one stays declined.
 When the PR, read open, holds a flagged wake no live session takes (missed, or a flagged head while its lead has no
-live pane; a kind a `cos set` rule drops counts in neither; a task with no lead, the chief's own, has no pane to lose; a PR only ready to merge waits in cos queue
-instead), no other active subscriber owns the PR, and its
+live pane; a kind a `cos set` rule drops counts in neither, and a paused PR has none; a task with no lead, the chief's
+own, has no pane to lose; a PR only ready to merge waits in cos queue instead), no other active subscriber owns the PR, and its
 lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item per wake key goes to the driver, keyed
 orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
 item is answered first; the task's record keeps the item rung, and goes once its task ends or leaves the ledger.
@@ -93,7 +93,10 @@ def follow(ledger, tasks, live, recs, save, items, auto):
                     subscribe(t, url, conv, live)
                 print(f"{key}: {url} lists no entry for its lead: " + ("subscribed it" if auto else "would subscribe it"))
                 continue
-            dropped = rules.dropped(wakes.read_rules(), url, now())
+            table = wakes.read_rules()
+            if rules.paused(table, url, now()):
+                continue
+            dropped = rules.dropped(table, url, now())
             s, owner = prstate.only(s, dropped), state.get("owner")
             held = owner != conv and any(x["conv"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None

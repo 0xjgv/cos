@@ -156,7 +156,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos watch <PR url> [--take]` | Has the wakes loop wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
-| `cos set <scope> <key> [<value>] [--for <duration>]` | Sets a rule for the wakes of one PR, a repo, an owner or every PR: a `note` they carry, or `kinds` that wake nobody ([Rules](#rules-on-the-fly)) |
+| `cos set <scope> <key> [<value>] [--for <duration>]` | Sets a rule for the wakes of one PR, a repo, an owner or every PR: a `note` they carry, `kinds` that wake nobody, or a `pause` ([Rules](#rules-on-the-fly)) |
 | `cos rules [<PR url>]` | The rules `cos set` wrote, or those that hold for a PR |
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
 | `cos handoff <brief> \| --where <name>` | Hands a thread's brief to its repo's chief as a request and rings that chief ([Hand-offs](#leads)) |
@@ -973,6 +973,7 @@ In order, it first runs each effect a doc already asks for (one an earlier pass 
 fires each timer due (an ack or retry timer, an ended PR's row a week after its end, whatever its reads, once no ack's question or reject it holds is left to send and no close is left to run or pop up, a branch's a week after its last push);
 runs each effect a doc asks for (a wake to offer, an end notice, a close, a missed wake's pop-up, and an ack's question or a reject's message once 10 minutes have passed since its record, the time its `cos ack` or `cos decide` has to send it),
 each outside any transaction on its doc read again just before it,
+and none of a paused PR ([Rules](#rules-on-the-fly)),
 each tried once a pass,
 so one that does not go stays asked for and goes again at the next pass,
 sent only while that doc still asks for it (a wake only to a target that has not declined, an end notice only to an entry not declined but the cutover's to a session told before it, a close whether or not its entry declined since),
@@ -1211,15 +1212,16 @@ A wake that a newer read replaced is not sent, shown to a resumed session or pop
 A session that resumes while a pass is sending the wake it missed to another one is shown it at once and owns it, so both sessions can have it, and no session is sent it again for that.
 
 <a id="rules-on-the-fly"></a>
-**Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, or which kinds of event wake anyone, from the next pass on, with no restart.
+**Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, which kinds of event wake anyone, or whether cos sends anything about them, from the next pass on, with no restart.
 The scope is `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's URL, kept in lower case.
-For one PR and one key the narrowest scope's rule holds alone: a narrower rule replaces a wider one and cannot cancel it.
+For one PR and one key the narrowest scope's rule holds alone: a narrower rule replaces a wider one, and only `pause off` cancels one.
 
-The first two lines below set a rule, the third, with no value, removes one, and the last prints what holds for a PR, from which scope, set by whom and when:
+The first three lines below set a rule, the fourth, with no value, removes one, and the last prints what holds for a PR, from which scope, set by whom and when:
 
 ```
 cos set owner/repo#12 kinds -review-threads
 cos set owner/repo note "keep the diff under 300 lines" --for 2d
+cos set owner/repo#12 pause on --for 2h
 cos set owner/repo#12 kinds
 cos rules https://github.com/owner/repo/pull/12
 ```
@@ -1230,6 +1232,20 @@ cos rules https://github.com/owner/repo/pull/12
   A dropped kind sends no wake, resumes no session, pops nobody up and files nothing for the chief.
   A wake for the kinds that remain names only those.
   The PR's stored read keeps every flag, so `cos queue`, `cos board`, `cos watches` and `cos pr` still show a dropped kind and the PR does not read ready.
+- `pause`: `on`, or `off` to exempt a narrower scope from a wider pause.
+  While it is on, cos sends nothing about the PR by itself: no wake, no resume of a gone session, no replay at a session's start, no end notice, no close of its lead, no reviewer re-request, no pop-up and no item or ring for the chief.
+
+A paused PR is still read, so `cos queue`, `cos board`, `cos watches` and `cos pr` stay current, and the merge question still asks you about a ready one.
+What you or a session asks for goes at once: `cos decide`, `cos ack` (with `--ask` too), `cos watch`, `cos unwatch` and a push, which subscribes its session.
+Only a rejection or an `--ask` question that its own command failed to send, which a pass sends 10 minutes later, waits for the pause's end.
+A message already on its way when the pause starts still arrives.
+When the pause ends, by removal or once its `--for` passes, the next pass sends what is due then, once each: the wake the PR's last read shows, unless it was answered;
+the end notice of a PR that merged or closed meanwhile, then its lead's close (a PR that closed and reopened meanwhile sends neither);
+a reviewer re-request or a ready pop-up, at the PR's next read.
+A session that holds a wake gets a whole ack delay again, so no session goes offline for a delay that ran out in the pause.
+That delay is moved on by each pass, so a pause during which `cos serve` did not run leaves it where it was.
+A session resumed during the pause is shown nothing, and the next read offers its wake again.
+A close waiting on a busy lead keeps its bound: one that passed in the pause closes the lead at the first pass after, whatever its pane reads.
 
 When a `kinds` rule starts or ends, by removal or once its `--for <number>m|h|d` passes, and drops or gives back a kind that the PR's last read found open, the PR's next read decides what goes out.
 Until that read no wake of the PR is sent, timed, replayed or popped up, not even one that names no dropped kind.

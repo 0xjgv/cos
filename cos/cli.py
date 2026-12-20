@@ -677,15 +677,22 @@ HELP = (
             "outside an agent session, where it sends nothing (README's Answering without a push); with `--ask` "
             "also when the pop-up could not be tried or its outcome cannot be recorded, which cos serve's loop then "
             "pops up 10 minutes on")),
-        ("set", "<scope> <key> [<value>]", "set a rule for what wakes carry and which kinds wake nobody", "w",
+        ("set", "<scope> <key> [<value>]", "set a rule for what wakes carry, which kinds wake nobody and which PRs "
+         "are paused", "w",
          ("set <scope> <key> [<value>] [--for <duration>]",), (
             "holds from the next pass of the wakes loop, with no restart; `cos rules` lists what is set",
             "<scope>: `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's "
-            "URL; for one PR and one key the narrowest scope's rule holds alone, so a narrower rule replaces a wider one and cannot cancel it",
+            "URL; for one PR and one key the narrowest scope's rule holds alone, so a narrower rule replaces a wider one, and "
+            "only `pause off` cancels one",
             "`note <text>`: each wake of a PR in scope carries the line `note: <text>`; a changed note sends no wake again",
             "`kinds -review-threads,-pr-comments`: the kinds (conflict, ci-failed, changes-requested, review-threads, "
             "pr-comments, base-moved) that wake nobody and file nothing for the chief; `cos queue`, "
             "`cos board`, `cos watches` and `cos pr` still show them",
+            "`pause on`: cos sends nothing about the PR by itself: no wake, resume, replay, end notice, close, review "
+            "re-request, pop-up or item for the chief; its reads go on, and `cos decide`, `cos ack` and `cos watch` work "
+            "as ever, but a rejection or an `--ask` question such a command failed to send waits for the pause's end",
+            "once a pause ends, the next pass sends what is still due, once each; the session that holds a wake has a "
+            "whole ack delay again; `pause off` exempts a narrower scope from a wider pause",
             "with no value it removes the rule; `--for <number>m|h|d` (1 to 99999) ends it by itself; every other word after the key "
             "is the value",
             "once a `kinds` rule ends, a PR that still has the kind open gets its wake at its next read and the one "
@@ -696,7 +703,7 @@ HELP = (
             "each rule not expired: its scope, key, value, when it ends, when it was set and by whom (the "
             "conversation, else `shell`)",
             "with a PR's URL, the rule that holds for each key and the scope it came from, so it answers why a session "
-            "got no wake for a kind",
+            "got no wake for a kind, or none while its PR is paused",
             "exits 1 with the cause when wakes.db cannot be read")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
          ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (

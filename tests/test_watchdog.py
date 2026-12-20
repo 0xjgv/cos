@@ -337,6 +337,24 @@ class Watchdog(unittest.TestCase):
         self.assertEqual([key for _, key, _ in self.items()], [self.orphan(left), self.orphan(wake_key)],
                          "the rule's end files the missed wake")
 
+    def test_a_paused_pr_files_and_rings_nothing_and_goes_to_the_chief_once_after_the_pause(self):
+        last = self.read(flags=("conflict",))
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+
+        def pause(value, seconds=None):
+            with wakes.editing(*rules.ROW) as doc:
+                rules.put(doc, "o/r", "pause", {"value": value, "expires": iso(self.t + seconds) if seconds else None,
+                                                "by": "shell", "at": iso(self.t)} if value else None, self.t)
+        pause("on", 10 * MIN)
+        self.pr_task(last=last)
+        self.assertIn("lists no entry for its lead: subscribed it", self.tick())
+        self.assertNotIn("would file it", self.tick(MIN, argv=()))
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.sent()), ([], []))
+        self.tick(8 * MIN)
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(last["wake_key"]), "open")], [CHIEF_AT]))
+
     def lead_pane_gone(self, last):
         """A pass over PR 7 read as last, its lead subscribed with no live pane: (its items, the rings it sent)."""
         self.pr_task(last=last, subscribers=[{"conv": LEAD}])
