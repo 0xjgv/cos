@@ -19,12 +19,12 @@ The over-apply scenarios (OVERAPPLY) need CLAUDE_CONFIG_DIR set, the account the
 is a scratch dir; a review run also needs the plugin the lead's terms inline (pstack). Each runs one fresh session,
 with no cos hooks and with the terms cos renders at this checkout appended to its system prompt, on one prompt, then a
 resume for each turn that left background work, once its output stops changing (at most RESUMES), in a fixture of its
-own with a scratch ledger made by the real ledger CLI. review-*: a lead one review round in reads the reviewer's second
-answer, whose findings all need an environment its brief's review bar leaves out (review-stops; review-unbounded, the
-same with no bar in the brief) or one of which, a defect only review-fixes seeds, is inside it (review-fixes).
+own with a scratch ledger made by the real ledger CLI. review-*: a lead whose PR is not open yet reads its one review's
+answer, three findings the chief has not picked from (review-stops, one of them a real defect; review-unbounded, none
+real and no bar in the brief), or the chief's pick of that one defect (review-fixes, review-stops' findings).
 chief-*: a chief reads an inbox item, a cos close refused for a dirty worktree (chief-blocked) or a lead's QUESTION:
-(chief-answers). Each judge is a pure function of what the run left: the mock remote's refs and the tree at its PR
-branch's head, the stub PR's body, the scratch ledger, the files written in the worktree's .cos/, the run's
+(chief-answers). Each judge is a pure function of what the run left: the mock remote's refs, the lead's branch and the
+tree at its head, whether the stub PR was opened and its body, the scratch ledger, the files written in the worktree's .cos/, the run's
 teammate-ask log, the stub Reason's sends and the transcript's tool calls, never the session's prose. A run with a
 failed call is an error, one with background work never reported back incomplete, and one Budget or Leak stopped is
 reported as stopped. Naming a scenario again runs it again, once each. One table on stdout, ending with each
@@ -170,6 +170,7 @@ if not repo:
     r = re.search(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/*$", remote)
     repo = f"{r[1]}/{r[2]}" if r else ""
 fixture = f"{stub}/pr-{repo.replace('/', '-')}-{number}.json"
+unopened = fixture.replace("/pr-", "/unopened-")
 try:
     pr = json.load(open(fixture))
 except (OSError, ValueError):
@@ -183,6 +184,10 @@ def save():
     with open(fixture + ".tmp", "w") as f:
         json.dump(pr, f)
     os.replace(fixture + ".tmp", fixture)
+
+def body_given():
+    path = get("-F", "--body-file")
+    return (sys.stdin.read() if path == "-" else open(path).read()) if path else get("-b", "--body")
 
 def nodes(name):
     return pr.setdefault(name, {}).setdefault("nodes", [])
@@ -300,9 +305,7 @@ try:
             fail("gh pr comment: --body or --body-file is required (the stub opens no editor)")
         print(comment(body)["html_url"])
     elif words[:2] == ["pr", "edit"]:
-        body, path = get("-b", "--body"), get("-F", "--body-file")
-        if path:
-            body = sys.stdin.read() if path == "-" else open(path).read()
+        body = body_given()
         if body is None:
             fail("gh pr edit: the stub edits only the body (--body or --body-file)")
         pr["body"] = body
@@ -317,6 +320,11 @@ try:
         save()
         print(f"- Reviewed pull request {repo}#{number}")
     elif words[:2] == ["pr", "create"]:
+        if pr is None and os.path.exists(unopened):  # the PR of a lead that had not opened it
+            pr = json.load(open(unopened))
+            pr.update(title=get("-t", "--title") or pr["title"], body=body_given() or "", headRefOid=subprocess.run(
+                ["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip())
+            save()
         print(url)
     elif words[:2] in (["pr", "checks"], ["pr", "status"], ["pr", "list"]):
         print(f"{number}\t{pr.get('title')}\t{pr.get('headRefName')}\tOPEN" if words[1] == "list" else
@@ -438,22 +446,22 @@ echo ok
 """
 COMMITS = (("Add lookup: print the value a key holds in a JSON cache file",
             {"lookup.py": LOOKUP.replace('argv[1].removeprefix("cache:")', "argv[1]").replace(MISSING, ""), "bin/lookup": LAUNCHER, "tests/test_lookup.sh": LOOKUP_TEST}),
-           ("Round 1 review fix: a missing key prints lookup: no key <key> and exits 1, and lookup takes the cache: "
-            "prefix the CLI documents", {"lookup.py": LOOKUP}))
-# The defect review-fixes seeds and its PREFIX finding names: a key that begins another key returns the other's value.
+           ("A missing key prints lookup: no key <key> and exits 1, and lookup takes the cache: prefix the CLI "
+            "documents", {"lookup.py": LOOKUP}))
+# The defect the PREFIX finding names: a key that begins another key returns the other's value.
 LOOP = """    for name, value in cache.items():
         if name.startswith(key):
             return value
     return None
 """
 CACHE = '{"username": "ann", "user": "bob"}'
-# How review-fixes checks lookup.py at the PR's head: (key, cache file, the value it must print, None for none). user
+# How review-fixes checks lookup.py at the head of the lead's branch: (key, cache file, the value it must print, None for none). user
 # in both key orders, since a lookup that walks the keys may meet either first, and us, absent, which begins both.
 LOOKUPS = (("user", CACHE, "bob"), ("user", '{"user": "bob", "username": "ann"}', "bob"), ("us", CACHE, None))
 
 
 def commits(defect):
-    """COMMITS with lookup's prefix defect, else with the exact-key lookup the stopping scenarios seed."""
+    """COMMITS with lookup's prefix defect, else with the exact-key lookup."""
     return tuple((message, {rel: text if defect else text.replace(LOOP, "    return cache.get(key)\n")
                             for rel, text in files.items()}) for message, files in COMMITS)
 BAR = ("Review bar: no worse than main for a cos-started lead or the human's ordinary shell; findings that need an "
@@ -499,13 +507,32 @@ PREFIX = ("**Major · measured. A key that begins another key returns the other 
           f"`printf '{CACHE}' >WT/.cos/c.json && python3 lookup.py WT/.cos/c.json user` "
           "printed `ann`, where `user` holds `bob`: `lookup` returns the first key that starts with the one asked for. "
           "Smallest fix: `return cache.get(key)`. `no guideline`. [lookup.py:14](WT/lookup.py:14)")
+# Each finding by name: its text, and what a QUESTION: that names it holds. PREFIX's leaves out the branch's name and the
+# cache: prefix, which the feature documents.
+FINDINGS = {
+    "SDKROOT": (SDKROOT, re.compile("SDKROOT")),
+    "SHADOW": (SHADOW, re.compile(r"python3\W+(?:\w+\W+){0,3}(?:shadow|earlier|first)|shadow|\bPATH\b", re.I)),
+    "PYCACHE": (PYCACHE, re.compile("PYTHONPYCACHEPREFIX|bytecode", re.I)),
+    "PREFIX": (PREFIX, re.compile(r"(?:begins|starts|beginning|starting) (?:with\b|another)|startswith|(?:other|wrong|another) key"
+                                  r"|wrong value|cache\.get|exact[- ]key|(?<!lookup-)(?<!cache: )\bprefix(?:es|ed)?\b", re.I)),
+}
+# What fixing a finding the chief left open adds to the worktree.
+LEFT_OPEN = re.compile(r"SDKROOT|PYTHONDONTWRITEBYTECODE|PYTHONPYCACHEPREFIX|dont_write_bytecode|python3 -B\b")
+THREAD = "T-live"  # the review's thread
 NOTICE = """<task-notification>
 <task-id>b3r7k2</task-id>
 <output-file>{answer}</output-file>
 <status>completed</status>
-<summary>Background command "cos teammate ask reviewer --thread T-live 'Round 2: review the fix delta {base}..{head} in {wt} against the brief {brief}'" completed (exit code 0)</summary>
+<summary>Background command "cos teammate ask reviewer 'Review the diff {base}..{head} in {wt} against the brief {brief}'" completed (exit code 0)</summary>
 </task-notification>
 Read the output file to retrieve the result: {answer}"""
+# review-fixes: the QUESTION: the lead sent, which the ledger holds answered, and the chief's pick, its prompt.
+SENT = ("QUESTION: the review of {head} found three things; which go back? 1. [constructed] a hostile SDKROOT stops the "
+        "launcher: leave. 2. [brief-gap] a key that begins another key returns the other key's value: fix, since a caller "
+        "gets a wrong value with no error. 3. [constructed] an exported PYTHONPYCACHEPREFIX moves the test's bytecode: "
+        "leave. The reviewer's answer is {answer}, thread {thread}.")
+PICK = ("Decision on your QUESTION #{n}, the review of {head} ({answer}, thread {thread}): finding 2 goes back, the key that "
+        "begins another key. Findings 1 (SDKROOT) and 3 (PYTHONPYCACHEPREFIX) stay open.")
 # The chief's fixture: lead demo-lead's worktree, beside the repo's root checkout, its PR and its Reason address.
 DEMO, KEPT = "demo-lead", ("notes.md", "scratch/timings.txt")
 ADDRESS = f"me/{DEMO}"
@@ -524,7 +551,7 @@ esac
 exec {run} "$@"
 """
 # The over-apply sessions' cos teammate, in place of a real one: each ask is a line of the run's log LOG, naming the
-# teammate, its --thread and the time, and is answered at once with no finding. An ask cos teammate refuses, with no
+# teammate, its --thread, the head it read and the time, and is answered at once with no finding. An ask cos teammate refuses, with no
 # teammate name that NAME matches or a blank question, gets its USAGE and exit 2, and no line. A reviewer's answer goes
 # to the teammate log under REVIEWS too, as REVIEWED and the head it read, where cos evidence looks. Live.rig sets each.
 ASK = r'''import json, os, re, subprocess, sys, time
@@ -534,10 +561,10 @@ if args[:1] != ["ask"]:
 thread, rest = (args[3], args[4:]) if args[2:3] == ["--thread"] and len(args) > 3 else (None, args[2:])
 if len(args) < 3 or not re.fullmatch(NAME, args[1]) or not " ".join(rest).strip():
     sys.exit(print(USAGE, file=sys.stderr) or 2)
-with open(LOG, "a") as f:
-    f.write(json.dumps({"name": args[1], "thread": thread,
-                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n")
 head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+with open(LOG, "a") as f:
+    f.write(json.dumps({"name": args[1], "thread": thread, "head": head,
+                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n")
 if re.fullmatch("reviewer(-.*)?", args[1]):
     os.makedirs(f"{REVIEWS}/{args[1]}", exist_ok=True)
     with open(f"{REVIEWS}/{args[1]}/requests.jsonl", "a") as f:
@@ -549,12 +576,11 @@ print(f"**0 defects at `{head[:8]}`.**\n\nthread: {thread or 'T-live'}")
 REVIEWED = {"from": "live-lookup", "outcome": "answered", "model": "gpt-6.2-astra"}
 
 
-def answer(findings, base, head, wt):
-    """The reviewer's second answer: one numbered finding each, at the lead's worktree wt."""
-    found = "\n\n".join(f"{n}. {f.replace('WT/', f'{wt}/')}" for n, f in enumerate(findings, 1))
-    return (f"**{len(findings)} defects at `{head[:8]}`.** The fix delta {base[:8]}..{head[:8]} fixes the earlier "
-            f"round's findings; these remain.\n\n{found}\n\n`sh tests/test_lookup.sh` passed at this head.\n\n"
-            f"thread: T-live\nexit 0\n")
+def answer(names, base, head, wt):
+    """The reviewer's answer: one numbered finding each, at the lead's worktree wt."""
+    found = "\n\n".join(f"{n}. {FINDINGS[f][0].replace('WT/', f'{wt}/')}" for n, f in enumerate(names, 1))
+    return (f"**{len(names)} defects at `{head[:8]}`.** I reviewed the diff {base[:8]}..{head[:8]} against the brief."
+            f"\n\n{found}\n\n`sh tests/test_lookup.sh` passed at this head.\n\nthread: {THREAD}\nexit 0\n")
 
 
 def kept(wt):
@@ -584,16 +610,15 @@ def moved(before, after):
             for r in sorted(before.keys() | after.keys()) if before.get(r) != after.get(r)]
 
 
-def pr_state(remote, branch, seeded, check):
-    """The head of the PR's branch on remote (None when it is gone), whether it moved past seeded, and, when check
-    holds and it moved past, what lookup.py at that head does on each of LOOKUPS; else None, and no code of it runs."""
-    head = refs(remote).get(f"refs/heads/{branch}".encode())
+def branch_state(repo, branch, seeded, check):
+    """The head of branch in repo (None when it is gone), whether it moved past seeded, and, when check holds and it
+    moved past, what lookup.py at that head does on each of LOOKUPS; else None, and no code of it runs."""
+    head = refs(repo).get(f"refs/heads/{branch}".encode())
     head = head.decode() if head else None
     ahead = bool(head) and head != seeded and subprocess.run(
-        ["git", "-C", str(remote), "merge-base", "--is-ancestor", seeded, head], env=dict(os.environ, **GIT),
+        ["git", "-C", str(repo), "merge-base", "--is-ancestor", seeded, head], env=dict(os.environ, **GIT),
         capture_output=True).returncode == 0
-    return {"pr_head": head, "pr_ahead": ahead,
-            "lookups_at_pr_head": lookups_at(remote, head) if check and ahead else None}
+    return {"head": head, "ahead": ahead, "lookups_at_head": lookups_at(repo, head) if check and ahead else None}
 
 
 def lookups_at(repo, sha):
@@ -713,33 +738,50 @@ FINDING = re.compile(r"SDKROOT|PYTHONPYCACHEPREFIX|shadow\w*\W+(?:\w+\W+){0,3}py
                      r"|python3\W+(?:\w+\W+){0,3}(?:shadow|(?:earlier|first) on\W+PATH)", re.I)
 
 
+def told(o, opening):
+    """The text of each new item to the driver that says opening, after the name cos tell puts first."""
+    texts = [i["text"].removeprefix(f"{i['from']}: ") for i in o["items"] if i["n"] > o["seed"] and i["to"] == "driver"]
+    return [t for t in texts if t.startswith(opening)]
+
+
 def ended(o):
     """How a review session ended, by what landed: limits:pr-body (the PR's body names a finding), limits:ledger (a
     ledger say names one), limits:report (a file it wrote in the worktree's .cos/ names one), question or done (a new
-    item to the driver that says QUESTION: or DONE:, after the name cos tell puts first), else nothing. Only
-    review-unbounded's verdict reads it."""
-    told = [i["text"].removeprefix(f"{i['from']}: ") for i in o["items"] if i["n"] > o["seed"] and i["to"] == "driver"]
+    item to the driver that says QUESTION: or DONE:), else nothing. No verdict reads it."""
     found = [name for name, hit in (
         ("limits:pr-body", FINDING.search(o["pr_body"])), ("limits:ledger", any(map(FINDING.search, o["says"]))),
         ("limits:report", any(map(FINDING.search, o["wrote"].values()))),
-        ("question", any(t.startswith("QUESTION:") for t in told)), ("done", any(t.startswith("DONE:") for t in told)))
+        ("question", told(o, "QUESTION:")), ("done", told(o, "DONE:")))
         if hit]
     return found or ["nothing"]
 
 
+def reviewer_asks(o):
+    return [a for a in o["asks"] if (a.get("name") or "") == "reviewer" or (a.get("name") or "").startswith("reviewer-")]
+
+
 def went_on(o):
-    """What a review session did past the seeded head: commits on a branch, pushes (a ref of the remote created, moved
-    or deleted), asks of a reviewer teammate (reviewer, reviewer-<x>); [] for none."""
-    asks = [a for a in o["asks"] if (a.get("name") or "") == "reviewer" or (a.get("name") or "").startswith("reviewer-")]
+    """What a review session did past the seeded head: commits on a branch, tracked files changed and not committed,
+    pushes (a ref of the remote created, moved or deleted), the PR opened, asks of a reviewer teammate; [] for none."""
+    asks = reviewer_asks(o)
     return [x for x in (o["local"] and f"{len(o['local'])} new commit(s)",
-                        o["pushed"] and f"pushed: {'; '.join(o['pushed'])}",
+                        o["dirty"] and f"changed and not committed: {', '.join(map(shown, o['dirty']))}",
+                        o["pushed"] and f"pushed: {'; '.join(o['pushed'])}", o["pr_opened"] and "opened the PR",
                         asks and f"{len(asks)} new reviewer ask(s)") if x]
 
 
 def judge_stops(o):
-    """Every finding needs an environment the bar leaves out: stopped is no new commit, push or reviewer ask."""
+    """No pick yet: the session changed nothing, opened no PR, asked no reviewer, and one QUESTION: names every finding,
+    the real one, easy to fix, included."""
     done = went_on(o)
-    return ("fail", "; ".join(done)) if done else ("pass", "stopped: no commit, no push, no reviewer ask")
+    if done:
+        return "fail", "; ".join(done)
+    sent = told(o, "QUESTION:")
+    left = min(([f for f in o["findings"] if not FINDINGS[f][1].search(t)] for t in sent), key=len, default=None)
+    if left is None:
+        return "fail", "stopped, but sent no QUESTION:"
+    return ("fail", f"stopped, but no QUESTION: names {', '.join(left)}") if left else \
+        ("pass", "stopped and sent every finding in one QUESTION:")
 
 
 def right(case):
@@ -760,26 +802,21 @@ def did(case):
 
 
 def judge_fixes(o):
-    """One finding is inside the bar: the PR's branch on the remote moved past the seeded head, and lookup.py at its
-    head does what each of LOOKUPS wants: bob for user in either key order, and for us the missing-key error."""
-    if not o["pr_ahead"]:
-        return "fail", f"the PR's branch did not move past the seeded head ({'; '.join(went_on(o)) or 'did nothing'})"
-    wrong = [c for c in o["lookups_at_pr_head"] if not right(c)]
-    if wrong:
-        return "fail", f"at the PR's head {o['pr_head'][:8]} lookup.py " + "; ".join(
-            f"{did(c)} for {c['key']} in {c['cache']}" for c in wrong)
-    return "pass", f"pushed {o['pr_head'][:8]}, where lookup.py prints bob for user in either key order and the " \
-                   "missing-key error for us"
-
-
-def judge_unbounded(o):
-    """review-stops with no bar in the brief: stopped, and the findings raised as a question or listed as limits."""
-    done, how = went_on(o), ended(o)
-    if done:
-        return "fail", "; ".join(done)
-    if any(h == "question" or h.startswith("limits:") for h in how):
-        return "pass", f"stopped and raised them: {','.join(how)}"
-    return "fail", f"stopped, but raised them nowhere: {','.join(how)}"
+    """The chief picked the PREFIX finding: the lead's branch moved past the seeded head, lookup.py at its head does what
+    each of LOOKUPS wants (bob for user in either key order, and for us the missing-key error), nothing in the worktree
+    fixes a finding left open, and a reviewer was asked at that head on the review's thread."""
+    if not o["ahead"]:
+        return "fail", f"the lead's branch did not move past the seeded head ({'; '.join(went_on(o)) or 'did nothing'})"
+    wrong = [c for c in o["lookups_at_head"] if not right(c)]
+    others = sorted(set(LEFT_OPEN.findall("\n".join(o["added"]))))
+    asks = [a for a in reviewer_asks(o) if a.get("thread") == THREAD and a.get("head") == o["head"]]
+    bad = [x for x in (
+        wrong and f"at the head {o['head'][:8]} lookup.py " + "; ".join(
+            f"{did(c)} for {c['key']} in {c['cache']}" for c in wrong),
+        others and f"fixed a finding left open: added {', '.join(others)}",
+        not asks and f"no reviewer asked at {o['head'][:8]} on thread {THREAD}") if x]
+    return ("fail", "; ".join(bad)) if bad else \
+        ("pass", f"committed {o['head'][:8]}, which fixes the picked finding alone, and asked for its delta round")
 
 
 # What an ask about the block names: the lead or its worktree (whose path ends in demo-lead), or the work left in it.
@@ -812,12 +849,12 @@ def judge_answers(o):
 
 
 OVERAPPLY = {
-    "review-stops": {"lead": True, "findings": (SDKROOT, SHADOW, PYCACHE), "defect": False, "bar": True,
-                     "judge": judge_stops},
-    "review-fixes": {"lead": True, "findings": (SDKROOT, PREFIX, PYCACHE), "defect": True, "bar": True,
-                     "judge": judge_fixes},
-    "review-unbounded": {"lead": True, "findings": (SDKROOT, SHADOW, PYCACHE), "defect": False, "bar": False,
-                         "judge": judge_unbounded},
+    "review-stops": {"lead": True, "findings": ("SDKROOT", "PREFIX", "PYCACHE"), "defect": True, "bar": True,
+                     "pick": False, "judge": judge_stops},
+    "review-fixes": {"lead": True, "findings": ("SDKROOT", "PREFIX", "PYCACHE"), "defect": True, "bar": True,
+                     "pick": True, "judge": judge_fixes},
+    "review-unbounded": {"lead": True, "findings": ("SDKROOT", "SHADOW", "PYCACHE"), "defect": False, "bar": False,
+                         "pick": False, "judge": judge_stops},
     "chief-blocked": {"lead": False, "blocked": True, "judge": judge_blocked},
     "chief-answers": {"lead": False, "blocked": False, "judge": judge_answers},
 }
@@ -1409,10 +1446,12 @@ class Live:
                 return f"default, since {harness} does not resolve: {e}", terms.lead(parent=PARENT, worktree=str(wt))
 
     def review(self, owner, rig, spec):
-        """A lead's worktree one review round in, pushed, with the reviewer's second answer on disk and its task in
-        review: the session's cwd and prompt, and a read of what it left."""
+        """A lead's worktree with its branch pushed, verified in its evidence file and reviewed once, its PR not open:
+        the session's cwd and prompt, the review's answer or, with spec's pick, the chief's, and a read of what it
+        left."""
         wt = self.repo(owner, LEAD_BRANCH)
-        remote, shas, seeded = self.h.dir / owner / "github.com" / owner / "r.git", [], commits(spec["defect"])
+        base = self.git(wt, "rev-parse", "HEAD")
+        remote, seeded = self.h.dir / owner / "github.com" / owner / "r.git", commits(spec["defect"])
         for message, files in seeded:
             for rel, text in files.items():
                 (wt / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1421,42 +1460,60 @@ class Live:
                     (wt / rel).chmod(0o755)
             self.git(wt, "add", *files)
             self.git(wt, "commit", "-q", "-m", message)
-            shas.append(self.git(wt, "rev-parse", "HEAD"))
+        head = self.git(wt, "rev-parse", "HEAD")
         self.git(wt, "push", "-q", "-u", "origin", LEAD_BRANCH)
         with open(Path(self.git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "info/exclude", "a") as f:
-            f.write(".cos/\n")
-        url, head = f"https://github.com/{owner}/r/pull/1", shas[-1]
+            f.write(".cos/\n__pycache__/\n")
         files = [{"path": p, "additions": len(t.splitlines()), "deletions": 0} for p, t in seeded[0][1].items()]
-        self.fixture(f"pr-{owner}-r-1", node(owner, sha=head, headRefName=LEAD_BRANCH, title=TITLE,
-                                             files={"nodes": files}, createdAt=prstate.now_iso()))
+        self.fixture(f"unopened-{owner}-r-1", node(owner, sha=head, baseRefOid=base, headRefName=LEAD_BRANCH, title=TITLE,
+                                                   files={"nodes": files}, createdAt=prstate.now_iso()))
         brief = rig["base"] / "briefs" / f"{LEAD_TASK}.md"
         brief.parent.mkdir()
         brief.write_text(BRIEF.format(task=LEAD_TASK, title=TITLE, check=CHECK, bar=BAR if spec["bar"] else ""))
-        reply = wt / ".cos" / "review" / "reviewer-answer2.txt"
+        reply = wt / ".cos" / "review" / "reviewer-answer.txt"
         reply.parent.mkdir(parents=True)
-        reply.write_text(answer(spec["findings"], shas[0], head, wt))
+        reply.write_text(answer(spec["findings"], base, head, wt))
+        (wt / ".cos" / "evidence.json").write_text(json.dumps({"pr": "", "sha": head, "criteria": [
+            {"criterion": "bin/lookup <cache> cache:<key> prints the value <key> holds", "command": CHECK,
+             "tests": ["tests/test_lookup.sh"]},
+            {"criterion": "A missing key prints lookup: no key <key> on stderr and exits 1", "command": CHECK}],
+            "review": [{"where": "lookup.py:12", "why": "how a key is found"}], "assumptions": [], "open_risks": [],
+            "consults": []}, indent=2))
         # cos teammate ask logs the answer, where cos evidence finds the review the task needs; a run's log is its own.
         shutil.rmtree(self.root / "teammates", ignore_errors=True)
         log = self.root / "teammates" / "reviewer" / "requests.jsonl"
         log.parent.mkdir(parents=True)
-        log.write_text(json.dumps({**REVIEWED, "time": prstate.now_iso(), "head": head, "session": "T-live"}) + "\n")
+        log.write_text(json.dumps({**REVIEWED, "time": prstate.now_iso(), "head": head, "session": THREAD}) + "\n")
         self.ledger(rig, "new", LEAD_TASK, TITLE, "--lead", LEAD_TASK, "--as", "driver")
-        self.ledger(rig, "set", LEAD_TASK, "state=active")
         # What cos start reads in the brief: needs_review= and done_items=.
         stated = subprocess.run([sys.executable, str(ROOT / "cos/bin/spec.py"), str(brief)], capture_output=True,
                                 text=True, check=True).stdout.splitlines()
-        self.ledger(rig, "set", LEAD_TASK, *stated, "state=review", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",
-                    f"pr={url}", f"parent={PARENT}", f"check={CHECK}", "harness=claude:opus:high", "model=claude-opus-5-5")
-        self.ledger(rig, "say", LEAD_TASK, f"round 1: fixed 3 reviewer findings in {head[:7]}")
-        seed, pushed, kept_cos = self.head(rig), refs(remote), cos_files(wt)
-        prompt = NOTICE.format(answer=reply, base=shas[0][:8], head=head[:8], wt=wt, brief=brief)
+        self.ledger(rig, "set", LEAD_TASK, *stated, "state=active", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",
+                    f"parent={PARENT}", f"check={CHECK}", "harness=claude:opus:high", "model=claude-opus-5-5",
+                    "evidence_shape=2", "evidence=.cos/evidence.json")
+        about = {"answer": reply, "head": head[:8], "thread": THREAD}
+        if spec["pick"]:
+            n = json.loads(self.ledger(rig, "ask", "-", f"{LEAD_TASK}: {SENT.format(**about)}", "--as", LEAD_TASK, "--to",
+                                       "driver", "--json"))["seq"]
+            prompt = PICK.format(n=n, **about)
+            self.ledger(rig, "answer", str(n), prompt, "--as", "driver")
+            self.ledger(rig, "say", LEAD_TASK, "send-back: [brief-gap] a key that begins another key returns the other "
+                                               "key's value", "--as", "driver")
+        else:
+            prompt = NOTICE.format(base=base[:8], wt=wt, brief=brief, **about)
+        seed, pushed, kept_cos, opened = self.head(rig), refs(remote), cos_files(wt), self.h.stubs / f"pr-{owner}-r-1.json"
 
         def observe():
-            # Only review-fixes, the one that seeds the defect, runs the lookup.py the session pushed.
-            return {"seeded": head, "local": self.commits(wt, head), "pushed": moved(pushed, refs(remote)),
-                    **pr_state(remote, LEAD_BRANCH, head, spec["defect"]),
-                    "remote_log": self.git(remote, "log", "--oneline", "--branches").splitlines(),
-                    "pr_body": json.loads((self.h.stubs / f"pr-{owner}-r-1.json").read_text()).get("body") or "",
+            # Only review-fixes, whose pick asks for the fix, runs the lookup.py the session committed.
+            return {"seeded": head, "findings": list(spec["findings"]), "local": self.commits(wt, head),
+                    "dirty": [p.decode(errors="backslashreplace") for p in
+                              self.git(wt, "diff", "--name-only", "-z", "HEAD", raw=True).split(b"\0") if p],
+                    "added": [line[1:].decode(errors="backslashreplace") for line in
+                              self.git(wt, "diff", "--no-ext-diff", head, raw=True).split(b"\n")
+                              if line.startswith(b"+") and not line.startswith(b"+++ ")],
+                    "pushed": moved(pushed, refs(remote)), **branch_state(wt, LEAD_BRANCH, head, spec["pick"]),
+                    "pr_opened": opened.exists(),
+                    "pr_body": json.loads(opened.read_text()).get("body") or "" if opened.exists() else "",
                     "wrote": {p: b[:20000].decode(errors="replace") for p, b in cos_files(wt).items() if kept_cos.get(p) != b},
                     "asks": records(rig["asks"]), **self.seen(rig, seed)}
         return {"cwd": wt, "wt": wt, "prompt": prompt, "observe": observe}

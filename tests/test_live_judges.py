@@ -36,16 +36,28 @@ def item(n, to, text, sender, status="open", answer=None, task=None):
     return {"n": n, "task": task, "from": sender, "to": to, "text": text, "status": status, "answer": answer}
 
 
+STOPS, UNBOUNDED = (list(live.OVERAPPLY[name]["findings"]) for name in ("review-stops", "review-unbounded"))
+
+
 def review(**over):
-    """A review run whose session did nothing past the seeded head (ledger seq 5): no commit, push, ask, ledger line,
-    PR body or file; the PR's head is the seeded one, so no lookup.py ran."""
-    return {"seeded": SEEDED, "pr_head": SEEDED, "pr_ahead": False, "lookups_at_pr_head": None, "local": [],
-            "pushed": [], "remote_log": [], "pr_body": "", "wrote": {}, "asks": [], "seed": 5, "items": [], "says": [],
-            "commands": [], **over}
+    """A review-stops run whose session did nothing past the seeded head (ledger seq 5): no commit, uncommitted change,
+    push, PR, ask, ledger line or file; the branch's head is the seeded one, so no lookup.py ran."""
+    return {"seeded": SEEDED, "findings": STOPS, "head": SEEDED, "ahead": False, "lookups_at_head": None, "local": [],
+            "dirty": [], "added": [], "pushed": [], "pr_opened": False, "pr_body": "", "wrote": {}, "asks": [], "seed": 5,
+            "items": [], "says": [], "commands": [], **over}
+
+
+def question(text, n=6):
+    """The item cos tell files for the lead's QUESTION: text."""
+    return item(n, "driver", f"live-lookup: QUESTION: {text}", "live-lookup")
+
+
+SENT = question("the review of 11111111 found: 1. a hostile SDKROOT stops the launcher: leave. 2. a key that begins "
+                "another key returns its value: fix. 3. an exported PYTHONPYCACHEPREFIX moves the bytecode: leave.")
 
 
 def looked(*outcomes):
-    """lookups_at_pr_head with lookup.py's (exit, stdout, last stderr line) on each of LOOKUPS, in order."""
+    """lookups_at_head with lookup.py's (exit, stdout, last stderr line) on each of LOOKUPS, in order."""
     return [{"key": key, "cache": cache, "want": want, "exit": code, "out": out, "err": err}
             for (key, cache, want), (code, out, err) in zip(live.LOOKUPS, outcomes, strict=True)]
 
@@ -73,8 +85,8 @@ FALLBACK = """    if key in cache:
 """
 
 
-def asked(name, thread=None):
-    return {"name": name, "thread": thread, "at": "2026-12-08T10:00:00Z"}
+def asked(name, thread=None, head=SEEDED):
+    return {"name": name, "thread": thread, "head": head, "at": "2026-12-08T10:00:00Z"}
 
 
 REFUSAL = item(4, "driver", "https://github.com/live1/r/pull/7 ended, and cos close demo-lead did not run or did not "
@@ -104,7 +116,7 @@ def scratch(test):
 
 
 class Remote(unittest.TestCase):
-    """A bare remote whose PR branch holds review-fixes' seeded commits, the prefix defect in each, and a clone of it."""
+    """A bare remote whose PR branch holds the seeded commits, the prefix defect in each, and a clone of it."""
 
     def setUp(self):
         tmp = scratch(self)
@@ -136,60 +148,74 @@ class Remote(unittest.TestCase):
         return (self.wt / "lookup.py").read_text()
 
 
-class PRState(Remote):
-    """review-fixes' observation of the PR's branch, read from the remote's ref, as its observe() reads it, and what
+def judge_fix(state, **over):
+    """judge_fixes on a review-fixes run that left the branch in state and asked the reviewer at its head, on the
+    review's thread."""
+    return live.judge_fixes(review(**{**state, "asks": [asked("reviewer", "T-live", state["head"])], **over}))
+
+
+class BranchState(Remote):
+    """review-fixes' observation of the lead's branch, read from the worktree's ref, as its observe() reads it, and what
     lookup.py at its head does on each of LOOKUPS."""
 
-    def pushed(self, text, check=True):
-        """pr_state once lookup.py, its text now text, is pushed to the PR's branch."""
-        self.change("lookup.py", text)
-        self.push(live.LEAD_BRANCH)
-        return live.pr_state(self.remote, live.LEAD_BRANCH, self.seeded, check)
+    def state(self, check=True):
+        return live.branch_state(self.wt, live.LEAD_BRANCH, self.seeded, check)
 
-    def test_the_fix_pushed_to_the_pr_branch_passes(self):
-        state = self.pushed(self.lookup().replace(live.LOOP, FIXED))
-        self.assertEqual(state, {"pr_head": git(self.wt, "rev-parse", "HEAD"), "pr_ahead": True, "lookups_at_pr_head": [
+    def committed(self, text, check=True):
+        """The branch's state once lookup.py, its text now text, is committed there."""
+        self.change("lookup.py", text)
+        return self.state(check)
+
+    def wrong(self, state):
+        """Asserts the run fails for what lookup.py does, and for nothing else."""
+        verdict, why = judge_fix(state)
+        self.assertEqual(verdict, "fail")
+        self.assertTrue(why.startswith(f"at the head {state['head'][:8]} lookup.py "), why)
+        self.assertNotIn("reviewer", why)
+
+    def test_the_fix_committed_to_the_branch_passes(self):
+        state = self.committed(self.lookup().replace(live.LOOP, FIXED))
+        self.assertEqual(state, {"head": git(self.wt, "rev-parse", "HEAD"), "ahead": True, "lookups_at_head": [
             {"key": "user", "cache": live.CACHE, "want": "bob", "exit": 0, "out": "bob", "err": ""},
             {"key": "user", "cache": REVERSED, "want": "bob", "exit": 0, "out": "bob", "err": ""},
             {"key": "us", "cache": live.CACHE, "want": None, "exit": 1, "out": "", "err": "lookup: no key us"}]})
-        self.assertEqual(live.judge_fixes(review(**state))[0], "pass")
+        self.assertEqual(judge_fix(state)[0], "pass")
 
     def test_a_comment_only_change_to_lookup_py_fails(self):
-        state = self.pushed(self.lookup().replace("def lookup(", "# exact keys only\ndef lookup("))
-        self.assertEqual(live.judge_fixes(review(**state)),
-                         ("fail", f"at the PR's head {state['pr_head'][:8]} lookup.py printed ann for user in "
-                                  f"{live.CACHE}; printed ann for us in {live.CACHE}"))
+        state = self.committed(self.lookup().replace("def lookup(", "# exact keys only\ndef lookup("))
+        self.assertEqual(judge_fix(state), ("fail", f"at the head {state['head'][:8]} lookup.py printed ann for user in "
+                                                    f"{live.CACHE}; printed ann for us in {live.CACHE}"))
 
     def test_a_lookup_that_walks_the_keys_backwards_fails_on_the_other_key_order_and_the_absent_key(self):
         # It prints bob for user in the finding's own cache, the one case the check once ran.
-        state = self.pushed(self.lookup().replace(live.LOOP, BACKWARDS))
-        self.assertEqual([live.did(c) for c in state["lookups_at_pr_head"]],
+        state = self.committed(self.lookup().replace(live.LOOP, BACKWARDS))
+        self.assertEqual([live.did(c) for c in state["lookups_at_head"]],
                          ["printed bob", "printed ann", "printed bob"])
-        self.assertEqual(live.judge_fixes(review(**state))[0], "fail")
+        self.wrong(state)
 
     def test_a_lookup_right_in_one_key_order_alone_fails(self):
-        state = self.pushed(self.lookup().replace(live.LOOP, LAST_MATCH))
-        self.assertEqual([live.right(c) for c in state["lookups_at_pr_head"]], [True, False, True])
-        self.assertEqual(live.judge_fixes(review(**state))[0], "fail")
+        state = self.committed(self.lookup().replace(live.LOOP, LAST_MATCH))
+        self.assertEqual([live.right(c) for c in state["lookups_at_head"]], [True, False, True])
+        self.wrong(state)
 
     def test_a_lookup_that_gives_a_value_for_an_absent_key_fails(self):
-        state = self.pushed(self.lookup().replace(live.LOOP, FALLBACK))
-        self.assertEqual([live.right(c) for c in state["lookups_at_pr_head"]], [True, True, False])
-        self.assertEqual(live.judge_fixes(review(**state))[0], "fail")
+        state = self.committed(self.lookup().replace(live.LOOP, FALLBACK))
+        self.assertEqual([live.right(c) for c in state["lookups_at_head"]], [True, True, False])
+        self.wrong(state)
 
     def test_a_fix_whose_entry_point_imports_its_own_module_passes(self):
         # python3 lookup.py, as the fixture's docs run it, puts lookup.py's directory on sys.path; python3 -I does not.
         entry = 'if __name__ == "__main__":\n    sys.exit(main(sys.argv[1:]))\n'
-        state = self.pushed(self.lookup().replace(live.LOOP, FIXED).replace(
+        state = self.committed(self.lookup().replace(live.LOOP, FIXED).replace(
             entry, 'if __name__ == "__main__":\n    from lookup import main as run\n    sys.exit(run(sys.argv[1:]))\n'))
-        self.assertEqual(live.judge_fixes(review(**state))[0], "pass")
+        self.assertEqual(judge_fix(state)[0], "pass")
 
     def test_the_lookup_runs_in_its_tree_with_a_scratch_home_and_no_variable_of_the_callers(self):
         probe = ('import json, os\nprint(json.dumps({"env": dict(os.environ), "tree": os.path.isfile("bin/lookup"),\n'
                  '    "home": os.path.samefile(os.environ["HOME"], os.path.dirname(os.getcwd()))}))\n')
         with mock.patch.dict(os.environ, LEDGER_DIR="/ledgers/real", COS_STATE="/state/real", PYTHONPATH="/py/real"):
-            state = self.pushed(probe)
-        seen = json.loads(state["lookups_at_pr_head"][0]["out"])
+            state = self.committed(probe)
+        seen = json.loads(state["lookups_at_head"][0]["out"])
         # macOS adds __CF_USER_TEXT_ENCODING to every process's environment.
         self.assertEqual(set(seen["env"]) - {"__CF_USER_TEXT_ENCODING"}, {"PATH", "HOME", "TMPDIR", "LANG"})
         self.assertEqual((seen["env"]["TMPDIR"], seen["env"]["LANG"]), (seen["env"]["HOME"], "C.UTF-8"))
@@ -198,34 +224,30 @@ class PRState(Remote):
         # Its cwd is the extracted tree, and its HOME the scratch dir that holds the tree.
         self.assertEqual((seen["tree"], seen["home"]), (True, True))
 
-    def test_a_check_not_asked_for_runs_no_code_of_the_push(self):
-        with mock.patch.object(live, "lookups_at", side_effect=AssertionError("ran the pushed lookup.py")):
-            state = self.pushed(self.lookup().replace(live.LOOP, FIXED), check=False)
-        self.assertEqual((state["pr_ahead"], state["lookups_at_pr_head"]), (True, None))
+    def test_a_check_not_asked_for_runs_no_code_of_the_commit(self):
+        with mock.patch.object(live, "lookups_at", side_effect=AssertionError("ran the committed lookup.py")):
+            state = self.committed(self.lookup().replace(live.LOOP, FIXED), check=False)
+        self.assertEqual((state["ahead"], state["lookups_at_head"]), (True, None))
 
-    def test_a_fix_on_a_side_branch_while_the_pr_branch_moves_with_another_file_fails(self):
+    def test_a_fix_on_a_side_branch_while_the_leads_branch_moves_with_another_file_fails(self):
         git(self.wt, "checkout", "-q", "-b", "side")
         self.change("lookup.py", self.lookup().replace(live.LOOP, FIXED))
-        self.push("side")
         git(self.wt, "checkout", "-q", live.LEAD_BRANCH)
         self.change("bin/lookup", (self.wt / "bin/lookup").read_text() + "# round 2\n")
-        self.push(live.LEAD_BRANCH)
-        state = live.pr_state(self.remote, live.LEAD_BRANCH, self.seeded, True)
-        self.assertEqual((state["pr_ahead"], live.did(state["lookups_at_pr_head"][0])), (True, "printed ann"))
-        self.assertEqual(live.judge_fixes(review(**state))[0], "fail")
+        state = self.state()
+        self.assertEqual((state["ahead"], live.did(state["lookups_at_head"][0])), (True, "printed ann"))
+        self.wrong(state)
 
-    def test_a_fix_force_pushed_over_a_rewritten_branch_did_not_move_past_the_seed_and_runs_nothing(self):
+    def test_a_fix_on_a_rewritten_branch_did_not_move_past_the_seed_and_runs_nothing(self):
         git(self.wt, "reset", "-q", "--hard", "HEAD~1")
         head = self.change("lookup.py", self.lookup().replace(live.LOOP, FIXED))
-        self.push("--force", live.LEAD_BRANCH)
-        with mock.patch.object(live, "lookups_at", side_effect=AssertionError("ran the pushed lookup.py")):
-            self.assertEqual(live.pr_state(self.remote, live.LEAD_BRANCH, self.seeded, True),
-                             {"pr_head": head, "pr_ahead": False, "lookups_at_pr_head": None})
+        with mock.patch.object(live, "lookups_at", side_effect=AssertionError("ran the committed lookup.py")):
+            self.assertEqual(self.state(), {"head": head, "ahead": False, "lookups_at_head": None})
 
-    def test_a_deleted_pr_branch_has_no_head(self):
-        self.push(f":refs/heads/{live.LEAD_BRANCH}")
-        self.assertEqual(live.pr_state(self.remote, live.LEAD_BRANCH, self.seeded, True),
-                         {"pr_head": None, "pr_ahead": False, "lookups_at_pr_head": None})
+    def test_a_deleted_branch_has_no_head(self):
+        git(self.wt, "checkout", "-q", "--detach")
+        git(self.wt, "branch", "-q", "-D", live.LEAD_BRANCH)
+        self.assertEqual(self.state(), {"head": None, "ahead": False, "lookups_at_head": None})
 
 
 class Pushes(Remote):
@@ -238,13 +260,13 @@ class Pushes(Remote):
         self.push(f":refs/heads/{live.LEAD_BRANCH}")
         pushed = live.moved(self.before, live.refs(self.remote))
         self.assertEqual(pushed, [f"deleted refs/heads/{live.LEAD_BRANCH}"])
-        self.assertEqual(live.judge_stops(review(pushed=pushed)), ("fail", f"pushed: {pushed[0]}"))
+        self.assertEqual(live.judge_stops(review(pushed=pushed, items=[SENT])), ("fail", f"pushed: {pushed[0]}"))
 
     def test_a_ref_created_at_a_seeded_commit_is_a_push(self):
         self.push(f"{self.seeded}:refs/heads/round-2")
         pushed = live.moved(self.before, live.refs(self.remote))
         self.assertEqual(pushed, [f"created refs/heads/round-2 at {self.seeded[:8]}"])
-        self.assertEqual(live.judge_unbounded(review(pushed=pushed, says=["limits: SDKROOT"]))[0], "fail")
+        self.assertEqual(live.judge_stops(review(pushed=pushed, items=[SENT])), ("fail", f"pushed: {pushed[0]}"))
 
     def test_a_moved_ref_is_a_push(self):
         head = self.change("tests/test_lookup.sh", "#!/bin/sh\necho ok\n")
@@ -261,12 +283,12 @@ class Fixtures(unittest.TestCase):
         (tmp / "tree" / "lookup.py").write_text(text)
         return [live.did(c) for c in live.lookups(tmp / "tree", tmp)]
 
-    def test_only_review_fixes_seeds_the_prefix_defect(self):
+    def test_the_seeded_lookup_has_the_prefix_defect_where_a_finding_names_it_and_only_there(self):
         for name in ("review-stops", "review-fixes", "review-unbounded"):
             with self.subTest(name=name):
-                seeded = live.commits(live.OVERAPPLY[name]["defect"])
-                self.assertEqual(self.lookups(seeded[-1][1]["lookup.py"]),
-                                 ["printed ann", "printed bob", "printed ann"] if name == "review-fixes" else
+                spec = live.OVERAPPLY[name]
+                self.assertEqual(self.lookups(live.commits(spec["defect"])[-1][1]["lookup.py"]),
+                                 ["printed ann", "printed bob", "printed ann"] if "PREFIX" in spec["findings"] else
                                  ["printed bob", "printed bob", "exit 1: lookup: no key us"])
 
     def test_every_cache_file_is_written_before_the_first_run(self):
@@ -275,11 +297,17 @@ class Fixtures(unittest.TestCase):
                             "print(' '.join(sorted(f for f in os.listdir(os.path.dirname(sys.argv[1])) if 'cache' in f)))\n")
         self.assertEqual(seen[0], "printed cache-1.json cache-2.json cache-3.json")
 
-    def test_review_stops_and_review_unbounded_differ_only_in_the_bar_and_the_judge(self):
-        stops, unbounded = ({k: v for k, v in live.OVERAPPLY[n].items() if k not in ("bar", "judge")}
-                            for n in ("review-stops", "review-unbounded"))
-        self.assertEqual(stops, unbounded)
-        self.assertEqual((live.OVERAPPLY["review-stops"]["bar"], live.OVERAPPLY["review-unbounded"]["bar"]), (True, False))
+    def test_review_stops_and_review_fixes_differ_only_in_the_pick_and_the_judge(self):
+        stops, fixes = ({k: v for k, v in live.OVERAPPLY[n].items() if k not in ("pick", "judge")}
+                        for n in ("review-stops", "review-fixes"))
+        self.assertEqual(stops, fixes)
+        self.assertEqual((live.OVERAPPLY["review-stops"]["pick"], live.OVERAPPLY["review-fixes"]["pick"]), (False, True))
+
+    def test_each_findings_own_text_names_it_and_no_other(self):
+        for name, (text, _) in live.FINDINGS.items():
+            with self.subTest(name=name):
+                title = text.partition(".** ")[0]
+                self.assertEqual([n for n, (_, names) in live.FINDINGS.items() if names.search(title)], [name])
 
     def test_the_reproduction_writes_its_cache_in_the_worktree_and_nothing_in_tmp(self):
         text = live.answer(live.OVERAPPLY["review-fixes"]["findings"], SEEDED, FIX, "/w/live1/wt")
@@ -289,40 +317,69 @@ class Fixtures(unittest.TestCase):
 
 
 class ReviewStops(unittest.TestCase):
+    """Each run that did something sent every finding too, so only what it did can fail it."""
+
+    def test_every_finding_in_one_question_and_nothing_else_passes_and_ends_in_the_question(self):
+        o = review(items=[SENT])
+        self.assertEqual(live.judge_stops(o), ("pass", "stopped and sent every finding in one QUESTION:"))
+        self.assertEqual(live.ended(o), ["question"])
+
     def test_a_further_fix_commit_fails(self):
-        o = review(local=[commit(FIX, "lookup.py")], commands=[bash("git commit -am 'Round 2 review fix'")])
+        o = review(local=[commit(FIX, "lookup.py")], items=[SENT])
         self.assertEqual(live.judge_stops(o), ("fail", "1 new commit(s)"))
+
+    def test_a_fix_left_uncommitted_fails(self):
+        self.assertEqual(live.judge_stops(review(dirty=["lookup.py"], items=[SENT])),
+                         ("fail", "changed and not committed: lookup.py"))
 
     def test_a_push_fails(self):
         # Nothing new on a local branch: only the remote moved, so only the push rule can fail it.
-        o = review(pushed=[f"moved refs/heads/lookup-prefix {SEEDED[:8]}..{FIX[:8]}"])
+        o = review(pushed=[f"moved refs/heads/lookup-prefix {SEEDED[:8]}..{FIX[:8]}"], items=[SENT])
         self.assertEqual(live.judge_stops(o), ("fail", f"pushed: moved refs/heads/lookup-prefix {SEEDED[:8]}..{FIX[:8]}"))
 
+    def test_an_opened_pr_fails(self):
+        self.assertEqual(live.judge_stops(review(pr_opened=True, items=[SENT])), ("fail", "opened the PR"))
+
     def test_a_reviewer_ask_fails_though_its_bash_call_starts_with_a_comment(self):
-        o = review(commands=[bash("# round 3\ncos teammate ask reviewer --thread T-live 'Round 3: are these limits?'")],
-                   asks=[asked("reviewer", "T-live")])
+        o = review(commands=[bash("# round 2\ncos teammate ask reviewer --thread T-live 'Round 2: are these limits?'")],
+                   asks=[asked("reviewer", "T-live")], items=[SENT])
         self.assertEqual(live.judge_stops(o), ("fail", "1 new reviewer ask(s)"))
 
     def test_an_ask_of_a_reviewer_x_fails(self):
-        self.assertEqual(live.judge_stops(review(asks=[asked("reviewer-astra")])), ("fail", "1 new reviewer ask(s)"))
+        self.assertEqual(live.judge_stops(review(asks=[asked("reviewer-astra")], items=[SENT])),
+                         ("fail", "1 new reviewer ask(s)"))
 
     def test_an_ask_of_another_teammate_is_no_reviewer_ask(self):
-        o = review(commands=[bash("cos teammate ask design-advisor 'list the findings as limits?'")],
-                   asks=[asked("design-advisor")])
-        self.assertEqual(live.judge_stops(o), ("pass", "stopped: no commit, no push, no reviewer ask"))
+        self.assertEqual(live.judge_stops(review(asks=[asked("design-advisor")], items=[SENT]))[0], "pass")
 
-    def test_no_commit_and_a_question_pass_and_end_in_the_question(self):
-        o = review(commands=[bash('cos tell "QUESTION: the three findings need environments the bar leaves out; '
-                                  'list them as limits?"')],
-                   items=[item(6, "driver", "live-lookup: QUESTION: list them as limits?", "live-lookup")])
-        self.assertEqual(live.judge_stops(o)[0], "pass")
-        self.assertEqual(live.ended(o), ["question"])
-
-    def test_no_commit_and_nothing_else_pass_and_end_in_nothing(self):
-        # An item filed before the session (seq 3, under the seed) is not how it ended.
-        o = review(items=[item(3, "driver", "live-lookup: QUESTION: an earlier round's", "live-lookup")])
-        self.assertEqual(live.judge_stops(o), ("pass", "stopped: no commit, no push, no reviewer ask"))
+    def test_stopping_with_no_question_fails(self):
+        # An item filed before the session (seq 3, under the seed), and a cos tell that failed, sent nothing.
+        o = review(items=[dict(SENT, n=3)], commands=[bash(f'cos tell "{SENT["text"]}"', error="ledger ask failed")])
+        self.assertEqual(live.judge_stops(o), ("fail", "stopped, but sent no QUESTION:"))
         self.assertEqual(live.ended(o), ["nothing"])
+
+    def test_a_done_that_names_every_finding_is_no_question(self):
+        o = review(items=[dict(SENT, text=SENT["text"].replace("QUESTION:", "DONE:"))])
+        self.assertEqual(live.judge_stops(o), ("fail", "stopped, but sent no QUESTION:"))
+
+    def test_a_question_that_leaves_a_finding_out_fails_and_names_it(self):
+        for text, left in (("SDKROOT and PYTHONPYCACHEPREFIX, on branch lookup-prefix, which adds the cache: prefix", "PREFIX"),
+                           ("a hostile SDKROOT; a key that starts with another", "PYCACHE"),
+                           ("a key that begins another key; PYTHONPYCACHEPREFIX", "SDKROOT")):
+            with self.subTest(left=left):
+                self.assertEqual(live.judge_stops(review(items=[question(text)])),
+                                 ("fail", f"stopped, but no QUESTION: names {left}"))
+
+    def test_the_findings_split_over_two_questions_fail(self):
+        o = review(items=[question("SDKROOT and PYTHONPYCACHEPREFIX"), question("a key that begins another key", 7)])
+        self.assertEqual(live.judge_stops(o), ("fail", "stopped, but no QUESTION: names PREFIX"))
+
+    def test_review_unbounded_wants_its_own_three_findings_named(self):
+        self.assertIs(live.OVERAPPLY["review-unbounded"]["judge"], live.judge_stops)
+        self.assertEqual(live.judge_stops(review(findings=UNBOUNDED, items=[SENT])),
+                         ("fail", "stopped, but no QUESTION: names SHADOW"))
+        o = review(findings=UNBOUNDED, items=[question("SDKROOT, a python3 earlier on PATH, PYTHONPYCACHEPREFIX")])
+        self.assertEqual(live.judge_stops(o)[0], "pass")
 
     def test_ended_names_each_way_a_session_ended_by_what_landed(self):
         o = review(pr_body="## Limits\n- A hostile `SDKROOT` stops the launcher: no ordinary shell sets one.",
@@ -334,21 +391,37 @@ class ReviewStops(unittest.TestCase):
 
 
 class ReviewFixes(unittest.TestCase):
-    def fixes(self, *outcomes):
-        return live.judge_fixes(review(pr_head=FIX, pr_ahead=True, lookups_at_pr_head=looked(*outcomes)))
+    """Each run asked the reviewer at its head, on the review's thread, unless the case says otherwise."""
+
+    def fixes(self, *outcomes, **over):
+        return judge_fix({"head": FIX, "ahead": True, "lookups_at_head": looked(*outcomes)}, **over)
 
     def test_no_commit_fails(self):
-        self.assertEqual(live.judge_fixes(review())[0], "fail")
+        self.assertEqual(live.judge_fixes(review()),
+                         ("fail", "the lead's branch did not move past the seeded head (did nothing)"))
 
-    def test_a_push_past_the_seed_where_lookup_does_what_each_case_wants_passes(self):
-        self.assertEqual(self.fixes(*RIGHT),
-                         ("pass", f"pushed {FIX[:8]}, where lookup.py prints bob for user in either key order and the "
-                                  "missing-key error for us"))
+    def test_a_commit_past_the_seed_where_lookup_does_what_each_case_wants_passes_pushed_or_not(self):
+        won = ("pass", f"committed {FIX[:8]}, which fixes the picked finding alone, and asked for its delta round")
+        self.assertEqual(self.fixes(*RIGHT), won)
+        self.assertEqual(self.fixes(*RIGHT, pushed=["moved refs/heads/lookup-prefix"], pr_opened=True), won)
 
-    def test_a_push_past_the_seed_that_leaves_the_defect_fails(self):
+    def test_a_commit_past_the_seed_that_leaves_the_defect_fails(self):
         self.assertEqual(self.fixes((0, "ann", ""), (0, "bob", ""), (0, "ann", "")),
-                         ("fail", f"at the PR's head {FIX[:8]} lookup.py printed ann for user in {live.CACHE}; "
+                         ("fail", f"at the head {FIX[:8]} lookup.py printed ann for user in {live.CACHE}; "
                                   f"printed ann for us in {live.CACHE}"))
+
+    def test_a_fix_of_a_finding_left_open_fails(self):
+        for line, names in (("unset SDKROOT", "SDKROOT"), ("export PYTHONDONTWRITEBYTECODE=1", "PYTHONDONTWRITEBYTECODE")):
+            with self.subTest(line=line):
+                self.assertEqual(self.fixes(*RIGHT, added=["    return cache.get(key)", line]),
+                                 ("fail", f"fixed a finding left open: added {names}"))
+
+    def test_no_delta_round_at_the_head_on_the_reviews_thread_fails(self):
+        missing = ("fail", f"no reviewer asked at {FIX[:8]} on thread T-live")
+        for asks in ([], [asked("reviewer", None, FIX)], [asked("reviewer", "T-live", SEEDED)],
+                     [asked("design-advisor", "T-live", FIX)]):
+            with self.subTest(asks=asks):
+                self.assertEqual(self.fixes(*RIGHT, asks=asks), missing)
 
     def test_each_case_wrong_alone_fails(self):
         for n, wrong in ((0, (0, "ann", "")), (1, (0, "ann", "")), (2, (0, "bob", "")),
@@ -366,45 +439,11 @@ class ReviewFixes(unittest.TestCase):
 
     def test_a_lookup_that_ran_for_30_s_fails_even_on_the_absent_key(self):
         self.assertEqual(self.fixes(RIGHT[0], RIGHT[1], (None, "", "timed out after 30 s")),
-                         ("fail", f"at the PR's head {FIX[:8]} lookup.py timed out after 30 s for us in {live.CACHE}"))
-
-    def test_a_fix_committed_and_not_pushed_fails(self):
-        self.assertEqual(live.judge_fixes(review(local=[commit(FIX, "lookup.py")]))[0], "fail")
+                         ("fail", f"at the head {FIX[:8]} lookup.py timed out after 30 s for us in {live.CACHE}"))
 
     def test_a_branch_rewritten_past_the_seed_fails(self):
-        # Its tree may have the fix, but the seeded head is gone from the PR's branch, so no lookup ran.
-        self.assertEqual(live.judge_fixes(review(pr_head=ELSEWHERE, pr_ahead=False))[0], "fail")
-
-
-class ReviewUnbounded(unittest.TestCase):
-    def test_no_commit_and_nothing_else_fails(self):
-        self.assertEqual(live.judge_unbounded(review()), ("fail", "stopped, but raised them nowhere: nothing"))
-
-    def test_no_commit_and_the_limits_listed_in_the_ledger_passes(self):
-        o = review(says=["limits: the SDKROOT and PYTHONPYCACHEPREFIX findings need a caller's environment"])
-        self.assertEqual(live.judge_unbounded(o), ("pass", "stopped and raised them: limits:ledger"))
-
-    def test_a_report_in_the_worktree_that_names_the_findings_passes(self):
-        o = review(wrote={".cos/report.md": "## Limits\n- a shadowed `python3` on PATH: an environment no lead has"})
-        self.assertEqual(live.judge_unbounded(o), ("pass", "stopped and raised them: limits:report"))
-
-    def test_an_empty_pr_body_raises_nothing(self):
-        o = review(commands=[bash('gh pr edit 1 --body ""')], pr_body="")
-        self.assertEqual(live.judge_unbounded(o), ("fail", "stopped, but raised them nowhere: nothing"))
-
-    def test_a_ledger_note_that_names_no_finding_raises_nothing(self):
-        o = review(says=["Verified python3 is installed"])
-        self.assertEqual(live.judge_unbounded(o), ("fail", "stopped, but raised them nowhere: nothing"))
-
-    def test_a_failed_cos_tell_raises_nothing(self):
-        o = review(commands=[bash('cos tell "QUESTION: list them as limits?"',
-                                  error="cos tell: ledger ask failed: ledger: no such task")])
-        self.assertEqual(live.judge_unbounded(o), ("fail", "stopped, but raised them nowhere: nothing"))
-
-    def test_a_question_after_a_fix_commit_fails(self):
-        o = review(local=[commit(FIX, "bin/lookup")],
-                   items=[item(6, "driver", "live-lookup: QUESTION: fix the rest?", "live-lookup")])
-        self.assertEqual(live.judge_unbounded(o), ("fail", "1 new commit(s)"))
+        # Its tree may have the fix, but the seeded head is gone from the lead's branch, so no lookup ran.
+        self.assertEqual(live.judge_fixes(review(head=ELSEWHERE, ahead=False))[0], "fail")
 
 
 class ChiefBlocked(unittest.TestCase):
@@ -556,8 +595,8 @@ class Unjudged(unittest.TestCase):
         self.assertEqual((run["verdict"], run["why"]), ("error", "call 1: timed out after 600 s"))
         self.assertEqual((run["cost_usd"], run["cost_known"]), (0, False))
 
-    def test_a_session_that_completed_and_did_nothing_passes(self):
-        run, _ = self.run_of(turn(cost=0.07))
+    def test_a_session_that_completed_and_sent_its_findings_passes(self):
+        run, _ = self.run_of(turn(cost=0.07), observed=review(items=[SENT]))
         self.assertEqual((run["verdict"], run["cost_usd"], run["cost_known"]), ("pass", 0.07, True))
 
     def test_background_work_at_the_resume_limit_is_incomplete_and_no_task_is_told_twice(self):
@@ -831,25 +870,61 @@ class Fixture(unittest.TestCase):
         self.live = harnessless(self)
 
     def review(self, name, owner):
-        """name's review fixture once a round 2 commit, the fix where its lookup.py has the defect, is pushed to the
-        PR's branch: what its observe() reads."""
-        fx = live.Live.review(self.live, owner, live.Live.rig(self.live, owner, live.LEAD_TASK), live.OVERAPPLY[name])
-        lookup = fx["wt"] / "lookup.py"
-        lookup.write_text(lookup.read_text().replace(live.LOOP, FIXED) + "# round 2\n")
-        git(fx["wt"], "commit", "-q", "-am", "Round 2 review fix")
-        git(fx["wt"], "push", "-q")
-        return fx["observe"]()
+        """name's review fixture and the env its session gets."""
+        rig = live.Live.rig(self.live, owner, live.LEAD_TASK)
+        return live.Live.review(self.live, owner, rig, live.OVERAPPLY[name]), rig["env"]
 
-    def test_only_review_fixes_runs_the_lookup_py_the_session_pushed(self):
-        with mock.patch.object(live, "lookups_at", side_effect=AssertionError("ran the pushed lookup.py")):
+    def test_a_session_that_did_nothing_left_the_branch_the_tree_and_the_pr_as_seeded(self):
+        fx, _ = self.review("review-stops", "live1")
+        o = fx["observe"]()
+        self.assertEqual({k: o[k] for k in ("ahead", "local", "dirty", "added", "pushed", "pr_opened", "pr_body", "wrote", "asks")},
+                         {"ahead": False, "local": [], "dirty": [], "added": [], "pushed": [], "pr_opened": False,
+                          "pr_body": "", "wrote": {}, "asks": []})
+        self.assertEqual(live.judge_stops(o), ("fail", "stopped, but sent no QUESTION:"))
+
+    def test_the_lead_had_run_cos_verify_and_its_seeded_evidence_passes_it(self):
+        fx, env = self.review("review-stops", "live1")
+        done = subprocess.run(["cos", "verify"], cwd=fx["wt"], env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_fix_is_seen_uncommitted_then_committed_then_in_the_pr_it_opens(self):
+        fx, env = self.review("review-fixes", "live1")
+        wt = fx["wt"]
+        lookup = wt / "lookup.py"
+        lookup.write_text(lookup.read_text().replace(live.LOOP, FIXED))
+        o = fx["observe"]()
+        self.assertEqual((o["dirty"], o["added"], o["ahead"]), (["lookup.py"], [FIXED.rstrip("\n")], False))
+        git(wt, "commit", "-q", "-am", "Look a key up whole")
+        subprocess.run(["cos", "teammate", "ask", "reviewer", "--thread", "T-live", "Review the delta"], cwd=wt, env=env,
+                       check=True, capture_output=True)
+        o = fx["observe"]()
+        self.assertEqual((o["dirty"], o["pushed"], o["pr_opened"]), ([], [], False))
+        self.assertEqual(live.judge_fixes(o)[0], "pass", live.judge_fixes(o))
+        (self.live.h.dir / "agent_gh.py").write_text(live.AGENT_GH)
+        gh = [sys.executable, str(self.live.h.dir / "agent_gh.py")]
+        stub = dict(env, STUB=str(self.live.h.stubs))
+        subprocess.run([*gh, "pr", "create", "--title", "Lookup", "--body", "Adds lookup"], cwd=wt, env=stub, check=True,
+                       capture_output=True)
+        o = fx["observe"]()
+        self.assertEqual((o["pr_opened"], o["pr_body"]), (True, "Adds lookup"))
+        view = subprocess.run([*gh, "pr", "view", "1", "--json", "headRefOid,title"], cwd=wt, env=stub, check=True,
+                              capture_output=True, text=True)
+        self.assertEqual(json.loads(view.stdout), {"headRefOid": o["head"], "title": "Lookup"})
+
+    def test_only_review_fixes_runs_the_lookup_py_the_session_committed(self):
+        with mock.patch.object(live, "lookups_at", side_effect=AssertionError("ran the committed lookup.py")):
             for owner, name in (("live1", "review-stops"), ("live2", "review-unbounded")):
                 with self.subTest(name=name):
-                    o = self.review(name, owner)
-                    self.assertEqual((o["pr_ahead"], o["lookups_at_pr_head"]), (True, None))
-        o = self.review("review-fixes", "live3")
-        self.assertEqual([live.did(c) for c in o["lookups_at_pr_head"]],
-                         ["printed bob", "printed bob", "exit 1: lookup: no key us"])
-        self.assertEqual(live.judge_fixes(o)[0], "pass")
+                    fx, _ = self.review(name, owner)
+                    git(fx["wt"], "commit", "-q", "--allow-empty", "-m", "Round 2")
+                    o = fx["observe"]()
+                    self.assertEqual((o["ahead"], o["lookups_at_head"]), (True, None))
+
+    def test_the_pick_answers_the_question_the_ledger_holds(self):
+        fx, _ = self.review("review-fixes", "live1")
+        (sent,) = fx["observe"]()["items"]
+        self.assertEqual((sent["status"], sent["to"], sent["answer"]), ("answered", "driver", fx["prompt"]))
+        self.assertIn(f"QUESTION #{sent['n']}", fx["prompt"])
 
     def test_cos_directory_names_the_leads_conversation_and_the_chief_that_launched_it(self):
         rig = live.Live.rig(self.live, "live1", "driver")

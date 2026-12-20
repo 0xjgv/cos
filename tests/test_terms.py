@@ -281,8 +281,8 @@ class LeadRuleTests(Fixture):
         self.assertIn("and not your verdict", self.text)
         self.assertIn('`cos teammate ask <name> "<question>"` in the background', self.text)
         self.assertIn("When your brief names an other-harness reviewer, send it the worktree, base, scope and evidence "
-                      "paths over Reason, and have its findings, with each regression against main fixed within the round cap "
-                      "below, before a new PR opens or before you report maintenance done.", self.text)
+                      "paths over Reason, and wait for its findings before you send the list below or report maintenance "
+                      "done.", self.text)
 
     def test_the_evidence_file_and_its_keys(self):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
@@ -336,29 +336,39 @@ class LeadRuleTests(Fixture):
     def test_the_reviewers_question_holds_no_credential_file(self):
         self.assertIn("with the diff (no credential file, generated file or lockfile)", self.text)
 
-    def test_review_runs_in_rounds_and_stops_at_no_worse_than_main_asking_no_one(self):
-        for phrase in ("Review in rounds: one full-diff review, then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head",
-                       "a review or verify subagent of yours gets the fix delta too, resumed rather than started anew",
-                       'The bar is "no worse than main": stop once no finding is a regression against main',
-                       "marked so, and ask no one."):
+    def test_a_lead_fixes_nothing_its_review_finds_before_the_chiefs_pick(self):
+        for phrase in ("A review is one full-diff round: fix nothing it finds, however severe or easy, until `me/x` picks "
+                       "what goes back.",
+                       "Fix only what `me/x` sends back, in one fix, and what a `WAKE` or a failing `cos verify` requires, "
+                       "without waiting for a pick."):
             self.assertIn(phrase, self.text)
 
-    def test_review_stops_after_two_fix_delta_rounds_and_a_fix_after_done_gets_one_more(self):
-        for phrase in ("and at most two fix-delta rounds before you are done",
-                       "ask the full review again without `--thread`, which keeps the count)",
-                       "or the second fix-delta round has answered at your head, then fix nothing more, whatever its "
-                       "severity or which reviewer named it, list every open finding under `open_risks`, each "
-                       "regression against main first and marked so,",
-                       "A fix a `WAKE` or the chief's send-back requires after you are done gets one fix-delta round at its "
-                       "new head; so does your fix of a `cos verify` that still fails after the cap."):
+    def test_a_lead_sends_every_finding_with_its_origin_and_its_pick_in_one_question(self):
+        for phrase in ("List the findings, regressions against main first and marked so, with origins: `brief-gap` (the "
+                       "brief missed it), `design` (a limit of the design), `fix-induced` (a review fix made it), "
+                       "`inherited` (already on main), `constructed` (an input no real writer produces) or "
+                       "`reviewer-wrong` (the finding is wrong).",
+                       "Send them in one `QUESTION:` naming the head, with your pick for each, fix or leave, by the bar "
+                       "\"no worse than main\", and evidence where a major one is wrong;",
+                       "with none, send nothing and go on."):
             self.assertIn(phrase, self.text)
 
+    def test_a_lead_records_what_the_pick_leaves_open(self):
+        for phrase in ("after the pick, record each left open with `ledger say \"$LEDGER_AS\" \"open_risk: [<origin>] "
+                       "<finding>\"`;", "List what stays open under `open_risks`, in that form."):
+            self.assertIn(phrase, self.text)
 
-    def test_a_lead_records_each_open_finding_with_its_origin(self):
-        self.assertIn("Record each open finding with `ledger say \"$LEDGER_AS\" \"open_risk: [<origin>] <finding>\"`, "
-                      "`<origin>` one of `brief-gap` (the brief missed it), `design` (a limit of the design), "
-                      "`fix-induced` (a review fix made it), `inherited` (already on main), `constructed` (an input no "
-                      "real writer produces) or `reviewer-wrong` (the finding is wrong).", self.text)
+    def test_no_pr_is_ready_while_a_round_a_pick_or_a_fix_is_due(self):
+        self.assertIn("While a round, pick or fix is due, open no PR and keep the review out of the evidence's "
+                      "`consults`, so `cos evidence` refuses the head.", self.text)
+
+    def test_a_fix_gets_one_delta_round_whose_findings_wait_for_a_pick_and_no_cap_is_named(self):
+        for phrase in ("A fix that moves the reviewed head gets one fix-delta round at the new head, on the same `--thread` "
+                       "(one answered fresh lacks the first question: ask the full review again without `--thread`) and by "
+                       "any review subagent of yours, resumed.",
+                       "What it finds goes the same way, unfixed before its pick."):
+            self.assertIn(phrase, self.text)
+        self.assertNotRegex(self.text, r"(?i)\bcap below|after the cap|at most two|two fix-delta|second fix-delta")
 
     def test_the_briefs_files_line_is_no_fence(self):
         self.assertIn("The brief's `files:` line is a start, not a fence: change any file your change makes false, "
@@ -387,9 +397,15 @@ class ChiefRuleTests(Fixture):
                 items[-1] += " " + line
         return [" ".join(i.split()) for i in items], " ".join(section[1].split())
 
-    def test_the_chief_sends_back_only_a_finding_marked_as_a_regression_against_main(self):
-        self.assertIn("When there is a review, check that each of its findings was fixed or answered, and send back only a finding marked as a "
-                      "regression against main.", self.text)
+    def test_the_chief_picks_what_goes_back_from_the_leads_list(self):
+        for phrase in ("When a lead sends its review's findings, pick what goes back and answer with it, or \"none\": only a "
+                       "finding marked as a regression against main, by default one that loses or hides something, not one "
+                       "that only repeats or delays.",
+                       "At a `DONE:`, check that each pick was fixed and each other finding listed."):
+            self.assertIn(phrase, self.text)
+
+    def test_a_pr_with_an_unpicked_list_is_not_ready(self):
+        self.assertIn("A PR with a list you have not picked from is not ready, whatever `cos evidence` says.", self.text)
 
     def test_the_chief_checks_a_criterion_on_the_leads_word_and_reads_red_green_at_a_done(self):
         for phrase in ("A lead sends `DONE: PR ...` only for a criterion on its word; any other PR reaches me through "
@@ -400,7 +416,8 @@ class ChiefRuleTests(Fixture):
                        "its output is the lead's own, so check it yourself on the artifact, not the lead's summary: run the "
                        "command, or check a capture's command and open its artifacts. Never re-run a criterion cos ran.",
                        "When the task has `needs_review` (from the brief's `review: <reason>` line, or your `ledger set "
-                       "<lead> needs_review=\"<reason>\"`), `cos evidence` refuses a head with no independent review",
+                       "<lead> needs_review=\"<reason>\"`), `cos evidence` refuses a head with no independent review it counts "
+                       "(`cos help evidence`);",
                        "with no such field it passes one with none and prints `independent review: not required`.",
                        "or a `cos queue` row `not verified at ...` whose lead is idle, is not done: send its lines back",
                        "A `red-green:` line names a test cos saw fail on the base and pass at the head; `red-green: "
@@ -409,8 +426,7 @@ class ChiefRuleTests(Fixture):
 
     def test_the_chief_records_each_send_back_with_its_origin(self):
         self.assertIn("Record each send-back with `ledger say <lead> \"send-back: [<origin>] <finding>\"`, `<origin>` "
-                      "one of the six the lead's terms name for `open_risk:` notes (`brief-gap`, `design`, "
-                      "`fix-induced`, `inherited`, `constructed`, `reviewer-wrong`).", self.text)
+                      "one of `brief-gap`, `design`, `fix-induced`, `inherited`, `constructed` or `reviewer-wrong`.", self.text)
 
     def test_a_post_replaces_each_post_it_overtakes(self):
         self.assertIn("with `--replaces <seq>` for each earlier post it overtakes, so reads hide what no longer holds: a "

@@ -62,24 +62,23 @@ only a criterion cos cannot run, such as a live session or a capture, is marked 
 its PR body carries the evidence's review places, assumptions and open risks and no `UNASKED` rule, and no Brief check gate is left;
 no terms of a lead or a chief, nor `brief.md`, name a review waiver or a decision in the PR body;
 the reviewer's question holds no credential file, generated file or lockfile;
-and review runs one full-diff round before the PR opens,
-then a fix-delta round on the same `--thread` whenever a fix moves the reviewed head with a review or verify subagent resumed,
-and stops at "no worse than main" without asking anyone,
-or after at most two fix-delta rounds,
-a full review asked again without `--thread` keeping the count,
-fixing nothing more,
-whichever reviewer named it,
-and listing every open finding under `open_risks`,
-each regression against main first and marked so,
-and recording each as an `open_risk: [<origin>] <finding>` note,
-`<origin>` one of the six slugs each named in a few words,
-while a fix a `WAKE` or the chief's send-back requires after the lead is done,
-gets one fix-delta round at its new head,
-as does the lead's fix of a `cos verify` still failing after the cap,
-and an other-harness reviewer's regressions are fixed within the cap;
+and a review is one full-diff round before the PR opens,
+after which the lead fixes nothing it found until its parent picks what goes back,
+sending every finding,
+regressions against main first and marked so,
+each with its origin (one of the six slugs, each named in a few words) and the lead's pick by the bar "no worse than main",
+in one `QUESTION:` that names the head,
+or nothing when there is no finding,
+an other-harness reviewer's findings awaited first;
+after the pick it records each finding left open as an `open_risk: [<origin>] <finding>` note and lists it under `open_risks`;
+while a round, a pick or a fix is due it opens no PR and keeps the review out of the evidence's `consults`;
+it fixes only what is sent back, in one fix, and what a `WAKE` or a failing `cos verify` requires without waiting for a pick;
+a fix that moves the reviewed head gets one fix-delta round on the same `--thread`, or the full review again when that thread answers fresh, with a review subagent resumed, and what it finds waits for a pick too;
+and the terms name no cap of rounds;
 and the brief's `files:` line is a start, not a fence: the lead changes any file its change makes false and names it to its parent.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
-The rules: the chief sends back only a review finding marked as a regression against main;
+The rules: the chief picks from a lead's list what goes back, or answers "none": only a finding marked as a regression against main, by default one that loses or hides something;
+a PR with an unpicked list is not ready, whatever `cos evidence` says, and at a `DONE:` the chief checks that each pick was fixed and each other finding listed;
 it records each send-back as a `send-back: [<origin>] <finding>` note on the lead, with the same six origins;
 it posts a fact with `--replaces <seq>` for each earlier post it overtakes, and a lasting rule in a post of its own;
 `brief.md` asks for a `review: <reason>` line only on a change that can break silently where no test or proof shows it, never a doc-only or test-only one;

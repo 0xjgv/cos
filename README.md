@@ -1874,6 +1874,9 @@ After the start, `ledger set <task> needs_review="<reason>"` asks for the review
 With no such field, as on a task an older cos started, a head with no review passes.
 A review a reviewer did answer there still counts, and prints.
 A lead whose task has no such field asks no reviewer: it sends a `QUESTION:` when it finds such a risk.
+A lead fixes nothing its review finds until the chief picks what goes back: it sends every finding in one `QUESTION:` before its PR opens, fixes the picks alone, and gets one fix-delta round on that fix, whose findings wait for a pick too.
+Only the lead's and the chief's terms say so; no code counts rounds or holds a PR for a pick.
+On a PR already open the lead keeps the review out of its evidence file's `consults` until then, so `cos evidence` refuses the head and `cos queue` shows it as `not verified`.
 `cos evidence` reads the review from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
 A reviewer's `consults` entry counts when that teammate's `requests.jsonl` here holds an `answered` record on its thread from the task,
