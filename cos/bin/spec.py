@@ -11,14 +11,9 @@ A brief is markdown holding these four `## ` headings, spelled so, in any order,
   ## Open choices    `(none)` alone, or list items each holding the choice, then `default:` and text, and
                      `decides:` and one of lead, chief or human, ending the item or followed by a blank or one of
                      .,;:!?
-  ## Scope           text, and a line outside a fenced code block that starts `files:` listing each repo-relative
-                     file or directory the lead changes, split by blanks or commas (so no path can hold one) and
-                     continued on the indented lines after it up to a fence (files()); backticks, a leading ./ and a
-                     trailing / are dropped; none may be absolute, `.`, hold `..` or hold one of *?<> (a glob or a
-                     placeholder, which matches no file; [ and ] name a route such as app/[id]/page.tsx); and
-                     optionally one line outside a fenced code block that starts `repairs:` and names the merged PR
-                     the work repairs, a PR URL as GitHub writes one (keys.change_ref, strict), and one that starts
-                     `review:` and says why the change needs an independent review (review())
+  ## Scope           text, and optionally one line outside a fenced code block that starts `repairs:` and names the
+                     merged PR the work repairs, a PR URL as GitHub writes one (keys.change_ref, strict), and one that
+                     starts `review:` and says why the change needs an independent review (review())
 "Text" is anything not all blanks.
 A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
 first counts.
@@ -29,7 +24,6 @@ exit 1, printing to stderr one `<brief>: <problem>` line per problem, then TEMPL
 (3.9); stdlib only; imports keys alone.
 """
 import json
-import posixpath
 import re
 import sys
 
@@ -45,14 +39,12 @@ A brief holds these four sections, spelled so, in any order among any others:
 - <choice> default: <what the lead builds on> decides: <lead, chief or human>
 (or `(none)` alone when there is no open choice)
 ## Scope
-<the branch, base and worktree; what is the lead's and what is not>
-files: <each repo-relative file or directory the lead changes, split by spaces or commas; indented lines go on>"""
+<the branch, base and worktree; what is the lead's and what is not>"""
 
 HEADING = re.compile(r"##? (.*\S)\s*$")
 FENCE = re.compile(r"\s*(```|~~~)")
 ITEM = re.compile(r"(?:- |[0-9]+\. )(.*)")
 DECIDER = re.compile(r"\s*(?:lead|chief|human)(?:$|[\s.,;:!?])")
-PATTERN = re.compile(r"[*?<>]")
 
 
 def sections(text):
@@ -103,44 +95,6 @@ def before(text, *labels):
 
 def said(text):
     return text is not None and text.strip() != ""
-
-
-def paths(text):
-    """(the words of text, split on blanks and commas, as repo-relative paths, in order, once each; a problem line for
-    each word that is no such path)."""
-    found, bad = [], []
-    for word in filter(None, (w.strip("`") for w in re.split(r"[\s,]+", text))):
-        path = None if word.startswith("/") or ".." in word.split("/") else posixpath.normpath(word)
-        if PATTERN.search(word):
-            bad.append(f'"files:" names {word}, a glob or placeholder that matches no file: list each path')
-        elif path in (None, "."):
-            bad.append(f'"files:" names {word}, not a path inside the repo')
-        elif path not in found:
-            found.append(path)
-    return found, bad
-
-
-def files(text):
-    """paths() of the first `files:` line outside a fenced code block in `## Scope` and the lines after it that start
-    with a blank, up to the first other line or fence; a problem line instead when there is no such line or it names no
-    path."""
-    lines = sections(text).get("Scope") or []
-    fenced, start = False, None
-    for i, line in enumerate(lines):
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced and line.startswith("files:"):
-            start = i
-            break
-    listed = []
-    if start is not None:
-        listed.append(lines[start][len("files:"):])
-        for line in lines[start + 1:]:
-            if line[:1] not in (" ", "\t") or not line.strip() or FENCE.match(line):
-                break
-            listed.append(line)
-    found, bad = paths(" ".join(listed))
-    return found, bad if found or bad else ['"## Scope" has no "files:" line']
 
 
 def repairs(text):
@@ -196,7 +150,7 @@ def problems(text):
         if name in found and not any(line.strip() for line in found[name]):
             out.append(f'"## {name}" is empty')
     if any(line.strip() for line in found.get("Scope", ())):
-        out += files(text)[1] + repairs(text)[1] + review(text)[1]
+        out += repairs(text)[1] + review(text)[1]
     if "Done criteria" in found:
         done = items(found["Done criteria"])
         if not done:

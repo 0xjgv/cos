@@ -33,7 +33,7 @@ SCRIPTS = {"close": "close.py", "start": "cos-start", "verify": "verify.py",
            "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
-           "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py", "wakes": "wakes.py",
+           "promises": "promises.py", "handoff": "handoff.py", "wakes": "wakes.py",
            "report": "report.py", "leftovers": "leftovers.py"}
 PROMPTS = ("cos", "brief", "lead", "lead-codemode")
 COS_LABEL = "com.0xjgv.cos"
@@ -227,36 +227,17 @@ HELP = (
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
-            "[--code-mode] [--after <task>] [--beside <task>]... [--dry-run]",
+            "[--code-mode] [--dry-run]",
             "start --recover <lead> [--account <name>|default] [--dry-run]"), (
             "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do; a start that launches (not `--dry-run` or `--recover`) ends with the `ledger set <lead> request=<req>` that links it to its request",
             "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
             "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
-            "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
-            "file or directory the lead changes, split by spaces or commas, continued on indented lines up to a "
-            "fence, outside a fenced block; none absolute, `.`, with `..` or a glob or placeholder character `*?<>`, "
-            "while `[id]` names a route), or with a `repairs:` line there naming no PR URL, two of them or a `review:` "
-            "line with no reason, fenced or elsewhere: a line per problem, then the template (`--recover` skips this)",
+            "and its text and `decides:` lead, chief or human) and `## Scope`, or with a `repairs:` line there naming "
+            "no PR URL, two of them or a `review:` line with no reason, fenced or elsewhere: a line per problem, then the template (`--recover` skips this)",
             "unfenced `## Scope` lines `repairs: <PR URL>`, the merged PR the work repairs, and `review: <reason>` go "
             "on the task as `repairs=` and `needs_review=`, the number of done criteria as `done_items=`, each printed",
-            "refused before any change, `--dry-run` included (a lead with a live worker of yours is started already, "
-            "skips it, records neither flag, saying so, and sets its task active if a run cut short left it todo), while an open task of the repo on the ledger shares a "
-            "path with the brief's `files:` (a directory covers what lies under it), as declared in its brief, "
-            "committed on its branch or uncommitted in its worktree, until each task is answered, or while a git read "
-            "of the repo or such a task's work fails; it prints the lines `cos overlap` prints, one per task with the "
-            "shared paths and their sources, refused or not",
-            "`--after <task>` orders the lead's merge after that task's PR (after=<task>, as `ledger set` records it; "
-            "one task, so order after the one that merges last); `--beside <task>`, repeatable, runs it beside the task "
-            "(beside=<task>[,<task>] on the new task, which `ledger show` prints); a rerun keeps both fields and the "
-            "newest answer wins, so `--after` takes its task out of beside= and `--beside` clears an after= of its "
-            "task, and only a field that changes is written; only the lead's answers count, so answer a task whose "
-            "own after= names the lead with `--beside`; a name that is no task name or no open task that shares a "
-            "path (a done or dropped one's included), one task under both, or an after= that leads back to the lead "
-            "through the open tasks' after= fields (none of those PRs could merge first), is refused; `--recover` "
-            "checks nothing and takes neither",
-            "an `other:` line, a worktree on a branch no task of the repo names, is printed and needs no answer; one "
-            "git cannot read, and an open task whose repo is a folder git cannot read, are left out with a warning, "
-            "never a refusal",
+            "a lead with a live worker of yours is started already: it says so, and sets its task active if a run cut "
+            "short left it todo",
             "the lead is a pane in the ledger's playground, the Rex session <ledger>-leads (README's Lead panes), its "
             "terms its appended system prompt: x.terms.md beside brief x.md, or the end of the brief when rex-agents "
             "lacks --append-system-prompt-file; a terms file beside the brief that lacks the lead terms is refused, "
@@ -337,27 +318,6 @@ HELP = (
             "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
             "-R/--repo or GH_REPO repo, else the worktree's origin, and plain gh for `gh auth`, under a set GH_TOKEN "
             "or GITHUB_TOKEN, or with no repo to read")),
-        ("overlap", "[--repo <dir>] --brief <file> | <path>...", "which open work of a repo touches a brief's files",
-         "r", ("overlap [--repo <dir>] --brief <file>", "overlap [--repo <dir>] <path>..."), (
-            "the lookup `cos start` refuses on, from any session, before you write or start a brief: the brief's "
-            "`files:` line, or repo-relative paths read as that line's words, against each open task of the repo "
-            "(its brief's `files:`, its branch's commits since the default branch or every file of its tip when the "
-            "two share no history (none in a shallow clone), and the uncommitted files of its worktree when that is "
-            "registered on its branch, less those a merge in progress there brings in unchanged) and each worktree on "
-            "a branch no task of the repo names (`other:`); a task whose repo is no folder of this repository is not "
-            "read",
-            "a line per task or other that shares a path, `<task>: <path> (<sources>), ...`; a directory covers what "
-            "lies under it, and a path that exists nowhere yet matches as text; with `--brief` the task whose brief "
-            "is that file, or a `.recover-<n>.md` brief written from it, is left out",
-            "the ledger: the one whose chief.json cwd shares --repo's main checkout (default: the current directory), "
-            "as `cos flag` resolves a directory, whatever LEDGER_DIR says; git and the ledger only, no fetch, nothing "
-            "written",
-            "exits 0 with no line, 1 with one (task or `other:`), 2 for a usage error, a bad path, a brief with no "
-            "`files:` line, no ledger or several, a board it cannot read or a failed git read of the repo or a task's "
-            "work; an open task whose repo is a folder git cannot read, a worktree no task names that git cannot "
-            "read or reads as another repository, and a branch with no merge base in a shallow clone, print a warning "
-            "on stderr and are left out",
-            "it finds two tasks that edit one file, not two that change one behaviour from different files")),
         ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
          ("profile [--harness <spec>]",), (
             "`cos profile` opens claude or codex in this directory, as the poteto lead on its default harness "
@@ -392,25 +352,9 @@ HELP = (
             "read back as given, and a harness it cannot run or that is over your limits",
             "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, else "
             "the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
-            "background; a failed run prints one line and exits 1 (README's Teammates); a `reviewer` or `reviewer-<x>` "
-            "teammate's answer logs its `## Rules` rows, or what kept them from parsing, which it prints on stderr too; "
+            "background; a failed run prints one line and exits 1 (README's Teammates); "
             "the question ends with the run's clock (29 minutes, and the UTC time it ends), so it answers by then; a "
             "profile's `thread_effort: <effort>` runs a `--thread` continuation at that effort",
-            "a question to a reviewer that carries a brief or ticket asks it to end with a line `<<<cos-rules>>>`, three "
-            "sections, in order, then a line `<<<end-cos-rules>>>` as its last, each marker once, whole and "
-            "unindented; cos reads only what sits between them, `## Rules` first and no other Rules heading after it: "
-            "`## Rules`, every behaviour rule the whole PR adds or changes, on every round (a fix-delta round too), each "
-            "rule a Writers or Deleting paths entry names among them, one plain row a line, `- R<n>: <rule> | asked by: "
-            "\"<the brief line that asks for it>\"`, `- R<n>: <rule> | UNASKED` (no brief or ticket line, nor a decision "
-            "the question marks as the chief's or the human's, asks for it) or `- R<n>: <rule> | UNASKED, deletes data` "
-            "(it deletes or overwrites stored data, or lets an existing path that deletes or overwrites data run where "
-            "it did not or run again; list that path under Deleting paths), or `(none)` alone, and nothing else (no "
-            "bold), each id once and at most R9999, at most 200 rows, each rule at most 300 characters; an `asked by` "
-            "covers only the cases its line names, so split a rule that goes further (more callers, statuses or inputs) "
-            "and mark the rest UNASKED; `## Writers`, every writer (file:line) of each stored field or state transition "
-            "whose meaning changed, including jobs, crons, migrations and every caller of a changed function, and what "
-            "it now does; `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, naming "
-            "each actor and status, never \"everything else\"",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
@@ -530,16 +474,15 @@ HELP = (
             "for `human` oldest first, then PRs ready to merge, then stalled PRs",
             "a PR whose task's history cannot be read is listed as stalled, `its history could not be read: ...`, "
             "with a read of the PR or none",
-            "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR doc reads it "
+            "ready to merge: a `cos watch` PR while its PR doc reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
             "a ready PR whose task has a check, brief, needs_review or done_items is stalled, `not verified at "
             "<sha7>: <its first reason>`, while `cos evidence` refuses its head; one whose base moved over its files "
             "since `cos verify` is not ready, not listed, and its lead gets a `base-moved` wake; any ready PR, as `its "
             "task changed while it was read`, when its task's stored pr changed or it ended between the board's read "
-            "and ledger show, or its fields changed while either read gives it one of those; a ready PR carries the "
-            "UNASKED rules of the review `cos evidence` counts, `deletes data` first, and its labels (`cos help "
-            "evidence`), which end its ask, each after `; ` and never cut, and follow the rules in the merge question",
+            "and ledger show, or its fields changed while either read gives it one of those; a ready PR carries "
+            "its labels (`cos help evidence`) at the end of its ask, each after `; ` and never cut, and in its merge question",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one read, this machine's wakes.db: each task's PR as cos serve's loop "
             "last read it, and the `cos watch` PRs; when wakes.db cannot be read, the ready, stalled and `cos watch` "
@@ -611,8 +554,6 @@ HELP = (
         ("decide", "<id> approve|reject|note",
          "record your decision on a queue item, then act",
          "w", ("decide <id> approve|reject|note [--reason <text>]",), (
-            "a ready PR held by its after= field (its question names the task it waits for) takes no approve until "
-            "that task's PR has merged",
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`; `reject` and `note` need '
             "`--reason`; an id not in the queue now is refused and nothing is written",
             "records your decision as a decision event in the item's ledger (`ledger decide`: item, verdict, reason, "
@@ -745,11 +686,8 @@ HELP = (
             "the request), evidence with no folder, where the chief and you write answers (default: "
             "`<ledger>/briefs/evidence/<brief stem>/` when it exists), and a brief out of spec.py's shape, with "
             "spec.py's lines and template",
-            "runs `cos overlap`'s lookup on the brief's `files:` line against every open task, one started from this "
-            "brief included, and prints each hit as `overlap: <line>`; a hit "
-            "never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request",
             "files `ledger request --as handoff --key handoff:<brief stem>` (`handoff#<hash>` for a stem past 112 characters or holding a character no key can) naming the brief, its evidence, you (as "
-            "`cos flag` names a sender) and the overlap lines; a second run finds that request, and sends its ring if still pending",
+            "`cos flag` names a sender); a second run finds that request, and sends its ring if still pending",
             "the ring is an inbox item on the request, handoff-ring:<request>, given to the ledger's live chief as "
             "`cos flag` gives its item; with none reached, each `cos watchdog --auto` pass rings again",
             "exits 0 filed or found, 1 when the ledger refuses the write or a second run cannot read its board, 2 refused, 3 when the repo has no ledger on "
@@ -858,7 +796,7 @@ HELP = (
             "on a pass it prints `ok <task>: <n> criteria at <sha> (<r> run, <g> red-green, <c> on the lead's word)`, "
             "naming only the parts not 0, and after the verify line `ran: <criterion>: <command>` per proof, or "
             "`red-green: <criterion>: exit 0 at the head, exit <code> on the base: <command>`",
-            "after the rules it prints the labels `cos queue` shows: `1 criterion on the lead's word: <criterion>` or "
+            "it prints the labels `cos queue` shows: `1 criterion on the lead's word: <criterion>` or "
             "`<k> criteria on the lead's word: <c1>; <c2>` for each criterion marked `run: false`, or each on a task "
             "with no check; `red-green: none, <reason>` when the brief's reason stands in for a proof; and `red-green: "
             "not required: <task> was started before cos ran proofs` on an older task with a brief and a check and no "
@@ -868,11 +806,6 @@ HELP = (
             "gives the reason; an older task needs neither",
             "with fewer criteria than the task's `done_items`, if set, plus its `requires` skills it fails as "
             "`criteria: <c> in <file>, fewer than the <n> asked: ...`",
-            "on a task with a brief, its rules are the rows `cos teammate ask` logged from the `## Rules` section of "
-            "the answer it counts as the independent review: it prints `rules: <n> asked, <m> unasked`, then `unasked: "
-            "<id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, per UNASKED rule; an answer that logged none "
-            "fails as `rules: ask <teammate> --thread <thread> ...`, or prints `unverified: rules: ...` with no "
-            "`needs_review`, as a task with no brief does",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command and ran the file's criteria, and prints `verify: "
@@ -886,7 +819,7 @@ HELP = (
             "reviewer-<x>) of another model family than the task's, at the PR head or at an earlier commit whose diff "
             "on the base has the head's patch id, printed as `independent review: <teammate> <thread> (<model>) at "
             "<sha7>`; git failing on that judgment fails as `independent review: could not judge the answer at <sha7>: "
-            "<why>` (README's Independent review)",
+            "<why>` unless another answer counts (README's Independent review)",
             "without it, no review prints `independent review: not required: no needs_review on the task`",
             "it refuses the chief's own task (`not a lead's task`) and a request, and needs the fields pr, worktree "
             "and evidence; it reads the evidence file once, judging every field from that read; `cos queue` stalls a "

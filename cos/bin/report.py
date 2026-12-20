@@ -38,8 +38,8 @@ from pathlib import Path
 
 import actions
 import claim
+import effects
 import keys
-import overlap
 import profiles
 from waiting import entries
 
@@ -49,11 +49,17 @@ OWN = re.compile(r"\(#([0-9]+)\)$|^Merge pull request #([0-9]+) ")  # a subject 
 REVERT = re.compile(r"This reverts commit ([0-9a-f]{40,64})\b")
 MENTION = re.compile(r"([\w.-]+/[\w.-]+)?#([0-9]+)", re.ASCII)  # #N, or owner/repo#N when its group 1 is set
 ORIGINS = ("brief-gap", "design", "fix-induced", "inherited", "constructed", "reviewer-wrong")
+DEFAULTS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main",
+            "refs/heads/master")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 
 
 class Unread(Exception):
     pass
+
+
+class GitError(Exception):
+    """A git read that failed or timed out."""
 
 
 def shown(text):
@@ -178,13 +184,39 @@ def ranked(label, counts, show="{:g}".format):
             + [f"  {shown(task)} {show(n)}" for task, n in top[:3]])
 
 
+def git(where, *args, missing=False):
+    """git's output in where; None when missing and git exits 1 (no such ref); GitError for any other failure or a
+    timeout. It writes and fetches nothing."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")
+    what = f"git {' '.join(args)} in {where}"
+    try:
+        done = subprocess.run(("git", "-C", where, *args), stdin=subprocess.DEVNULL, capture_output=True, env=env,
+                              timeout=effects.GIT_S)
+    except subprocess.TimeoutExpired:
+        raise GitError(f"{what} timed out after {effects.GIT_S} s") from None
+    except OSError as e:
+        raise GitError(f"{what}: {e}") from None
+    if missing and done.returncode == 1:
+        return None
+    if done.returncode:
+        err = done.stderr.decode(errors="replace").strip().splitlines()
+        raise GitError(f"{what} failed: {err[-1] if err else f'exit {done.returncode}'}")
+    return done.stdout.decode(errors="surrogateescape")
+
+
+def default_branch(repo):
+    """(the default branch's ref, its branch name), or (None, None) when none resolves."""
+    ref = next((r for r in DEFAULTS if git(repo, "rev-parse", "-q", "--verify", r, missing=True) is not None), None)
+    return ref, ref and git(repo, "rev-parse", "--abbrev-ref", ref).rstrip("\n").removeprefix("origin/")
+
+
 def scan(clone, ref, since, base):
     """(the date of ref's tip in clone; {sha: (commit time, subject, the shas it reverts, the PR numbers it names)} of
     each commit on ref since since, oldest first, a merge naming none unless it merges a PR; {PR key of base: (sha,
     commit time) of its own commit, the oldest whose subject names it})."""
-    head, tip = overlap.git(clone, "log", "-1", "--no-show-signature", "--format=%H%x1f%cs", ref).strip().split("\x1f")
-    out = overlap.git(clone, "log", "--no-show-signature", "--encoding=UTF-8", "-z", f"--since-as-filter={since}",
-                      "--format=%H%x00%ct%x00%P%x00%s%x00%B", head).split("\0")
+    head, tip = git(clone, "log", "-1", "--no-show-signature", "--format=%H%x1f%cs", ref).strip().split("\x1f")
+    out = git(clone, "log", "--no-show-signature", "--encoding=UTF-8", "-z", f"--since-as-filter={since}",
+              "--format=%H%x00%ct%x00%P%x00%s%x00%B", head).split("\0")
     log, own = {}, {}
     for sha, ct, parents, subject, body in reversed([out[i:i + 5] for i in range(0, len(out) - 4, 5)]):
         sync, ct = len(parents.split()) > 1 and not subject.startswith("Merge pull request #"), int(ct)
@@ -198,7 +230,7 @@ def scan(clone, ref, since, base):
 
 def outcomes(tasks, said, errors):
     """The outcomes: section of each owner/repo that a merged PR, or a classed outcome note keyed by a PR URL, names."""
-    overlap.forget_context()
+    effects.forget_context()
     notes = [(n["task"], m[1], key, keys.is_pr(key) and keys.change_key(key))  # (task, class, key, its PR key or False)
              for n in said if n["tag"] == "outcome" and (m := CLASS.match(n["text"]))
              for key in n["text"][m.end():].split()[:1]]
@@ -214,9 +246,9 @@ def outcomes(tasks, said, errors):
         try:
             for clone in [c for c in clones if os.path.isdir(c)]:
                 try:
-                    found = claim.github_repo_of(overlap.git(clone, "remote", "get-url", "--push", "origin").strip()
-                                                 if "origin" in overlap.git(clone, "remote").split() else "")
-                except overlap.GitError as e:  # not known to be this repo's clone: named, and the next one tried
+                    found = claim.github_repo_of(git(clone, "remote", "get-url", "--push", "origin").strip()
+                                                 if "origin" in git(clone, "remote").split() else "")
+                except GitError as e:  # not known to be this repo's clone: named, and the next one tried
                     errors.append(str(e))
                     found = "unreadable"
                 if found == repo:
@@ -224,14 +256,14 @@ def outcomes(tasks, said, errors):
                 tail = f"not scanned: origin of {shown(clone)} is {shown(found or 'none')}"
             else:
                 clone = None
-            ref, name = overlap.default_branch(clone) if clone else (None, None)
+            ref, name = default_branch(clone) if clone else (None, None)
             if ref:
                 tip, log, own = scan(clone, ref, min(t["created"] for t, _ in group if t), base)
                 tail = f"from {shown('origin/' * ref.startswith('refs/remotes/') + name)} of {shown(clone)} at {tip}"
             elif clone:
                 tail = f"not scanned: no default branch in {shown(clone)}"
                 errors.append(f"{clone}: no default branch (origin/HEAD, origin/main, origin/master, main, master)")
-        except overlap.GitError as e:
+        except GitError as e:
             tail = f"not scanned: git failed on {shown(clone)}"
             errors.append(str(e))
         state, kinds, listed = Counter(), Counter(), []

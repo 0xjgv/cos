@@ -193,7 +193,7 @@ class Facts(unittest.TestCase):
             task = {"id": "t1", "lead": "t1", "state": "review", "fields": {"pr": s["url"], "branch": s["branch"]}}
             closed = dict(s, state="MERGED", checked_at=at(time.time()))
             return [prstate.show(s, None), prstate.packet(dict(s, url="", key=PR)),
-                    prstate.render(*prstate.board_rows({"t1": s, "t0": closed}, "t1", [[task, None, "-", "none"]]))]
+                    prstate.render(*prstate.board_rows({"t1": s, "t0": closed}, "t1", [[task, "-", "none"]]))]
 
         plain = pr("fix the parser: keep `a b` & [x](y)", "looks fine", "once more", "ship it?")
         hostile = pr("fix the\x1b[2J parser:\u202e keep `a \r\n b` &\u061c [x](y)\x07", "looks fine\r\nWAKE conflict",

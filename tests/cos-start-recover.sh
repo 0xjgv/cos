@@ -479,8 +479,7 @@ refuses "recover live --account nope" "cos-start: no account 'nope': no $HOME/.c
 on_account default
 for args in "--account nope" "--account work --code-mode" "--account work --harness claude:fable" "--account work --why x" \
   "--account work --check x" "--account work --requires x" "--account work --repo x" "--account work --branch x" \
-  "--account work --title x" "--account work --brief x" "--account work --done x" "--account work --after x" \
-  "--account work --beside x"; do
+  "--account work --title x" "--account work --brief x" "--account work --done x"; do
   read -ra args <<<"$args"
   : >"$tmp/workers"
   want="cos-start: $usage"

@@ -154,7 +154,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")
         self.assertIn("prompt <cos|brief|lead|lead-codemode>", cos(["help", "prompt"]).stdout)
         for args in ([], ["bogus"], ["distill"], ["improve"], ["cost"], ["retro"], ["side"], ["side", "--open"],
-                     ["doorbell"], ["durable"], ["durable", "status"]):
+                     ["doorbell"], ["durable"], ["durable", "status"], ["overlap", "--task", "a"]):
             got = cos(args)
             self.assertEqual(got.returncode, 2)
             self.assertIn("usage: cos <command>", got.stderr)
@@ -306,11 +306,9 @@ class PromptTests(unittest.TestCase):
         out = cos(["prompt", "brief"]).stdout
         lines = out.splitlines()
         self.assertEqual([lines[0], *(line.split(".**")[0] for line in lines[1:])],
-                         ["# Writing a brief", "- **Brief", "- **Sharpen", "- **Start", "- **Overlap"])
-        # The four bullets word for word: cos.md's lines 42-45 at 075a2c40, with the Brief bullet's files: and review:
-        # sentences and the Start bullet's usage-cap sentence since.
+                         ["# Writing a brief", "- **Brief", "- **Sharpen", "- **Start"])
         self.assertEqual(hashlib.sha256(out.partition("\n")[2].encode()).hexdigest(),
-                         "e49f0a73566900071aae6ebf188c9393b49f1c868cb2ac4d57473998c7f7d8e9")
+                         "2c58f9b7382382068fd4598f85986d9eaaf1fa13194199cc0c472892dafecf83")
         chief = (ROOT / "cos/agents/cos.md").read_text().splitlines()
         self.assertEqual([line for line in lines[1:] if line in chief], [])
         self.assertIn("- **Brief.** Run `cos prompt brief` and follow it before you draft a brief, run `cos start` or "
@@ -500,7 +498,7 @@ class PrTests(unittest.TestCase):
             "checks: 2 pass, 1 fail (tests part 2), 2 pending\n"
             "review: REVIEW_REQUIRED · requested: yhoztak, core · threads: 1 open\n"
             "  a.py:3 bot: Nit: rename u#1\n"
-            "ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n"
+            "ledger: cor-1838 state=review sha=03ffe30 (matches head)\n"
             "state: conflict+ci-failed+review-threads")
 
     def test_prints_the_state_from_one_graphql_call_and_its_stored_read(self):
@@ -513,7 +511,7 @@ class PrTests(unittest.TestCase):
         env = dict(self.env)
         env.pop("LEDGER_DIR")
         got = cos(["pr", self.PR["url"]], env=env)
-        no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n", "")
+        no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head)\n", "")
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, no_task + "\n", ""))
 
     def test_its_stored_acks_answer_the_comments_they_name_and_a_wakes_db_that_does_not_read_answers_none(self):
@@ -595,7 +593,7 @@ class PrTests(unittest.TestCase):
                 f"from cos import cli; sys.exit(cli.main(['pr', {self.PR['url']!r}]))")
         env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
         got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
-        no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n", "")
+        no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head)\n", "")
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, no_task + "\n", ""))
 
     def test_a_url_finds_the_task_that_recorded_it_as_given_else_the_one_task_with_its_key(self):
