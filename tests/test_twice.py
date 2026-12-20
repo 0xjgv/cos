@@ -1,10 +1,12 @@
 """Every cos command is safe to run twice, and an install leaves nothing stale: each command here runs on a scratch machine
 (lab.Lab), runs again, and some are killed at each change they make and run again, and what the machine then holds is
 compared with one clean run."""
+import contextlib
 import fcntl
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -84,6 +86,14 @@ def older_job(lab):
     ok(lab.run("cos", "install-launchd", REX_SERVER="unix:///old"))
 
 
+def retired_job(lab):
+    """A machine of a cos that ran its host from a job of its own, before com.0xjgv.cos."""
+    older_job(lab)
+    agents, jobs = lab.home / "Library/LaunchAgents", lab.get("jobs")
+    os.rename(agents / "com.0xjgv.cos.plist", agents / "com.0xjgv.cos-teammates.plist")
+    lab.put("jobs", {"com.0xjgv.cos-teammates": jobs["com.0xjgv.cos"]})
+
+
 def nothing(lab):
     pass
 
@@ -110,8 +120,13 @@ CONVERGE = {
 CONVERGE_MAC = {
     "install-launchd": (nothing, ["cos", "install-launchd"], {}, 0),
     "install-launchd, older job": (older_job, ["cos", "install-launchd"], {}, 0),
+    "install-launchd, a retired job alone": (retired_job, ["cos", "install-launchd", "--refresh"], {}, 0),
     "install-launchd --refresh": (older_job, ["cos", "install-launchd", "--refresh"], {}, 0),
 }
+
+
+# The outside calls that change something: a second run of a command that converges makes none.
+CHANGES = {"launchctl": ("bootout", "bootstrap", "kickstart"), "rex-agents": ("launch", "resume"), "reason-network": ("send",)}
 
 
 class Twice(unittest.TestCase):
@@ -137,6 +152,8 @@ class Twice(unittest.TestCase):
                 self.assertEqual(second.returncode, code, second.stderr)
                 changed = diff(once, lab.snap())
                 self.assertFalse(changed, f"a second `{' '.join(argv)}` changed {changed[:1]}")
+                calls = [c for name, verbs in CHANGES.items() for c in lab.calls(name) if c[1:2] and c[1] in verbs]
+                self.assertEqual(calls, [], f"a second `{' '.join(argv)}` called {calls[:1]}")
 
     def survives(self, before, argv, env={}, skip=(), run=None, snap=Lab.snap):
         """Killed at each change it makes, then run again, argv ends as one clean run does, less the paths that end with
@@ -149,7 +166,8 @@ class Twice(unittest.TestCase):
         self.assertTrue(events, "a clean run changes something")
         for n, kind, what in events:
             lab = self.ready(before)
-            run(lab, kill=n)
+            cut = run(lab, kill=n)
+            self.assertEqual((cut.returncode, lab.events()[-1][:2]), (-signal.SIGKILL, [n, kind]), "killed where it should be")
             again = run(lab)
             changed = [d for d in diff(clean, snap(lab)) if not d.split(": ")[0].endswith(tuple(skip) or "\0")]
             at = f"`{' '.join(map(str, argv))}` killed at {n} of {len(events)}, {kind} {lab.norm(str(what))}, then run again"
@@ -181,6 +199,16 @@ class Converge(Twice):
 
 
 class Killed(Twice):
+    def test_start_leaves_a_task_no_launch_recorded(self):
+        # A worker of the caller's that has the task's name, and a task nobody assigned.
+        lab = self.ready(started)
+        lab.sh("ledger", "new", "lead-b", "T")
+        lab.put("panes", [dict(p, name="lead-b") for p in lab.get("panes")])
+        got = ok(lab.run(*[a.format(repo=lab.repo, home=lab.home).replace("lead-a", "lead-b").replace("feat-a", "feat-b")
+                           for a in START]))
+        self.assertIn("already has a live worker", got.stdout)
+        self.assertEqual(lab.task("lead-b")["state"], "todo")
+
     def test_start(self):
         # The ledger's events are left out, since a rerun records its fields again; the task they make is not.
         def snap(lab):
@@ -258,7 +286,7 @@ class Once(Twice):
             for n, kind, what in events:
                 with self.subTest(name, killed=f"{n}, {kind} {lab.norm(str(what))}"):
                     lab = self.ready(before)
-                    self.go(lab, argv, env, kill=n)
+                    self.assertEqual(self.go(lab, argv, env, kill=n).returncode, -signal.SIGKILL)
                     ok(self.go(lab, argv, env))
                     ok(lab.run("cos", "watchdog", "--auto"))
                     now = self.counts(lab)
@@ -274,6 +302,38 @@ class Once(Twice):
         lab.sh("ledger", "answer", "1", "seen")
         self.assertIn("filed #", ok(lab.run("cos", "tell", "DONE: PR 7", **AS_LEAD)).stdout)
         self.assertEqual(len(lab.log("ask")), 3)
+
+    def test_a_flag_found_by_its_key_rings_with_what_it_says(self):
+        lab = self.ready(Lab.chief)
+        lab.put("down", 1)
+        flag = ["cos", "flag", "cos-repo", "--key", "k"]
+        ok(lab.run(*flag, "the board drops a line", LEDGER_AS="alice"))
+        (lab.ext / "down").unlink()
+        ok(lab.run(*flag, "something else", LEDGER_AS="bob"))
+        [[*_, text]] = lab.get("sent")
+        self.assertIn("the board drops a line", text)
+        self.assertNotIn("something else", text)
+
+    def test_a_handoff_its_chief_already_has_is_not_rung_again(self):
+        # As main filed it, with no ring of its own: a lead works on it.
+        lab = self.ready(Once.evidence)
+        handoff = ["cos", "handoff", str(lab.ledger / "briefs/fix.md")]
+        lab.sh("ledger", "request", "--as", "handoff", "--key", "handoff:fix", "--", "HANDOFF fix")
+        lab.sh("ledger", "new", "fix", "Fix it")
+        lab.sh("ledger", "set", "fix", "request=req-1")
+        self.assertIn("its chief has it", ok(lab.run(*handoff)).stdout)
+        self.assertEqual((lab.log("ask"), lab.get("sent")), ([], None))
+
+    def test_a_handoff_whose_board_cannot_be_read_says_so(self):
+        lab = self.ready(Once.evidence)
+        handoff = ["cos", "handoff", str(lab.ledger / "briefs/fix.md")]
+        ok(lab.run(*handoff))
+        (lab.bin / "real-ledger").write_text((lab.bin / "ledger").read_text())
+        (lab.bin / "real-ledger").chmod(0o755)
+        lab.stub("ledger", f"if a[:1] == ['board']: sys.exit('no board')\nos.execv({str(lab.bin / 'real-ledger')!r}, ['ledger', *a])")
+        got = lab.run(*handoff)
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("the board cannot be read", got.stderr)
 
     def test_other_retries_by_key_add_nothing(self):
         def orphan(lab):
@@ -330,11 +390,41 @@ class Launchd(Twice):
                 self.assertEqual([p.name for p in agents.iterdir()], ["com.0xjgv.cos.plist"])
 
     @MAC
+    def test_an_install_that_cannot_write_its_file_leaves_the_job_running(self):
+        lab, agents = self.installed()
+        agents.chmod(0o500)
+        self.addCleanup(agents.chmod, 0o700)
+        self.assertNotEqual(lab.run("cos", "install-launchd", REX_SERVER="unix:///new").returncode, 0)
+        self.assertEqual(list(lab.get("jobs")), ["com.0xjgv.cos"])
+
+    @MAC
+    def test_a_file_that_is_a_link_is_written_where_it_points(self):
+        lab, agents = self.installed()
+        job, real = agents / "com.0xjgv.cos.plist", lab.home / "dotfiles.plist"
+        os.rename(job, real)
+        job.symlink_to(real)
+        ok(lab.run("cos", "install-launchd", REX_SERVER="unix:///new"))
+        self.assertTrue(job.is_symlink())
+        self.assertIn("unix:///new", real.read_text())
+
+    @MAC
+    def test_installs_at_once_leave_one_whole_file_and_its_job(self):
+        lab, agents = self.installed()
+        runs = [subprocess.Popen(["cos", "install-launchd"], env={**lab.env, "REX_SERVER": "unix:///" + "x" * 900 * n},
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for n in range(6)]
+        for run in runs:
+            out, err = run.communicate(timeout=120)
+            self.assertEqual((run.returncode, err), (0, ""), out)
+        self.assertEqual([p.name for p in agents.iterdir()], ["com.0xjgv.cos.plist"])
+        self.assertEqual((agents / "com.0xjgv.cos.plist").read_text(), lab.get("jobs")["com.0xjgv.cos"])
+
+    @MAC
     def test_a_refresh_restarts_cos_serve_only_when_it_runs_another_build(self):
         lab, _ = self.installed()
-        (lab.ext / "pid").write_text("123")
+        lab.put("pid", 123)
         for build, restarts in (("123 0.0.0 \n", 0), ("122 0.0.0 \n", 1), ("123 0.19.0 b99f768\n", 1), ("", 1), (None, 1)):
             with self.subTest(build):
+                lab.put("pid", 123)
                 (lab.state / "serve.lock").unlink(missing_ok=True)
                 if build is not None:
                     (lab.state / "serve.lock").write_text(build)
@@ -354,9 +444,14 @@ class Leftovers(Twice):
         ".sessions/claims/0123456789abcdef.json": '{"at": 1}', "cos-repo/heartbeat.lock": "", "cos-repo/pr-state.json": "{}",
         "cos-repo/chief-address.json": '{"address": "a"}', "cos-repo/chief-address.json.lock": "",
         "cos-repo/chief.lock": '{"pid": 7, "token": "secret"}'}
-    # Beside them: another hand's content, a record, what cos uses today, and a folder that is no ledger.
+    # Beside them: another hand's file under a name like cos's (each passes for a sibling of another kind), a record, what
+    # cos uses today, and folders that are no ledger.
+    NOT_OURS = {
+        ".sessions/stops-tutorial.lock": "", ".sessions/stops-0123.lock": "", ".sweeps/plan.json": "{}", ".sweeps/empty": "",
+        ".sweeps/notes.zip": "PK\x03\x04", ".sessions/claims/preferences.json": '{"at": 1}',
+        ".sessions/stops-fedcba9876543210.lock": "why it stopped\n"}
     STAY = {
-        ".sessions/stops-notes.lock": "why it stopped\n", ".sweeps/plan.md": "# plan\n", "cos-repo/deliver.lock": "",
+        **NOT_OURS, "cos-repo/deliver.lock": "", "teammates/agy/PROFILE.md": "x\n",
         ".sessions/restarts.json": "{}", "notes/chief.lock": "", "notes/pr-state.json": "{}",
         "distill/outcomes.jsonl": "{}\n", ".sessions/stops.jsonl": "{}\n", "doctor-launchd.log": "x\n",
         "profiles/lead/memory/a.md": "a\n", "verify/a1.json": "{}"}
@@ -370,7 +465,13 @@ class Leftovers(Twice):
         lab = self.ready(lambda lab: None)
         self.put(lab.state, {**self.OURS, **self.STAY})
         self.releases = lab.home / ".local/share/cos/releases"
-        self.put(self.releases, {f"cos-{v}-py3-none-any.whl": "PK\x03\x04" for v in ("0.0.0", "0.19.0", "0.9.0")})
+        # This cos is 0.10.0, so 0.9.0 is older and 0.11.0 a newer one, whose install is under way.
+        self.put(self.releases, {f"cos-{v}-py3-none-any.whl": "PK\x03\x04" for v in ("0.10.0", "0.2.0", "0.9.0", "0.11.0")})
+        self.put(self.releases, {"cos-7-draft-py3-none-any.whl": "PK\x03\x04", "cos-0.8.0-py3-none-any.whl": "{}"})
+        shutil.copytree(ROOT / "cos", lab.root / "src/cos", ignore=shutil.ignore_patterns("__pycache__"))
+        init = lab.root / "src/cos/__init__.py"
+        init.write_text(init.read_text().replace("0.0.0", "0.10.0"))
+        lab.runs(lab.root / "src")
         return lab
 
     def files(self, lab):
@@ -391,21 +492,17 @@ class Leftovers(Twice):
         was = set(self.files(lab))
         got = ok(lab.run("cos", "leftovers", "--remove"))
         state = ".local/state/cos/"
-        gone = {state + name for name in self.OURS} | {state + ".sessions/claims"} | {
-            f".local/share/cos/releases/cos-{v}-py3-none-any.whl" for v in ("0.19.0", "0.9.0")}
+        gone = {state + name for name in self.OURS} | {
+            f".local/share/cos/releases/cos-{v}-py3-none-any.whl" for v in ("0.2.0", "0.9.0")}
         self.assertEqual(was - set(self.files(lab)), gone)
-        for name in (".sessions/stops-notes.lock", ".sweeps/plan.md"):
-            self.assertIn(f"kept {lab.state / name}: not what cos wrote there\n", got.stdout)
+        for name in self.NOT_OURS:
+            self.assertIn(f"kept {lab.state / name}: ", got.stdout)
+        self.assertIn(f"kept {self.releases}/cos-0.8.0-py3-none-any.whl: not what cos wrote there\n", got.stdout)
+        self.assertNotIn("teammates/agy", got.stdout)
         for name in ("distill", ".sessions/stops.jsonl", "doctor-launchd.log", "profiles/lead/memory"):
-            self.assertIn(f"kept {lab.state / name}: a record or a folder of an older cos, yours to delete\n", got.stdout)
+            self.assertIn(f"kept {lab.state / name}: cos never removes it; it is yours to keep or delete\n", got.stdout)
         self.assertIn("cos keeps 1 files of verify records, 1 ledgers, and 0 worktrees and 0 branches", got.stdout)
-        self.assertNotIn("remove", ok(lab.run("cos", "leftovers")).stdout, "nothing is left to remove")
-
-    def test_old_wheels_stay_while_the_installed_one_is_not_among_them(self):
-        lab = self.machine()
-        (self.releases / "cos-0.0.0-py3-none-any.whl").unlink()
-        ok(lab.run("cos", "leftovers", "--remove"))
-        self.assertEqual(len(list(self.releases.iterdir())), 2)
+        self.assertNotRegex(ok(lab.run("cos", "leftovers")).stdout, "(?m)^remove", "nothing is left to remove")
 
     def test_a_file_that_is_not_yours_to_judge_stays(self):
         # A link at a name of cos's, to a file that would pass; a folder there; and a file a process holds locked.
@@ -421,6 +518,39 @@ class Leftovers(Twice):
             self.assertIn(f"kept {lab.state / name}: {why}\n", got.stdout)
             self.assertTrue(os.path.lexists(lab.state / name))
 
+    def test_a_file_in_a_linked_folder_stays(self):
+        # ~/.local/state/cos itself may be a link; a folder in it that leads elsewhere holds another's files.
+        lab = self.ready(lambda lab: None)
+        self.put(lab.state, {"verify/0123456789abcdef.json": "{}", ".sessions/x": ""})
+        (lab.state / ".sessions/claims").symlink_to(lab.state / "verify")
+        self.put(lab.ledger, {"heartbeat.lock": ""})
+        (lab.state / "cos-alias").symlink_to(lab.ledger)
+        os.rename(lab.state, lab.home / "real")
+        lab.state.symlink_to(lab.home / "real")
+        got = ok(lab.run("cos", "leftovers", "--remove"))
+        self.assertTrue((lab.state / "verify/0123456789abcdef.json").exists())
+        self.assertIn(f"kept {lab.state}/.sessions/claims/0123456789abcdef.json: its folder is a link\n", got.stdout)
+        self.assertIn(f"removed 1: {lab.state}/*/heartbeat.lock\n", got.stdout)
+
+    def test_a_file_stays_while_its_writer_holds_the_lock_beside_it(self):
+        pairs = {".doctor-alerted.json": ".doctor-alerted.lock", ".sessions/failover.json": ".sessions/failover.lock",
+                 "cos-repo/chief-address.json": "cos-repo/chief-address.json.lock"}
+        lab = self.machine()
+        with contextlib.ExitStack() as held:
+            for lock in pairs.values():
+                fcntl.flock(held.enter_context(open(lab.state / lock)), fcntl.LOCK_EX)
+            got = ok(lab.run("cos", "leftovers", "--remove"))
+        for name in (*pairs, *pairs.values()):
+            self.assertIn(f"kept {lab.state / name}: a process holds its lock\n", got.stdout)
+            self.assertTrue((lab.state / name).exists())
+
+    def test_it_reads_the_machines_state_root_not_the_folder_of_the_ledger_it_is_given(self):
+        lab = self.machine()
+        self.put(lab.home / "other", {"ledger/events.jsonl": "", ".doctor-alerted.lock": ""})
+        ok(lab.run("cos", "leftovers", "--remove", LEDGER_DIR=str(lab.home / "other/ledger")))
+        self.assertTrue((lab.home / "other/.doctor-alerted.lock").exists())
+        self.assertFalse((lab.state / ".doctor-alerted.lock").exists())
+
     def test_a_dead_skill_link_goes_only_when_it_points_into_an_installed_cos(self):
         lab = self.ready(lambda lab: None)
         live = lab.root / "tools/site-packages/cos/skills/live"
@@ -434,7 +564,7 @@ class Leftovers(Twice):
         got = ok(lab.run("cos", "leftovers", "--remove"))
         for config in (".claude", ".agents"):
             self.assertEqual({p.name for p in (lab.home / config / "skills").iterdir()}, {"other", "mine", "live"})
-            self.assertIn(f"kept {lab.home / config}/skills/mine: not a file of yours\n", got.stdout)
+            self.assertIn(f"kept {lab.home / config}/skills/mine: not a link cos made\n", got.stdout)
 
     def test_a_path_is_the_bytes_it_holds_and_prints_escaped(self):
         lab = self.ready(lambda lab: None)
@@ -458,7 +588,7 @@ class Leftovers(Twice):
             self.assertEqual([c for c in got.stdout if not c.isprintable() and c != "\n"], [])
             self.assertIn("/cos-a\\x0ab/pr-state.json: not what cos wrote there\n", got.stdout)
             self.assertIn("/cos-\\x1b[2J\\u061c/pr-state.json: not what cos wrote there\n", got.stdout)
-            self.assertIn("/skills/c\\x0ad: not a file of yours\n", got.stdout)
+            self.assertIn("/skills/c\\x0ad: not a link cos made\n", got.stdout)
         self.assertEqual(os.listdir(skills), [b"c\nd"])
         for name in names:
             folder = os.fsencode(lab.state) + b"/" + name
@@ -533,7 +663,8 @@ class Upgrade(Twice):
         for name in ("cos", "ledger"):
             (lab.bin / name).unlink()
         for name in ("cp", "mkdir", "ln", "uv"):
-            lab.stub(name, f"os.execv({shutil.which(name)!r}, [{name!r}, *a])")
+            lab.stub(name, "os.environ['PATH'] = ':'.join(p for p in os.environ['PATH'].split(':') if p != str(E.parent / 'bin'))\n"
+                           f"os.execvp({name!r}, [{name!r}, *a])")
         lab.stub("curl", f"shutil.copy({str(self.dist)!r} + '/' + os.environ['LAB_DIST'] + '/' + a[1].rsplit('/', 1)[1], a[3])")
         lab.env.update(self.uv, UV_TOOL_DIR=str(lab.home / "tools"), UV_TOOL_BIN_DIR=str(lab.home / "bin"),
                        PYTHONPATH=str(lab.root / "hook"), PATH=f"{lab.home / 'bin'}:{lab.env['PATH']}")
@@ -559,9 +690,11 @@ class Upgrade(Twice):
                    "from cos import serve\nfor n in ('doctor', 'revive', 'failover'): serve.stamp(n, 900)"))
 
     def shape(self, lab):
-        """snap, less each log, a pass's time, the pop-ups sent, and the tool's own files: which build it is instead."""
-        got = {k: "a pass" if "/.sweeps/" in k else v for k, v in lab.snap().items()
-               if not k.startswith("tools/cos/") and not k.endswith(".log") and k != "outside: sent"}
+        """snap, less each log, a pass's time, cos serve's pid, the pop-ups sent, and the tool's own files: which build
+        it is instead."""
+        got = {k: "a pass" if "/.sweeps/" in k else v.partition(" ")[2] if k.endswith("/serve.lock") else v
+               for k, v in lab.snap().items()
+               if not k.startswith("tools/cos/") and not k.endswith(".log") and k not in ("outside: sent", "outside: pid")}
         got["cos version"] = ok(lab.run("cos", "version")).stdout
         return got
 

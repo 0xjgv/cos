@@ -847,7 +847,7 @@ class LaunchdTests(unittest.TestCase):
         (self.root / "bootout-fails").touch()
         got = self.install("--refresh")
         self.assertEqual((got.returncode, got.stderr), (1, f"cos install-launchd: kept {job}: `launchctl bootout "
-                                                           f"gui/{uid}/{job.stem}` left it loaded; run `cos install-launchd` "
+                                                           f"gui/{uid}/{job.stem}` left it loaded (exit 5); run `cos install-launchd` "
                                                            "again\n"))
         self.assertTrue(job.exists())
         (self.root / "bootout-fails").unlink()

@@ -62,7 +62,11 @@ Until they run, the old `cos serve` keeps the old code.
 A job launchd will not let go keeps its file, is named on stderr with the cause, and makes the refresh exit 1; run it again.
 On a machine where no job runs this cos, a refresh does nothing.
 Last, every install runs `cos leftovers`, which lists what older versions left here and writes nothing.
-`cos leftovers --remove` deletes the rows it marks `remove`: files no cos code uses now, under names only cos gives, that hold what cos writes there (the doctor's, the old revive's and the heartbeat's state, the wheels of earlier versions), and dead skill links into a cos install.
+`cos leftovers --remove` deletes the rows it marks `remove`: files no cos code uses now,
+under names only cos gives,
+that hold what cos wrote there (the doctor's, the old revive's and the heartbeat's state, the wheels of earlier versions),
+dead skill links into a cos install,
+and the empty `.sweeps` and `.sessions/claims`.
 A file it cannot prove cos's is named `kept` with the reason, and so is each record no rerun can make again (old logs, `distill/`, `improve/`, Restate's data), which is yours to delete.
 A file it cannot read or delete is named on stderr with the cause, and it exits 1.
 Its last line counts what cos keeps on purpose: verify records, ledgers, and the worktrees and branches of closed tasks.
@@ -525,7 +529,7 @@ A record that cannot be read or names no model resumes.
 
 Two chiefs can run for one repo at once, each on its own ledger: `LEDGER_DIR=<state>/cos-<repo dir>.<name> cos chief` runs a second.
 With no `LEDGER_DIR`, `cos chief` takes `cos-<repo dir>` unless a Codex or agy chief, which an earlier cos opened, recorded it first, live or exited; then it takes `cos-<repo dir>.claude` (a repo's ledger name never holds a `.`, so it is no other repo's), and that ledger stays the other chief's.
-A ledger whose chief record cos cannot read (a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record) is the chief's own, and a second chief on one ledger is refused unless `COS_CHIEF_FORCE=1`, which joins the live chief's record.
+A ledger whose chief record cos cannot read (a cos 0.9 `chief.json`, or tasks and no record) is the chief's own, and a second chief on one ledger is refused unless `COS_CHIEF_FORCE=1`, which joins the live chief's record.
 The ledger split is what makes this safe: everything a chief owns lives in its ledger (its `driver` inbox, `chief.json`, board, held starts, auto-close refusals and the human's answers to its `-` asks), and what is not per ledger goes by conversation (Owner objects, revive, a close's task lookup).
 Two chiefs on one ledger share all of that: in a scratch race one chief answered the other's lead once its chief had exited, and a forced second chief joined the first's `chief.json`, so the human's answers to its own asks reach the first.
 Each chief owns the tasks its ledger holds, so tasks that predate the second chief stay the first's; a chief that exits leaves its leads' items waiting in its ledger, and the other chief never sees them.
@@ -1026,7 +1030,7 @@ A git read of the repo or a task's work that fails refuses too, naming the task;
 A rerun keeps both fields and the newest answer wins: `--after` takes its task out of `beside=`, `--beside` clears an `after=` of its task, and only a field that changes is written.
 Only the lead's own answers count, so a task whose own `after=` names the lead, and so waits on it, is answered with `--beside`.
 A name that is no open task sharing a path, a done or dropped task's included, or one task under both flags, is refused, as is an `after=` that leads back to the lead through the open tasks' `after=` fields, since none of those PRs could merge first.
-A lead that already runs records neither flag and says so.
+A lead that already runs records neither flag and says so; a second run only sets its task `active` when a run cut short left it `todo`.
 A worktree on a branch that no task of the repo names prints as `other:` and needs no answer; one git cannot read, or reads as another repository, prints a warning and is left out.
 `cos overlap --brief <file>`, or `cos overlap <path>...`, prints the same lines from any session while a brief is drafted: it finds the ledger from the repo as `cos flag` resolves a directory, exits 1 when it prints a line and writes nothing.
 `--repo <dir>` names the repo (default: the current directory), and `--brief` leaves out the task whose brief is that file, or a `.recover-<n>.md` brief written from it.

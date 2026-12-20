@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMES = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:?\d\d)?|\b1[789]\d{8}(\.\d+)?\b")
-RANDOM = re.compile(r'(?<=COS_TERMS=)\w{16}|\b[0-9a-f]{40}\b|(?<=\\"gen\\": \\")[0-9a-f]{16}')
+RANDOM = re.compile(r'(?<=COS_TERMS=)\w{16}|(?<=\\"gen\\": \\")[0-9a-f]{16}')
 
 # Loaded by every Python process of a run (PYTHONPATH). It numbers each change the run makes under the lab's home and each
 # call of a stub, appends it to LAB_TRACE, and at number LAB_KILL kills the run's process group: before the change, but for
@@ -132,12 +132,18 @@ elif a[:1] == ["send"] and not (E / "down").exists(): add("sent", a[1:])
 else: sys.exit("reason is down")
 ''',
     # What launchd has loaded (label -> the plist's text when it was), in <ext>/jobs; a label in <ext>/stuck never leaves.
+    # A job it starts or restarts is cos serve: a pid of its own in <ext>/pid, named with its build in serve.lock.
     "launchctl": r'''
+def serve():
+    put("pid", get("pid", 100) + 1)
+    build = subprocess.run(["cos", "version"], capture_output=True, text=True, env={**os.environ, "LAB_TRACE": ""}).stdout
+    lock = pathlib.Path(HOME) / ".local/state/cos/serve.lock"
+    subprocess.run(["/bin/sh", "-c", 'cat > "$1"', "x", str(lock)], text=True, input=f"{get('pid', 0)} " + build.strip().replace("(", "").replace(")", "") + (" \n" if "(" not in build else "\n"))
 jobs, label = get("jobs", {}), os.path.basename(a[2])[:-6] if len(a) > 2 else a[-1].rsplit("/", 1)[-1]
 if a[0] == "print" and a[1].count("/") == 1: sys.exit(0)
 elif a[0] == "print":
     if label not in jobs: sys.exit(113)
-    if (E / "pid").exists(): print("\tpid = " + (E / "pid").read_text())
+    if (E / "pid").exists(): print(f"\tpid = {get('pid', 0)}")
 elif a[0] == "bootout":
     if label not in jobs: sys.exit(3)
     if label in get("stuck", []): sys.exit(5)
@@ -147,7 +153,8 @@ elif a[0] == "bootstrap":
     try: plistlib.loads(text)
     except Exception: sys.exit(5)
     if label in jobs: sys.exit(5)
-    jobs[label] = text.decode(); put("jobs", jobs)
+    jobs[label] = text.decode(); put("jobs", jobs); serve()
+elif a[0] == "kickstart": serve()
 ''',
     "claude": r'''
 conv = opt("--session-id") or opt("--resume")

@@ -22,9 +22,10 @@ A write by Bash redirection, by git or by uv is no kill point of its own.
   `leftovers --remove`,
   `board --delta`,
   and on macOS `install-launchd` on a new machine and one with an older job,
-  with and without `--refresh`: a second run changes nothing and fails naming the command and the first path that differs.
+  with and without `--refresh`: a second run changes nothing and makes no outside call that changes something,
+  or the case fails naming the command and the first path or call.
   A second `cos chief` or `cos asker` is refused while the first runs, and `cos chief --version` makes no folder.
-- `Killed`: `start`, `leftovers --remove` and `install-launchd`, killed at each change and run again, end as one clean run does.
+- `Killed`: `start`, `leftovers --remove` and `install-launchd`, killed at each change and run again, end as one clean run does; a rerun of `start` leaves a task no launch recorded as it was.
 - `Once`: `tell`,
   `flag`,
   `handoff` and `promises --auto` file one record and ring the chief once when run twice,
@@ -32,19 +33,25 @@ A write by Bash redirection, by git or by uv is no kill point of its own.
   and when killed at each change and retried,
   where a kill between Reason taking the message and the ledger saying so may send it twice;
   other words, or the same once their item is answered, are a new `tell`;
-  `ledger ask --key`, `ledger request --key`, `ledger answer`, `ack`, `wakes` and `watchdog --auto` add nothing the second time.
-- `Launchd` (macOS): a job launchd will not let go, cos's own or a retired one, keeps its file and is named with exit 1 until it goes; a refresh restarts `cos serve` unless `serve.lock` names the running pid and this build.
+  `ledger ask --key`, `ledger request --key`, `ledger answer`, `ack`, `wakes` and `watchdog --auto` add nothing the second time;
+  a flag found by its key rings with the words it holds, a hand-off its chief already has rings no one, and one whose board cannot be read says so and exits 1.
+- `Launchd` (macOS): a job launchd will not let go, cos's own or a retired one, keeps its file and is named with exit 1 until it goes;
+  a refresh restarts `cos serve` unless `serve.lock` names the running pid and this build;
+  an install that cannot write the job's file leaves the job running, a file that is a link is written where it points, and six installs at once leave one whole file and its job.
 - `Leftovers`: the listing writes nothing, mtimes included;
   `--remove` deletes one file of each name older versions wrote,
-  and the old wheels while the installed one is there,
-  and nothing else: not another hand's content under such a name,
+  and the wheels older than this cos,
+  and nothing else: not another hand's file under a name like one of them,
+  a file in a linked folder,
   a link,
   a folder,
-  a file a process holds locked,
+  a file whose writer holds its lock,
+  or the lock beside it,
   a file of a folder that is no ledger,
   or a record,
   each `kept` with its reason,
   and never the token a `chief.lock` holds;
+  it reads the machine's state root, not the folder of the ledger it is given;
   a dead skill link goes only when it points into an installed cos's skill of its own name;
   a path with a newline, a quote, an escape or a byte that is not UTF-8 (a folder name on Linux, a link's target on macOS too) is handled as its bytes and printed escaped;
   a removal or a read that fails is named with its cause, exits 1 and stops no other, and a ledger that cannot be read is named;

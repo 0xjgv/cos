@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import platform
@@ -83,7 +84,7 @@ HELP = (
             "as LaunchDaemons that run as you (UserName, with your HOME) to <state root>/boot/, changes nothing else, "
             "and prints the commands an admin runs once: `launchctl bootout` of each retired daemon joined by `&&` "
             "to the `rm` of its file (the `rm` alone when launchd says it has no such job), then `install` and `launchctl bootstrap` of each new or changed one; after that, "
-            "`--refresh` restarts `cos serve` with no sudo while its daemon file is unchanged")),
+            "`--refresh` restarts a `cos serve` of another build with no sudo while its daemon file is unchanged")),
         ("serve", "[--host-only]", "run cos's long-running work: what launchd keeps alive", "w",
          ("serve [--host-only]",), (
             "its parts run in threads: `cos teammate host`, and, from a minute after start, `cos wakes` (the "
@@ -157,14 +158,14 @@ HELP = (
             "else 0, a pass another one held included")),
         ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
-            "downloads nothing when that version is already installed; needs a gh login that can read the repo",
+            "downloads no wheel when that version is already installed; needs a gh login that can read the repo",
             "then runs `cos install-launchd --refresh` and `cos leftovers`, so a second run finishes one cut short")),
         ("leftovers", "[--remove]", "list what older cos versions left here that no cos code uses now", "w",
          ("leftovers [--remove]",), (
             "lists and writes nothing; every install runs it last: a `remove` line counts files of one name cos can "
             "prove it made, a `kept` line names one it cannot, or a record no rerun can make again; the last line "
             "counts what cos keeps: verify records, ledgers, and the worktrees and branches of closed tasks",
-            "`--remove` deletes the `remove` lines' files alone, and a second run finds none left; one it cannot read "
+            "`--remove` deletes the `remove` lines' files and the empty `.sweeps` and `.sessions/claims` alone, and a second run finds none left; one it cannot read "
             "or delete is named with the cause on stderr, exit 1")),
         ("version", "", "print the cos version and the commit it was built from", "r", ("version",), (
             "as `0.9.0 (16002b9)`; the commit ends in -dirty when the build had uncommitted changes",
@@ -234,7 +235,7 @@ HELP = (
             "unfenced `## Scope` lines `repairs: <PR URL>`, the merged PR the work repairs, and `review: <reason>` go "
             "on the task as `repairs=` and `needs_review=`, the number of done criteria as `done_items=`, each printed",
             "refused before any change, `--dry-run` included (a lead with a live worker of yours is started already, "
-            "skips it and records neither flag, saying so), while an open task of the repo on the ledger shares a "
+            "skips it, records neither flag, saying so, and sets its task active if a run cut short left it todo), while an open task of the repo on the ledger shares a "
             "path with the brief's `files:` (a directory covers what lies under it), as declared in its brief, "
             "committed on its branch or uncommitted in its worktree, until each task is answered, or while a git read "
             "of the repo or such a task's work fails; it prints the lines `cos overlap` prints, one per task with the "
@@ -1476,7 +1477,7 @@ def _bootout(domain, label, path):
     out = subprocess.run(["launchctl", "bootout", f"{domain}/{label}"], capture_output=True)
     if job := out.returncode and _launchd_job(domain, label):
         print(f"cos install-launchd: kept {path}: `launchctl bootout {domain}/{label}` " + (
-            "left it loaded" if job is True else f"ran, then {job}") + "; run `cos install-launchd` again", file=sys.stderr)
+            f"left it loaded (exit {out.returncode})" if job is True else f"ran, then {job}") + "; run `cos install-launchd` again", file=sys.stderr)
     return not job
 
 
@@ -1525,6 +1526,8 @@ def install_launchd(args):
     daemons = any(_cos_job(path, cos) for path in LAUNCH_DAEMONS.glob("*.plist"))
     if refresh and not daemons and not any(_cos_job(path, cos) for path in agents.glob("*.plist")):
         return 0
+    (home / ".local/state/cos").mkdir(parents=True, exist_ok=True)
+    fcntl.flock(_turn := open(home / ".local/state/cos/install-launchd.lock", "a"), fcntl.LOCK_EX)  # until this returns
     # With no screen login (the mini: FileVault on, no auto-login) there is no gui domain and no LaunchAgent loads:
     # the jobs are LaunchDaemons that run as this user, which only an admin installs. A machine whose daemons run
     # this cos keeps them when someone logs in at its screen.
@@ -1547,18 +1550,17 @@ def install_launchd(args):
     if kept:
         retired.remove(RESTATE_LABEL)
         kept = f"kept {domain}/{RESTATE_LABEL}: {kept}"
+    gone = []
     if gui:
         for label in retired:
             agent = folder / f"{label}.plist"
-            if not _bootout(domain, label, agent):
+            if _bootout(domain, label, agent):
+                gone.append(agent)
+            else:
                 failed = True
-                continue
-            agent.unlink()
-            print(f"Removed {agent}: cos no longer ships it")
     values = {"__HOME__": str(home), "__COS__": str(cos), "__PATH__": env["PATH"], "__REX_SERVER__": env["REX_SERVER"]}
     boot = profile_config.state_root() / "boot"
     admin = []
-    (home / ".local/state/cos").mkdir(parents=True, exist_ok=True)
     for label, what in JOBS:
         disabled = subprocess.run(["launchctl", "print-disabled", domain], capture_output=True, text=True).stdout
         if f'"{label}" => disabled' in disabled:
@@ -1603,13 +1605,14 @@ def install_launchd(args):
             else:
                 print(f"Restarted {job} ({what})")
             continue
-        # The job goes first, and the file lands whole: a run cut here leaves no job, which the next one loads.
+        # The file lands whole, once its job is out: a run cut here leaves no job, which the next one loads.
+        job.parent.mkdir(parents=True, exist_ok=True)
+        (new := (real := job.resolve()).with_name(f".{label}.new")).write_text(text)
         if not _bootout(domain, label, job):
+            new.unlink()
             failed = True
             continue
-        job.parent.mkdir(parents=True, exist_ok=True)
-        (new := job.with_name(f".{label}.new")).write_text(text)
-        os.replace(new, job)
+        os.replace(new, real)
         if subprocess.run(["launchctl", "bootstrap", domain, str(job)]).returncode:
             print(f"cos install-launchd: launchctl bootstrap {domain} {job} failed", file=sys.stderr)
             failed = True
@@ -1618,6 +1621,9 @@ def install_launchd(args):
     if kept:
         print(f"cos install-launchd: {kept}", file=sys.stderr)
         failed = True
+    for agent in gone:  # last, so a run cut before the new job is in leaves a file --refresh still finds
+        agent.unlink()
+        print(f"Removed {agent}: cos no longer ships it")
     if gui:
         return int(failed)
     for label in RETIRED_LABELS:

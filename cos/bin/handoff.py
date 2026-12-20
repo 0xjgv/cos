@@ -79,14 +79,10 @@ def overlap_lines(ledger, repo, text):
     return [overlap.line(h) for h in hits], unread
 
 
-def ended(ledger, req):
-    """req's status when the ledger closed it (done, dropped), None while open, "of unknown status" when the board
-    cannot be read."""
-    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
-    if board is None:
-        return "of unknown status (its board cannot be read)"
-    return next((r["status"] for r in board.get("requests", []) if r.get("id") == req
-                 and r.get("status") in overlap.ENDED), None)
+def view(ledger, req):
+    """req's row on the ledger's board, {status, children, ...}; None when the board cannot be read."""
+    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) or {}
+    return next((r for r in board.get("requests", []) if r.get("id") == req), None)
 
 
 def main(argv):
@@ -195,25 +191,30 @@ def main(argv):
         print(f"cos handoff: ledger request in {name} failed: {refused.strip()}", file=sys.stderr)
         return 1
     req = json.loads(done.stdout)
-    if req.get("existing") and (status := ended(ledger, req["task"])):
-        print(f"{req['task']} already filed in {name} (key {key}) and {status}; not filed or rung again: a brief for "
-              f"new work needs a name of its own")
-        return 0
-    # The ring is an item on the request, so one cut or missed goes again: from a rerun, or from cos watchdog --auto.
-    env, bell = dict(os.environ, LEDGER_DIR=ledger), f"handoff-ring:{req['task']}"
-    shown = effects.read_json(lambda t: isinstance(t, dict), "ledger", "show", req["task"], "--json", env=env) or {}
-    item = next((e for e in shown.get("history") or [] if e.get("key") == bell), None)
-    if item is None:
-        ok, out, err = effects.run("ledger", "ask", req["task"], f"HANDOFF {req['task']} in {name}: start a lead from the "
-                                   f"brief {shlex.quote(brief)}. Read it with `ledger show {req['task']}`.", "--to",
-                                   "driver", "--as", "handoff", "--json", "--key", bell, "--ring", env=env)
-        if not ok:
-            print(f"cos handoff: filed {req['task']} in {name}, but ledger ask failed, so its chief is not rung: "
-                  f"{err.strip()}; run this again", file=sys.stderr)
+    if req.get("existing"):
+        row = view(ledger, req["task"])
+        if row is None:
+            print(f"cos handoff: {req['task']} already filed in {name} (key {key}), but the board cannot be read, so "
+                  f"whether its chief was rung is unknown; run this again", file=sys.stderr)
             return 1
-        item = json.loads(out)
+        if row["status"] in overlap.ENDED:
+            print(f"{req['task']} already filed in {name} (key {key}) and {row['status']}; not filed or rung again: a "
+                  f"brief for new work needs a name of its own")
+            return 0
+        if row["status"] != "waiting" and row["children"]:  # a lead, or an item its chief answered
+            print(f"{req['task']} already open in {name} (key {key}); its chief has it, so not rung again")
+            return 0
+    # The ring is an item on the request, so one cut or missed goes again: from a rerun, or from cos watchdog --auto.
+    ok, out, err = effects.run("ledger", "ask", req["task"], f"HANDOFF {req['task']} in {name}: start a lead from the "
+                               f"brief {shlex.quote(brief)}. Read it with `ledger show {req['task']}`.", "--to", "driver",
+                               "--as", "handoff", "--json", "--key", f"handoff-ring:{req['task']}", "--ring",
+                               env=dict(os.environ, LEDGER_DIR=ledger))
+    if not ok:
+        print(f"cos handoff: filed {req['task']} in {name}, but ledger ask failed, so its chief is not rung: "
+              f"{err.strip()}; run this again", file=sys.stderr)
+        return 1
     print(f"{req['task']} already open in {name} (key {key}); " if req.get("existing") else
-          f"filed {req['task']} in {name}; ", flag.ring(ledger, item["seq"]), sep="")
+          f"filed {req['task']} in {name}; ", flag.ring(ledger, json.loads(out)["seq"]), sep="")
     return 0
 
 

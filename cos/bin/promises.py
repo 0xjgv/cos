@@ -120,7 +120,7 @@ def fire(ledger, tid, field, armed):
         if code == "key_conflict":  # this task's alone: the ledger's other fires run
             return f"not fired: {why}"
         raise Stuck(f"ledger fire failed, so {Path(ledger).name}'s other fires wait for the next pass: {err.strip()}")
-    return "fired: " + flag.told(ledger, json.loads(out))
+    return "fired: " + flag.told(ledger, json.loads(out), wait=False)
 
 
 def waits(here):

@@ -121,19 +121,20 @@ def normal(issue):
     return " ".join(issue.lower().split())
 
 
-def ring(ledger, n, text=None):
+def ring(ledger, n, text=None, wait=True):
     """What came of giving item #n, while its ring is pending, to the ledger's live chief as text, else in its own words
     (review_queue.ring_item, which marks it rung): whether it was reached, else that cos watchdog --auto rings it."""
     import review_queue  # here, not at the top: it imports most of cos/bin
-    pending, how = review_queue.ring_item(ledger, n, text)
+    pending, how = review_queue.ring_item(ledger, n, text, wait)
     return how + (", so the next cos watchdog --auto pass that reads this ledger rings its chief" if pending else "")
 
 
-def told(ledger, item, text=None):
-    """The line to print for item, as `ledger ask --key --ring --json` gave it, new or found open, once rung (ring)."""
+def told(ledger, item, text=None, wait=True):
+    """The line to print for item, as `ledger ask --key --ring --json` gave it, new or found open, once rung (ring): a
+    found one in its own words, as another may have sent it."""
     n, name = item["seq"], Path(ledger).name
     return (f"#{n} already open in {name} (key {item['key']}); " if item.get("existing") else
-            f"filed #{n} in {name}; ") + ring(ledger, n, text)
+            f"filed #{n} in {name}; ") + ring(ledger, n, None if item.get("existing") else text, wait)
 
 
 def main(argv):
