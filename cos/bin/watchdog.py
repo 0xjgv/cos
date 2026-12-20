@@ -97,7 +97,9 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             s, owner = prstate.only(s, dropped), state.get("owner")
             held = owner != conv and any(x["conv"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
-            missed = None if missed and wakes.silenced(state["missed"], dropped) else missed
+            if missed and (wakes.silenced(state["missed"], dropped) or not
+                           set(prstate.key_flags(missed)) <= set(s.get("flags") or prstate.key_flags(missed))):
+                missed = None  # it names a kind a rule drops, or one the last read, which shows another, no longer does
             gone = led and not missed and s.get("flags") and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
             flags = " ".join(prstate.key_flags(wake or ""))

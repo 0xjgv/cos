@@ -336,6 +336,7 @@ def offer(doc, key, now, tried=(), failover=False, first=None):
     """Offers wake key to the first of walk, skipping an offline one backed off from it; an active one backed off holds
     it but in a failover, which never holds (no later read would try a delivered key). True when it offered."""
     subs = subscribers(doc)
+    doc["wake"] = {"key": key, "packet": "WAKE " + key}  # an older cos's hook or pass reads it, and missed's packet
     found = [s for s in walk(subs, doc.get("owner"), tried, first)
              if s["conv"] == first or s["status"] == "active" or not backed_off(doc, key, s["conv"], now)]
     if not found:
@@ -343,7 +344,7 @@ def offer(doc, key, now, tried=(), failover=False, first=None):
         doc.pop("owner", None)
         doc.pop("pending", None)
         if (doc.get("missed") or {}).get("key") != key:
-            doc["missed"] = {"key": key, "packet": "WAKE " + key}  # its packet is for a hook of an older cos
+            doc["missed"] = dict(doc["wake"])
         return False
     if not failover and found[0]["conv"] != first and backed_off(doc, key, found[0]["conv"], now):
         doc.pop("pending", None)
@@ -446,7 +447,8 @@ def observe(doc, s, now, dropped=frozenset()):
     nothing, and else ends it (end)."""
     if prstate.superseded(doc.get("last"), s):
         return
-    reopens = after_end(doc)
+    reopens, pending = after_end(doc), doc.get("pending")
+    unsent = pending and pending["phase"] == "offered" and waits(doc, pending["key"], dropped)
     doc["last"] = dict(s, read_at=iso(now), **({"dropped": sorted(dropped)} if dropped else {}))
     s = prstate.only(s, dropped)
     # The head's no-checks wait: an open read with no checks keeps it (a new head's starts over), one with checks ends
@@ -474,13 +476,9 @@ def observe(doc, s, now, dropped=frozenset()):
     mine = (doc.get("sessions") or {}).get(duty["conv"]) if duty else None
     if mine and mine.get("ci") and s["checks"]["rollup"] == "SUCCESS":
         del mine["ci"]
-    key, pending, marks = s["wake_key"], doc.get("pending"), doc.get("delivered") or {}
-    if pending and pending["key"] != key and key not in marks and pending["phase"] == "offered":
-        # An offer that waited went to nobody: its state is sent when a read finds it again, and who missed it before
-        # may still ack it (ack).
-        who = marks.pop(pending["key"], None)
-        if who and (doc.get("missed") or {}).get("key") == pending["key"]:
-            doc["missed"]["to"] = who
+    key, marks = s["wake_key"], doc.get("delivered") or {}
+    if unsent and pending["key"] != key and key not in marks:
+        marks.pop(pending["key"], None)  # its offer waited and went to nobody: a read that finds it again sends it
     if not s["flags"]:
         for k in ("missed", "pending", "backoff"):
             doc.pop(k, None)
@@ -665,11 +663,9 @@ def back(url, doc, conv, at, now, table):
     nxt, key = footer_next(walk(subs, conv, tried=[conv])), (pending if again else missed)["key"]
     drops = rules.dropped(table, url, now)
     if waits(doc, key, drops):
-        who = (doc.get("delivered") or {}).pop(key, None)
+        (doc.get("delivered") or {}).pop(key, None)
         if again:
             del doc["pending"]
-        elif who:
-            missed["to"] = who  # who missed it may still ack it
         return None
     assign(doc, conv, dict(pending, at=iso(now), gen=new_id(), started=True) if again else {
         "key": key, "to": conv, "at": iso(now), "gen": new_id(), "phase": "delivered", "tried": [],
@@ -760,13 +756,14 @@ def ack(url, conv, reason, ask, fx=None, now=None):
     with editing("PR", url) as doc:
         pending, entry = doc.get("pending"), held(doc, conv)
         missed = None if entry or pending else doc.get("missed")
-        if missed and conv in (missed.get("to"), (doc.get("delivered") or {}).get(missed["key"])):
+        if missed and (doc.get("delivered") or {}).get(missed["key"]) == conv:
             entry = next((s for s in subscribers(doc) if s["conv"] == conv and s["status"] != "declined"), None)
         if not entry:
             return {"acked": False}
         if missed:
             doc["subscribers"] = mark(subscribers(doc), conv, status="active", offline=None)
-            doc["owner"], doc["delivered"] = conv, keep(doc.get("delivered"), conv, doc.pop("missed")["key"])
+            doc["owner"] = conv
+            doc.pop("missed")
         else:
             doc.pop("pending")
         forgive(doc, conv)

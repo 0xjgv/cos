@@ -1214,8 +1214,8 @@ A wake that names a kind a rule drops waits for as long as the rule holds.
 A session resumed while its wake waits is shown nothing, and no ack timer runs on it.
 The read that finds the wake again, once the rule is over, sends it, to the PR's owner first, if it has one.
 Until that read a `cos ack` from the session that holds the wake, or that missed it, answers it, which does not keep the read from sending what a rule changed.
-From a session that held it, then resumed and was shown nothing, `cos ack` prints `cos ack: this session holds no delivered wake on <url>, so nothing was acked; …`, exits 1 and changes nothing.
-A rule set and ended between two reads of a PR brings back no wake its session already got, unless that session resumed meanwhile and was shown nothing.
+From a session that held or missed it, then resumed and was shown nothing, `cos ack` prints `cos ack: this session holds no delivered wake on <url>, so nothing was acked; …`, exits 1 and changes nothing.
+A rule set and ended between two reads of a PR leaves things as that first read had them: what it held back goes out at the next pass, and no wake its session already got comes back, unless that session resumed meanwhile and was shown nothing.
 `cos rules` lists each rule with its value, its end, when it was set and by whom: the conversation that ran `cos set`, else `shell`.
 Any shell or session may set one.
 They live in one row of `wakes.db`, which each `cos set` reads and writes in one transaction, and whose doc only `cos/bin/rules.py` reads.
@@ -1232,7 +1232,8 @@ It answers nothing else: a comment or review that comes after it, the same comme
 A wake with other flags beside `pr-comments` comes once more with those alone, since its state changed, unless the PR still keeps a delivery of that state's wake (it keeps the last 20).
 The ack moves the PR's next read up to `COS_POLL_HOT_S` from now, and the stored state changes on the next read that succeeds.
 Only an ack row of the head, with `pr-comments` in its key's flags, that names a comment answers it, so a row trimmed past the last 20 answers nothing and the flag returns.
-A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to, before the wake is offered to another one, makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
+A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to, while no session is being offered the wake and none has taken it since, makes that session active and the owner again and clears `missed`;
+the pop-up already sent stays.
 A push of another head than the missed wake's, from whichever session, as `cos claim-hook` sends it through the branch (not one a branch's move onto its PR carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 The pusher is sent nothing and, unless it declined, owns the PR, whose next read is due at once, so the next wake is the new head's and goes to the pusher first.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.

@@ -787,6 +787,10 @@ class HistoryTests(unittest.TestCase):
             ("flags", "review-threads+pr-comments"), ("join", 2), ("settle",), ("wait", 601),
             ("rule", "o/r", "pr-comments", None), ("resume", 2), ("read",), ("rule", "o/r", "", None), ("text", "two"),
             ("read",), ("ack", 2)],
+        "unseen: a late ack after a resume under a rule no read saw, and the thread edited": [
+            ("watch", 1), ("flags", "review-threads"), ("settle",), ("wait", 601), ("rule", "o/r", "review-threads", None),
+            ("resume", 1), ("rule", "o/r", "", None), ("blip", "ci-failed+review-threads"), ("text", "two"), ("read",),
+            ("ack", 1), ("settle",)],
         "late: an ack after another session was shown nothing at its resume": [
             ("watch", 3), ("join", 1), ("flags", "pr-comments"), ("settle",), ("end", 3),
             ("flags", "changes-requested+pr-comments"), ("end", 1), ("read",), ("resume", 3), ("ack", 1)],

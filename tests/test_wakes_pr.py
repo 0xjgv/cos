@@ -1627,9 +1627,31 @@ class LastReadTests(Wakes, unittest.TestCase):
             self.observe(729, **self.THREADS)
         self.assertEqual(self.told(729), [(1, "delivered"), (1, "failed")])
 
-    def test_a_missed_wake_holds_the_packet_an_older_cos_hook_reads(self):
+    def test_a_missed_or_held_wake_holds_the_packet_an_older_cos_reads(self):
         self.missed(732)
-        self.assertIn("WAKE", self.state(732)["missed"]["packet"])
+        self.subscribe(723, 1)
+        for flags in (("conflict",), ("review-threads",)):
+            for _ in range(2):
+                self.observe(723, flags=flags)
+        for n, field in ((732, "missed"), (723, "pending")):
+            doc = self.state(n)
+            self.assertEqual(doc["wake"], {"key": doc[field]["key"], "packet": "WAKE " + doc[field]["key"]})
+        self.assertIn("packet", self.state(732)["missed"])
+
+    def test_a_wake_a_session_had_is_not_sent_again_when_that_session_ends_as_a_read_takes_its_place(self):
+        self.subscribe(724, 1, 2)
+        for _ in range(2):
+            self.observe(724, **self.THREADS)
+
+        def ends(doc, s, fx, pick=wakes.logs):
+            self.live(724, 1, False)
+            list(wakes.session(conv(724, 1), False, now=self.t))
+            return pick(doc, s, fx)
+        with mock.patch.object(wakes, "logs", ends):
+            self.observe(724, flags=())
+        for _ in range(3):
+            self.observe(724, **self.THREADS)
+        self.assertEqual(self.told(724), [(1, "delivered")])
 
 
 class DeliverTests(Wakes, unittest.TestCase):
