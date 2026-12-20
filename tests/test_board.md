@@ -17,6 +17,7 @@ then each open task whose PR was never read (an earlier build's lifecycle-only r
 no mark from a session's wake the same PR's doc holds (`sessions`),
 no `gh` call and no write (`wakes.db` keeps its bytes; an empty `wakes.db-wal` and its `wakes.db-shm`, which macOS's SQLite keeps after a read, do not count),
 from a conversation's shell too (no `board-cursor` folder);
+`after=` and `beside=` an earlier cos stored on a task changing nothing it prints;
 with no `wakes.db` yet, as before the loop's first pass, each open task's PR never read and no `wakes.db` made;
 `--all` (a section per ledger, `no open tasks`, `no ledgers under`);
 a `wakes.db` that is not SQLite one line (`cos board: <path>/wakes.db: file is not a database`) and exit 1 (with `--all`, each ledger's heading);

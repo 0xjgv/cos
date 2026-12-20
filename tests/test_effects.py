@@ -159,16 +159,16 @@ class LeadRules(unittest.TestCase):
         # The chief's own task (no lead) has no pane, not one named after its id.
         self.assertEqual(effects.lead_panes(task("a", lead=None), [pane("a")]), ([], []))
 
-    def test_open_rows_give_each_open_tasks_after_and_wait(self):
+    def test_open_rows_give_each_open_tasks_wait(self):
         def waits(*tasks):
-            return {t["id"]: (after, status) for t, after, _, status in effects.open_rows({"tasks": list(tasks)})}
+            return {t["id"]: status for t, _, status in effects.open_rows({"tasks": list(tasks)})}
         def t(name, state="active", **fields):
             row = task(name, state=state)
             row["fields"].update(fields)
             return row
-        self.assertEqual(waits(t("a"), t("d", state="done")), {"a": (None, "none")})
-        self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b")), {"a": (None, "waiting"), "b": (None, "none")})
-        self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b", "done"))["a"], (None, "ready"))
+        self.assertEqual(waits(t("a"), t("d", state="done")), {"a": "none"})
+        self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b")), {"a": "waiting", "b": "none"})
+        self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b", "done"))["a"], "ready")
         for why, rows in (("a dropped dependency", [t("a", "blocked", wait_for="b"), t("b", "dropped")]),
                           ("a missing one", [t("a", "blocked", wait_for="x")]),
                           ("a wait on a task that is not blocked", [t("a", wait_for="b"), t("b")]),
@@ -176,21 +176,9 @@ class LeadRules(unittest.TestCase):
                           ("a cycle", [t("a", "blocked", wait_for="b"), t("b", "blocked", wait_for="a")]),
                           ("a chain to an invalid wait", [t("a", "blocked", wait_for="b"), t("b", "blocked", wait_for="x")])):
             with self.subTest(why):
-                self.assertEqual(waits(*rows)["a"], (None, "invalid"))
+                self.assertEqual(waits(*rows)["a"], "invalid")
         self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b", "blocked", wait_for="c"), t("c"))["a"],
-                         (None, "waiting"))
-        self.assertEqual(waits(t("a", after="b"), t("b"))["a"], ("b", "none"))
-        for state in ("done", "dropped"):
-            self.assertEqual(waits(t("a", after="b"), t("b", state))["a"], (None, "none"), f"an after on a {state} task "
-                                                                                          "is over")
-        # A name no task has, - among them, holds it: no name can be None, the value for no after.
-        for name in ("ghost", "-"):
-            self.assertEqual(waits(t("a", after=name))["a"], (name, "none"))
-        # Over once its task's PR reads merged, before cos closes the task.
-        rows = (t("a", after="b"), t("b"))
-        for state, after in (("MERGED", None), ("OPEN", "b"), ("CLOSED", "b")):
-            got = {r[0]["id"]: r[1] for r in effects.open_rows({"tasks": list(rows)}, {"b": {"state": state}})}
-            self.assertEqual(got["a"], after, state)
+                         "waiting")
 
     def test_ci_round_counts_a_shared_failed_check_for_the_same_owner(self):
         def red(sha, *checks, flags=("ci-failed",)):
@@ -241,7 +229,7 @@ class PrState(unittest.TestCase):
         self.assertIn("checks: 0 pass, 0 fail, 0 pending · CI blocked: billing (scan)", prstate.show(blocked, None))
         task = {"id": "t1", "state": "review", "lead": "t1", "fields": {"pr": "https://x/pull/1", "branch": "b"}}
         board = prstate.render(*prstate.board_rows({"t1": dict(blocked, url="https://x/pull/1")}, "t1",
-                                                          [(task, None, None, None)]))
+                                                          [(task, None, None)]))
         self.assertIn(" ci=BLOCKED (CI blocked: billing) review=APPROVED ", board)
         both = derive(node(**rollup(scan, unit)))
         self.assertEqual((both["flags"], both["checks"]["rollup"], [c["name"] for c in both["checks"]["failed"]]),

@@ -1,8 +1,7 @@
 `tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its PR doc's `last`, seeded in `<state root>/wakes.db` as `cos serve`'s loop writes a doc, due its next poll;
-a ready PR held by its after field alone listed last of the ready PRs with its `after`, which takes no approve (`cos decide` and `--next`'s `a` refused before any `y`, telling the human to approve it once that PR has merged), and after nothing once that task's PR reads merged;
+a ready PR whose task holds `after` and `beside` from an earlier cos, its `after` PR still open, listed, asked and merged as any other;
 an alert an earlier build asked the driver and the chief's items left out;
 a decision event with `standing` true at a ready PR's head, with `standing-waits:` and `standing-lapsed:` notes on it, deciding no head: the PR listed as a plain ready item at its rank, and the human's reject taking it out;
-an after= PR, which merges only once its after's PR has, left out of the asker's questions while `cos queue` lists it;
 a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line;
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
@@ -21,13 +20,7 @@ and escaped (`caf\xe9`) when the listing runs with `LC_ALL=C` and Python's UTF-8
 stalled `fails: c (exit 0): true` when its one criterion says `pass: false`,
 its merge question's title plain,
 its judge posting no commit status (`gh` asked neither `auth status` nor for `statuses`);
-with a `brief` and `needs_review`: the counted review's answer logged before cos read its `## Rules` section,
-or with a `rules_error` (the one `cos teammate ask` logs for a sample's three sections and deleting row with no `<<<cos-rules>>>` line among them, or after the real section's end marker),
-each naming the one step that gets it through (ask the reviewer again on its thread),
-the step,
-the thread's whole 36-character id,
-where the format is (`cos help teammate`) and what a new thread needs (the full review, added to consults) kept in the row cut to 200 characters for a reviewer named in 32 characters (`reviewer-claude-opus-code-review`),
-and ready once the answer logs its rows (a real section between the markers after that sample, as `cos teammate ask` logs it, with the real deleting row alone and never the sample's);
+with a `brief` and `needs_review`: ready once a reviewer's answer is logged at its head, and stalled as `independent review: ...` with the answer at another head or none;
 with the `check` field set too, the record's problem first;
 the chief's own task (made by the real `ledger new` with no `--lead`) with a `check` and a ready PR stalled as `not verified at <sha7>: not a lead's task`,
 which `cos evidence` and `cos verify` refuse alike (`cos verify` writing no record),
@@ -76,7 +69,7 @@ none at all for an evidence file that is no JSON, whose captures are no list, or
 a PR whose only red check GitHub never started for billing (`prstate.derive` of the node's facts, past its no-checks grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
 with a `wakes.db` that is no SQLite file, the prompts and asks alone, exit 1 and the one stderr line `cos queue: wakes.db not read: ready, stalled and cos watch PRs are not listed: <path>: file is not a database`) and its ids;
-a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from its PR doc (left out while an open ledger task holds the PR, so its `after` hold and decisions stand, a queue of one ledger listing that ledger's items alone;
+a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from its PR doc (left out while an open ledger task holds the PR, so its decisions stand, a queue of one ledger listing that ledger's items alone;
 listed while its PR doc holds `ready` and a `cos watch` subscriber that has not declined, not for one only pushed, not once an approve or reject is recorded at its head, a note leaving it, `cos queue` writing nothing to `wakes.db`);
 `cos decide` for each kind and verdict (an ask answered and its answer sent to its live lead over Reason,
 its option's text named,
@@ -190,8 +183,8 @@ a question not exactly as cos gave it (another ledger's id, a relabelled option,
 a `PreToolUse` whose input has `answers` denied, and its `PostToolUse`, one whose `PreToolUse` never ran and a second of a cleared one recording nothing;
 a dialog answered after its item was decided in a terminal recording nothing;
 a merge answered on a question that is no longer the one its item asks,
-a later review at the same head logging other rules meanwhile (a rule added, a rule cut to a prefix of itself, a rule past the first 3 marked `deletes data` and so shown first, a rule dropped),
-refused with `its question changed since it was asked (its rules or title)`,
+new evidence at the same head changing its labels meanwhile (a criterion on the lead's word added, dropped, cut to a prefix of itself),
+refused with `its question changed since it was asked (its labels or title)`,
 nothing merged or recorded,
 and `cos asker --wait` offering the question again as it now reads;
 a send-back typed on such a question still recorded with the human's words;
@@ -222,14 +215,15 @@ a call a killed `PostToolUse` left answering no longer answering once the next q
 a ledger whose folder name has a space (`team x`) handing `[cos team x:ask:#13]` and recording the answer `via: dialog`;
 a question whose text holds `[cos ` before its tag, in a ledger whose folder name holds `[` (`a[b`), recording the answer under the tag's id;
 a ready PR the human held, which the chief then held and released at the same head, handed again by the `cos asker --wait` that ran throughout, once that wait has read it gone;
-past 100 asked (a seeded state of 103 waiting questions and one no longer waiting) the question no longer waiting dropped, the one left unasked handed next rather than an asked one again, and a question cleared with `wakes.db` unreadable keeping the asked ready PRs, so none is handed again;
+past 100 asked (a seeded state of 104 waiting questions and one no longer waiting) the question no longer waiting dropped, the one left unasked handed next rather than an asked one again, and a question cleared with `wakes.db` unreadable keeping the asked ready PRs, so none is handed again;
 an answer whose record raises (the state folder unlistable, so reading the queue raises `PermissionError`) saying `cos: <id>: PermissionError: ...; asked again while it still waits`, recording nothing, and handed again by `cos asker --wait`;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), and the new PR's question then merging it;
-a send-back from a dialog left open while the PR came to wait for another (after=) refused as no question the asker asks now, nothing recorded;
-a ready PR's item carrying as `rules` the rules the counted review logged as unasked or deletes data, those that delete data first, each group in the review's order, and its question naming them before the PR it shows, compared as literal text, for 5 the first 3 joined by `; ` then `(+2 more)`;
-with none that deletes data the review's order kept, an asked rule left out, and a review of asked rules alone adding nothing to the question, and a head with no review, which the task's brief does not ask for, ready with nothing said of it;
-the task's lead started before cos ran proofs (no `evidence_shape`), so its question names `1 criterion on the lead's word: c.` after the rules, and its ask, which the listing, `--next` and `--serve` show, ends `; 1 criterion on the lead's word: c`;
+a ready PR whose counted review holds `rules` an earlier cos logged and whose lead started before cos ran proofs (no `evidence_shape`): its question names no rule and `1 criterion on the lead's word: c.`,
+and its ask,
+which the listing,
+`--next` and `--serve` show,
+ends `; 1 criterion on the lead's word: c`;
 a ready PR whose task has a brief,
 a check and `evidence_shape=2`,
 and whose record ran its one criterion with no proof red on the base,
@@ -250,8 +244,7 @@ each ready PR's text showing the PR,
 base and whole head its answer acts on,
 and the head a merge label names,
 as the merge pattern reads it.
-A ready PR's question adds nothing for its rules when its item carries none (a task with no brief, a `cos watch` PR); with rules, it names the first 3, each on one line and cut to 80 characters, a cut one ending in `…`, then how many more the PR body holds.
-A rule that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, base and head the dialog reads the question's own.
+A label that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, base and head the dialog reads the question's own.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

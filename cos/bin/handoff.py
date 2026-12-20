@@ -15,15 +15,11 @@ ledgers share; a brief or evidence path that is missing, holds a newline or no U
 evidence folder, where the chief and the thread write answers, among the --evidence paths (default:
 <ledger>/briefs/evidence/<brief stem>/ when it exists); a brief out of spec.py's shape, with spec.py's own lines and
 template. A repo with no ledger here exits 3 with one line on stdout, so the thread builds the change itself.
-Then it runs cos overlap's lookup (overlap.overlaps()) on the brief's `files:` line, every open task included, and
-prints each line as `overlap: <line>`. A hit never refuses: the chief answers it at cos start.
-A lookup that fails, or leaves work out, warns on stderr and goes into the request as `overlap: lookup failed: <why>`.
 
-The request (ledger request --as handoff, its text on stdin), each path made real, absolute and shell-quoted, a git
-path in bytes that are no UTF-8 as a backslash escape, the sender named as cos flag names one:
+The request (ledger request --as handoff, its text on stdin), each path made real, absolute and shell-quoted,
+the sender named as cos flag names one:
   HANDOFF <stem> from <who> (<conversation>) in <repo> @ <branch> <sha7>: start a lead from the brief <path>
   evidence: <path> ...
-  overlap: <line>, one per hit, else overlap: none
 Its key is handoff:<brief stem>, or handoff#<hash of the stem> for a stem past 112 characters or holding one a ledger
 key may not, so a second run finds that request, open or closed. Its ring is an item on it, handoff-ring:<request>,
 which flag.ring gives the ledger's live chief; while none is reached a second run or cos watchdog --auto rings again.
@@ -44,7 +40,6 @@ from pathlib import Path
 
 import effects
 import flag
-import overlap
 import spec
 
 USAGE = """usage: cos handoff <brief> [--repo <dir>] [--evidence <path>]...
@@ -66,19 +61,6 @@ def request_key(stem):
     return "handoff#" + hashlib.sha256(stem.encode(errors="surrogateescape")).hexdigest()[:16]
 
 
-def overlap_lines(ledger, repo, text):
-    """(each hit line, each reason the lookup failed or left work out) of the brief's files against the ledger's open
-    work, as `cos overlap <path>...` reads it: a thread is no task, so no task is left out."""
-    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
-    if board is None:
-        return [], [f"the board of {ledger} cannot be read"]
-    try:
-        hits, unread = overlap.overlaps(board, repo, spec.files(text)[0])
-    except overlap.GitError as e:
-        return [], [str(e)]
-    return [overlap.line(h) for h in hits], unread
-
-
 def view(ledger, req):
     """req's row on the ledger's board, {status, children, ...}; None when the board cannot be read."""
     board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) or {}
@@ -92,16 +74,14 @@ def main(argv):
     p.add_argument("--repo", default=".")
     p.add_argument("--evidence", action="append", default=[])
     a = p.parse_args(argv)
-    overlap.forget_context()
+    effects.forget_context()
     if (a.brief is None) == (a.where is None) or (a.where is not None and a.evidence):
         print(USAGE, file=sys.stderr)
         return 2
     if a.where is not None and (not a.where or a.where.startswith(".") or "/" in a.where or "\n" in a.where):
         return refuse(f"--where takes a plain file name (no /, no leading dot), not {a.where!r}")
     repo = os.path.abspath(a.repo)
-    try:
-        overlap.git(repo, "rev-parse", "--git-dir")
-    except overlap.GitError:
+    if not effects.git(repo, "rev-parse", "--git-dir")[0]:
         return refuse(f"not a git repo: {a.repo}")
     try:
         found = flag.repo_ledgers(repo, registered=True)
@@ -165,22 +145,12 @@ def main(argv):
         print(*[f"{a.brief}: {problem}" for problem in problems], spec.TEMPLATE, sep="\n", file=sys.stderr)
         return 2
 
-    lines, failed = overlap_lines(ledger, repo, text)
-    for why in failed:
-        print(f"cos handoff: overlap lookup failed: {why}", file=sys.stderr)
-    # A path git printed in bytes that are no UTF-8 prints as those bytes.
-    sys.stdout.reconfigure(errors="surrogateescape")
-    for line in lines:
-        print(f"overlap: {line}")
     _, head = flag.sender()
-    noted = [f"overlap: {line}" for line in lines] + [f"overlap: lookup failed: {why}" for why in failed]
-    request = "\n".join([f"HANDOFF {stem} {head}: start a lead from the brief {shlex.quote(brief)}",
-                         f"evidence: {' '.join(shlex.quote(e) for e in evidence)}",
-                         *(noted or ["overlap: none"])])
+    request = (f"HANDOFF {stem} {head}: start a lead from the brief {shlex.quote(brief)}\n"
+               f"evidence: {' '.join(shlex.quote(e) for e in evidence)}")
     key = request_key(stem)
     try:
-        # On stdin: the overlap lines can pass the argv limit (Linux's 128 KiB per argument). A path git printed in
-        # bytes that are no UTF-8 goes in as a \udcXX escape.
+        # A working directory in bytes that are no UTF-8 goes in as a \udcXX escape.
         done = subprocess.run(["ledger", "request", "--as", "handoff", "--json", "--key", key, "--", "-"],
                               input=request, capture_output=True, encoding="utf-8", errors="backslashreplace",
                               env=dict(os.environ, LEDGER_DIR=ledger, PYTHONIOENCODING="utf-8"))
@@ -197,7 +167,7 @@ def main(argv):
             print(f"cos handoff: {req['task']} already filed in {name} (key {key}), but the board cannot be read, so "
                   f"whether its chief was rung is unknown; run this again", file=sys.stderr)
             return 1
-        if row["status"] in overlap.ENDED:
+        if row["status"] in ("done", "dropped"):
             print(f"{req['task']} already filed in {name} (key {key}) and {row['status']}; not filed or rung again: a "
                   f"brief for new work needs a name of its own")
             return 0

@@ -739,7 +739,7 @@ def board_rows(prs, live, rows, inbox=None, activity=None, human=()):
     answers waiting in the inbox, first under needs the human with no task."""
     live = f" {live} "
     groups = {"needs the human": [(None, h) for h in human], "leads stuck": [], "leads working": [], "quiet": []}
-    for t, after, wait_for, wait_status in rows:
+    for t, wait_for, wait_status in rows:
         lead = t.get("lead") or t["id"]
         fields = t.get("fields") or {}
         head = f"{lead} {fields.get('branch') or '-'} {t['state']}"
@@ -778,8 +778,6 @@ def board_rows(prs, live, rows, inbox=None, activity=None, human=()):
                 group = "leads working" if nxt in ("lead fixing", "CI running") else "needs the human"
                 if nxt == "lead fixing":
                     nxt += " " + "+".join(s["flags"])
-                elif nxt == "human merges" and after:
-                    nxt += f" after {after}"
                 elif nxt == "waiting on review":
                     pushed = epoch(s.get("committed_at") or "")
                     nxt += f" (head {ago(time.time() - pushed)} old)" if pushed else ""
@@ -839,8 +837,6 @@ def show(s, task):
             ledger += f" sha={f['sha']}"
             if re.fullmatch(r"[0-9a-f]{7,40}", f["sha"]):
                 ledger += " (matches head)" if s["sha"].startswith(f["sha"]) else " (not the head)"
-        if f.get("after"):
-            ledger += f" · after={f['after']}"
         lines.append(ledger)
     lines.append(f"state: {'+'.join(s['flags']) or s['next']}")
     return "\n".join(lines)

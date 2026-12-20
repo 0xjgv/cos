@@ -171,7 +171,6 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos watches [--json\|--serve [--port N]]` | Every PR cos watches, its owner and its wakes |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call and its acks in `wakes.db` |
 | `cos start <lead> …` | Starts a lead: task, worktree, terms and launch in one rerunnable step |
-| `cos overlap --brief <file>\|<path>…` | Which open tasks and worktrees of the repo touch a brief's files, before you write or start it |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos revive [--all] [--dry-run]` | Reopens the leads a Rex kill or restart halted |
 | `cos restart-stale [--dry-run] [--name <worker>] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
@@ -205,12 +204,11 @@ the wakes loop,
 which delivers a WAKE to a lead or resumes a gone one with it,
 and the close of a lead whose PR ended ([Leads](#leads)).
 Leads ring their parent over Reason; it reads `ledger inbox` on each wake and runs no wait of its own.
-`cos start` refuses a lead whose brief's files an open task of the same repo touches until the chief orders its merge after that task (`--after`, which records `after=`) or runs it beside it (`--beside`), and the chief can hold the second with `wait_for=` instead ([Leads](#leads)).
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
 `cos queue` lists as stalled a ledger task's open PR at a head no one decided that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120),
 and at once a ready PR of a task with a `check`,
 a brief,
-`needs_review` or `done_items` whose head `cos evidence` refuses ([Local check and Rules list](#leads)),
+`needs_review` or `done_items` whose head `cos evidence` refuses ([Local check and Queue gate](#leads)),
 but one whose base moved over its files,
 which the pass reads not ready and sends back to its lead.
 Closing a whole Rex session closes the worker panes it contains.
@@ -354,23 +352,14 @@ each labelled by its id (the text before its `:`, or its whole text for a later 
 the pick of whoever filed it first and labelled `(Recommended)`;
 one with a single option offers Reject beside it, one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text shows the PR, base and whole head your answer acts on, `<PR URL> into <base> at <head>.`, and says that typing something sends it back with your words.
-When the review `cos evidence` counts at the PR's head marks rules UNASKED,
-which no line of the ticket asks for (Rules list, under [Leads](#leads)),
-the text names them before the PR,
-`Adds <n> rules the ticket did not ask for: <r1>; <r2>; <r3> (+<k> more).`,
-the rules marked `deletes data` first,
-then the rest,
-each group in the review's order,
-each cut to 80 characters with `…` marking a cut.
-It reads the rows `cos teammate ask` logged from that review's `## Rules` section, not the lead's evidence, so it shows the head's own rules in the reviewer's words.
-After the rules, still before the PR, the text names the labels `cos evidence` prints (the evidence file, under [Leads](#leads)), each ended by a period (`1 criterion on the lead's word: <criterion>.`).
+Before the PR, the text names the labels `cos evidence` prints (the evidence file, under [Leads](#leads)), each ended by a period (`1 criterion on the lead's word: <criterion>.`).
 A ready PR whose task has a brief reaches the asker only once `cos evidence` passes at its head.
-Until then `cos queue` lists it as stalled (Rules list), so no question names part of a head's rules.
+Until then `cos queue` lists it as stalled (Queue gate, under [Leads](#leads)).
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so whoever asked gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The asker's `PostToolUse` hook (`cos claim-hook`) reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so whoever asked gets it exactly as from `cos decide`, the chief over Reason for its own task-less asks;
 each answer to a ready PR (a merge or a send-back) records nothing once the question's `<PR URL> into <base> at <head>.` no longer matches the task's PR (a new PR at the same head included),
-and a merge records nothing once its question is no longer the one the item asks now (its rules, title or notes changed at the same head, by a later review, say),
+and a merge records nothing once its question is no longer the one the item asks now (its title or labels changed at the same head, by new evidence, say),
 the question then asked again,
 and a merge merges only at that head (`--match-head-commit`) and is refused when the chief held the PR meanwhile or when GitHub,
 read right before the merge,
@@ -399,8 +388,6 @@ Readers compare two by their key (`keys.change_key`, owner and repo in lowercase
 `cos pr <PR url>` shows the first task in `ledger board --all` of `LEDGER_DIR`'s ledger whose `pr` is that URL as you typed it, done or dropped ones included, else the one task whose `pr` has its key.
 When two tasks have its key and neither holds it as typed, `cos pr` shows the PR with no `ledger:` line.
 To pick one, pass its task or lead name instead; `cos pr` refuses a name that more than one task matches.
-A PR held by its after= field (an open task whose PR has not merged, or a name no task has, `-` among them) offers no merge: `cos decide` takes no approve of it, so the asker leaves it out of its questions until that PR merges, and `cos queue` still lists it, naming that task as after.
-`cos queue` and the asker's question take that hold from one reading of after=.
 A PR whose task's history cannot be read is listed as a stalled PR, `its history could not be read: <the PR>`, with a good read of it in `wakes.db` or none, never hidden.
 
 Only your answer decides, never the model's, and only in the asker.
@@ -616,11 +603,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `design-advisor` answers an open design question with options, trade-offs and a pick (`claude:fable:high`).
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured), a `--thread` continuation, a fix-delta round, at high (`thread_effort: high`, the human's pick).
-  A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id,
-  and one of a known class with no entry says `no guideline` (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads: copy the rule from `cos/agents/teammates/reviewer.md` into it),
-  and a question that carries a brief or ticket ends with the three sections `cos help teammate` gives,
-  between a `<<<cos-rules>>>` line and a `<<<end-cos-rules>>>` line: `## Rules` (every behaviour rule the whole PR adds or changes with the brief line that asks for it or `UNASKED`),
-  `## Writers` (every writer of a field or state transition whose meaning changed) and `## Deleting paths` (the inputs to each path that deletes or overwrites data).
+  A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id, and one of a known class with no entry says `no guideline` (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads: copy the rule from `cos/agents/teammates/reviewer.md` into it).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.
@@ -789,9 +772,10 @@ cost,
 `head` (the asker's HEAD, which `cos evidence` matches to a PR's head),
 `usage` (a claude run's token counts that it reported: `input`, `cache_creation`, `cache_read` and `output`; cos reads none from codex or agy, nor from a run that gave no answer),
 `timed_out: true` on an `error` whose run cos killed at its answer timeout (agy stops itself a minute before, and its record holds no `timed_out`),
-and for an answer of a teammate named `reviewer` or `reviewer-<x>`,
-`rules` (the rows of the `## Rules` section between its markers, each an `id`, its `rule` and its `kind`: `asked`, `unasked` or `deletes data`) or `rules_error` (what kept that section from parsing, which `ask` also prints on stderr);
-a lesson's record holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
+while a lesson's record holds `lesson`,
+`about` and,
+for a global teammate asked here,
+`dir` instead).
 
 ## ledger
 
@@ -1002,7 +986,7 @@ The claude.ai connectors are off (`disableClaudeAiConnectors`), while the accoun
 `--account <name>|default` naming another account than the task's always relaunches, on that account (Lead accounts).
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
-`## Goal` and `## Scope` hold text, and `## Scope` a line outside a fenced block that starts `files:` listing each repo-relative file or directory the lead changes, with no glob or placeholder, separated by spaces or commas and continued on indented lines;
+`## Goal` and `## Scope` hold text;
 `## Scope` may hold a line outside a fenced block `repairs: <PR URL>`,
 naming the merged PR the work repairs,
 which the task records as `repairs=` and `cos report` lists and counts as an escape of that PR when a task of the ledger built it,
@@ -1015,26 +999,6 @@ one line there `review: <reason>` says the change needs an independent review ([
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
 A lead builds each open choice on its default; one the brief leaves to the chief or the human it raises as a `QUESTION:` only when that default is costly to undo, and the chief asks you a `decides: human` choice whose default is costly to undo before `cos start`.
 A lead never decides a behaviour the brief or ticket does not state (a status transition, a default, who or what may change a value, what gets cleared or deleted): before it codes one, it sends a `QUESTION:` with the options and its pick, and waits.
-
-`cos start` then compares the brief's files with each open task of the same repo on its ledger: what its brief declares (read at check time),
-what its branch committed since the default branch (every file of a branch with no history in common with it, or, in a shallow clone, none and a warning),
-and what its worktree holds changed,
-less each file a merge in progress there brings in unchanged.
-A file only touched is unchanged, and a `worktree=` that is no worktree of the repo, one git marks prunable, one where git reads another repository, or one on another branch than the task records gives nothing.
-A directory covers the files under it, and a path that exists nowhere yet is fine.
-While a task shares a path, `cos start` refuses before any change, `--dry-run` included, printing one line per task with the shared paths and where each came from (`declared`, `committed`, `uncommitted`), until the chief answers each task.
-A start whose shared tasks are all answered prints the same lines, after `cos-start: <lead> shares files with open work and goes after <task>, beside <task>:`.
-A git read of the repo or a task's work that fails refuses too, naming the task; a task whose repo is a folder git cannot read is left out with a warning.
-`--after <task>` orders the lead's merge after that task's PR and records `after=<task>`, which holds one task, so the chief orders after the one that merges last; `--beside <task>`, repeatable, runs the lead beside it and records `beside=` on the new task.
-A rerun keeps both fields and the newest answer wins: `--after` takes its task out of `beside=`, `--beside` clears an `after=` of its task, and only a field that changes is written.
-Only the lead's own answers count, so a task whose own `after=` names the lead, and so waits on it, is answered with `--beside`.
-A name that is no open task sharing a path, a done or dropped task's included, or one task under both flags, is refused, as is an `after=` that leads back to the lead through the open tasks' `after=` fields, since none of those PRs could merge first.
-A lead that already runs records neither flag and says so; a second run only sets its task `active` when a run cut short left it `todo`.
-A worktree on a branch that no task of the repo names prints as `other:` and needs no answer; one git cannot read, or reads as another repository, prints a warning and is left out.
-`cos overlap --brief <file>`, or `cos overlap <path>...`, prints the same lines from any session while a brief is drafted: it finds the ledger from the repo as `cos flag` resolves a directory, exits 1 when it prints a line and writes nothing.
-`--repo <dir>` names the repo (default: the current directory), and `--brief` leaves out the task whose brief is that file, or a `.recover-<n>.md` brief written from it.
-It exits 2 for a usage error, a bad path, a brief with no `files:` line, no ledger, a board it cannot read or a git read that failed.
-It finds two tasks that edit one file, not two tasks that change one behaviour from different files.
 
 `cos start` holds a new lead in three cases, and prints the promise to file; once the hold lifts, `cos promises --auto` (which `cos serve` runs) files a `FIRED` item for the chief, who reruns the line the promise holds.
 While `COS_QUEUE_MAX` PRs (5) wait on you in `cos queue`, it prints `ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'`.
@@ -1050,7 +1014,7 @@ Two things supervise a lead.
 `cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes, brings its chief a wake no session takes, and rings its chief again with each `cos tell` item no chief took (The inbox).
 Auto-close closes it once its PR ends.
 Nothing nudges a quiet lead with no PR: the chief reads `cos board`, which marks a pane with no Rex status update for `COS_HUNG_MIN` minutes hung.
-Past that, cos does not chase a quiet lead, and `cos queue` lists a ready PR whether or not `cos evidence` passes, unless its task has a `check`, a brief, `needs_review` or `done_items` (Local check and Rules list).
+Past that, cos does not chase a quiet lead, and `cos queue` lists a ready PR whether or not `cos evidence` passes, unless its task has a `check`, a brief, `needs_review` or `done_items` (Local check and Queue gate).
 The chief runs `cos evidence` by hand, `cos revive` for a dead lead (see Revive on demand), and `cos close` for what Auto-close leaves.
 `cos close` stops what is left of the lead with TERM, then KILL, and never stops its own caller.
 Each signal goes only to a pid that `ps`, read just before it, shows with the start it was found with, so a pid the system gave to another process since gets none.
@@ -1064,7 +1028,7 @@ An effect is recorded only by a later transaction that finds its doc still asks 
 
 **Board.** `LEDGER_DIR=<ledger> cos board` reads each PR as the loop last read it, in one read of this machine's `wakes.db`, and each lead's pane from Rex, with no GitHub call;
 its first line gives the oldest PR read, then each open task whose PR was never read or not in two polls (`COS_POLL_S`, 330 s): `; <task> never read`, `; <task> not read <age>`.
-It groups each open task under needs the human (ready to merge, held by `after=`, waiting on review with the head's age, no checks yet or CI blocked, or a lead waiting on a prompt, its row ending `prompt: <text>`),
+It groups each open task under needs the human (ready to merge, waiting on review with the head's age, no checks yet or CI blocked, or a lead waiting on a prompt, its row ending `prompt: <text>`),
 leads stuck (a lead with no PR and no dependency whose pane is idle, hung or in error: `next: lead idle`, `lead hung` or `lead error`),
 leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, a PR not read yet or whose read failed, a task the chief owns with no PR, or a PR that ended, `next: close`),
 then the PRs merged or closed in the last 24 hours.
@@ -1779,8 +1743,7 @@ a brief or evidence path that is missing, holds a newline or no UTF-8, or whose 
 a brief in a subfolder of `<ledger>/briefs/` or not named `*.md`, since its stem keys the request;
 a brief whose evidence holds no folder, where the chief and the thread write answers (default evidence: `<ledger>/briefs/evidence/<brief stem>/` when it exists);
 and a brief out of the spec's shape, with `spec.py`'s lines and template.
-It runs `cos overlap`'s lookup on the brief's `files:` line against every open task, one started from this brief included, and prints each hit as `overlap: <line>`; a hit never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request as such.
-The request names the brief, its evidence, the sender as `cos flag` names one and the overlap lines; its key is `handoff:<brief stem>`, or `handoff#<hash of the stem>` for a stem past 112 characters or holding a character a key cannot, so a second run finds it.
+The request names the brief, its evidence, and the sender as `cos flag` names one; its key is `handoff:<brief stem>`, or `handoff#<hash of the stem>` for a stem past 112 characters or holding a character a key cannot, so a second run finds it.
 A request with that key that the chief closed (done or dropped) is found too: the run files and rings nothing, and a brief for new work needs a name of its own.
 The ring is an inbox item on the request, keyed `handoff-ring:<request>`: it goes to the ledger's live chief once, and with none reached from a second run or from `cos watchdog --auto` (The inbox).
 It exits 0 once the request is filed or found, 1 when the ledger refuses a write or a second run cannot read its board, 2 when refused, and 3 with one line when the repo has no ledger on this machine.
@@ -1812,8 +1775,7 @@ each `consults` entry it lists holds `teammate`,
 `question` and `outcome` as strings,
 the file lists as many criteria as the task asks for (below),
 where the task has `needs_review`,
-the head had an independent review,
-which on a task with a brief logged its rules (below),
+the head had an independent review (below),
 and,
 with a `check` field,
 `cos verify`'s record at that head passed that command and ran the file's criteria (Local check, below),
@@ -1826,13 +1788,11 @@ or `red-green: <criterion>: exit 0 at the head, exit <code> on the base: <comman
 an `independent review: <teammate> <thread> (<model>) at <sha7>` line,
 or with no review `independent review: not required: no needs_review on the task`,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
-a `rules: <n> asked, <m> unasked` line and one `unasked: <id>: <rule>` line per UNASKED rule,
-`unasked: <id> (deletes data): <rule>` for one that deletes data (or `unverified: rules: <task> has no brief`, or why a review the task did not need logged none, or no line when a task with a brief has no review),
 the labels (below),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else it exits 1 with one `cos-evidence: <task>: <problem>` line per problem on stderr.
 A criterion marked `run: false`, and every criterion of a task with no `check`, is on the lead's word, since cos did not run it.
-`cos evidence` labels them after the rules, `1 criterion on the lead's word: <criterion>` or `<k> criteria on the lead's word: <c1>; <c2>`.
+`cos evidence` labels them `1 criterion on the lead's word: <criterion>` or `<k> criteria on the lead's word: <c1>; <c2>`.
 After that label it prints `base check could not run: <cause>` when it could not tell whether the base moved over the PR's files (Local check, below).
 On a task with a brief and a `check`,
 `cos evidence` fails with `red-green: no proof went red on the base and green at the head; ...` unless a proof went red on the base and green at the head (Local check, below),
@@ -1850,7 +1810,7 @@ read as on the lead's word,
 one whose `pass` is false failing as `fails: <criterion> (exit <exit_code>): <command>`,
 as before,
 and with a brief and a `check` and no red-green proof it prints the label `red-green: not required: <task> was started before cos ran proofs`.
-`cos queue` ends a ready PR's ask with the labels, each after `; `, so its listing, `--next` and `--serve` show them, and the merge question names them after the rules ([The asker](#the-asker)).
+`cos queue` ends a ready PR's ask with the labels, each after `; `, so its listing, `--next` and `--serve` show them, and the merge question names them ([The asker](#the-asker)).
 After its verdict,
 `cos evidence` posts it as a commit status named `cos` on the PR head,
 and so does `cos verify` once its run's head is the PR's: `success` or `failure`,
@@ -1867,54 +1827,7 @@ or `status: not posted: <why>`;
 a `gh auth status` that fails prints `status: not posted: gh auth status failed: <why>` in any repo, a failed post changes neither the verdict nor the exit, and in a repo whose owner is no login listed it neither posts nor prints anything.
 `cos queue` judges with no gh call, so it posts none.
 
-**Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.
-The lead's reviewer writes the list: on a task with a brief, the lead's question carries the brief or ticket and asks for the `## Rules`, `## Writers` and `## Deleting paths` sections `cos help teammate` gives, between a `<<<cos-rules>>>` line and a `<<<end-cos-rules>>>` line.
-`## Rules` holds one line per behaviour rule the PR's whole diff against its base adds or changes,
-on every round,
-a fix-delta round too,
-so a fix keeps the rules of the commits before it: `- R<n>: <rule> | asked by: "<the brief or ticket line>"`,
-`- R<n>: <rule> | UNASKED`,
-or `- R<n>: <rule> | UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data,
-or lets an existing path that deletes or overwrites data run where it did not,
-or run again;
-or `(none)` alone.
-The rows are plain, with nothing else in the section, each id once and at most `R9999`: at most 200 rows, each rule at most 300 characters.
-An `asked by` quotes the brief or ticket, or a decision the question marks as the chief's or yours.
-It covers only the cases its quoted line names, so the reviewer splits a rule that goes further (more callers, statuses or inputs) and marks the rest UNASKED.
-`cos teammate ask` parses that section once, where it logs the answer, and logs its rows (`rules`) or what kept it from parsing (`rules_error`) in the answer's log entry ([Teammates](#teammates)); `cos evidence` and `cos queue` read those rows, never the answer.
-The answer holds one `<<<cos-rules>>>` line and one `<<<end-cos-rules>>>` line,
-its last nonblank one,
-each marker whole and unindented,
-which no Markdown heading,
-list,
-quote or fence produces,
-and cos reads only the lines between them,
-so a reviewer quotes an unmarked sample report or fenced code before its own section and it is never read.
-An answer with no `<<<cos-rules>>>` line refuses the section (`the answer holds no <<<cos-rules>>> line`), and so does one whose last nonblank line is not the end marker (`the answer's last line is not <<<end-cos-rules>>>`), such as one with text after it.
-So does an answer with a second end marker (`the answer holds more than one <<<end-cos-rules>>> line`),
-such as a marked sample before or after the real section,
-or a second start marker (`more than one <<<cos-rules>>> line opens the block that ends the answer`),
-such as a sample left open before the real section or quoted inside it.
-So does a block whose first nonblank line is not `## Rules` (`the block's first line is not ## Rules`), such as a mistyped `## Rules:` over a row and a quoted `## Rules` below it.
-So does a line after its `## Rules` that starts with the word `rules` in any case, after any of `#*_>` and blanks (`a second Rules heading in the block: ## Rules:`), such as a quoted `## Rules:`, `**Rules**` or `### rules` under its Writers.
-Between the markers,
-the lines that equal `## Rules`,
-`## Writers` or `## Deleting paths` must read exactly those three,
-in that order,
-or the section is refused naming them (`the marked section headings are ['## Writers', '## Deleting paths'], not ['## Rules', '## Writers', '## Deleting paths']` for a mistyped `## Rules:`);
-another heading, such as a `### Scheduled jobs` under `## Writers`, is no section.
-The section runs from `## Rules` to `## Writers`.
-`cos evidence` takes the rules from the answer it counts as the independent review (below): the latest such answer by its log time, so the newest round at the head is the one read.
-Of answers logged in one second, the later line of its log counts, then the teammate whose name sorts last, so the order of the evidence's consults never decides.
-On a pass with such an answer it prints `rules: <n> asked, <m> unasked`, then `unasked: <id>: <rule>`, or `unasked: <id> (deletes data): <rule>`, for each UNASKED rule.
-When the counted answer logged no rows (one logged before cos read the section,
-or one whose section did not parse) it fails with `rules: ask <teammate> --thread <thread> per cos help teammate (new thread: full review, add to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and <<<end-cos-rules>>>; its answer at <sha7> parsed none: <why>`.
-The step, the whole thread id, where the format is and what a new thread needs come first, so `cos queue`'s row, cut at 200 characters, keeps them for a reviewer's name of up to 32 characters.
-`ask --thread` answers on a new thread when the old one's last answer is over a day old or its resume fails, and the lead then asks the full review without `--thread`, so it runs at the full effort and not at `thread_effort`, and adds that answer's thread to the evidence's consults.
-On a task with no `needs_review`, such an answer passes, with `unverified: rules: <teammate>'s answer at <sha7> parsed none: <why>`.
-A task with `needs_review` and a brief (its `brief` field a non-empty string) is held to the list; a task with no brief passes with `unverified: rules: <task> has no brief`.
-The `rules` list older lead terms put in the evidence file is not read.
-`cos queue` holds a ready PR to the same verdict.
+**Queue gate.** `cos queue` holds a ready PR to the same verdict.
 On a task with a `check`, a brief, `needs_review` or `done_items`, it lists the PR as stalled, `not verified at <sha7>: <first problem>: <line>`, until `cos evidence` would pass at its head, judging the head the PR object last read.
 It leaves out one whose base moved over its files, which the pass sends back to its lead (Local check, below).
 It judges the task as its `ledger show`,
@@ -1927,15 +1840,14 @@ a brief,
 Like every queue row it is cut at 200 characters, in `cos queue --json` too.
 The asker does not ask a stalled PR.
 It stays in `cos queue`, and you can still merge it on GitHub.
-The asker's merge question lists the UNASKED rules of the review `cos evidence` counts at the head, those marked `deletes data` first ([The asker](#the-asker)).
 
 **Independent review.** On a task with `needs_review`, `cos evidence` refuses a PR head with no review by another model family than its lead's.
 `cos start` sets the field from a line `review: <reason>` in the brief's `## Scope` and prints it, and `cos evidence` never reads the brief for it, so a later change to the brief changes nothing.
 The chief writes it for a change that can break silently where no test or proof of the brief would show it, such as a stored shape, a delivery or merge path or a migration.
 A line with no printable reason, in a fenced block or outside `## Scope` is refused, so indent an example.
 After the start, `ledger set <task> needs_review="<reason>"` asks for the review; nothing drops the field: `ledger set` refuses a blank one, and a rerun of `cos start` on a brief without the line keeps it.
-With no such field, as on a task an older cos started, a head with no review passes, with no line on rules when the task has a brief.
-A review a reviewer did answer there still counts: with a brief, its rules print and reach the merge question; with none, they do neither.
+With no such field, as on a task an older cos started, a head with no review passes.
+A review a reviewer did answer there still counts, and prints.
 A lead whose task has no such field asks no reviewer: it sends a `QUESTION:` when it finds such a risk.
 `cos evidence` reads the review from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
@@ -1963,8 +1875,8 @@ a base or reviewed commit missing from the worktree say,
 or a PR read that names no base commit,
 fails the evidence with `independent review: could not judge the answer at <sha7>: <why>` unless another answer counts or the task has no `needs_review`,
 when the `not required` line ends with that cause.
-On a task with a brief, whose rules are the counted answer's, no earlier answer counts past one it could not judge; on a task with none, an earlier answer at the head still counts past it.
-Either way a later answer at the head, which needs no git, counts first.
+An earlier answer that covers the head still counts past one it could not judge.
+Of the answers that count, it names the latest by its log time, then by its place in its log, then by its teammate's name.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 `cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
 Known limits: any local process can write the teammate log, which is cos's record, not the lead's evidence;
@@ -2122,7 +2034,6 @@ ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=
 ```
 
 `--if key=value` (repeatable; key is `state`, `lead`, `title` or a field; an empty value means unset) makes `ledger set` refuse with `condition_failed` unless every condition holds when it takes the lock, so a wait the lead changed first is never overwritten.
-`after=<task>` only keeps a PR from merging now until that task's PR reads merged, or the task is done or dropped: `cos queue` lists it, offering no merge until then ([The asker](#the-asker)); it does not park a lead.
 A task without a PR must be marked done by its owner after verifying the result.
 
 ## Files

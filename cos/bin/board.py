@@ -214,7 +214,7 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
     """The board but its requests: the open tasks' groups and what changed; 1 when Rex does not answer."""
     # Every task's PR as the loop last read it: the open ones, and those of ended tasks for the last 24h.
     prs = reads(objects or {}, board["tasks"])
-    rows = effects.open_rows(board, prs)
+    rows = effects.open_rows(board)
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
     human = waiting(env) if board.get("inbox") else []
     if one_line and not rows:

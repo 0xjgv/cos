@@ -805,12 +805,11 @@ class Rig(unittest.TestCase):
         self.assertEqual(self.run_bin("cos", "teammate", "tidy", "reviewer").returncode, 1)
         self.assertEqual([(a["name"], a["thread"]) for a in live.records(self.rig["asks"])],
                          [("reviewer", "T-9"), ("design-advisor", None)])
-        # The reviewer's answer alone is in the teammate log, with the rules section it ends with read as cos reads it.
+        # The reviewer's answer alone is in the teammate log.
         logs = list((self.root / "teammates").rglob("requests.jsonl"))
-        self.assertEqual([(p.parent.name, e["session"], e["from"], e["rules"], e["head"])
+        self.assertEqual([(p.parent.name, e["session"], e["from"], e["head"])
                           for p in logs for e in waiting.entries(p)[0]],
-                         [("reviewer", "T-9", live.LEAD_TASK, [], head)])
-        self.assertEqual(live.rule_rows(done.stdout.partition("\n\nthread: ")[0]), {"rules": []})
+                         [("reviewer", "T-9", live.LEAD_TASK, head)])
 
     def test_an_ask_cos_teammate_refuses_gets_its_usage_and_is_not_logged(self):
         # No question, a blank one, a thread and no question, a name cos teammate refuses, nothing at all.

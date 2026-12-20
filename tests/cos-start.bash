@@ -63,7 +63,7 @@ case "$1" in
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s","lead":"%s"}\n' "$(cat "$STUB/tasks/$3")" "$3"; exit 0 ;;
-  # STUB/leads-down fails the board cos start counts the open leads from (board --json, not overlap.py's --all).
+  # STUB/leads-down fails the board cos start counts the open leads from (board --json).
   # STUB/leads-warn adds a warning on stderr beside the board --json it prints.
   board) [ -e "$STUB/leads-warn" ] && [ "$2" = --json ] && echo 'warning: slow lock' >&2
          [ -e "$STUB/leads-down" ] && [ "$2" = --json ] && { echo '{"error": "corrupt", "message": "malformed line 3"}' >&2; exit 1; }
@@ -255,8 +255,7 @@ brief_of() {
     i=$((i + 1))
   done
 }
-# A fixture brief's Scope: text, then the files: line cos start compares with the files of the ledger's open tasks.
-scope=$'This repo.\nfiles: notes.md'
+scope='This repo.'  # a fixture brief's Scope
 # spec <line>: a brief in that shape, <line> first.
 spec() { printf '%s\n\n' "$1"; brief_of "Ship it." "- It works. proof: a test." "(none)" "$scope"; }
 spec 'Do the thing.' >"$tmp/brief a.md"

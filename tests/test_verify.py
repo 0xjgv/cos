@@ -774,10 +774,6 @@ PR = "https://github.com/o/r/pull/1"
 HEAD, OTHER, BASE = "1" * 40, "2" * 40, "3" * 40
 DROP = object()  # an evidence or task field left out
 CITES = [{"teammate": "reviewer", "thread": "th-9", "question": "review the diff", "outcome": "fixed one"}]
-# The rows of a reviewer's ## Rules section as cos teammate ask logs them.
-R1 = {"id": "R1", "rule": "a retry waits 2s", "kind": "asked"}
-R2 = {"id": "R2", "rule": "a 404 drops the row", "kind": "unasked"}
-R3 = {"id": "R3", "rule": "a rerun overwrites the cache", "kind": "deletes data"}
 # The evidence's criteria: one cos verify runs, one on the lead's word.
 CRITERIA = [{"criterion": "suite passes", "command": "bash test/x.sh"},
             {"criterion": "syntax", "command": "bash -n bin/x", "run": False, "claimed": {"exit": 0, "tail": ""}}]
@@ -815,13 +811,6 @@ def none(family, head7):
             f"reviewer-<x>) of another model family than {family} answered a consult in this machine's teammate log, "
             "at that head or at an earlier one whose diff on the base has its patch id; ask one here "
             "(cos teammate ask reviewer, or reviewer-<x>) with the diff")
-
-
-def unparsed(why):
-    """cos evidence's refusal when the counted review, reviewer's on th-9 at the head, logged no rules."""
-    return ("cos-evidence: a: rules: ask reviewer --thread th-9 per cos help teammate (new thread: full review, add to "
-            "consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting paths and "
-            f"<<<end-cos-rules>>>; its answer at 1111111 parsed none: {why}")
 
 
 class Fixture:
@@ -951,7 +940,7 @@ class Fixture:
 class Evidence(Fixture, unittest.TestCase):
     def test_a_valid_file_at_the_head_passes_and_gh_reads_as_the_owner(self):
         self.assertEqual(self.passes(), [
-            OK, UNASKED, "unverified: rules: a has no brief", WORD,
+            OK, UNASKED, WORD,
             "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         self.assertEqual((self.tmp / "token").read_text(), "tok-o\n")
 
@@ -1068,8 +1057,7 @@ class Evidence(Fixture, unittest.TestCase):
             f"unverified: consult: reviewer th-2: declined {unanswered}",
             f"unverified: consult: reviewer th-3: copied {unanswered}", "consult: reviewer th-4: hosted",
             f"unverified: consult: design-advisor th-1: kept {unanswered}",
-            f"unverified: consult: ../teammates/reviewer th-1: x {unanswered}", "unverified: rules: a has no brief",
-            WORD, "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+            f"unverified: consult: ../teammates/reviewer th-1: x {unanswered}", WORD, "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         self.evidence(consults=[])
         self.assertNotIn("consult", "\n".join(self.passes()))
         for bad in ({}, [1], [{"teammate": "reviewer", "thread": "th-1", "question": "q"}],
@@ -1094,16 +1082,16 @@ class Evidence(Fixture, unittest.TestCase):
         self.evidence(consults=[dict(CITES[0], teammate="design-advisor")])
         self.refuses(none("claude", "1111111"))
         self.evidence(consults=CITES)
-        self.reviewed(model="gpt-6.2-astra", head=HEAD, rules=[])
+        self.reviewed(model="gpt-6.2-astra", head=HEAD)
         self.assertEqual(self.passes(), [
             OK, "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111", "consult: reviewer th-9: fixed one",
-            "rules: 0 asked, 0 unasked", WORD, "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
+            WORD, "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
         # A record another ask is still writing (no newline, cut short) leaves the earlier answers readable.
         with (self.teammates / "reviewer/requests.jsonl").open("a") as log:
             log.write('{"time": "t", "from": "b", "outco')
         self.assertEqual(self.passes()[1], "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111")
         # A line cos teammate skips, the answer behind a BOM, is no answer here either.
-        self.reviewed(model="gpt-6.2-astra", head=HEAD, rules=[])
+        self.reviewed(model="gpt-6.2-astra", head=HEAD)
         log = self.teammates / "reviewer/requests.jsonl"
         log.write_bytes(b"\xef\xbb\xbf" + log.read_bytes())
         self.refuses(none("claude", "1111111"))
@@ -1119,7 +1107,7 @@ class Evidence(Fixture, unittest.TestCase):
         self.retask(drop=["model"], harness="codex:gpt-6.2-astra:high")
         self.reviewed(model="gpt-6.2-astra", head=HEAD)
         self.refuses(none("gpt", "1111111"))
-        self.reviewed("reviewer-claude", model="claude-opus-5-5", head=HEAD, rules=[])
+        self.reviewed("reviewer-claude", model="claude-opus-5-5", head=HEAD)
         self.evidence(consults=[dict(CITES[0], teammate="reviewer-claude")])
         self.assertEqual(self.passes()[1], "independent review: reviewer-claude th-9 (claude-opus-5-5) at 1111111")
         self.evidence(consults=CITES)
@@ -1228,8 +1216,7 @@ class Evidence(Fixture, unittest.TestCase):
             self.refuses("cos-evidence: a: verify: running; run cos verify")
         self.assertEqual(self.passes(), [
             f"ok a: 2 criteria at {HEAD} (1 run, 1 on the lead's word)", f"verify: make test passed at 1111111 ({rec})",
-            "ran: suite passes: bash test/x.sh", UNASKED, "unverified: rules: a has no brief",
-            "1 criterion on the lead's word: syntax", "review: bin/x:12: the retry loop ends on the first error",
+            "ran: suite passes: bash test/x.sh", UNASKED, "1 criterion on the lead's word: syntax", "review: bin/x:12: the retry loop ends on the first error",
             "unproven: not run on Linux"])
         # The record's run proofs must be the evidence's runnable criteria: another command, other tests, or none, as
         # a record cos wrote before it ran proofs holds.
@@ -1336,15 +1323,14 @@ class Evidence(Fixture, unittest.TestCase):
         self.evidence(criteria=[CRITERIA[0], dict(CRITERIA[1], criterion="syntax\x1b[2J", claimed={"exit": 1,
                                                                                                   "tail": "boom"})])
         self.assertEqual(self.passes(), [
-            OK, UNASKED, "unverified: rules: a has no brief",
-            "2 criteria on the lead's word: suite passes; syntax\\x1b[2J",
+            OK, UNASKED, "2 criteria on the lead's word: suite passes; syntax\\x1b[2J",
             "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux"])
 
     def test_each_criterion_fits_one_shape_and_todays_only_on_a_task_started_before_proofs(self):
         self.evidence(criteria=[dict(OLD[0], exit_code=0.0), OLD[1]])  # an exit of 0.0, as main read it
         self.refuses(LACKS.format(self.ev))
         self.retask(drop=["evidence_shape"])
-        self.assertEqual(self.passes()[3], WORD)
+        self.assertEqual(self.passes()[2], WORD)
         claimed = CRITERIA[1]
         for bad in ({"criterion": " ", "command": "x"}, {"criterion": "c"}, {"criterion": "c", "command": " "},
                     {"criterion": "c", "command": "x", "tests": "t.sh"}, {"criterion": "c", "command": "x", "tests": [""]},
@@ -1409,10 +1395,9 @@ class Evidence(Fixture, unittest.TestCase):
         self.assertEqual(self.passes()[0], OK)
 
 
-class EvidenceRules(Fixture, unittest.TestCase):
-    """The rules: for a task with a brief, the rows the counted review logged (the rules field of its answer in the
-    teammate log, which cos teammate ask writes). Task a has a brief that asks for a review; reviewer answers on th-9 by
-    gpt-6.2-astra at the PR head unless a case says otherwise."""
+class CountedReview(Fixture, unittest.TestCase):
+    """The answer that counts as task a's independent review. Task a has a brief that asks for one; reviewer answers on
+    th-9 by gpt-6.2-astra at the PR head unless a case says otherwise."""
 
     def setUp(self):
         super().setUp()
@@ -1427,155 +1412,85 @@ class EvidenceRules(Fixture, unittest.TestCase):
                                            "session": "th-9", "model": "gpt-6.2-astra", "head": HEAD, **e}) + "\n"
                                for e in entries))
 
-    def judged(self, *rules, first=("independent review: reviewer th-9 (gpt-6.2-astra) at 1111111",),
-               consults=("consult: reviewer th-9: fixed one",)):
-        """cos evidence's whole result on a pass that prints these rules lines."""
-        return 0, "".join(f"{x}\n" for x in (OK, *first, *consults, *rules, WORD,
-                                             "review: bin/x:12: the retry loop ends on the first error",
-                                             "unproven: not run on Linux")), ""
+    def counted(self, review="reviewer th-9 (gpt-6.2-astra)", consults=("reviewer th-9",)):
+        """cos evidence's whole result on a pass that counts review's answer at the head."""
+        return 0, "".join(f"{x}\n" for x in (
+            OK, f"independent review: {review} at 1111111", *(f"consult: {c}: fixed one" for c in consults), WORD,
+            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux")), ""
 
-    def test_the_counted_reviews_rows_print_each_unasked_rule_in_order(self):
-        self.answers({"rules": [R1, R2, R3]})
-        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 2 unasked", "unasked: R2: a 404 drops the row",
-                                                 "unasked: R3 (deletes data): a rerun overwrites the cache"))
-        self.answers({"rules": []})  # (none)
-        self.assertEqual(self.cos(), self.judged("rules: 0 asked, 0 unasked"))
-        # Rule text is shown escaped, as every line cos evidence prints.
-        self.answers({"rules": [dict(R2, rule="a 404 drops the row\x1b[2J‮")]})
-        self.assertEqual(self.cos(), self.judged("rules: 0 asked, 1 unasked",
-                                                 "unasked: R2: a 404 drops the row\\x1b[2J\\u202e"))
+    def test_an_answer_with_no_rules_section_counts(self):
+        self.answers({})
+        self.assertEqual(self.cos(), self.counted())
+
+    def test_an_answer_and_evidence_that_hold_an_earlier_cos_rules_count(self):
+        self.answers({"rules": [{"id": "R1", "rule": "a 404 drops the row", "kind": "deletes data"}]})
+        self.evidence(consults=CITES, rules=[{"id": "R1", "rule": "a 404 drops the row", "decision": "assumption"}])
+        self.assertEqual(self.cos(), self.counted())
+        self.answers({"rules_error": "the answer holds no <<<cos-rules>>> line"})
+        self.assertEqual(self.cos(), self.counted())
+
+    def test_a_head_no_reviewer_answered_at_is_refused(self):
+        self.refuses(none("claude", "1111111"))
 
     def test_the_latest_answer_that_keeps_the_head_counts(self):
+        sol = "gpt-6.2-sol"
         # A second round at the same head, on the thread: its answer counts, not the first.
-        self.answers({"rules": [R1]}, {"time": "2026-12-09T11:00:00Z", "rules": [R1, R2]})
-        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
+        self.answers({}, {"time": "2026-12-09T11:00:00Z", "model": sol})
+        self.assertEqual(self.cos(), self.counted(f"reviewer th-9 ({sol})"))
         # By its time, whatever its place in the log, and the later in the log of two at one time.
-        self.answers({"time": "2026-12-09T11:00:00Z", "rules": [R1, R2]}, {"rules": [R1]})
-        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
-        self.answers({"rules": [R1]}, {"rules": [R1, R3]})
-        self.assertEqual(self.cos(), self.judged(
-            "rules: 1 asked, 1 unasked", "unasked: R3 (deletes data): a rerun overwrites the cache"))
+        self.answers({"time": "2026-12-09T11:00:00Z", "model": sol}, {})
+        self.assertEqual(self.cos(), self.counted(f"reviewer th-9 ({sol})"))
+        self.answers({}, {"model": sol})
+        self.assertEqual(self.cos(), self.counted(f"reviewer th-9 ({sol})"))
         # Across reviewers: a later answer of reviewer-gemini on its own thread counts, and names it.
-        self.answers({"session": "th-5", "model": "gemini-4-neon-xhigh", "time": "2026-12-09T12:00:00Z",
-                      "rules": [R1]}, teammate="reviewer-gemini")
+        self.answers({"session": "th-5", "model": "gemini-4-neon-xhigh", "time": "2026-12-09T12:00:00Z"},
+                     teammate="reviewer-gemini")
         self.evidence(consults=[*CITES, dict(CITES[0], teammate="reviewer-gemini", thread="th-5")])
-        self.assertEqual(self.cos(), self.judged(
-            "rules: 1 asked, 0 unasked", first=("independent review: reviewer-gemini th-5 (gemini-4-neon-xhigh) at "
-                                                "1111111",),
-            consults=("consult: reviewer th-9: fixed one", "consult: reviewer-gemini th-5: fixed one")))
+        self.assertEqual(self.cos(), self.counted("reviewer-gemini th-5 (gemini-4-neon-xhigh)",
+                                                  ("reviewer th-9", "reviewer-gemini th-5")))
         # A later answer by the lead's own family is no review, so the earlier one still counts.
         self.evidence(consults=CITES)
-        self.answers({"rules": [R1, R2]}, {"time": "2026-12-09T11:00:00Z", "model": "claude-fable-5-2", "rules": []})
-        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
+        self.answers({}, {"time": "2026-12-09T11:00:00Z", "model": "claude-fable-5-2"})
+        self.assertEqual(self.cos(), self.counted())
 
     def test_answers_in_one_second_count_by_their_place_in_the_log_then_teammate_whatever_the_consults_order(self):
         # Two threads of one reviewer answer in the same second: the later line of its log counts.
-        self.answers({"rules": [R1]}, {"session": "th-7", "rules": [R1, R2]})
+        self.answers({}, {"session": "th-7"})
         th7 = dict(CITES[0], thread="th-7")
         for cited in ((CITES[0], th7), (th7, CITES[0])):
             self.evidence(consults=list(cited))
-            self.assertEqual(self.cos(), self.judged(
-                "rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row",
-                first=("independent review: reviewer th-7 (gpt-6.2-astra) at 1111111",),
-                consults=tuple(f"consult: reviewer {c['thread']}: fixed one" for c in cited)), cited)
+            self.assertEqual(self.cos(), self.counted("reviewer th-7 (gpt-6.2-astra)",
+                                                      [f"reviewer {c['thread']}" for c in cited]), cited)
         # Two reviewers' answers in one second, each the first line of its own log: the teammate name decides.
-        self.answers({"rules": [R1, R2]})
-        self.answers({"session": "th-5", "model": "gemini-4-neon-xhigh", "rules": [R1]}, teammate="reviewer-gemini")
+        self.answers({})
+        self.answers({"session": "th-5", "model": "gemini-4-neon-xhigh"}, teammate="reviewer-gemini")
         gemini = dict(CITES[0], teammate="reviewer-gemini", thread="th-5")
         for cited in ((CITES[0], gemini), (gemini, CITES[0])):
             self.evidence(consults=list(cited))
-            self.assertEqual(self.cos(), self.judged(
-                "rules: 1 asked, 0 unasked",
-                first=("independent review: reviewer-gemini th-5 (gemini-4-neon-xhigh) at 1111111",),
-                consults=tuple(f"consult: {c['teammate']} {c['thread']}: fixed one" for c in cited)), cited)
+            self.assertEqual(self.cos(), self.counted("reviewer-gemini th-5 (gemini-4-neon-xhigh)",
+                                                      [f"{c['teammate']} {c['thread']}" for c in cited]), cited)
 
-    def test_on_a_task_with_a_brief_no_earlier_answer_counts_past_a_later_one_it_cannot_judge(self):
-        # The later answer is at an earlier commit, judged by patch ids git cannot give in a worktree that is no repo:
-        # the earlier answer at the head does not stand in for it.
-        later = {"time": "2026-12-09T11:00:00Z", "head": OTHER, "rules": [R1, R2]}
-        self.answers({"rules": [R1]}, later)
+    def test_an_earlier_answer_at_the_head_counts_past_a_later_one_it_cannot_judge(self):
+        # The later answer is at another commit, judged by patch ids git cannot give in a worktree that is no repo.
+        later = {"time": "2026-12-09T11:00:00Z", "head": OTHER}
+        self.answers(later)
         self.unjudged("2222222", "merge-base")
-        # An answer at the head later still is judged first, and counts.
-        self.answers({"rules": [R1]}, later, {"time": "2026-12-09T12:00:00Z", "rules": [R1, R3]})
-        self.assertEqual(self.cos(), self.judged(
-            "rules: 1 asked, 1 unasked", "unasked: R3 (deletes data): a rerun overwrites the cache"))
-
-    def test_on_a_task_with_no_brief_an_earlier_answer_at_the_head_counts_past_a_later_one_it_cannot_judge(self):
-        # No rules hang on which answer counts: the PR names no base commit to judge the later answer by, and the
-        # earlier one, at the head, proves the review.
-        self.on(HEAD, None)
-        self.answers({"rules": [R1]}, {"time": "2026-12-09T11:00:00Z", "head": OTHER, "rules": [R1, R2]})
+        self.answers({}, later)
+        self.assertEqual(self.cos(), self.counted())
         self.retask(drop=["brief"])
-        self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
-        # The same answers on a task with a brief: the later one stops it.
-        self.retask(brief=str(self.tmp / "brief a.md"))
-        self.refuses("cos-evidence: a: independent review: could not judge the answer at 2222222: the PR names no "
-                     "base commit")
+        self.assertEqual(self.cos(), self.counted())
 
-    def test_an_answer_with_no_rules_that_parse_is_refused_with_the_one_step_that_gets_it_through(self):
-        self.answers({})  # logged before cos read a ## Rules section
-        self.refuses(unparsed("it was logged before cos read one"))
-        self.answers({"rules_error": "the answer's Rules headings are none, not one ## Rules"})
-        self.refuses(unparsed("the answer's Rules headings are none, not one ## Rules"))
-        self.answers({"rules_error": "R2 is on more than one Rules line\x1b[2J"})
-        self.refuses(unparsed("R2 is on more than one Rules line\\x1b[2J"))
-        # No counted review: the review is missing, and that alone is the problem.
-        (self.teammates / "reviewer/requests.jsonl").unlink()
-        self.refuses(none("claude", "1111111"))
-
-    def test_a_review_the_task_did_not_need_counts_and_one_with_no_rules_passes_unverified(self):
+    def test_a_review_the_task_did_not_need_counts_and_one_git_cannot_judge_passes_naming_why(self):
         self.retask(drop=["needs_review"])
-        self.answers({"rules": [R1, R2]})
-        self.assertEqual(self.cos(), self.judged("rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row"))
-        for logged, why in (({}, "it was logged before cos read one"), ({"rules_error": "no end\x1b[2J"}, "no end\\x1b[2J")):
-            self.answers(logged)
-            self.assertEqual(self.cos(), self.judged(f"unverified: rules: reviewer's answer at 1111111 parsed none: {why}"))
-        # One git cannot judge (the worktree is no repo) leaves a pass with no review, naming why.
-        self.answers({"head": OTHER, "rules": [R2]})
+        self.answers({})
+        self.assertEqual(self.cos(), self.counted())
+        self.answers({"head": OTHER})
         line = self.passes()[1]
         self.assertTrue(line.startswith(f"{UNASKED}; could not judge the answer at 2222222: git merge-base failed: "), line)
 
-    def test_a_task_with_no_brief_is_held_to_no_rules(self):
-        # The rows logged are not read; a brief stored as a number is none.
-        self.answers({"rules": [R2]})
-        for brief in (DROP, 0, ""):
-            self.retask(drop=["brief"]) if brief is DROP else self.retask(brief=brief)
-            self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
-        self.answers({})
-        self.assertEqual(self.cos(), self.judged("unverified: rules: a has no brief"))
-        # A brief of one newline holds the task.
-        self.retask(brief="\n")
-        self.refuses(unparsed("it was logged before cos read one"))
-
-    def test_a_codex_leads_rules_are_checked_as_a_claude_leads(self):
-        self.retask(model="gpt-6.2-astra", harness="codex:gpt-6.2-astra",
-                    lead_conversation="codex:0b7e3c1a-1111-2222-3333-444455556666")
-        self.answers({"model": "claude-opus-5-5"})
-        self.refuses(unparsed("it was logged before cos read one"))
-        self.answers({"model": "claude-opus-5-5", "rules": [R1]})
-        self.assertEqual(self.cos(), self.judged(
-            "rules: 1 asked, 0 unasked", first=("independent review: reviewer th-9 (claude-opus-5-5) at 1111111",)))
-
-    def test_a_lead_started_before_the_review_logged_rules_passes_once_it_asks_again(self):
-        # What a lead on older terms writes: the evidence's rules decisions and a brief check's file at the head; its
-        # reviewer, asked in the old words, logged no rules. The evidence is read, its rules member and the brief
-        # check's file are not. The file's folder is the old lead's name, built from parts so a search for that name
-        # finds no reader of it in cos.
-        self.evidence(consults=CITES, rules=[{"id": "R2", "rule": "a 404 drops the row", "decision": "assumption"}])
-        check = self.wt / ".cos" / "-".join(("brief", "check")) / f"{HEAD}.md"
-        check.parent.mkdir()
-        check.write_text(f"# sha: {HEAD}\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n(none)\n"
-                         "## Deleting paths\n(none)\n")
-        self.answers({})
-        self.refuses(unparsed("it was logged before cos read one"))
-        # It asks its reviewer again on th-9 for the section, which logs the rows.
-        self.answers({}, {"time": "2026-12-09T11:00:00Z", "rules": [R1, R3]})
-        self.assertEqual(self.cos(), self.judged(
-            "rules: 1 asked, 1 unasked", "unasked: R3 (deletes data): a rerun overwrites the cache"))
-
 
 class EvidenceGit(Fixture, unittest.TestCase):
-    """The worktree a repo: a fix-delta round's rules, cos verify's record end to end, and an answer at an earlier
+    """The worktree a repo: a fix-delta round, cos verify's record end to end, and an answer at an earlier
     head judged by its patch id against the PR's base commit."""
 
     def setUp(self):
@@ -1619,9 +1534,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
         mine, = set(out.splitlines()) - set(ready[1].splitlines())
         self.assertTrue(mine.startswith("base check could not run: git fetch -q failed: fatal: "), mine)
 
-    def test_a_rule_a_fix_delta_round_adds_is_read_from_that_rounds_answer(self):
-        # The full review at the first head lists R1; a fix moves the head, and the fix-delta round on the thread
-        # lists the whole PR's rules again, with R2 the fix added. The first answer keeps no head with the fix.
+    def test_a_fix_voids_the_full_reviews_answer_and_the_fix_delta_rounds_answer_counts(self):
         self.briefed(**ASKS)
         heads = []
         for text in ("first\n", "fixed\n"):
@@ -1631,20 +1544,12 @@ class EvidenceGit(Fixture, unittest.TestCase):
             heads.append(self.git("rev-parse", "HEAD"))
         self.on(heads[1], self.sha)
         self.evidence(consults=CITES, sha=heads[1])
-        log = self.teammates / "reviewer/requests.jsonl"
-        log.parent.mkdir(parents=True)
-        log.write_text("".join(json.dumps({"time": at, "from": "a", "outcome": "answered", "session": "th-9",
-                                           "model": "gpt-6.2-astra", "head": head, "rules": rules}) + "\n"
-                               for at, head, rules in (("2026-12-09T10:00:00Z", heads[0], [R1]),
-                                                       ("2026-12-09T11:00:00Z", heads[1], [R1, R2]))))
-        self.assertEqual(self.cos(), (0, "".join(f"{x}\n" for x in (
-            f"ok a: 2 criteria at {heads[1]} (2 on the lead's word)",
-            f"independent review: reviewer th-9 (gpt-6.2-astra) at {heads[1][:7]}",
-            "consult: reviewer th-9: fixed one", "rules: 1 asked, 1 unasked", "unasked: R2: a 404 drops the row", WORD,
-            "review: bin/x:12: the retry loop ends on the first error", "unproven: not run on Linux")), ""))
-        # The first answer alone is no review of the fixed head, so its rules never stand for the fix's.
-        log.write_text(log.read_text().split("\n")[0] + "\n")
+        self.reviewed(model="gpt-6.2-astra", head=heads[0])
         self.refuses(none("claude", heads[1][:7]))
+        with (self.teammates / "reviewer/requests.jsonl").open("a") as log:
+            log.write(json.dumps({"time": "u", "from": "a", "outcome": "answered", "session": "th-9",
+                                  "model": "gpt-6.2-astra", "head": heads[1]}) + "\n")
+        self.assertEqual(self.passes()[1], f"independent review: reviewer th-9 (gpt-6.2-astra) at {heads[1][:7]}")
 
     def test_the_record_cos_verify_writes_at_the_head_passes(self):
         # It fetches the base from origin, here for this alone. The criterion it runs is the check, so the check's
@@ -1704,7 +1609,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
         onbase = commit("main takes the change", tree("1\nA B\n3\n4\n5\n", "x\n"), change)
         second = commit("merge it", tree("1\nA B\n3\n4\n5\n", "x\n"), fork, change)
         dropped = commit("a fix the head lacks", tree("1\nA B\n3\n4\n5\n6\n", "x\n"), change)
-        self.reviewed(model="gpt-6.2-astra", head=change, rules=[])
+        self.reviewed(model="gpt-6.2-astra", head=change)
         keep = f"independent review: reviewer th-9 (gpt-6.2-astra) at {change[:7]}"
         # A base merge since the answer, one of an older base commit, keeps; the PR head, cos verify's merge too.
         for head, on in ((merged, base), (merged, nxt), (change, base)):
@@ -1761,7 +1666,7 @@ class EvidenceGit(Fixture, unittest.TestCase):
         # A later answer at the head stands.
         with (self.teammates / "reviewer/requests.jsonl").open("a") as log:
             log.write(json.dumps({"time": "t", "from": "a", "outcome": "answered", "session": "th-9",
-                                  "model": "gpt-6.2-astra", "head": head, "rules": []}) + "\n")
+                                  "model": "gpt-6.2-astra", "head": head}) + "\n")
         code, out, err = cos()
         self.assertEqual((code, err), (0, ""), out)
         self.assertEqual(out.splitlines()[1], f"independent review: reviewer th-9 (gpt-6.2-astra) at {head[:7]}")

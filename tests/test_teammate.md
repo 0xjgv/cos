@@ -18,70 +18,7 @@ An answer also starts its own line when an older cos, which takes no lock, cuts 
 An answer waits while another writer holds the log's flock, and once that writer dies mid-record and lets go it starts its own line past the torn bytes, so only the torn record is lost.
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
-An answer of `reviewer` or `reviewer-x` prints as any answer and logs the rows of its `## Rules` section,
-between its one `<<<cos-rules>>>` line and the one `<<<end-cos-rules>>>` line that ends it (to its `## Writers`, trailing blanks and CR and blank lines aside),
-as `rules`,
-each `asked`,
-`unasked` or `deletes data`,
-`(none)` as `[]`,
-and 200 rows of 300-character rules with four-digit ids all kept.
-A finding's own headings and rows before the markers are not read, nor a marked heading that names no section after the Rules: a `### Scheduled jobs` under `## Writers`, and a `# Writers of the draft` after `## Deleting paths`.
-Only the marked section is read,
-in each answer of #307's review rounds 7 to 10 ending with its real section marked under the exact headings,
-and blank lines after it: a sample before it,
-quoted bare,
-under an exact `## Rules`,
-a mistyped `## Rules:` or a bold `**Rules**`,
-with no Writers or Deleting paths of its own,
-a `## Writers` and `(none)`,
-or all three,
-its row unindented,
-indented one or three spaces or indented as code,
-never stands in for the real section: the real deleting `R7` is logged and never the sample's `(none)`,
-and the real `(none)` is logged as `[]` and never the sample's deleting `R9`.
-A code fence before the marked section,
-of each shape (backticks around a sample report,
-tildes,
-indented two spaces,
-four backticks around a three-backtick example,
-opened after a list item's or a quote's marker,
-around plain code,
-a diff block that adds a fence line,
-four backticks left open around a closed three-backtick one,
-and a line that starts with a three-backtick code span),
-leaves the real `R7` logged,
-and so does a fence under the marked `## Writers`.
-A bad section is still an answered entry with no `rules`, and its `rules_error` and one stderr line, both compared literally, say what was wrong;
-the stderr line says the answer was logged, how to end one (`<<<cos-rules>>>`, the three headings, `<<<end-cos-rules>>>`) and that `cos evidence` needs the section on a task with a brief and `needs_review`, and asks for no new run.
-An answer with no `<<<cos-rules>>>` line is refused with its own sentence: no marker at all, a bold `**Rules**`, the three sections unmarked, a sample's three sections quoted with no marker, an end marker alone, and a start marker indented, quoted or with text after it, each of which counts as none.
-An answer whose last nonblank line is not `<<<end-cos-rules>>>` is refused with its own sentence: text after the end marker, a fenced sample after it, the end before the start, no end, an indented end, and a fenced marked sample's `(none)` followed by the real deleting `R7` unmarked.
-A block that more than one start marker opens is refused with its own sentence: a deleting `R7` whose `## Deleting paths` quote a marked `(none)` sample left open, and a sample left open before the real block.
-An answer with more than one `<<<end-cos-rules>>>` line is refused with its own sentence: that `R7` whose quoted sample closes with its own end marker, a closed sample before the real block, one after it, a stray end marker before it, and a closed sample before a real block that quotes an open one.
-A block whose first nonblank line is not `## Rules` is refused with its own sentence: a mistyped `## Rules:` over `R7`, then a quoted `## Rules` and `(none)` before the real `## Writers`, and a finding's `### Rules engine` over the Rules.
-A block with a line after its `## Rules` that starts with the word `rules` is refused with its own sentence, naming the line escaped: a `(none)` whose `## Writers` hold `## Rules:`, `**Rules**`, `### rules` or a quoted `> Rules` with a control character, over a deleting `R7`.
-Each logs no rows.
-Each wrong set of marked lines equal to a section heading is refused naming them,
-so a mistyped heading leaves its section missing: `## Rules:`,
-`### Rules`,
-`## RULES` or a bold `**Rules**` for `## Rules`,
-`## Writers:`,
-`### deleting`,
-no `## Deleting paths`,
-`## Deleting paths` before `## Writers`,
-a second `## Rules`,
-and none at all.
-Each bad Rules line is refused alone: a line that is no row (`Unasked:` and `## Unasked` among them, a row indented three spaces, and an id of five digits),
-one holding an escape or a lone surrogate (shown escaped),
-a rule or citation with nothing visible,
-a 301-character rule,
-a repeated id,
-`(none)` beside rows,
-a section with neither,
-and 201 rows.
-A bad line long enough to push the sentence past 300 characters is cut there.
-The refusal, `reviewer.md` and the hint `cos evidence` prints (read from `verify.py`'s source, since it cannot import `teammate`) each name both markers and the three headings.
-The same answer from `echo`, `reviewers` or `code-reviewer`, and a reviewer's failed run or lesson, log neither key.
-An entry logged before `rules` existed reads back unchanged through `waiting.entries`, beside the new one, and `--thread` resumes its session.
+An entry an earlier cos logged with `rules` reads back unchanged through `waiting.entries`, beside a new one that holds none, and `--thread` resumes its session.
 A global codex or agy teammate asked from a dir outside a git work tree gets the note after its role (codex's developer instructions, agy's agent file), the question is logged without it, and the asker gets the way-out line on stderr, compared literally;
 a claude teammate asked there, and a global codex teammate asked from a repo, get neither.
 An agy run asked there that ends with agy's denied-`read_file` message (its text from 2026-12-08) prints the way-out line, then the failure in cos's words, with rc 1 and an `error` entry;

@@ -46,11 +46,7 @@ checking `git diff --stat origin/main HEAD` after,
 in that order,
 never `git merge -s ours origin/main`;
 when its task has a `check`, it runs `cos verify` before every push, told `<sha>.running` stays after every run;
-when its task has `needs_review`,
-a `reviewer` of another model family answers on the PR diff at the head before the PR opens,
-given no verdict,
-its question copying the `## Rules`,
-`## Writers` and `## Deleting paths` format `cos help teammate` gives and asking for the whole PR's list on every round;
+when its task has `needs_review`, a `reviewer` of another model family answers on the PR diff at the head before the PR opens, given no verdict;
 with no such field the lead asks no reviewer, and sends a `QUESTION:` when the change can break silently where no proof of its own shows it;
 the lead writes `.cos/evidence.json` before it runs `cos verify`,
 one criterion per done criterion of the brief,
@@ -77,18 +73,17 @@ and listing every open finding under `open_risks`,
 each regression against main first and marked so,
 and recording each as an `open_risk: [<origin>] <finding>` note,
 `<origin>` one of the six slugs each named in a few words,
-while a re-ask `cos evidence` requires for a counted answer that logged no `## Rules` rows sits outside the cap,
 while a fix a `WAKE` or the chief's send-back requires after the lead is done,
 gets one fix-delta round at its new head,
 as does the lead's fix of a `cos verify` still failing after the cap,
 and an other-harness reviewer's regressions are fixed within the cap;
-and the brief's `files:` line is overlap data, not a fence: the lead changes any file its change makes false, adds it to `files:` and names it to its parent.
+and the brief's `files:` line is a start, not a fence: the lead changes any file its change makes false and names it to its parent.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
 The rules: the chief sends back only a review finding marked as a regression against main;
 it records each send-back as a `send-back: [<origin>] <finding>` note on the lead, with the same six origins;
 it posts a fact with `--replaces <seq>` for each earlier post it overtakes, and a lasting rule in a post of its own;
 `brief.md` asks for a `review: <reason>` line only on a change that can break silently where no test or proof shows it, never a doc-only or test-only one;
-`brief.md` says the `files:` line is overlap data, not a fence;
+`brief.md` says the `files:` line is a start, not a fence;
 the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
 What needs me lists a merge, then, each whole with its continuation lines, anything destructive, irreversible or leaving our systems, visual, copy and product calls, and a block the chief cannot clear, then says everything else is the chief's, with no "Should I…?";
 a decision of the human's goes through `ledger ask --to human`, one per item, never AskUserQuestion and never only in chat, and questions for the human end the message as one numbered list;

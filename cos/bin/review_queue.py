@@ -19,14 +19,9 @@ No gh call and no write. Ranked:
               nothing open), oldest head first, and, on a task with one of gated's fields, its head
               verified (verify.judge, as cos evidence judges it), its ask ending, on a task with a check,
               `(verified on <default>@<base sha7>)`, `, <n> behind` after it while the worktree's
-              origin/<default> is n > 0 commits past that base (verify.verified_on), and, on a task
-              with a brief, carrying as rules the UNASKED rules of the review cos evidence counts, those
-              that delete data first, and the labels cos evidence prints after them, which end its ask,
-              after the ask is cut to its length,
-              and follow the rules in its merge question; one held
-              by its after field (an open task whose PR has not merged, or a name no task has) names it
-              as after and takes no approve until that PR merges; one whose
-              task's held field is its head (the chief sent it back) is marked held; a cos
+              origin/<default> is n > 0 commits past that base (verify.verified_on), then the labels cos
+              evidence prints, added after the ask is cut to its length and shown in its merge question
+              too; one whose task's held field is its head (the chief sent it back) is marked held; a cos
               watch PR is listed while its PR doc reads it ready and a cos watch subscriber has
               not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
@@ -90,7 +85,7 @@ the human with AskUserQuestion, one at a time, each question's text ending [cos 
 claim-hook reads the human's answers from Claude Code's own record of the dialog, never from the model, and decides
 each through the same code as cos decide (dialog): an option approves with it; the human's own text approves an ask
 with it as the reason, or sends a ready PR back with it; Merge merges at the head the question showed; Hold records
-nothing. The asker leaves out an after= PR until the PR it waits on merges, since it offers no merge before.
+nothing.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the recommended one first)
 and reads one keystroke: 1-9 approves with that option, Enter with the recommended one, a approves
@@ -147,7 +142,7 @@ REJECTED_HERE = "rejected in the dialog"
 # A merge's label and the head it names.
 MERGE = re.compile(r"Merge #\d+ @([0-9a-f]{7,40})")
 # What a ready PR's question shows its answer acts on: its PR, base and whole head (questions).
-# Its trailing space is looked at, not taken, so a rule sentence that ends in a look-alike leaves the real one whole.
+# Its trailing space is looked at, not taken, so a label that ends in a look-alike leaves the real one whole.
 SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\.(?= )")
 # A ready item's captures (media): each kind's most shown, and the content type of each extension it takes.
 MEDIA = {"still": (4, {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
@@ -335,7 +330,7 @@ def report(lines):
 
 def ledger_items(ledger, live, reads, objects, claimed=None):
     """The ledger's queue items; claimed, when given, gains the PR of each open task, so its cos watch item
-    does not bypass the task's after hold and decisions."""
+    does not bypass the task's decisions."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     found = effects.read_board(env)
     inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
@@ -354,7 +349,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                       "pr": url, "ask": prstate.one_line(ask) + "".join(f"; {x}" for x in extra.get("labels") or []), "sha": "", "diff": s.get("diff"),
                       "status": pr_status(s), "t": t, **extra})
 
-    for t, after, _, _ in effects.open_rows(found, prs):
+    for t, _, _ in effects.open_rows(found):
         try:
             f = t.get("fields") or {}
             if claimed is not None and keys.change_key(f.get("pr")):
@@ -391,9 +386,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
             gated = any(x.get(k) for x in (f, g) for k in ("check", "brief", "needs_review", "done_items"))
             moved = g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
-            problems, _, r, rows, labels, _ = (
-                (["its task changed while it was read"], [], None, [], [], "") if ready and (moved or gated and g != f)
-                else verify.judge(shown, s) if ready and gated else ([], [], None, [], [], ""))
+            problems, _, r, labels, _ = (
+                (["its task changed while it was read"], [], None, [], "") if ready and (moved or gated and g != f)
+                else verify.judge(shown, s) if ready and gated else ([], [], None, [], ""))
             if ready and not problems:
                 # The base it was verified on goes in its ask, then the labels, not its title, which the merge
                 # question shows: how far behind it is changes as the base moves, and a question that changes is asked
@@ -401,11 +396,10 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 ref = keys.change_ref(url, strict=True)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
-                    f"merge {line}" + (f" after {after}" if after else "") + (f" ({on})" if on else ""),
-                    sha=s["sha"], held=held(f, s["sha"]), title=s["title"], after=after, base=s.get("base") or "",
+                    f"merge {line}" + (f" ({on})" if on else ""),
+                    sha=s["sha"], held=held(f, s["sha"]), title=s["title"], base=s.get("base") or "",
                     repo="{}/{}".format(*ref[1][:2]) if ref else "", media=media(f, s["sha"]),
-                    rules=[x["rule"] for x in sorted(rows, key=lambda x: x["kind"] != "deletes data")
-                           if x["kind"] != "asked"], labels=labels)
+                    labels=labels)
             elif problems:
                 if not any(p.startswith("base moved: ") for p in problems):  # the next pass flags it
                     add("stalled", t["id"], t, s.get("updated_at"),
@@ -527,8 +521,8 @@ def ledger_cards(ledger, live, reads, needs, objects):
         return None
     name, cards = Path(ledger).name, []
     prs = board.reads(objects or {}, found["tasks"])
-    rows = effects.open_rows(found, prs)
-    for t, after, wait_for, wait_status in rows:
+    rows = effects.open_rows(found)
+    for t, wait_for, wait_status in rows:
         if (name, t["id"]) in needs:
             continue
         try:
@@ -548,7 +542,6 @@ def ledger_cards(ledger, live, reads, needs, objects):
                 column, nxt = "lead working", "fixing " + "+".join(s["flags"]) if url else "no PR yet"
             else:
                 column, nxt = "waiting", s.get("next") or "PR not read yet"
-                nxt += f" after {after}" if nxt == "human merges" and after else ""
             cards.append(card(name, t["id"], t.get("lead") or t["id"], t.get("title") or s.get("title") or "",
                               url, s, column, nxt, worker))
         except (KeyError, TypeError, AttributeError) as exc:
@@ -593,11 +586,6 @@ def verdicts(sha, pr, events):
     return {e.get("verdict") for e in events
             if e.get("kind") == "decision" and e.get("sha") == sha and not e.get("standing")
             and (not e.get("pr") or keys.change_key(e["pr"]) == keys.change_key(pr))}
-
-
-def after_hint(item):
-    """What ready item, a PR after another's (after=), takes in place of a merge now."""
-    return f"merges once {item['after']}'s PR has: approve it then"
 
 
 def queue(only=None, reads=None, read=None):
@@ -693,9 +681,6 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None, saw=None):
     item, live, why = found or find(qid)
     if item is None:
         return 1, why
-    if item.get("after") and verdict == "approve":
-        return 1, (f"cos decide: {qid} waits for {item['after']}'s PR to merge (after=), so it {after_hint(item)}; "
-                   "nothing recorded")
     if shown is not None and not (shown == item["sha"] or len(shown) >= 7 and item["sha"].startswith(shown)):
         return 1, (f"cos decide: {qid}: the head is {item['sha'][:7] or 'none'} now, not {shown[:7] or 'none'} as shown; "
                    "nothing recorded. Reload and decide again.")
@@ -722,9 +707,8 @@ def wake_docs():
 
 
 def askable(i):
-    """Whether the asker asks item i: a ledger's ask, or its ready PR neither held nor after= another, which offers no
-    merge until that PR merges."""
-    return bool(i["dir"]) and (i["kind"] == "ask" or i["kind"] == "ready" and not (i["held"] or i["after"]))
+    """Whether the asker asks item i: a ledger's ask, or its ready PR not held."""
+    return bool(i["dir"]) and (i["kind"] == "ask" or i["kind"] == "ready" and not i["held"])
 
 
 def waiting(ledger, objects):
@@ -763,20 +747,6 @@ def choices(item):
     return got + [reject] if len(got) == 1 else got
 
 
-def unasked(item):
-    """What ready item's merge question says of its rules, the UNASKED rules of the review cos evidence counts at its
-    head (those that delete data first): the first 3, each on one line cut to 80 characters (an ellipsis ends a cut
-    one), and how many more; "" with none. A reviewer writes them, so they go before the PR the question shows, as its
-    title does: dialog takes the last PR, base and head in the text."""
-    rules = [prstate.one_line(rule) for rule in item.get("rules") or []]
-    if not rules:
-        return ""
-    shown = [rule if len(rule) <= 80 else rule[:79] + "…" for rule in rules[:3]]
-    more = f" (+{len(rules) - 3} more)" if len(rules) > 3 else ""
-    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
-            f"{'; '.join(shown)}{more}.")
-
-
 def questions(items):
     """The AskUserQuestion questions that put the first 4 of items to the human, one each, with the item's id tagged
     at the end of its text ([cos <id>]): the asker's hook reads it there to record the answer (dialog)."""
@@ -786,7 +756,7 @@ def questions(items):
             # What its answer acts on, whole: dialog records one only while each is the item's still.
             pr = f"{i['pr']} into {i['base']} at {i['sha']}."
             labels = "".join(f" {x}." for x in i.get("labels") or [])
-            got.append({"question": f"Merge {ref(i)} {i['title']}?{unasked(i)}{labels} {pr} Type something to send it "
+            got.append({"question": f"Merge {ref(i)} {i['title']}?{labels} {pr} Type something to send it "
                                     f"back to its lead with your words as the reason. [cos {i['id']}]",
                         "header": "Merge",
                         "options": [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
@@ -808,9 +778,9 @@ def dialog(qid, answer, tid=None, question="", offered=()):
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
     PR's merge label merges at the head it names, and anything else sends it back with the text, each refused unless
     the PR, base and whole head its question's text shows are the item's still, and a merge unless its question is the
-    one the item asks now (questions: its rules, say); Hold records nothing; a held PR is refused, as is a label the
-    question offered that is neither (an option an earlier cos offered, in a dialog cleared then). An item the asker no
-    longer asks (askable: an after= one, say) is refused. No answer records nothing.
+    one the item asks now (questions: its labels, say); Hold records nothing; a held PR is refused, as is a label the
+    question offered that is neither (an option an earlier cos offered, in a dialog cleared then). No answer records
+    nothing.
     offered, the option labels the question showed. tid, the AskUserQuestion call its PreToolUse hook cleared: inside
     the asker, ledger decide records the answer only while that call is cleared (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""
@@ -824,8 +794,6 @@ def dialog(qid, answer, tid=None, question="", offered=()):
         return 0, f"cos: {qid}: held; nothing recorded"
     if item.get("held"):
         return 1, f"cos: {qid}: its chief sent it back (held); nothing recorded"
-    if not askable(item):
-        return 1, f"cos: {qid} is no question the asker asks now ({item['ask']}); nothing recorded"
     if item["kind"] == "ready":
         # The last: the PR's title, before it, may hold anything.
         saw = [m.groups() for m in SHOWN.finditer(question or "")]
@@ -834,11 +802,11 @@ def dialog(qid, answer, tid=None, question="", offered=()):
         merge = MERGE.fullmatch(answer)
         if not merge and answer in (o.replace(RECOMMENDED, "") for o in offered):
             return 1, f"cos: {qid} is no question the asker asks now (it offered {answer}); nothing recorded"
-        # A merge only on the question the item asks now: a later review at the same head can change the rules it
+        # A merge only on the question the item asks now: new evidence at the same head can change the labels it
         # names. A send-back keeps the human's words whatever changed, and a moved PR says so in as_human.
         now = questions([item])[0]["question"]
         if merge and saw[-1] == (item["pr"], item.get("base"), item["sha"]) and question != now:
-            return 1, f"cos: {qid}: its question changed since it was asked (its rules or title); nothing recorded"
+            return 1, f"cos: {qid}: its question changed since it was asked (its labels or title); nothing recorded"
         verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
         return as_human(qid, verdict, reason, shown, found, tid, saw[-1])
     offered = choices(item)
@@ -1534,8 +1502,6 @@ def press(item, k, state):
     if verdict == "approve" and item["kind"] == "ready":
         if item.get("held"):
             return None, f"held: {ref(item)} waits for its lead's next push; nothing recorded"
-        if item.get("after"):
-            return None, f"after {item['after']}: {ref(item)} {after_hint(item)}; nothing recorded"
         print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
         yes = keystroke()
         print(yes.strip())
