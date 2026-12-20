@@ -65,7 +65,7 @@ the reviewer's question holds no credential file, generated file or lockfile;
 and a review is one full-diff round before the PR opens,
 after which the lead fixes nothing it found until its parent picks what goes back,
 sending every finding,
-regressions against main first and marked so,
+regressions against main and failed done criteria first and marked so,
 each with its origin (one of the six slugs, each named in a few words) and the lead's pick by the bar "no worse than main",
 in one `QUESTION:` that names the head,
 or nothing when there is no finding,
@@ -77,7 +77,7 @@ after a fix that moves the reviewed head, and before the PR opens, it asks for o
 and the terms name no cap of rounds;
 and the brief's `files:` line is a start, not a fence: the lead changes any file its change makes false and names it to its parent.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.
-The rules: the chief picks from a lead's list what goes back, or answers "none": only a finding marked as a regression against main, by default one that loses or hides something;
+The rules: the chief picks from a lead's list what goes back, or answers "none": only a finding marked as a regression against main or a failed done criterion, by default one that loses or hides something;
 a PR with an unpicked list is not ready, whatever `cos evidence` says, and at a `DONE:` the chief checks that each pick was fixed and each other finding listed;
 it records each send-back as a `send-back: [<origin>] <finding>` note on the lead, with the same six origins;
 it posts a fact with `--replaces <seq>` for each earlier post it overtakes, and a lasting rule in a post of its own;

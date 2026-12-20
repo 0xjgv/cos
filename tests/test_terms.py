@@ -344,13 +344,13 @@ class LeadRuleTests(Fixture):
             self.assertIn(phrase, self.text)
 
     def test_a_lead_sends_every_finding_with_its_origin_and_its_pick_in_one_question(self):
-        for phrase in ("List the findings, regressions against main first and marked so, with origins: `brief-gap` (the "
-                       "brief missed it), `design` (a limit of the design), `fix-induced` (a review fix made it), "
+        for phrase in ("List the findings, regressions against main and failed done criteria first and marked so, with "
+                       "origins: `brief-gap` (the brief missed it), `design` (a limit of the design), `fix-induced` (a review fix made it), "
                        "`inherited` (already on main), `constructed` (an input no real writer produces) or "
                        "`reviewer-wrong` (the finding is wrong).",
                        "Send them in one `QUESTION:` naming the head, with your pick for each, fix or leave, by the bar "
                        "\"no worse than main\", and evidence where a major one is wrong;",
-                       "with none, send nothing and go on."):
+                       "with none, go on."):
             self.assertIn(phrase, self.text)
 
     def test_a_lead_records_what_the_pick_leaves_open(self):
@@ -363,8 +363,8 @@ class LeadRuleTests(Fixture):
 
     def test_a_fix_gets_one_delta_round_whose_findings_wait_for_a_pick_and_no_cap_is_named(self):
         for phrase in ("After a fix that moves the reviewed head, and before the PR opens, ask for one fix-delta round at the "
-                       "new head on the same `--thread` (one answered fresh lacks the first question: ask the full review "
-                       "again without `--thread`) and of any review subagent of yours, resumed.",
+                       "new head on the same `--thread` (one answered fresh lacks the first question: ask in full again "
+                       "without it) and of any review subagent of yours, resumed.",
                        "What it finds goes the same way, unfixed before its pick."):
             self.assertIn(phrase, self.text)
         self.assertNotRegex(self.text, r"(?i)\bcap below|after the cap|at most two|two fix-delta|second fix-delta")
@@ -397,8 +397,8 @@ class ChiefRuleTests(Fixture):
         return [" ".join(i.split()) for i in items], " ".join(section[1].split())
 
     def test_the_chief_picks_what_goes_back_from_the_leads_list(self):
-        for phrase in ("When a lead sends its review's findings, pick what goes back and answer with it, or \"none\": only a "
-                       "finding marked as a regression against main, by default one that loses or hides something, not one "
+        for phrase in ("When a lead sends its review's findings, pick what goes back, or \"none\": only a finding marked "
+                       "as a regression against main or a failed done criterion, by default one that loses or hides something, not one "
                        "that only repeats or delays.",
                        "At a `DONE:`, check that each pick was fixed and each other finding listed."):
             self.assertIn(phrase, self.text)
