@@ -972,6 +972,8 @@ class Down(Chiefs):
                     self.assert_told("its pane shows no shell to reopen it in")
 
     def test_a_line_rex_could_not_type_gets_no_enter(self):
+        with mock.patch.object(effects, "run", lambda *argv, **kw: (True, "", "")):
+            self.assertTrue(REAL_REX_SEND(self.pane, "x"))
         self.kill_after_exit()
         with mock.patch.object(restart, "rex_send", REAL_REX_SEND), mock.patch.object(
                 effects, "run", lambda *argv, **kw: (False, "", "no such block")):
