@@ -1565,8 +1565,9 @@ A chief that has not exited 30 seconds after `/exit` pops you up with the line t
 A chief in no Rex pane is left alone.
 A chief is reopened only while its ledger's `chief.reopen.lock` is held, so when a ledger linked into two state roots has two restart passes, the one that finds it reopening types nothing and leaves it to its next pass.
 A pass killed while it reopens a chief (one that ran when `cos serve` was restarted, say) does not leave it down.
-Right before it enters the `/exit`, the pass writes `<ledger>/chief.reopen.json`: the line it will type, the pane, the process that exits, what a pop-up would say, the time, and why no pass may type the line, once one typed it or popped you up.
-It removes the file once the chief is back or you were popped up.
+Right before it types the `/exit`, the pass writes `<ledger>/chief.reopen.json`: the line it will type, the pane, the process that exits, what a pop-up would say, the time, and why no pass may type the line, once one typed it or popped you up.
+It removes the file once the chief is back, you were popped up or the `/exit` was not entered.
+It types nothing it could not write there first: when a write fails, on a full disk say, it removes the file and pops you up with the line.
 Each later `--auto` or plain pass that finds the file takes the lock and acts on it first:
 - A live chief on the ledger, whoever started it: it removes the file.
 - The old process still running: it leaves the file to the next pass, and no pass types another `/exit` while the file is there;

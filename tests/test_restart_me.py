@@ -1032,7 +1032,7 @@ class Down(Chiefs):
                 with mock.patch.object(restart, "sleep", sleep):
                     self.run_pass()
                 self.assertEqual((len(self.c.typed), self.owed.exists()), (1, False))
-                self.assertEqual(["the pass that typed its line, maybe still on its prompt, ended before it was back. "
+                self.assertEqual(["a pass typed its line, maybe still on its prompt, and ended before it was back. "
                                   "By hand: " in text for text in self.popped], [] if comes_up else [True])
 
     def test_a_chief_starting_elsewhere_is_waited_on_before_its_registry_lists_it(self):
@@ -1098,22 +1098,57 @@ class Down(Chiefs):
         self.assertEqual((len(self.popped), self.c.typed, self.owed.exists()), (2, [], False))
         self.assertEqual(*self.popped)
 
-    def test_a_full_disk_does_not_stop_the_pop_up(self):
+    def full(self, when=lambda rec: True):
+        """The ledger's disk full for each record when() picks."""
+        real = restart.store
+
+        def store(path, rec):
+            if path == self.owed and when(rec):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            real(path, rec)
+        return mock.patch.object(restart, "store", store)
+
+    def test_an_exit_whose_record_cannot_be_written_gets_no_key_and_the_human_the_line(self):
+        for case, want in self.WANT.items():
+            with self.subTest(case):
+                self.begin(case)
+                with self.full():
+                    self.run_pass()
+                self.assertEqual((self.c.keys, self.c.composer, self.c.state), ([], "", "claude"))
+                (text,) = self.popped
+                self.assertIn("cos could not write its record in the ledger, so it went no further. Exit it, then run by "
+                              "hand: cd ", text)
+                self.assertIn(want, text)
+                self.assertFalse(self.owed.exists())
+
+    def test_a_line_whose_mark_cannot_be_written_is_not_typed_then_or_later(self):
+        for case, want in self.WANT.items():
+            with self.subTest(case):
+                self.begin(case, "fails")
+                self.popup_ok = False
+                with self.full(lambda rec: rec["why"]):
+                    self.run_pass()
+                (text,) = self.popped
+                self.assertIn("so it went no further. By hand: cd ", text)
+                self.assertIn(want, text)
+                self.popup_ok = True
+                self.run_pass()
+                self.assertEqual((self.c.keys, self.c.typed), ([("send", "/exit"), ("key", "enter")], []))
+                self.assertFalse(self.owed.exists())
+
+    def test_a_pop_up_whose_mark_cannot_be_written_leaves_nothing_to_type_after_a_kill(self):
         self.kill_after_exit(pane="gone")
+        real = restart.popup
 
-        def store(path, rec):
-            raise OSError(errno.ENOSPC, "No space left on device")
-        with mock.patch.object(restart, "store", store):
-            self.assert_told("its pane shows no shell to reopen it in")
-
-    def test_a_full_disk_does_not_stop_the_line(self):
-        self.kill_after_exit()
-
-        def store(path, rec):
-            raise OSError(errno.ENOSPC, "No space left on device")
-        with mock.patch.object(restart, "store", store):
-            self.run_pass()
-        self.assertEqual((self.c.state, len(self.c.typed), self.popped), ("claude", 1, []))
+        def popup(text):
+            real(text)
+            raise Killed
+        with self.full(), mock.patch.object(restart, "popup", popup):
+            self.assertIsNone(self.run_pass())
+        self.assertFalse(self.owed.exists())
+        self.c.state = "shell"
+        self.run_pass()
+        self.assertEqual((len(self.popped), len(self.c.keys)), (1, 2))
 
     def test_a_chief_still_exiting_after_the_limit_gives_the_human_the_line(self):
         self.kill_after_exit("plain", pane="claude")
@@ -1139,10 +1174,13 @@ class Down(Chiefs):
         self.c.after_type = lambda c: setattr(c, "status", "busy")
         self.assertIn("not restarted on request: after typing /exit, it is busy", self.run_pass())
         self.assertFalse(self.owed.exists())
+        self.begin("fresh")
+        self.c.composer = "half a thought"  # refused before any key, so no step of it writes a record
+        self.run_pass()
+        self.assertEqual(self.c.keys, [])
         for n in range(len(self.steps)):
             self.begin("fresh")
-            self.c.after_type = lambda c: setattr(c, "status", "busy")
-            self.die = {n}
+            self.c.composer, self.die = "half a thought", {n}
             self.run_pass()
             self.assertFalse(self.owed.exists(), n)
 
