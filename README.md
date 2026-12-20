@@ -1232,7 +1232,10 @@ It answers nothing else: a comment or review that comes after it, the same comme
 A wake with other flags beside `pr-comments` comes once more with those alone, since its state changed, unless the PR still keeps a delivery of that state's wake (it keeps the last 20).
 The ack moves the PR's next read up to `COS_POLL_HOT_S` from now, and the stored state changes on the next read that succeeds.
 Only an ack row of the head, with `pr-comments` in its key's flags, that names a comment answers it, so a row trimmed past the last 20 answers nothing and the flag returns.
-A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to, while no session is being offered the wake and none has taken it since, makes that session active and the owner again and clears `missed`;
+A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed,
+a `cos ack` from the session it was delivered to,
+while no wake of the PR is out and the PR still counts this one as delivered to it (a rule or a newer read that kept it from a session ends that, and the wake comes again),
+makes that session active and the owner again and clears `missed`;
 the pop-up already sent stays.
 A push of another head than the missed wake's, from whichever session, as `cos claim-hook` sends it through the branch (not one a branch's move onto its PR carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 The pusher is sent nothing and, unless it declined, owns the PR, whose next read is due at once, so the next wake is the new head's and goes to the pusher first.

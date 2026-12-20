@@ -667,6 +667,7 @@ def back(url, doc, conv, at, now, table):
         if again:
             del doc["pending"]
         return None
+    doc["wake"] = {"key": key, "packet": "WAKE " + key}  # as offer does: an older cos hands on only a wake it matches
     assign(doc, conv, dict(pending, at=iso(now), gen=new_id(), started=True) if again else {
         "key": key, "to": conv, "at": iso(now), "gen": new_id(), "phase": "delivered", "tried": [],
         "started": True}, now)

@@ -58,12 +58,12 @@ A wait is a pass at a later clock (`later`).
   the CI round shows from 2,
   and a resume cut short after its first PR's packet leaves the next PR's wake for the next resume.
 - `LastReadTests`: with no rule set, a wake goes only while the last read shows it: one another state replaced is not popped up, shown at a resume or timed, and one shown at a resume has the thread's text as last read.
-  The session that missed a wake can still answer it, replaced or not, but not while another session is offered it.
-  A failed check's log is read once while the same runs stay failed, and again while `gh` could not read it and nobody got the wake nor missed it.
+  The session that missed a wake can still answer it, replaced or not, but not while any wake of the PR is out, nor once a rule or a newer read kept it from a session.
+  The failed checks' logs are read once while the same runs stay failed, and all of them again while `gh` could not read one and the wake was offered to nobody.
   Nothing reads a closed PR's logs, and a log read before a rule that drops `ci-failed` is still there once the rule ends.
   A session that resumes before a pass sends its missed wake to another is shown it, and the other gets nothing.
   One that resumes while that send is out is shown it at once, by the first hook alone, and no session gets it again, whether the send is delivered, fails or stays unknown; one that resumes elsewhere while the wake is sent to where it ran is shown it at once too.
-  A missed wake keeps a `packet`, and the doc a `wake` for the one missed or held, which an older cos reads.
+  A missed wake keeps a `packet`, and the doc a `wake` for the one missed or held, one shown at a resume included, which an older cos reads.
   A wake a session had is not sent again when that session ends as a read that no longer shows it is being stored.
 - `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up;
   a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;

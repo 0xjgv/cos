@@ -1638,6 +1638,17 @@ class LastReadTests(Wakes, unittest.TestCase):
             self.assertEqual(doc["wake"], {"key": doc[field]["key"], "packet": "WAKE " + doc[field]["key"]})
         self.assertIn("packet", self.state(732)["missed"])
 
+    def test_a_missed_wake_shown_at_a_resume_after_another_was_offered_is_the_one_an_older_cos_would_hand_on(self):
+        self.missed(725)
+        self.live(725, 1)
+        self.fx.replies[conv(725, 1)] = "unknown"
+        for state in (self.CHANGES, self.CHANGES, self.THREADS):
+            self.observe(725, **state)
+        self.assertEqual(self.told(725), [(1, "delivered"), (1, "unknown")])
+        self.assertEqual(len(self.session(725, 1, True)), 1)
+        doc = self.state(725)
+        self.assertEqual((doc["pending"]["phase"], doc["wake"]["key"]), ("delivered", doc["pending"]["key"]))
+
     def test_a_wake_a_session_had_is_not_sent_again_when_that_session_ends_as_a_read_takes_its_place(self):
         self.subscribe(724, 1, 2)
         for _ in range(2):

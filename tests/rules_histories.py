@@ -354,24 +354,32 @@ class History(h.Wakes, unittest.TestCase):
     def finish(self):
         """The wake the last read shows reaches a session by the history's end, whatever the PR showed or a session took
         before: reads go on until it does, past every miss's hour, with each session as the history left it. It may wait
-        only for an active one it was tried on, whose sends nothing says it read, which holds it (wakes.offer)."""
+        only for the next one in line, when it was tried on that one and nothing says it read it (blocked)."""
         self.fx.during = None  # a step that still waits for a send is not taken
         for step, *args in (("read",), ("read",), ("wait", 3601), *[("read",)] * 20):
-            entries = {s["conv"]: s["status"] for s in self.state(N).get("subscribers", ()) if s["status"] != "declined"}
-            able = [c for c in entries if c in self.fx.live and c not in self.fx.replies]
-            tried = (self.state(N).get("backoff") or {}).get("to") or {}
-            if not self.event()[1] or self.reached(self.event()) or not able or any(
-                    entries.get(c) == "active" and c in tried for c in self.fx.replies):
+            able = [s["conv"] for s in self.state(N).get("subscribers", ()) if s["status"] != "declined"
+                    and s["conv"] in self.fx.live and s["conv"] not in self.fx.replies]
+            if not self.event()[1] or self.reached(self.event()) or not able or self.blocked():
                 return
             getattr(self, step)(*args)
             self.check()
         if not self.reached(self.event()):
             raise Broken("reached", f"{self.event()}, which {able} could take, reached nobody")
 
+    def blocked(self):
+        """Whether the wake the last read shows is offered to nobody, and the session next in line for it, whose sends
+        nothing says it read, was tried: it holds the wake while it is backed off (wakes.offer)."""
+        doc = self.state(N)
+        backoff = doc.get("backoff") or {"key": None, "to": {}}
+        line = [s["conv"] for s in wakes.walk(wakes.subscribers(doc), doc.get("owner"))
+                if s["status"] == "active" or s["conv"] not in backoff["to"]]
+        return not doc.get("pending") and backoff["key"] == prstate.only(doc["last"], self.dropped())["wake_key"] \
+            and bool(line) and line[0] in self.fx.replies and line[0] in backoff["to"]
+
     def reached(self, event):
-        """Whether event was acked, or shown to a session since a rule last made it new and is due to none now."""
-        return (self.now[0], event) in self.answered or event not in self.due and any(
-            g["event"] == event and g["check"] >= self.new.get(event, 0) for g in self.got)
+        """Whether event was acked, or shown to a session since it was last due again."""
+        return (self.now[0], event) in self.answered or any(
+            g["event"] == event and g["check"] >= self.new.get(event, 0) for g in self.got[self.again.get(event, 0):])
 
     def check(self, timers=True):
         """The promises, on what the last step did; timers is whether its pass has fired the timers due."""
