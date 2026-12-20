@@ -705,7 +705,6 @@ class PauseTests(Ruled, unittest.TestCase):
     ACK_S = "600"
 
     def calls(self, n):
-        """Each outside call tried about PR n: messages and pop-ups, deliveries, closes and review requests."""
         return self.sends(n), self.deliveries(n), self.deliveries(n, close=True), self.gh_posts(n)
 
     def each_end(self, first):
