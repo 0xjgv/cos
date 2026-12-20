@@ -855,6 +855,33 @@ class PauseTests(Ruled, unittest.TestCase):
         self.assertEqual([e.split(" ")[1:4] for e in self.sends(943)],
                          [[f"a943/s{k}", "WAKE", "conflict"] for k in (1, 2)])
 
+    def test_a_wake_handed_on_goes_after_a_pause_that_came_and_went_within_one_pass(self):
+        # Session 1 ends with no pass after, handing its wake to 2. The pass's first drain lists that send, a pause comes
+        # just before it goes, and the CI log lookup of the read removes the pause before the read is stored.
+        self.subscribe(952, 1, 2)
+        for _ in range(2):
+            self.observe(952, flags=("conflict",))
+        self.live(952, 1, False)
+        list(wakes.session(conv(952, 1), False, now=self.t))
+        steps = []
+
+        def comes(url, read=wakes.read_pr):
+            if not steps:
+                steps.append(self.set("o/r#952", "pause", "on"))
+            return read(url)
+
+        def goes(*args, pick=wakes.logs):
+            if len(steps) == 1:
+                steps.append(self.set("o/r#952", "pause"))
+            return pick(*args)
+        with mock.patch.object(wakes, "read_pr", comes), mock.patch.object(wakes, "logs", goes):
+            self.observe(952, flags=("ci-failed",))
+        sent = lambda: [e.split(" ")[1:4] for e in self.sends(952)]  # noqa: E731
+        self.assertEqual((len(steps), sent()), (2, [["a952/s1", "WAKE", "conflict"], ["a952/s2", "WAKE", "ci-failed"]]))
+        for _ in range(2):
+            self.observe(952, flags=("conflict",))
+        self.assertEqual(sent()[-1], ["a952/s2", "WAKE", "conflict"])
+
     def test_a_wake_handed_on_as_its_pause_ends_within_a_read_goes_to_the_session_it_was_handed_to(self):
         self.subscribe(940, 1, 2, 3)
         self.observe(940, flags=("conflict",))
@@ -1221,6 +1248,10 @@ class HistoryTests(unittest.TestCase):
         "late: an ack of a wake missed in a pause, after a read of fewer kinds": [
             ("flags", "conflict+changes-requested"), ("read",), ("read",), ("watch", 3), ("pause", "*", "on", 400),
             ("end", 3), ("blip", "changes-requested"), ("ack", 3)],
+        "reached: a wake handed on in a pause, then a read of nothing, on a head whose other wake popped up": [
+            ("watch", 1), ("flags", "ci-failed"), ("read",), ("read",), ("end", 1), ("resume", 1), ("watch", 2),
+            ("flags", "conflict"), ("read",), ("pause", "*", "on", None), ("end", 1), ("lookup", 2, 0), ("blip", ""),
+            ("watch", 3)],
         "alarm: the pop-up, with the missed wake on offer to a session that joined in a pause": [
             ("flags", "review-threads"), ("pausing", 90), ("chief",), ("read",), ("read",), ("read",), ("join", 3)],
         "alarm: the chief's item, with the missed wake on offer to a session that joined": [

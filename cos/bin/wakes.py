@@ -480,8 +480,8 @@ def observe(doc, s, now, dropped, held):
     if unsent and pending["key"] != key and key not in marks:
         marks.pop(pending["key"], None)  # its offer waited and went to nobody: a read that finds it again sends it
     if not s["flags"]:
-        if held and missed and not popped(doc, missed):
-            marks.pop(missed["key"], None)  # a pop-up the pause held told nobody: a read that finds it again sends it
+        if held and missed:
+            marks.pop(missed["key"], None)  # nobody may take it since: a read that finds it again sends it
         for k in ("missed", "pending", "backoff"):
             doc.pop(k, None)
         return
@@ -891,12 +891,11 @@ def apply(reads, why, clock, fx, seen, start):
     pass's PR reads and its own), each with the cause of its failed read in why, read from start and, in seen, a PR's
     hurried count as read, then the timers due, the effects asked for, none the first drain tried, and the duties,
     those of a read for each PR whose read this pass stored."""
-    ran = set()
-    table, began = read_rules(), clock()
-    drain(clock, fx, ran, reads)
+    ran, held = set(), set()
+    drain(clock, fx, ran, reads, held)
     prs = [facts for key, facts in reads.items() if is_pr(key) and facts]
     stored = {key for key, facts in reads.items() if is_pr(key) and guarded(
-        "PR", key, clock, observed, key, facts, seen.get(key), start, clock, fx, rules.paused(table, key, began))}
+        "PR", key, clock, observed, key, facts, seen.get(key), start, clock, fx, key in held)}
     for url, facts in reads.items():
         m = not is_pr(url) and prstate.TREE.fullmatch(url)
         if m:
@@ -916,7 +915,7 @@ def observed(key, facts, seen, start, clock, fx, held=False):
     """Applies a read of PR key begun at start (observe), the logs of its failed checks (logs) and, each time it reads
     ready, whether its base moved over its files (fx.moved) read first, outside the transaction; its next read is due
     HOT or POLL after start (hot), facts None (a failed read) too. A due asked for since the read began (hurry: a
-    hurried count other than seen, the one it was read at) stands. held is whether a pause held the pass's first
+    hurried count other than seen, the one it was read at) stands. held is whether a pause held it in the pass's first
     drain, though it may be over by now. True when it stored a read."""
     def derived(doc, now):
         return facts and prstate.derive(prstate.check_facts(facts), dict(prstate.object_prior(doc), moved=moved), now)
@@ -1019,14 +1018,17 @@ def fire(kind, key, clock):
         shutil.rmtree(sends(key), ignore_errors=True)  # its rows' send locks, none of which a row owes now
 
 
-def drain(clock, fx, ran, reads=()):
+def drain(clock, fx, ran, reads=(), held=None):
     """Runs each effect a PR doc asks for (asked) and not in ran, the effects this pass already tried (an end notice by
     its PR and recipient alone, so a new read's end does not ask it again), adding it there, until none is left, but
     an end notice or close of a PR in reads: each on its doc read again just before, and only while that doc still
-    asks for it, so one that fails goes again at the next pass."""
+    asks for it, so one that fails goes again at the next pass. Each PR it found paused goes in the set held."""
+    held = set() if held is None else held
     while True:
         todo, docs = {}, read()
         for (kind, url), doc in docs.items():
+            if kind == "PR" and rules.paused(docs.get(rules.ROW) or {}, url, clock()):
+                held.add(url)
             for job in asked(url, doc, clock(), docs.get(rules.ROW) or {}) if kind == "PR" else ():
                 name = json.dumps([url, job[0].__name__, *job[1:]], sort_keys=True)
                 if name not in ran and not (url in reads and job[0] in (tell_end, reap)):
@@ -1036,19 +1038,17 @@ def drain(clock, fx, ran, reads=()):
         for name, (url, job) in todo.items():
             ran.add(name)
             doc = read_pr(url)
-            if job in asked(url, doc, clock(), read_rules()):
+            table = read_rules()
+            if job in asked(url, doc, clock(), table):
                 guarded("PR", url, clock, job[0], url, doc, *job[1:], clock, fx)
+            elif rules.paused(table, url, clock()):
+                held.add(url)
 
 
 def reoffered(doc):
     """Whether doc's missed wake is on offer to a session, so nobody is told yet that none can take it."""
     pending, missed = doc.get("pending") or {}, doc.get("missed") or {}
     return pending.get("phase") == "offered" and pending["key"] == missed.get("key")
-
-
-def popped(doc, missed):
-    """Whether the human was popped up with a missed wake of missed's head."""
-    return missed["key"].split("/")[0] in (doc.get("notified") or {})
 
 
 def owed(doc, dropped=frozenset()):
@@ -1071,7 +1071,7 @@ def owed(doc, dropped=frozenset()):
                 yield what, (prstate.epoch(row["at"]) or 0) + CLAIM_S, (step, row)
     missed = doc.get("missed")
     if missed and not reoffered(doc) and not waits(doc, missed["key"], dropped) \
-            and not popped(doc, missed) \
+            and missed["key"].split("/")[0] not in (doc.get("notified") or {}) \
             and any(s["status"] == "offline" for s in subscribers(doc)):
         yield "missed pop-up", 0, (pop_missed, missed)
 
