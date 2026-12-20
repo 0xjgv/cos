@@ -33,7 +33,7 @@ The promises:
 - `state`, `text`, `popup`: a wake sent or replayed, and a pop-up, name what the PR's last read shows, a thread in that read's words.
 - `paused`: no send, resume, replay, end notice, close, reviewer re-request, pop-up, or item or ring for the chief while a pause holds, by the rules' doc at that moment.
 - `ended`: once every pause is removed, at the history's end, each session the PR's end found got its notice and its close, and an open PR's owed re-request and ready pop-up went; `once` holds each of them to one.
-- `once`: an event shown to a session is shown to nobody again, unless the next one asked for it, the first one ended, its ack delay passed, the time a pause held left out, or a rule changed what the PR shows.
+- `once`: an event shown to a session is shown to nobody again, unless the next one asked for it, the first one ended, its ack delay passed, counted from the last pass in a pause if one came after it was shown, or a rule changed what the PR shows.
   One case is let through, as on main: a session that resumes while the event is on its way to another is shown it too, and that other one can get it again once the first ends or lets its ack delay pass.
 - `acked`: no event comes again after its ack, unless a rule changed what the PR shows.
 - `late`: the last session shown the missed event can still ack it, unless another is offered one or the event is due again.
@@ -44,7 +44,7 @@ The promises:
   it may wait only for the next session in line, when it was tried on that one and nothing says it read it, or was handed on to that one and waits for its retry.
 - `early`: a retry goes no sooner than its timer, unless a session asked for the wake, its target ended or the PR showed another state.
   One case is let through: a wake handed on that no session was delivered, whose target nothing says read it, goes to it again at each read.
-- `offline`: no session is marked offline for no ack of a wake it was not shown, or that the PR's last read no longer shows, nor before a whole ack delay passed since it was shown, the time a pause held left out, give or take a pass.
+- `offline`: no session is marked offline for no ack of a wake it was not shown, or that the PR's last read no longer shows, nor before a whole ack delay passed since it was shown, counted from the last pass in a pause if one came after.
 - `raised`: no step of a pass raised.
 
 To add a step, write the `History` method of its name and give it a weight and its arguments in `STEPS`, or in `RULE` when mode `none` must not run it, whose line is compared between two checkouts.

@@ -355,6 +355,19 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(last["wake_key"]), "open")], [CHIEF_AT]))
 
+    def test_a_pause_set_while_the_ledger_is_read_files_and_rings_nothing(self):
+        self.pr_task(last=self.read(flags=("conflict",)), subscribers=[{"conv": LEAD}])
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+
+        def paused(check, *command, read=effects.read_json, **more):
+            if command[:2] == ("ledger", "show"):
+                with wakes.editing(*rules.ROW) as doc:
+                    rules.put(doc, "*", "pause", {"value": "on", "expires": None, "by": "shell", "at": iso(self.t)}, self.t)
+            return read(check, *command, **more)
+        with mock.patch.object(effects, "read_json", paused):
+            self.tick()
+        self.assertEqual((self.items(), self.sent()), ([], []))
+
     def lead_pane_gone(self, last):
         """A pass over PR 7 read as last, its lead subscribed with no live pane: (its items, the rings it sent)."""
         self.pr_task(last=last, subscribers=[{"conv": LEAD}])

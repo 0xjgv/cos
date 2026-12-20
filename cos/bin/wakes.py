@@ -444,11 +444,11 @@ def after_end(doc):
 def observe(doc, s, now, dropped, left):
     """Stores the read s whole, with the dropped kinds, and acts on what they leave of it (prstate.only). A merged or
     closed read takes the PR out of the poll set when its end is recorded, so an entry added after the end is told
-    nothing, and else ends it (end)."""
+    nothing, and else ends it (end). left is an offer a pause held, or None."""
     if prstate.superseded(doc.get("last"), s):
         return
     reopens, pending = after_end(doc), doc.get("pending")
-    unsent = pending and pending["phase"] == "offered" and pending == left
+    unsent = pending and pending["phase"] == "offered" and (pending == left or waits(doc, pending["key"], dropped))
     doc["last"] = dict(s, read_at=iso(now), **({"dropped": sorted(dropped)} if dropped else {}))
     s = prstate.only(s, dropped)
     # The head's no-checks wait: an open read with no checks keeps it (a new head's starts over), one with checks ends
@@ -662,10 +662,13 @@ def back(url, doc, conv, at, now, table):
         return None
     nxt, key = footer_next(walk(subs, conv, tried=[conv])), (pending if again else missed)["key"]
     drops = rules.dropped(table, url, now)
-    if rules.paused(table, url, now) or waits(doc, key, drops):
+    paused = rules.paused(table, url, now)
+    if paused or waits(doc, key, drops):
         (doc.get("delivered") or {}).pop(key, None)
         if again:
             del doc["pending"]
+        elif paused:  # conv can take it now: nobody is to hear, once the pause ends, that no subscriber can
+            del doc["missed"]
         return None
     doc["wake"] = {"key": key, "packet": "WAKE " + key}  # as offer does: an older cos hands on only a wake it matches
     assign(doc, conv, dict(pending, at=iso(now), gen=new_id(), started=True) if again else {
@@ -911,7 +914,8 @@ def observed(key, facts, seen, start, clock, fx, left=None):
     """Applies a read of PR key begun at start (observe), the logs of its failed checks (logs) and, each time it reads
     ready, whether its base moved over its files (fx.moved) read first, outside the transaction; its next read is due
     HOT or POLL after start (hot), facts None (a failed read) too. A due asked for since the read began (hurry: a
-    hurried count other than seen, the one it was read at) stands. left is observe's. True when it stored a read."""
+    hurried count other than seen, the one it was read at) stands. left is the offer the pass's first drain left,
+    whose pause may be over by now. True when it stored a read."""
     def derived(doc, now):
         return facts and prstate.derive(prstate.check_facts(facts), dict(prstate.object_prior(doc), moved=moved), now)
 
@@ -927,7 +931,8 @@ def observed(key, facts, seen, start, clock, fx, left=None):
         tails = s and logs(doc, prstate.only(s, rules.dropped(read_rules(), key, now)), fx)
         with write() as tx:
             doc, now = tx.get("PR", key), clock()
-            s, dropped = derived(doc, now), rules.dropped(tx.get(*rules.ROW), key, now)
+            table = tx.get(*rules.ROW)
+            s, dropped = derived(doc, now), rules.dropped(table, key, now)
             if unasked(s):  # an ack since the first derive left it ready
                 continue
             if s and "viewer" in facts:
@@ -940,7 +945,7 @@ def observed(key, facts, seen, start, clock, fx, left=None):
                 doc["due"] = start + (HOT if last.get("state") and hot(last, now) else POLL)
             if s:
                 rearm(doc, s, dropped)
-                observe(doc, s, now, dropped, left)
+                observe(doc, s, now, dropped, doc.get("pending") if rules.paused(table, key, now) else left)
             if "due" in doc and asked is not None and seen is not None and hurried != seen:
                 doc["due"] = min(doc["due"], asked)
             tx.put("PR", key, doc)
@@ -981,16 +986,16 @@ def branch_read(key, facts, why, start, clock, prs):
 def fired(kind, key, doc, now, table):
     """Whether doc has a timer due at now: an ack or retry timer of a wake that does not wait (waits), or a prune a week
     after a PR's end, whatever its reads, once it owes no send (owes) and no close (one due, or its pop-up:
-    close_popup), or a week after a branch's last push. While the PR is paused its ack timer is due at each pass, which
-    moves it an ack delay on (fire)."""
+    close_popup), or a week after a branch's last push. While the PR is paused its ack timer alone is due, at each
+    pass, which moves it an ack delay on (fire)."""
     if kind == "Branch":
         ats = [s["push"]["at"] for s in subscribers(doc) if s["push"]] + ([doc["pr"]["at"]] if doc.get("pr") else [])
         return bool(ats) and max(ats) + PRUNE_S <= now
     pending = doc.get("pending") or {}
-    timed = pending.get("phase") == "delivered" if rules.paused(table, key, now) else \
-        pending.get("phase") in ("delivered", "retry") and pending["due"] <= now \
-        and not waits(doc, pending["key"], rules.dropped(table, key, now))
-    return timed or \
+    if rules.paused(table, key, now):
+        return pending.get("phase") == "delivered"
+    return pending.get("phase") in ("delivered", "retry") and pending["due"] <= now \
+        and not waits(doc, pending["key"], rules.dropped(table, key, now)) or \
         bool(doc.get("ended")) and prstate.epoch(doc["ended"]["at"]) + PRUNE_S <= now \
         and not any(owes(r) for rows in ("acks", "decisions") for r in doc.get(rows) or []) \
         and not any((mine.get("close") or {}).get("due") is not None or close_popup(doc, who)
@@ -1073,7 +1078,8 @@ def offer_wake(url, doc, pending, clock, fx):
     to, key = pending["to"], pending["key"]
     doc, table, now = read_pr(url), read_rules(), clock()
     dropped, offered = rules.dropped(table, url, now), doc.get("pending") or {}
-    if (offered.get("gen"), offered.get("phase")) != (pending["gen"], "offered") or waits(doc, key, dropped):
+    if (offered.get("gen"), offered.get("phase")) != (pending["gen"], "offered") or rules.paused(table, url, now) \
+            or waits(doc, key, dropped):
         return
     last = prstate.only(doc.get("last") or {}, dropped)
     entry, mine = sub_of(doc, to) or {}, (doc.get("sessions") or {}).get(to) or {}

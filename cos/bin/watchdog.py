@@ -93,10 +93,7 @@ def follow(ledger, tasks, live, recs, save, items, auto):
                     subscribe(t, url, conv, live)
                 print(f"{key}: {url} lists no entry for its lead: " + ("subscribed it" if auto else "would subscribe it"))
                 continue
-            table = wakes.read_rules()
-            if rules.paused(table, url, now()):
-                continue
-            dropped = rules.dropped(table, url, now())
+            dropped = rules.dropped(wakes.read_rules(), url, now())
             s, owner = prstate.only(s, dropped), state.get("owner")
             held = owner != conv and any(x["conv"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
@@ -121,6 +118,8 @@ def follow(ledger, tasks, live, recs, save, items, auto):
                 continue
             if any(isinstance(e, dict) and e.get("key") == item for e in shown["history"]) \
                     and all(i.get("key") != item for i in items):
+                continue
+            if rules.paused(wakes.read_rules(), url, now()):
                 continue
             why = f"needs {flags} and " + ("its lead has no live pane" if gone else "no session can take its wake")
             if not auto:

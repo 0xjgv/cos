@@ -1237,13 +1237,13 @@ cos rules https://github.com/owner/repo/pull/12
 
 A paused PR is still read, so `cos queue`, `cos board`, `cos watches` and `cos pr` stay current, and the merge question still asks you about a ready one.
 What you or a session asks for goes at once: `cos decide`, `cos ack` (with `--ask` too), `cos watch`, `cos unwatch` and a push, which subscribes its session.
-Only a rejection or an `--ask` question that its own command failed to send, which a pass sends 10 minutes later, waits for the pause's end.
+Only a rejection or an `--ask` question whose command stopped before its send was recorded, which a pass sends 10 minutes after the record, waits for the pause's end.
 A message already on its way when the pause starts still arrives.
-When the pause ends, by removal or once its `--for` passes, the next pass sends what is due then, once each: the wake the PR's last read shows, unless it was answered;
-the end notice of a PR that merged or closed meanwhile, then its lead's close (a PR that closed and reopened meanwhile sends neither);
+When the pause ends, by removal or once its `--for` passes, the next pass sends what is due then, once each: the wake the PR's last read shows, unless it was answered (a `kinds` rule that a read in the pause saw start or end makes it due again, as below);
+the end notice of a PR that merged or closed meanwhile, then its lead's close (neither for a PR that a read in the pause found open again);
 a reviewer re-request or a ready pop-up, at the PR's next read.
-A session that holds a wake gets a whole ack delay again, so no session goes offline for a delay that ran out in the pause.
-That delay is moved on by each pass, so a pause during which `cos serve` did not run leaves it where it was.
+A session that holds a wake gets a whole ack delay again, counted from the pause's last pass, so no session goes offline for a delay that ran out in the pause.
+Each pass moves that delay on, so a pause in which none ran, shorter than a minute or with `cos serve` off, leaves it where it was.
 A session resumed during the pause is shown nothing, and the next read offers its wake again.
 A close waiting on a busy lead keeps its bound: one that passed in the pause closes the lead at the first pass after, whatever its pane reads.
 

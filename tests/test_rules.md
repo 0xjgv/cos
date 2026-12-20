@@ -27,15 +27,15 @@ Each test runs the commands in its own process on `tests/wake_harness.py`'s scra
   its holder has a whole ack delay again;
   a wake answered before or in it does not come again;
   a session resumed in it is shown nothing, then gets its wake;
-  a wake handed on in it reaches the next session though one read showed another state;
-  a missed wake pops up once;
+  a wake handed on in it reaches the next session though one read showed another state, whether the read came later, during the hand-on or as the pause ended;
+  a missed wake pops up once, and not when a session that can take it came back in the pause;
   a PR that ended in it tells and closes each session once, and one that closed and reopened in it tells nobody;
-  a busy lead's close goes after it though its bound passed, and a close left unknown pops up;
+  a busy lead's close goes after it though its bound passed, a close left unknown pops up, and a week-old end still to be told is not pruned;
   a reviewer re-request and a ready pop-up go once, and one that failed as the pause began is asked for again;
   an `ack --ask` question and a rejection left unsent go once.
   In it `cos ack`, `cos ack --ask`, `cos decide` and a subscribe work at once;
-  a pause set while a wake is out holds the one it is handed on to;
-  a `kinds` rule set in it decides what goes after it, and one that started and ended in it sends no answered wake again;
+  a pause set once the pass chose a send stops it, and one set while a wake is out holds the one it is handed on to;
+  a `kinds` rule set in it decides what goes after it, and one that started and ended in it sends an answered wake again only if a read saw it;
   `off` at a narrower scope exempts a PR, and `cos rules <PR url>` names the rule that holds and its scope.
 - `SettledKindsTests`: a late ack by a session that resumed under a rule, and was shown nothing, does not answer a thread edited since it saw it, whose wake still goes.
 - `HistoryTests`: on `tests/rules_histories.py`'s promises, the histories written out as its steps, each of which broke one once, and 150 seeds of its random histories in mode `rules`, in a few seconds.

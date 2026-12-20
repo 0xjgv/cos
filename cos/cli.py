@@ -690,9 +690,10 @@ HELP = (
             "`cos board`, `cos watches` and `cos pr` still show them",
             "`pause on`: cos sends nothing about the PR by itself: no wake, resume, replay, end notice, close, review "
             "re-request, pop-up or item for the chief; its reads go on, and `cos decide`, `cos ack` and `cos watch` work "
-            "as ever, but a rejection or an `--ask` question such a command failed to send waits for the pause's end",
+            "as ever, but a rejection or an `--ask` question whose command stopped before its send was recorded waits "
+            "for the pause's end",
             "once a pause ends, the next pass sends what is still due, once each; the session that holds a wake has a "
-            "whole ack delay again; `pause off` exempts a narrower scope from a wider pause",
+            "whole ack delay again, from the pause's last pass; `pause off` exempts a narrower scope from a wider pause",
             "with no value it removes the rule; `--for <number>m|h|d` (1 to 99999) ends it by itself; every other word after the key "
             "is the value",
             "once a `kinds` rule ends, a PR that still has the kind open gets its wake at its next read and the one "
@@ -703,7 +704,8 @@ HELP = (
             "each rule not expired: its scope, key, value, when it ends, when it was set and by whom (the "
             "conversation, else `shell`)",
             "with a PR's URL, the rule that holds for each key and the scope it came from, so it answers why a session "
-            "got no wake for a kind, or none while its PR is paused",
+            "got no wake for a kind, or none while its PR is paused (`cos help set` says what a pause holds, what "
+            "still goes and what goes once it ends)",
             "exits 1 with the cause when wakes.db cannot be read")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
          ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
