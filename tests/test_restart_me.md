@@ -88,5 +88,6 @@ a chief still exiting gets no key and no second `/exit`, and the next pass bring
 while another pass holds `chief.reopen.lock` nothing is typed and the record stays, and a second pass that starts as the first types the line types nothing;
 a record cut in half, or holding `[]` or an object with the line alone, gets no key and one pop-up with its bytes and the line that resumes `chief.json`'s conversation in its directory and account;
 a pass killed between a pop-up and the record's removal sends the same pop-up again, and no pass types the line once its shell shows;
-a full disk does not stop the pop-up;
+a full disk stops neither the pop-up nor the line;
+a chief still exiting after 5 minutes, gone from the registry, gives one pop-up with the line to run once its shell shows;
 a pop-up that reaches nobody keeps the record, and the next pass sends it again.

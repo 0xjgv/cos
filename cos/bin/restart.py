@@ -616,24 +616,24 @@ def reopen_chief(s, text, stuck, to=None, fresh=False):
         rec = {"line": line, "pane": pane, "pid": pid, "start": s["start"], "sid": sid, "config": config,
                "fresh": fresh, "stuck": stuck, "at": now(), "why": ""}
         ok, why, _ = type_command(pane, pid, "/exit", check, lambda: store(owed, rec))
-        if not ok:
-            return False, why, False
-        return bring_back(s["ledger"], rec, to)
+        return bring_back(s["ledger"], rec, to) if ok else (False, why, False)
 
 
 def bring_back(ledger, rec, to=None, later=False):
     """(ok, why, True): once the process of the chief rec (OWED) ended and its pane shows its shell, rec's line typed
     there. ok once a Claude Code process in its pane runs that conversation, or with fresh the one chief.json then
     records, once that is not the old one; why names its version when to is given and it runs another. Each failure
-    leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand; for a chief that has
-    not exited, to run once its pane shows its shell with fresh, else to look at its pane. later: a pass after the one
-    that typed /exit types the line only if none typed it or popped up, within OWED_S; any live chief is ok."""
+    leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand. later: a pass after
+    the one that typed /exit types the line only if none typed it or popped up, within OWED_S; any live chief is ok."""
     owed, pane, fresh = Path(ledger) / OWED, rec["pane"], rec["fresh"]
 
-    def down(why, then=f". By hand: {rec['line']}"):
-        with suppress(OSError):  # a full disk must not stop the pop-up
+    def bar(why):
+        with suppress(OSError):  # a full disk stops neither the pop-up nor the line
             store(owed, dict(rec, why=why))
-        if popup(f"{rec['stuck']}, but {why}{then}"):
+
+    def down(why, then=". By hand: "):
+        bar(why)
+        if popup(f"{rec['stuck']}, but {why}{then}{rec['line']}"):
             owed.unlink(missing_ok=True)
         return False, why, True
 
@@ -657,12 +657,11 @@ def bring_back(ledger, rec, to=None, later=False):
         owed.unlink(missing_ok=True)
         return True, "", True
     if not exited:
-        return down(f"it has not exited after {EXIT_S} s",
-                    f"; once its pane shows its shell, run by hand: {rec['line']}" if fresh else "; look at its pane.")
+        return down(f"it has not exited after {EXIT_S} s", "; once its pane shows its shell, run by hand: ")
     if late() or not found:
         return down(rec["why"] or (f"that was over {OWED_S // 60} min ago" if late() else
                                    "its pane shows no shell to reopen it in"))
-    store(owed, dict(rec, why="the pass that typed its line, maybe still on its prompt, ended before it was back"))
+    bar("the pass that typed its line, maybe still on its prompt, ended before it was back")
     if rex_send(pane, rec["line"]):
         rex_key(pane, "enter")
     reg = until(back, START_S)

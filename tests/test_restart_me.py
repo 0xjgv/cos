@@ -837,6 +837,8 @@ class Down(Chiefs):
         self.fails, self.slow = pane == "fails", 2 if pane == "slow" else None
         self.c.on_exit = {"fails": "shell", "slow": "claude"}.get(pane, pane)
         self.owed = self.ledger / "chief.reopen.json"
+        self.chief_json(procs=[{"pid": self.c.pid, "start": "s", "pane": "block:b", "session": "session:s",
+                                "config": str(self.home)}])
         kept, real = restart.registry, self.c.key
         stack.enter_context(mock.patch.object(
             restart, "registry", lambda pid, config=None: kept(pid, config) if self.up(pid) else None))
@@ -918,12 +920,12 @@ class Down(Chiefs):
                 self.kill_after_exit(case)
                 self.assertEqual(self.c.state, "shell")
                 self.chief_json(pane="block:z", procs=[{"pid": self.c.pid, "start": "s", "pane": "block:y"}])
-                recorded = self.panes[0]
+
                 self.assertIn("cos-x: the chief an earlier pass was restarting is back", self.run_pass())
                 (line,) = self.c.typed
                 self.assertIn(want, line)
                 self.assertTrue(line.endswith(" --fresh" if case == "fresh" else f" --resume {CONV.split(':')[1]}"))
-                self.assertEqual((recorded["block"], [p for p in self.panes if p != recorded]), ("block:b", []))
+                self.assertEqual([p for p in self.panes if p != self.here], [])
                 self.run_pass()
                 self.assertEqual((self.c.state, len(self.c.keys), self.popped, self.owed.exists()),
                                  ("claude", 4, [], False))
@@ -1103,6 +1105,25 @@ class Down(Chiefs):
             raise OSError(errno.ENOSPC, "No space left on device")
         with mock.patch.object(restart, "store", store):
             self.assert_told("its pane shows no shell to reopen it in")
+
+    def test_a_full_disk_does_not_stop_the_line(self):
+        self.kill_after_exit()
+
+        def store(path, rec):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch.object(restart, "store", store):
+            self.run_pass()
+        self.assertEqual((self.c.state, len(self.c.typed), self.popped), ("claude", 1, []))
+
+    def test_a_chief_still_exiting_after_the_limit_gives_the_human_the_line(self):
+        self.kill_after_exit("plain", pane="claude")
+        self.t += restart.OWED_S
+        with mock.patch.object(restart, "registry", lambda pid, config=None: None):  # it left the registry
+            self.run_pass()
+        (text,) = self.popped
+        self.assertIn(f"it has not exited after {restart.EXIT_S} s; once its pane shows its shell, run by hand: cd ", text)
+        self.assertIn(LINE, text)
+        self.assertEqual((len(self.c.keys), self.owed.exists()), (2, False))
 
     def test_a_pop_up_that_reaches_nobody_is_sent_again_on_the_next_pass(self):
         self.kill_after_exit(pane="gone")

@@ -1561,7 +1561,7 @@ then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> 'COS_CHIEF_PROMPT=cos: resta
 and Enter.
 It counts once a Claude Code process in that pane runs the same conversation, on any version: the installed one can flip while it starts, and the pass's output names one other than it.
 That is a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
-A chief that has not exited 30 seconds after `/exit` pops you up to look at its pane; one whose pane shows no shell after it exits, or that is not back within 30 seconds, pops you up with the line to run by hand.
+A chief that has not exited 30 seconds after `/exit` pops you up with the line to run by hand once its pane shows its shell; one whose pane shows no shell after it exits, or that is not back within 30 seconds, pops you up with the line to run by hand.
 A chief in no Rex pane is left alone.
 A chief is reopened only while its ledger's `chief.reopen.lock` is held, so when a ledger linked into two state roots has two restart passes, the one that finds it reopening types nothing and leaves it to its next pass.
 A pass killed while it reopens a chief (one that ran when `cos serve` was restarted, say) does not leave it down.
@@ -1569,11 +1569,14 @@ Right before it enters the `/exit`, the pass writes `<ledger>/chief.reopen.json`
 It removes the file once the chief is back or you were popped up.
 Each later `--auto` or plain pass that finds the file takes the lock and acts on it first:
 - A live chief on the ledger, whoever started it: it removes the file.
-- The old process still running: it leaves the file to the next pass, and no pass types another `/exit` while the file is there; after 5 minutes one that Claude Code's registry still lists is left as it is, and any other pops you up.
+- The old process still running: it leaves the file to the next pass, and no pass types another `/exit` while the file is there;
+  after 5 minutes one that Claude Code's registry still lists loses the file, and its `cos restart-me` request, still pending, is tried again;
+  any other pops you up with the line.
 - The old process gone, the line not typed, its pane showing its shell and the file under 5 minutes old: it types the line, so the chief comes back with the same first prompt, the note or handoff in it.
 - Anything else gets no key and pops you up with the line to run by hand: the line already typed by a pass that ended before the chief was back, a pop-up that reached nobody, a pane with another program in front or gone, a file over 5 minutes old or one that does not parse.
 
 The file stays until a pop-up reaches you, and a pass killed right after one went sends it again.
+`--dry-run` and `--name` neither act on the file nor mention it.
 cos sees that the pane shows its shell, not what is typed there: the line lands after any text you left on that prompt.
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
 A session gets at most 3 tries per installed version, 10 minutes apart on any version, then the pass names it each minute for a restart by hand; its record, with its tries and what was reported for each version, stays while the session is seen, current or not, and goes once it has been unseen a day.
