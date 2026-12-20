@@ -1038,11 +1038,8 @@ def drain(clock, fx, ran, reads=(), held=None):
         for name, (url, job) in todo.items():
             ran.add(name)
             doc = read_pr(url)
-            table = read_rules()
-            if job in asked(url, doc, clock(), table):
+            if job in asked(url, doc, clock(), read_rules()):
                 guarded("PR", url, clock, job[0], url, doc, *job[1:], clock, fx)
-            elif rules.paused(table, url, clock()):
-                held.add(url)
 
 
 def reoffered(doc):
