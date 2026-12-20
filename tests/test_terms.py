@@ -347,15 +347,14 @@ class LeadRuleTests(Fixture):
         for phrase in ("List the findings, regressions against main and failed done criteria first and marked so, with "
                        "origins: `brief-gap` (the brief missed it), `design` (a limit of the design), `fix-induced` (a review fix made it), "
                        "`inherited` (already on main), `constructed` (an input no real writer produces) or "
-                       "`reviewer-wrong` (the finding is wrong).",
+                       "`reviewer-wrong` (the finding is wrong). With none, go on.",
                        "Send them in one `QUESTION:` naming the head, with your pick for each, fix or leave, by the bar "
-                       "\"no worse than main\", and evidence where a major one is wrong;",
-                       "with none, go on."):
+                       "\"no worse than main\", and evidence where a major one is wrong;"):
             self.assertIn(phrase, self.text)
 
     def test_a_lead_records_what_the_pick_leaves_open(self):
         self.assertIn("after the pick, record each left open, in that form, under `open_risks` and with `ledger say "
-                      "\"$LEDGER_AS\" \"open_risk: [<origin>] <finding>\"`;", self.text)
+                      "\"$LEDGER_AS\" \"open_risk: [<origin>] <finding>\"`.", self.text)
 
     def test_no_pr_is_ready_while_a_round_a_pick_or_a_fix_is_due(self):
         self.assertIn("While a round, pick or fix is due, open no PR and keep the review out of the evidence's "
