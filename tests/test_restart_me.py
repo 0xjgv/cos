@@ -895,22 +895,22 @@ class Down(Chiefs):
         self.c.key, self.die = real, set()
         self.assertEqual((self.c.keys, self.popped), ([("send", "/exit"), ("key", "enter")], []))
 
-    def assert_told(self, why, keys=2):
-        """One pop-up with why and the line, no key after the first keys, and the record gone, on every pass after."""
+    def assert_told(self, why):
+        """One pop-up with why and the line, no key after /exit's, and the record gone, on every pass after."""
         for _ in range(3):
             self.run_pass()
         (text,) = self.popped
         self.assertIn(why, text)
         self.assertIn(f"By hand: cd {shlex.quote(str(self.tmp / 'my repo'))} && env ", text)
         self.assertIn(HANDOFF, text)
-        self.assertEqual((len(self.c.keys), self.c.typed, self.owed.exists()), (keys, [], False))
+        self.assertEqual((len(self.c.keys), self.c.typed, self.owed.exists()), (2, [], False))
 
     def test_the_pass_after_one_killed_once_exit_was_entered_brings_the_chief_back_with_its_prompt(self):
         for case, want in self.WANT.items():
             with self.subTest(case):
                 self.kill_after_exit(case)
                 self.assertEqual(self.c.state, "shell")
-                self.chief_json(pane="block:z")  # the line goes to the pane the record names
+                self.chief_json(pane="block:z")
                 self.assertIn("cos-x: the chief an earlier pass was restarting is back", self.run_pass())
                 (line,) = self.c.typed
                 self.assertIn(want, line)
@@ -932,28 +932,25 @@ class Down(Chiefs):
         return most
 
     def test_killed_at_each_step_the_chief_is_back_or_the_human_has_the_line(self):
-        for name in ("EXIT_S", "START_S"):  # fewer steps to kill at
-            patch = mock.patch.object(restart, name, 2)
-            patch.start()
-            self.addClassCleanup(patch.stop)
-        for case, pane in itertools.product(self.WANT, ("shell", "gone", "fails")):
-            self.begin(case, pane)
-            self.run_pass()
-            self.assertFalse(self.owed.exists())  # a pass that was not killed leaves no record
-            entered, count = self.steps.index("rex_key"), len(self.steps)
-            for die in [{n} for n in range(count)] + [{entered + 1, n} for n in range(entered + 2, count + 4)]:
-                with self.subTest(case=case, pane=pane, die=sorted(die)):
-                    most = self.settle(case, pane, die)
-                    lines = [text for what, text in self.c.keys if what == "send" and text != "/exit"]
-                    self.assertFalse(self.owed.exists())
-                    self.assertLessEqual(len(lines), 1)
-                    self.assertIn(self.c.typed, ([], lines))
-                    if self.c.state == "claude":
-                        self.assertEqual((self.popped, len(lines)), ([], 1))
-                        self.assertIn(self.WANT[case], lines[0])
-                    else:
-                        self.assertIn(len(self.popped), range(1, most + 1))
-                        self.assertIn(self.WANT[case], self.popped[0])
+        with mock.patch.multiple(restart, EXIT_S=2, START_S=2):  # fewer steps to kill at
+            for case, pane in itertools.product(self.WANT, ("shell", "gone", "fails")):
+                self.begin(case, pane)
+                self.run_pass()
+                self.assertFalse(self.owed.exists())
+                entered, count = self.steps.index("rex_key"), len(self.steps)
+                for die in [{n} for n in range(count)] + [{entered + 1, n} for n in range(entered + 2, count + 4)]:
+                    with self.subTest(case=case, pane=pane, die=sorted(die)):
+                        most = self.settle(case, pane, die)
+                        lines = [text for what, text in self.c.keys if what == "send" and text != "/exit"]
+                        self.assertFalse(self.owed.exists())
+                        self.assertLessEqual(len(lines), 1)
+                        self.assertIn(self.c.typed, ([], lines))
+                        if self.c.state == "claude":
+                            self.assertEqual((self.popped, len(lines)), ([], 1))
+                            self.assertIn(self.WANT[case], lines[0])
+                        else:
+                            self.assertIn(len(self.popped), range(1, most + 1))
+                            self.assertIn(self.WANT[case], self.popped[0])
 
     def test_a_pane_that_shows_no_shell_or_is_gone_gets_no_key(self):
         for case, husk in (("another program in front", False), ("a pane Rex cannot read", None)):
@@ -974,11 +971,11 @@ class Down(Chiefs):
 
     def test_the_line_is_typed_until_the_limit_and_never_after(self):
         self.kill_after_exit()
-        self.t += restart.OWED_S - 120  # kill_after_exit's own minute, and some seconds its pass took
+        self.t = json.loads(self.owed.read_text())["at"] + restart.OWED_S - 1
         self.run_pass()
         self.assertEqual((self.c.state, self.popped), ("claude", []))
         self.kill_after_exit()
-        self.t += restart.OWED_S
+        self.t = json.loads(self.owed.read_text())["at"] + restart.OWED_S + 1
         self.assert_told("that was over 5 min ago")
 
     def test_a_chief_already_running_again_elsewhere_is_left_alone_and_nobody_is_told(self):
@@ -1003,7 +1000,7 @@ class Down(Chiefs):
                 self.assertEqual(len(self.c.typed), 1)
                 slept = restart.sleep
 
-                def sleep(s):  # the chief the killed pass's line started comes up while this pass waits
+                def sleep(s):
                     slept(s)
                     if comes_up and self.c.state == "shell":
                         self.c.state, self.c.pid = "claude", 404
@@ -1030,7 +1027,7 @@ class Down(Chiefs):
             self.assertEqual((len(self.c.keys), self.popped, self.owed.exists()), (2, [], True))
         real, seen = self.c.send, []
 
-        def send(text):  # a second pass, from another state root, while the first holds the lock
+        def send(text):
             real(text)
             seen.append(restart.finish(str(self.ledger), NEW))
         self.c.send = send

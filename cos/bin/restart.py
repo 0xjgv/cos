@@ -95,8 +95,9 @@ NO_TURN = ("<command-name>", "<local-command-", "<task-notification>")
 RECEIPTS = "receipts.json"
 # In the ledger from before a chief's /exit until it is back or the human was told: the line that brings it back, its
 # pane, process, conversation and config dir, what a pop-up opens with, when it was written, and whether line was typed.
+# No pass types the line OWED_S after it was written: the pane may be in the human's hands by then.
 OWED, OWED_KEYS = "chief.reopen.json", ("line", "pane", "pid", "start", "sid", "config", "fresh", "stuck", "at", "typed")
-OWED_S = 300  # how long after it a later pass may type the line; then the pane may be in the human's hands
+OWED_S = 300
 
 
 def sleep(s):
@@ -606,8 +607,8 @@ def reopen_chief(s, text, stuck, to=None, fresh=False):
                              "" if default else config)
     owed = Path(s["ledger"]) / OWED
     with reopening(s["ledger"]) as mine:
-        if not mine or owed.exists():  # a record's chief may be exiting still: finish decides
-            return False, "another pass is reopening it", False
+        if not mine or owed.exists():
+            return False, "an earlier pass's reopen is not settled" if mine else "another pass is reopening it", False
 
         def check():  # a suspended chief has another program in front of it, which a key would reach instead
             if foreground(pane) != pid:
@@ -662,8 +663,8 @@ def bring_back(ledger, rec, to=None, later=False):
         return down("the pass that typed its line, maybe still on its prompt, ended before it was back" if rec["typed"]
                     else f"that was over {OWED_S // 60} min ago" if late else
                     "its pane shows no shell to reopen it in")
-    store(owed, dict(rec, typed=True))  # on disk before the line is typed, so no later pass types it again
-    if rex_send(pane, rec["line"]):  # an Enter alone would run whatever its prompt holds
+    store(owed, dict(rec, typed=True))
+    if rex_send(pane, rec["line"]):
         rex_key(pane, "enter")
     reg = until(back, START_S)
     if not reg:
@@ -678,7 +679,7 @@ def finish(ledger, to):
     """Bring back the chief an earlier pass left down in ledger, by its OWED record; whether that failed."""
     owed, ok, why = Path(ledger) / OWED, False, "its record does not parse"
     with reopening(ledger) as mine:
-        if not mine or not owed.exists():  # another pass has it, or just finished it
+        if not mine or not owed.exists():
             return False
         rec = read(owed, OWED_KEYS)
         if rec:
