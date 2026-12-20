@@ -838,6 +838,23 @@ class PauseTests(Ruled, unittest.TestCase):
         self.assertEqual([e.split(" ")[1:4] for e in self.sends(935)],
                          [[f"a935/s{k}", "WAKE", "conflict"] for k in (1, 2)])
 
+    def test_a_wake_handed_on_as_a_pause_starts_within_a_read_of_another_state_goes_after_it(self):
+        self.subscribe(943, 1, 2)
+        self.observe(943, flags=("conflict",))
+
+        def ends(*args, pick=wakes.logs):
+            self.pause(943)
+            self.live(943, 1, False)
+            list(wakes.session(conv(943, 1), False, now=self.t))
+            return pick(*args)
+        with mock.patch.object(wakes, "logs", ends):
+            self.observe(943, flags=("ci-failed",))
+        self.observe(943, flags=("conflict",))
+        self.through(943, "expiry")
+        self.after(943, flags=("conflict",))
+        self.assertEqual([e.split(" ")[1:4] for e in self.sends(943)],
+                         [[f"a943/s{k}", "WAKE", "conflict"] for k in (1, 2)])
+
     def test_a_wake_handed_on_as_its_pause_ends_within_a_read_goes_to_the_session_it_was_handed_to(self):
         self.subscribe(940, 1, 2, 3)
         self.observe(940, flags=("conflict",))

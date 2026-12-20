@@ -481,7 +481,7 @@ def observe(doc, s, now, dropped, held):
         marks.pop(pending["key"], None)  # its offer waited and went to nobody: a read that finds it again sends it
     if not s["flags"]:
         if held and missed and not popped(doc, missed):
-            marks.pop(missed["key"], None)  # its pop-up waited and told nobody: the same
+            marks.pop(missed["key"], None)  # a pop-up the pause held told nobody: a read that finds it again sends it
         for k in ("missed", "pending", "backoff"):
             doc.pop(k, None)
         return
