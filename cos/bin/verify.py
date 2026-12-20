@@ -341,14 +341,14 @@ def moved(r, pr, fetch=False):
 
 
 def judge(t, pr, fetch=False):
-    """(problems, lines, record, rules, labels, status) on task t's PR head: t as ledger show --json gives it, pr as
+    """(problems, lines, record, labels, status) on task t's PR head: t as ledger show --json gives it, pr as
     change.read does. No problem: verified, lines what cos evidence prints, record the passing cos verify record
-    (checked) or None, rules the rows ({id, rule, kind}) of the counted review on a task with a brief, labels the
-    lines among them cos queue shows, and status the description post gives. It never raises and posts nothing."""
+    (checked) or None, labels the lines among them cos queue shows, and status the description post gives. It never
+    raises and posts nothing."""
     try:
         return verdict(t, pr, fetch)
     except Exception as e:  # a judge that cannot finish verifies nothing
-        return [escaped(f"could not judge: {type(e).__name__}: {e}")], [], None, [], [], ""
+        return [escaped(f"could not judge: {type(e).__name__}: {e}")], [], None, [], ""
 
 
 def verdict(t, pr, fetch):
@@ -357,18 +357,18 @@ def verdict(t, pr, fetch):
     began before it set evidence_shape=2, needs no red-green proof."""
     tid, f = t["id"], t.get("fields") or {}
     if not prstate.has_lead(t):
-        return ["not a lead's task"], [], None, [], [], ""
+        return ["not a lead's task"], [], None, [], ""
     got = needs(t)
     if got is None:
-        return [NEEDS], [], None, [], [], ""
+        return [NEEDS], [], None, [], ""
     task_pr, wt, ev = got
     head, url, legacy = pr["sha"], pr["url"], f.get("evidence_shape") != "2"
     doc, problem = read_evidence(ev, legacy)
     if problem:
-        return [escaped(problem)], [], None, [], [], ""
+        return [escaped(problem)], [], None, [], ""
     sha, key = doc["sha"], keys.change_key(doc["pr"])
     if doc["pr"] != url and not (key and key in (keys.change_key(task_pr), keys.change_key(url))):
-        return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, [], [], ""
+        return [escaped(f"evidence is for {doc['pr']}, task PR is {url}")], [], None, [], ""
 
     problems = []
     if len(sha) < 7 or not head.startswith(sha):
@@ -435,8 +435,8 @@ def verdict(t, pr, fetch):
         consulted.append(f"consult: {name} {thread}: {outcome}")
         if name == "reviewer" or name.startswith("reviewer-"):  # only a reviewer's answer is a review
             reviews += [(n, name, thread, e) for n, e in found if mine and family(e.get("model")) not in ("", mine)]
-    # The latest answer whose head keeps accepts counts (by time, place in its log, teammate: never the consults' order)
-    # and, with a brief, none older past one keeps cannot judge. After the break, name, thread, at and e stay its own.
+    # The latest answer whose head keeps accepts counts (by time, place in its log, teammate: never the consults' order).
+    # After the break, e stays its own.
     for _, name, thread, e in sorted(reviews, key=lambda r: (str(r[3].get("time") or ""), *r[:2]), reverse=True):
         at = str(e.get("head") or "")
         try:
@@ -445,8 +445,6 @@ def verdict(t, pr, fetch):
                 break
         except (Refused, OSError) as why:  # a scratch repo it could not make, too
             unjudged = f"{at[:7]}: {why}"
-            if briefed:  # its rules are the counted answer's; with no brief, an older answer at the head still counts
-                break
     if not independent and f.get("needs_review"):
         if unjudged:  # a git failure is no verdict on the review
             problems.append(f"independent review: could not judge the answer at {unjudged}")
@@ -458,26 +456,10 @@ def verdict(t, pr, fetch):
                             f"reviewer-<x>) of another model family than {mine} answered a consult in this machine's "
                             "teammate log, at that head or at an earlier one whose diff on the base has its patch id; "
                             "ask one here (cos teammate ask reviewer, or reviewer-<x>) with the diff")
-    rows, rules = [], []
-    if not briefed:
-        rules = [f"unverified: rules: {tid} has no brief"]
-    elif independent and isinstance(e.get("rules"), list):
-        rows = e["rules"]
-        unasked = [f"unasked: {r['id']}{' (deletes data)' * (r['kind'] == 'deletes data')}: {r['rule']}"
-                   for r in rows if r["kind"] != "asked"]
-        rules = [f"rules: {len(rows) - len(unasked)} asked, {len(unasked)} unasked", *unasked]
-    elif independent:
-        none = f"answer at {at[:7]} parsed none: {e.get('rules_error') or 'it was logged before cos read one'}"
-        if f.get("needs_review"):
-            problems.append(f"rules: ask {name} --thread {thread} per cos help teammate (new thread: full review, add "
-                            f"to consults) to end its answer with <<<cos-rules>>>, ## Rules, ## Writers, ## Deleting "
-                            f"paths and <<<end-cos-rules>>>; its {none}")
-        else:
-            rules = [f"unverified: rules: {name}'s {none}"]
     if over.get("paths"):
         problems.append(prstate.moved_line(over))
     if problems:
-        return [escaped(p) for p in problems], [], None, rows, [], ""
+        return [escaped(p) for p in problems], [], None, [], ""
 
     def count(n):
         return f"{n} criterion" if n == 1 else f"{n} criteria"
@@ -499,14 +481,13 @@ def verdict(t, pr, fetch):
     skipped = "independent review: not required: no needs_review on the task" + (
         f"; could not judge the answer at {unjudged}" if unjudged else "")
     lines = [f"ok {tid}: {count(len(doc['criteria']))} at {sha} ({', '.join(f'{n} {w}' for n, w in parts if n)})",
-             *filter(None, (ran,)), *map(shown, proven), independent or skipped, *consulted, *rules,
+             *filter(None, (ran,)), *map(shown, proven), independent or skipped, *consulted,
              *labels, *(f"review: {line(p['where'])}: {line(p['why'])}" for p in review),
              *(f"unproven: {line(risk)}" for risk in doc["open_risks"])]
     status = " · ".join(["check ok" if record else "no check", *(f"{n} {w}" for n, w in (
         (len(red), "red-green"), (len(proven) - len(red), "run"), (len(word), "claimed")) if n),
-        f"review {family(e.get('model'))}" if independent else "no review",
-        *[f"{n} unasked" for n in [sum(r["kind"] != "asked" for r in rows)] if n]])
-    return [], [escaped(x) for x in lines], record, rows, [escaped(x) for x in labels], status
+        f"review {family(e.get('model'))}" if independent else "no review"])
+    return [], [escaped(x) for x in lines], record, [escaped(x) for x in labels], status
 
 
 def post(pr, problems, status):
@@ -906,7 +887,7 @@ def main(argv):
     sys.stdout.flush()  # post writes past this buffer
     s, why = change.live((t.get("fields") or {}).get("pr"))  # no pr field: no change key, so nothing is read
     if not why and s["sha"] == record["sha"]:
-        problems, _, _, _, _, status = judge(t, s, fetch=True)
+        problems, _, _, _, status = judge(t, s, fetch=True)
         post(s, problems, status)
     return 0 if record["verdict"] == "pass" else 1
 
@@ -932,7 +913,7 @@ def evidence(argv):
     s, why = change.live(got[0])
     if why:
         return refused(escaped(why))
-    problems, lines, _, _, _, status = judge(t, s, fetch=True)
+    problems, lines, _, _, status = judge(t, s, fetch=True)
     all(shell.write(2, f"cos-evidence: {tid}: {p}\n") for p in problems)
     ok = not problems and all(shell.write(1, f"{x}\n") for x in lines)
     post(s, problems, status)

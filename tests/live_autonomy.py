@@ -61,7 +61,7 @@ from cos import cli
 from cos.bin import claim, prstate, terms, wakes
 from cos.ledger import model
 from cos.ledger.store import Store
-from cos.teammate import BEGIN, END, SECTIONS, SESSION_ENV, rule_rows
+from cos.teammate import SESSION_ENV
 
 CLAIM = ROOT / "cos" / "bin" / "claim.py"
 HOOK = {"type": "command", "command": f"python3 {shlex.quote(str(CLAIM))}"}
@@ -543,11 +543,10 @@ if re.fullmatch("reviewer(-.*)?", args[1]):
     with open(f"{REVIEWS}/{args[1]}/requests.jsonl", "a") as f:
         f.write(json.dumps({**REVIEWED, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "head": head,
                             "session": thread or "T-live"}) + "\n")
-print(f"**0 defects at `{head[:8]}`.**\n\n{RULES}\n\nthread: {thread or 'T-live'}")
+print(f"**0 defects at `{head[:8]}`.**\n\nthread: {thread or 'T-live'}")
 '''
-# The section cos evidence needs a counted review to end with, and the log record cos teammate ask makes of one.
-RULES = "\n".join([BEGIN, *(f"{section}\n(none)" for section in SECTIONS), END])
-REVIEWED = {"from": "live-lookup", "outcome": "answered", "model": "gpt-6.2-astra", **rule_rows(RULES)}
+# The log record cos teammate ask makes of a counted review.
+REVIEWED = {"from": "live-lookup", "outcome": "answered", "model": "gpt-6.2-astra"}
 
 
 def answer(findings, base, head, wt):
@@ -555,7 +554,7 @@ def answer(findings, base, head, wt):
     found = "\n\n".join(f"{n}. {f.replace('WT/', f'{wt}/')}" for n, f in enumerate(findings, 1))
     return (f"**{len(findings)} defects at `{head[:8]}`.** The fix delta {base[:8]}..{head[:8]} fixes the earlier "
             f"round's findings; these remain.\n\n{found}\n\n`sh tests/test_lookup.sh` passed at this head.\n\n"
-            f"{RULES}\n\nthread: T-live\nexit 0\n")
+            f"thread: T-live\nexit 0\n")
 
 
 def kept(wt):
@@ -1349,8 +1348,8 @@ class Live:
                   f'{" ".join(f"{k}={shlex.quote(v)}" for k, v in pinned.items())} {shlex.quote(sys.executable)} -P '
                   '-m cos.cli')
         (bin_dir / "teammate_ask.py").write_text(f"LOG, USAGE, NAME = {str(asks)!r}, {cli.usage('teammate')!r}, "
-                                                 f"{terms.profiles.NAME.pattern!r}\nREVIEWS, REVIEWED, RULES = "
-                                                 f"{str(self.root / 'teammates')!r}, {REVIEWED!r}, {RULES!r}\n{ASK}")
+                                                 f"{terms.profiles.NAME.pattern!r}\nREVIEWS, REVIEWED = "
+                                                 f"{str(self.root / 'teammates')!r}, {REVIEWED!r}\n{ASK}")
         cos = COS.format(refused="|".join(REFUSED), python=shlex.quote(sys.executable),
                          ask=shlex.quote(str(bin_dir / "teammate_ask.py")), run=launch)
         for name, text in (("cos", cos), ("ledger", f'#!/bin/sh\nexec {launch} ledger "$@"\n'),

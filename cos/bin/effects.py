@@ -92,6 +92,15 @@ def git(where, *args):
     return run("git", "-C", where, *args, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=GIT_S)
 
 
+def forget_context():
+    """Drop from this process's environment what points its git at a caller's repository (a hook's GIT_DIR, say), so
+    each git reads the one it is given: what git lists, plus GIT_NAMESPACE and GIT_CEILING_DIRECTORIES, less the
+    caller's opt-out of `git replace`."""
+    listed = run("git", "rev-parse", "--local-env-vars")[1].split()
+    for name in {*listed, "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES"} - {"GIT_NO_REPLACE_OBJECTS"}:
+        os.environ.pop(name, None)
+
+
 def main_checkout(where):
     ok, out, _ = git(where, "rev-parse", "--path-format=absolute", "--git-common-dir") if where else (False, "", "")
     return str(Path(out.strip()).parent) if ok and out.strip() else None
@@ -225,14 +234,9 @@ def resume_hint(t):
     return f"cd {shlex.quote(f['cwd']) if f.get('cwd') else '~'} && {resume}"
 
 
-def open_rows(board, prs=None):
-    """[task, after, wait_for, wait state] for each open task on board. after, what the task's PR waits on to merge,
-    resolved here alone for every caller: its after field while that names an open task whose PR has not merged, or a
-    name no task has (- among them), else None, which no task's name can be; prs, board.reads' last read of each
-    task's PR, ends an after= on a task whose PR reads merged, before cos closes that task."""
+def open_rows(board):
+    """[task, wait_for, wait state] for each open task on board."""
     tasks = board["tasks"]
-    is_open = lambda t: t.get("state") not in ("done", "dropped")
-    merged = lambda t: ((prs or {}).get(t.get("id")) or {}).get("state") == "MERGED"
 
     def wait_state(t, seen):
         w = (t.get("fields") or {}).get("wait_for") or ""
@@ -248,12 +252,9 @@ def open_rows(board, prs=None):
         return "invalid" if wait_state(d, seen + [w]) == "invalid" else "waiting"
 
     rows = []
-    for t in filter(is_open, tasks):
-        f = t.get("fields") or {}
-        # Over once its task is done or dropped, or its PR reads merged.
-        a = f.get("after") or None
-        after = None if any(x.get("id") == a and (not is_open(x) or merged(x)) for x in tasks) else a
-        rows.append([t, after, f.get("wait_for") or "-", wait_state(t, [t.get("id")])])
+    for t in tasks:
+        if t.get("state") not in ("done", "dropped"):
+            rows.append([t, (t.get("fields") or {}).get("wait_for") or "-", wait_state(t, [t.get("id")])])
     return rows
 
 

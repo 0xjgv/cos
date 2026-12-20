@@ -191,6 +191,13 @@ class Board(unittest.TestCase):
         # Nothing written, from a conversation's shell too: only --delta keeps a cursor, and wakes.db keeps its bytes.
         self.assertEqual((self.files(), (self.ledger / "board-cursor").exists()), (before, False))
 
+    def test_after_and_beside_fields_an_earlier_cos_stored_change_nothing(self):
+        self.fixture()
+        plain = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
+        self.run_ledger("set", "b", "after=d", "beside=g")  # b's PR waits on the human to merge it
+        got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, plain.stdout, ""))
+
     def test_a_lead_waiting_on_a_teammate_shows_its_wait_and_is_not_stuck(self):
         # g's pane reads hung: it sits in a `cos teammate ask` of the reviewer, behind cos-y/z's.
         self.fixture()

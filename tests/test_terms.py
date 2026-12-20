@@ -280,8 +280,6 @@ class LeadRuleTests(Fixture):
         self.assertIn("on the PR diff at your head before the PR opens", self.text)
         self.assertIn("and not your verdict", self.text)
         self.assertIn('`cos teammate ask <name> "<question>"` in the background', self.text)
-        self.assertIn("Copy into the question the `## Rules`, `## Writers` and `## Deleting paths` format `cos help "
-                      "teammate` gives, and ask for the whole PR's list on every round.", self.text)
         self.assertIn("When your brief names an other-harness reviewer, send it the worktree, base, scope and evidence "
                       "paths over Reason, and have its findings, with each regression against main fixed within the round cap "
                       "below, before a new PR opens or before you report maintenance done.", self.text)
@@ -362,13 +360,9 @@ class LeadRuleTests(Fixture):
                       "`fix-induced` (a review fix made it), `inherited` (already on main), `constructed` (an input no "
                       "real writer produces) or `reviewer-wrong` (the finding is wrong).", self.text)
 
-    def test_a_re_ask_cos_evidence_requires_sits_outside_the_review_cap(self):
-        self.assertIn("A re-ask `cos evidence` requires, for a counted answer that logged no `## Rules` rows, sits "
-                      "outside the cap.", self.text)
-
     def test_the_briefs_files_line_is_no_fence(self):
-        self.assertIn("The brief's `files:` line is overlap data, not a fence: change any file your change makes false, "
-                      "add it to the brief's `files:` line, and name it to `me/x` in your next message, or with `ledger say` when you send none.", self.text)
+        self.assertIn("The brief's `files:` line is a start, not a fence: change any file your change makes false, "
+                      "and name it to `me/x` in your next message, or with `ledger say` when you send none.", self.text)
 
 class ChiefRuleTests(Fixture):
     """The rules cos.md must keep whatever a cut finds (the human merges, what needs the human, how a decision of the
@@ -430,9 +424,8 @@ class ChiefRuleTests(Fixture):
                       "<lead> needs_review=\"<reason>\"` or `done_items=<n>`.", terms.read("brief.md"))
 
     def test_a_brief_says_its_files_line_is_no_fence(self):
-        self.assertIn("every path the lead changes under `files:`, which is overlap data, not a fence: the lead also "
-                      "changes any file the change makes false, adds it to the brief's `files:` line and tells you in its "
-                      "next message, or with `ledger say`.",
+        self.assertIn("every path you know the change reaches under `files:`, a start and not a fence: the lead "
+                      "also changes any file the change makes false and tells you in its next message, or with `ledger say`.",
                       terms.read("brief.md"))
 
     def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):

@@ -5,7 +5,7 @@ argv=("$@")
 invoked_as=("$0")
 [[ -z ${COS_INVOKED_AS-} ]] || read -ra invoked_as <<<"$COS_INVOKED_AS"
 pkg=$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)
-usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] [--code-mode] [--after <task>] [--beside <task>]... [--dry-run]
+usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]
        cos start --recover <lead> [--account <name>|default] [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
@@ -24,16 +24,14 @@ if [[ $lead == --recover ]]; then
 fi
 # An account name: actions.ACCOUNT's rule, which bash cannot import; a copy such as ~/.claude-work.bak is none.
 account_re='^[a-z0-9][a-z0-9_-]*$'
-# A task name as the ledger takes one (cos/ledger/cli.py NAME).
-task_re='^[a-z0-9][a-z0-9_-]{0,62}$'
 repo="" branch="" title="" brief="" done_text="" dry=0 mode="" harness="" why="" account_flag="" requires="" check=""
-from_brief=() after="" decide=()
+from_brief=()
 while (( $# )); do
   case $1 in
     --dry-run) dry=1; shift; continue ;;
     --code-mode) mode=codemode; shift; continue ;;
     --profile) die "--profile is gone: every lead is the poteto lead; for lean work that needs no PR, use your harness's native subagents" ;;
-    --repo|--branch|--title|--brief|--done|--harness|--why|--account|--requires|--check|--after|--beside)
+    --repo|--branch|--title|--brief|--done|--harness|--why|--account|--requires|--check)
       (( $# >= 2 )) || die "$usage" ;;
     *) die "$usage" ;;
   esac
@@ -58,15 +56,6 @@ while (( $# )); do
       [[ $2 =~ [^[:space:]] && $2 != *$'\n'* ]] ||
         die "--check takes the command CI runs on one line, such as 'make test': '$2'"
       check=$2 ;;
-    --after|--beside)
-      [[ $2 =~ $task_re ]] ||
-        die "$1 takes a task name, 1-63 lowercase letters, digits, - and _, starting with a letter or digit: '$2'"
-      if [[ $1 == --after ]]; then
-        [[ -z $after ]] ||
-          die "--after takes one task, since after= holds one: order $lead after the task that merges last and --beside the rest"
-        after=$2
-      fi
-      decide+=("$1" "$2") ;;
   esac
   shift 2
 done
@@ -75,7 +64,7 @@ done
 [[ $lead =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || die "lead name must be 1-64 lowercase letters, digits and hyphens: '$lead'"
 [[ $lead != driver ]] || die "lead name driver is the chief's ledger name: pick another"
 if (( recover )); then
-  [[ -z $repo$branch$title$brief$done_text$mode$harness$why$requires$check && ${#decide[@]} == 0 ]] ||
+  [[ -z $repo$branch$title$brief$done_text$mode$harness$why$requires$check ]] ||
     die "$usage"
 else
   [[ -n $repo && -n $branch && -n $title && -n $brief && -n $done_text ]] || die "$usage"
@@ -186,8 +175,6 @@ if [[ $workers != "[]" ]]; then
   task_owner=${task_owner:-$owner}
   if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
     echo "cos-start: $lead already has a live worker"
-    (( ! ${#decide[@]} )) ||
-      echo "cos-start: $lead already runs, so $(q "${decide[@]}") went unrecorded: record the whole assignment with ledger set $lead after=<task> (or after= to clear it) beside=<every task it runs beside, comma-joined>" >&2
     (( dry )) || remember_launch "$task_owner" || exit 1
     # A run cut after its launch left it todo, which cos revive passes over.
     (( dry )) || ! jq -e '.state == "todo" and .lead and .fields.owner' <<<"$shown" >/dev/null 2>&1 ||
@@ -209,17 +196,6 @@ free_branch() {
   esac
 }
 if (( ! recover )); then
-  # An open task of the repo on this ledger that touches a file of the brief's files: line refuses the start until
-  # --after or --beside decides on it (overlap.py); start() prints a key=value line per field that records a change.
-  decided=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
-from overlap import start; sys.exit(start(sys.argv[2:]))' "$pkg/bin" "$lead" "$repo" "$branch" "$brief" ${decide[@]+"${decide[@]}"}) ||
-    exit 1
-  decisions=()
-  while IFS= read -r field; do
-    [[ -n $field ]] || continue
-    [[ $field =~ ^(after|beside)= ]] || die "overlap.py start printed '$field', not after= or beside="
-    decisions+=("$field")
-  done <<<"$decided"
   max=${COS_QUEUE_MAX:-5}
   [[ $max =~ ^[1-9][0-9]*$ ]] || die "COS_QUEUE_MAX must be a whole number from 1: '$max'"
   leads_max=${COS_LEADS_MAX:-5}
@@ -618,7 +594,7 @@ else
   branch=$resolved
 fi
 own_target "$wt"
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" "evidence_shape=2" ${mode:+"mode=$mode"} "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} "${from_brief[@]}" ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"} ${decisions[@]+"${decisions[@]}"})
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" "evidence_shape=2" ${mode:+"mode=$mode"} "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} "${from_brief[@]}" ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"})
 # A rerun clears the mode an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from
 # these fields, and every run records its harness.
 [[ -z $state || -n $mode ]] || fields+=(mode=)

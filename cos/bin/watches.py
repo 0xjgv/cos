@@ -116,7 +116,7 @@ def read_ledger(ledger, contacts, rows, events, problems, objects):
     if inbox is None:
         problems.append(f"{ledger}: ledger inbox read failed: its alerts are not shown")
     tasks = {t.get("id"): t for t in found["tasks"]}
-    for t, _, _, _ in effects.open_rows(found):
+    for t, _, _ in effects.open_rows(found):
         f = t.get("fields") or {}
         url = f.get("pr") or ""
         key = keys.change_key(url)

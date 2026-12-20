@@ -115,7 +115,7 @@ class HandoffTests(unittest.TestCase):
     def events(self):
         return {p.parent.name: p.read_text() for p in self.state.glob("*/events.jsonl")}
 
-    def test_a_handoff_files_one_request_naming_brief_evidence_sender_and_overlap_and_rings_the_live_chief(self):
+    def test_a_handoff_files_one_request_naming_brief_evidence_and_sender_and_rings_the_live_chief(self):
         self.chief(self.cos_x)
         brief = self.brief()
         got = self.handoff(str(brief))
@@ -126,8 +126,7 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(req["fields"]["text"],
                          f"HANDOFF probe from -/- (claude-code:conv-thread) in {self.thread} @ feat/thread {sha}: "
                          f"start a lead from the brief {shlex.quote(str(brief))}\n"
-                         f"evidence: {shlex.quote(str(self.briefs / 'evidence' / 'probe'))}\n"  # the folder has a space
-                         f"overlap: none")
+                         f"evidence: {shlex.quote(str(self.briefs / 'evidence' / 'probe'))}")  # the folder has a space
         self.assertEqual(req["fields"]["key"], "handoff:probe")
         self.assertEqual(self.requests(self.me), [])
         # The address Reason lists for the chief's conversation now, never the ledger's name.
@@ -231,6 +230,15 @@ class HandoffTests(unittest.TestCase):
         plain.mkdir()
         brief = self.brief()
         got = self.handoff(str(brief), "--repo", str(plain))
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", f"cos handoff: not a git repo: {plain}\n"))
+        gone = f"{self.tmp}/gone-\udcff"  # a byte that is no UTF-8
+        got = self.handoff(str(brief), "--repo", gone)
+        self.assertEqual((got.returncode, got.stdout), (2, ""), got.stderr)
+        self.assertTrue(got.stderr.startswith("cos handoff: not a git repo: "), got.stderr)
+        # A folder git cannot enter, its name such a byte: APFS holds none, so git's words come from a stub.
+        stub(self.bin, "git", "[ \"$1\" = -C ] || exit 0; printf 'fatal: cannot change to \\377\\n' >&2; exit 128")
+        got = self.handoff(str(brief), "--repo", str(plain))
+        (self.bin / "git").unlink()
         self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", f"cos handoff: not a git repo: {plain}\n"))
         self.chief(self.cos_x)
         self.ledger("cos-x.codex", self.x)
@@ -339,75 +347,6 @@ class HandoffTests(unittest.TestCase):
         (self.briefs / "evidence" / "early").mkdir()
         got = self.handoff("--where", "early")
         self.assertEqual((got.returncode, got.stdout.splitlines()[0]), (0, f"brief: {self.briefs}/early.md"))
-
-    def test_an_open_task_sharing_a_path_prints_its_line_and_lands_in_the_request(self):
-        brief = self.brief()
-        other = self.tmp / "brief other.md"
-        other.write_text(BRIEF.replace("files: src/a.py docs/", "files: src/a.py"))
-        for task, fields in (("other", [f"brief={other}"]),
-                             # A thread is no task, so the open task started from this very brief counts too.
-                             ("same", [f"brief={brief}"]),
-                             ("ended", [f"brief={other}", "state=active", "state=done"])):
-            self.ledger_run("new", "--lead", task, "--", task, f"Task {task}")
-            self.ledger_run("set", task, f"repo={self.x}", f"branch=feat/{task}", *fields[:1])
-            for state in fields[1:] or ["state=active"]:
-                self.ledger_run("set", task, state)
-        got = self.handoff(str(brief))
-        self.assertEqual((got.returncode, got.stderr), (0, ""))
-        [req] = self.requests()
-        hits = "overlap: other: src/a.py (declared)\noverlap: same: docs (declared), src/a.py (declared)"
-        self.assertEqual(got.stdout, f"{hits}\nfiled {req['id']} in cos-x; no live chief reached, so the next "
-                                     f"cos watchdog --auto pass that reads this ledger rings its chief\n")
-        self.assertTrue(req["fields"]["text"].endswith(f"\n{hits}"), req["fields"]["text"])
-
-    def test_a_request_past_the_argv_limit_is_filed(self):
-        # 120 paths of 10,000 characters: one overlap line of 1.2 MB, past macOS's 1 MiB for all of argv and Linux's
-        # 128 KiB for one argument.
-        paths = " ".join(f"src/{i:03d}/{'x' * 10_000}" for i in range(120))
-        brief = self.brief(text=BRIEF.replace("files: src/a.py docs/", f"files: {paths}"))
-        other = self.tmp / "other.md"
-        other.write_text(brief.read_text())
-        self.ledger_run("new", "--lead", "other", "--", "other", "Task other")
-        self.ledger_run("set", "other", f"repo={self.x}", "branch=feat/other", f"brief={other}", "state=active")
-        got = self.handoff(str(brief))
-        self.assertEqual((got.returncode, got.stderr), (0, ""))
-        [req] = self.requests()
-        self.assertGreater(len(req["fields"]["text"]), 1 << 20)
-        self.assertTrue(req["fields"]["text"].endswith(" (declared)"), req["fields"]["text"][-100:])
-
-    def test_an_overlap_path_in_bytes_no_utf8_reads_prints_as_those_bytes_and_lands_escaped(self):
-        # A commit of branch feat/bytes adds docs/<0xff>.md, which no APFS folder can hold, so through a temp index.
-        env = dict(os.environ, GIT_INDEX_FILE=str(self.tmp / "index"))
-
-        def run(*args, data=None):
-            return subprocess.run([*GIT, "-C", str(self.x), *args], input=data, env=env, check=True,
-                                  capture_output=True).stdout.strip()
-        blob = run("hash-object", "-w", "--stdin", data=b"x\n")
-        run("update-index", "--add", "--cacheinfo", b"100644," + blob + b",docs/\xff.md")
-        run("update-ref", "refs/heads/feat/bytes", run("commit-tree", run("write-tree"), "-p", "main", "-m", "bytes"))
-        self.ledger_run("new", "--lead", "bytes", "--", "bytes", "Task bytes")
-        self.ledger_run("set", "bytes", f"repo={self.x}", "branch=feat/bytes", "state=active")
-        got = self.handoff(str(self.brief()))
-        self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertTrue(got.stdout.startswith("overlap: bytes: docs/\udcff.md (committed)\nfiled req-"), got.stdout)
-        [req] = self.requests()
-        self.assertTrue(req["fields"]["text"].endswith("\noverlap: bytes: docs/\\udcff.md (committed)"),
-                        req["fields"]["text"])
-
-    def test_an_overlap_lookup_that_fails_goes_into_the_request_and_refuses_nothing(self):
-        lost = self.tmp / "x-lost"
-        git(self.x, "worktree", "add", "-q", "-b", "lost", str(lost))
-        (lost / ".git").write_text("gitdir: /nonexistent\n")
-        self.ledger_run("new", "--lead", "lost", "--", "lost", "Task lost")
-        self.ledger_run("set", "lost", f"repo={self.x}", "branch=lost", f"worktree={lost}")
-        got = self.handoff(str(self.brief()))
-        self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertTrue(got.stderr.startswith("cos handoff: overlap lookup failed: task lost: git rev-parse "),
-                        got.stderr)
-        [req] = self.requests()
-        self.assertTrue(got.stdout.startswith(f"filed {req['id']} in cos-x;"), got.stdout)
-        last = req["fields"]["text"].splitlines()[-1]
-        self.assertTrue(last.startswith("overlap: lookup failed: task lost: git rev-parse "), last)
 
     def test_a_ledger_refusal_exits_1_with_its_reason(self):
         real = self.tmp / "real-bin"

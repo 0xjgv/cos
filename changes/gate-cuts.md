@@ -5,5 +5,5 @@ without it a head with no review passes, saying `independent review: not require
 `cos evidence` refuses an evidence file with fewer criteria than the task's `done_items`, the number of done criteria `cos start` read in the brief, plus the skills in its `requires`.
 `cos start` prints both fields as it read them; a task an older cos started has neither, so it needs no review and is not counted.
 A lead sends `DONE: PR ...` only when a criterion is on its word; otherwise it is done once `cos evidence` prints `ok` at the pushed head.
-A lead's PR body no longer holds a decision on each UNASKED rule, and it names the evidence's assumptions; the merge question ends a long rules list with `(+<k> more)`.
+A lead's PR body names the evidence's assumptions.
 A PR in flight passes without a review once this is installed: set `needs_review` on the task of one that needs it.
