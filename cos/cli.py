@@ -709,8 +709,8 @@ HELP = (
             "each rule not expired: its scope, key, value, when it ends, when it was set and by whom (the "
             "conversation, else `shell`)",
             "with a PR's URL, the rule that holds for each key and the scope it came from, so it answers why a session "
-            "got no wake for a kind, or none while its PR is paused (`cos help set` says what a pause holds, what "
-            "still goes and what goes once it ends)",
+            "got no wake for a kind, or none while its PR is paused (a pause holds what cos sends by itself, not "
+            "`cos decide`, `cos ack`, `cos watch` or a push; what is still due goes once it ends: `cos help set`)",
             "exits 1 with the cause when wakes.db cannot be read")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
          ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (

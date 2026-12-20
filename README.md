@@ -1249,9 +1249,9 @@ A message already on its way when the pause starts still arrives.
 When the pause ends, by removal or once its `--for` passes, the next pass sends what is due then, once each: the wake the PR's last read shows, unless it was answered (a `kinds` rule that a read in the pause saw start or end makes it due again, as below);
 the end notice of a PR that merged or closed meanwhile, then its lead's close (neither for a PR that a read in the pause found open again);
 a reviewer re-request or a ready pop-up, at the PR's next read.
-A session that holds a wake gets a whole ack delay again, counted from the pause's last pass, so no session goes offline for a delay that ran out in the pause.
-Each pass moves that delay on, so a pause in which none ran, shorter than a minute or with `cos serve` off, leaves it where it was.
-A session resumed during the pause is shown nothing, and the next read offers its wake again.
+A session that holds a wake gets a whole ack delay again, counted from the last pass that ran its timers in the pause, so no session goes offline for a delay that ran out in the pause.
+Each pass moves that delay on, so a pause in which none ran its timers, one a few minutes long during a slow pass or one with `cos serve` off, leaves it where it was.
+A session resumed during the pause is shown nothing: a wake it held goes to it again after the next read, and one no session had taken once the pause ends.
 A close waiting on a busy lead keeps its bound: one that passed in the pause closes the lead at the first pass after, whatever its pane reads.
 
 When a `kinds` rule starts or ends, by removal or once its `--for <number>m|h|d` passes, and drops or gives back a kind that the PR's last read found open, the PR's next read decides what goes out.

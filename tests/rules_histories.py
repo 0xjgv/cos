@@ -145,9 +145,9 @@ class History(h.Wakes, unittest.TestCase):
         self.begun = {}                                     # session: the event its process started with
         self.requests = self.notices = self.posts = 0       # how many of fx's were checked
         self.watchdog_record, self.rule_steps = {}, False
-        self.begins_paused, self.paused_at = False, 0       # whether a pause held as this pass began; when the last such pass ran
-        self.tries = []                                     # each wake tried: (event, session, how it went)
-        self.handed = False                                 # whether retry's wake was handed on, tried and typed, and delivered to nobody
+        self.paused_at = 0                                  # when a pass last ran wholly in a pause
+        self.tries = []                                     # each wake tried since the last check: (event, session, how it went)
+        self.handed = None                                  # the offer of retry's wake, if handed on, tried and typed, and delivered to nobody
         self.went, self.owed_end = [], set()
         for name in ("deliver", "popup", "rerequest"):
             setattr(self.fx, name, self.held_by_pause(name, getattr(self.fx, name)))
@@ -191,7 +191,12 @@ class History(h.Wakes, unittest.TestCase):
     def move(self, seconds):
         self.t += seconds
         self.turned()
-        self.begins_paused = self.paused()
+
+    def run_pass(self, reads=None):
+        begins_paused = self.paused()
+        super().run_pass(reads)
+        if begins_paused and self.paused():
+            self.paused_at = self.t
 
     def unanswered(self, shown):
         """The seconds shown, one of got, could be answered in: those since the last pass in a pause, if one came after."""
@@ -230,7 +235,10 @@ class History(h.Wakes, unittest.TestCase):
     def read(self):
         """A pass that reads the PR: what an earlier one left asked for goes first, on the read before."""
         self.move(60)
+        before = len(self.fx.requests)
         wakes.drain(self.clock, self.fx, set(), {URL})
+        if any({"fyi", "close", "close_idle"}.intersection(r["request"]) for r in self.fx.requests[before:]):
+            raise Broken("state", "the PR's end told or closed for, though the read being taken may show it open")
         self.check(timers=False)
         turned = self.read_at[1] ^ self.now[1]
         if self.last["state"] != "OPEN" and self.pr["state"] == "OPEN":
@@ -523,8 +531,6 @@ class History(h.Wakes, unittest.TestCase):
         if self.broken:
             raise self.broken
         self.arrived()
-        if timers and self.begins_paused and self.paused():
-            self.paused_at = self.t
         raised = re.search(r"^cos wakes: .*: \w+(Error|Exception): .*", self.log.getvalue(), re.M)
         if raised:
             raise Broken("raised", raised[0])
@@ -578,9 +584,11 @@ class History(h.Wakes, unittest.TestCase):
         if pending.get("phase") == "retry":
             self.retry, self.retried = (about(pending), pending["to"], pending["due"]), self.checks
             undelivered = pending["key"] not in (self.state(N).get("delivered") or {})
-            self.handed = bool(pending["tried"] and undelivered and self.tries[-1:] == [(*self.retry[:2], "typed")])
+            typed = self.handed == pending["gen"] or self.tries[-1:] == [(*self.retry[:2], "typed")]
+            self.handed = pending["gen"] if pending["tried"] and undelivered and typed else None
         elif not pending:  # another state took its place
             self.retry = None
+        self.tries.clear()
         self.checks += 1
 
     def allowed(self, kinds, text):

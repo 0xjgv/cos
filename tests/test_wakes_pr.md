@@ -73,7 +73,7 @@ A wait is a pass at a later clock (`later`).
   the CI round shows from 2,
   and a resume cut short after its first PR's packet leaves the next PR's wake for the next resume.
 - `LastReadTests`: with no rule set, a wake goes only while the last read shows it: one another state replaced is not popped up, shown at a resume or timed, and one shown at a resume has the thread's text as last read;
-  one handed on while a read of another state is taken goes to the next session once the PR shows it again.
+  one that the last read no longer showed, handed on while a read of another state is taken, goes to the next session once the PR shows it again.
   The session that missed a wake can still answer it, replaced or not, but not while any wake of the PR is out, nor once a rule or a newer read kept it from a session.
   The failed checks' logs are read once while the same runs stay failed, and all of them again while `gh` could not read one and the wake was offered to nobody.
   Nothing reads a closed PR's logs, and a log read before a rule that drops `ci-failed` is still there once the rule ends.

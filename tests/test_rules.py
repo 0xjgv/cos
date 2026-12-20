@@ -838,6 +838,38 @@ class PauseTests(Ruled, unittest.TestCase):
         self.assertEqual([e.split(" ")[1:4] for e in self.sends(935)],
                          [[f"a935/s{k}", "WAKE", "conflict"] for k in (1, 2)])
 
+    def test_a_wake_handed_on_as_its_pause_ends_within_a_read_goes_to_the_session_it_was_handed_to(self):
+        self.subscribe(940, 1, 2, 3)
+        self.observe(940, flags=("conflict",))
+        self.pause(940)
+        self.live(940, 1, False)
+        self.session(940, 1, False)
+        self.t = self.until - 1
+
+        def ends(*args, pick=wakes.logs):
+            self.live(940, 2, False)
+            list(wakes.session(conv(940, 2), False, now=self.t))
+            self.t = self.until
+            return pick(*args)
+        with mock.patch.object(wakes, "logs", ends):
+            self.observe(940, flags=("ci-failed",))
+        self.after(940, flags=("conflict",))
+        self.assertEqual(self.sends(940)[-1].split(" ")[1:4], ["a940/s3", "WAKE", "conflict"])
+
+    def test_a_push_after_a_resume_in_a_pause_takes_back_the_missed_wake_it_answers(self):
+        for n, watches in ((941, False), (942, True)):
+            self.subscribe(n, 1)
+            self.observe(n, flags=("conflict",))
+            self.pause(n)
+            self.session(n, 1, False)
+            if watches:
+                self.call_subscribe(n, sub(n, 2))
+            self.assertEqual(self.session(n, 1, True), [])
+            wakes.subscribe(URL.format(n), sub(n, 1, push={"sha": "bbbbbbb2", "at": int(self.t)}), now=self.t, branch=True)
+            doc = self.state(n)
+            self.assertEqual((doc.get("pending"), doc.get("missed"), doc["owner"], doc["due"]),
+                             (None, None, conv(n, 1), self.t))
+
     def test_a_session_back_for_a_missed_wake_in_a_pause_leaves_nobody_told_that_none_can_take_it(self):
         self.subscribe(936, 1, 2)
         self.observe(936)
@@ -849,6 +881,7 @@ class PauseTests(Ruled, unittest.TestCase):
         self.through(936, "removal")
         self.run_pass()
         self.assertEqual((self.popups(936), "missed" in self.state(936)), ([], False))
+        self.assertEqual(self.told(936), ["1", "1"])
         self.after(936)
         self.assertEqual(self.told(936), ["1", "1"])
 
@@ -864,7 +897,7 @@ class PauseTests(Ruled, unittest.TestCase):
         self.after(937)
         self.assertEqual(self.told(937), ["1"])
 
-    def test_an_end_notice_carried_over_a_week_is_not_pruned_in_a_pause(self):
+    def test_an_end_notice_carried_over_a_week_is_not_pruned_before_it_is_told(self):
         # What the cutover writes of an end whose close it found unfinished: told, and telling again (end_report).
         self.subscribe(938, 1)
         self.pause(938)
@@ -872,9 +905,21 @@ class PauseTests(Ruled, unittest.TestCase):
         self.put(938, lambda st: (st.pop("due"), st.update(
             last=dict(pr_facts(938, state="MERGED", flags=()), flags=[]), ended={"at": at},
             told={conv(938, 1): at}, telling={conv(938, 1): at})))
+        self.fx.replies[conv(938, 1)] = "unknown"
         self.through(938, "removal")
         self.run_pass()
-        self.assertEqual((self.told(938), len(self.deliveries(938, close=True))), (["1"], 1))
+        self.fx.replies.clear()
+        self.run_pass()
+        self.assertEqual((self.told(938), len(self.deliveries(938, close=True))), (["1", "1"], 1))
+
+    def test_an_end_told_a_week_ago_is_pruned_in_a_pause(self):
+        self.subscribe(943, 1)
+        self.observe(943, state="MERGED", flags=())
+        self.run_pass()
+        self.set("o/r#943", "pause", "on")
+        self.t += wakes.PRUNE_S
+        self.run_pass()
+        self.assertEqual(self.state(943), {})
 
     def test_a_wake_missed_in_a_pause_pops_up_once_after_it(self):
         for n, how in self.each_end(911):

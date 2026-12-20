@@ -27,10 +27,11 @@ Each test runs the commands in its own process on `tests/wake_harness.py`'s scra
   its holder has a whole ack delay again;
   a wake answered before or in it does not come again;
   a session resumed in it is shown nothing, then gets its wake;
-  a wake handed on in it reaches the next session though one read showed another state, whether the read came later, during the hand-on or as the pause ended;
+  a wake handed on in it reaches the next session though one read showed another state, whether the read came later, during the hand-on, as the pause ended or both;
+  a push after a resume in it takes back the missed wake it answers;
   a missed wake pops up once, and not when a session that can take it came back in the pause;
   a PR that ended in it tells and closes each session once, and one that closed and reopened in it tells nobody;
-  a busy lead's close goes after it though its bound passed, a close left unknown pops up, and a week-old end still to be told is not pruned;
+  a busy lead's close goes after it though its bound passed, a close left unknown pops up, a week-old end still to be told is not pruned, and one told is;
   a reviewer re-request and a ready pop-up go once, and one that failed as the pause began is asked for again;
   an `ack --ask` question and a rejection left unsent go once.
   In it `cos ack`, `cos ack --ask`, `cos decide` and a subscribe work at once;
