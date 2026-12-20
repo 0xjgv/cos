@@ -59,17 +59,21 @@ A wait is a pass at a later clock (`later`).
   and a resume cut short after its first PR's packet leaves the next PR's wake for the next resume.
 - `LastReadTests`: with no rule set, a wake goes only while the last read shows it: one another state replaced is not popped up, shown at a resume or timed, and one shown at a resume has the thread's text as last read.
   The session that missed a wake can still answer it, replaced or not, until it is on its way to another session.
-  A failed check's log is read once per run, and again while `gh` could not read it and nobody got the wake.
+  A failed check's log is read once per run, and again while `gh` could not read it and nobody got the wake nor missed it.
   Nothing reads a closed PR's logs, and a log read before a rule that drops `ci-failed` is still there once the rule ends.
   An ack reads the rules under the lock it answers in.
   A session that resumes before a pass sends its missed wake to another is shown it, and the other gets nothing.
-  The second hook of one resume shows nothing once the wake reached the session by the send that followed the first.
+  The second hook of one resume shows nothing while the wake is sent to that session, nor once it reached it.
   A session that resumes while its missed wake is on its way to another is shown nothing: the other takes it and it goes to no second one,
   that send fails and the resumed one gets it in the same pass,
-  or its outcome stays unknown and the resumed one gets it an ack delay on and not a second before,
+  or its outcome stays unknown and the resumed one gets it at the next read and not before,
   or,
   when the PR showed no wake for one read,
   at the read that finds its state settled again.
+  Reads go on offering it while those sends fail, to a live session before an ended one, and of two sessions that resumed the one that can be reached gets it; one that runs `cos watch` then comes first.
+  Such a resume changes nothing for a later wake: one its process died with unread is shown again.
+  Its session can still answer the wake it missed, and one that resumes elsewhere while the wake is sent to where it ran is shown it at once.
+  A missed wake keeps a `packet`, which an older cos's hook still running reads.
 - `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up;
   a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.

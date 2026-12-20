@@ -131,7 +131,7 @@ class Outside:
         return effects.packet(s, ci)
 
     def logs(self, s):
-        return effects.logs(s)
+        return prstate.logs(s)
 
     def address(self, c):
         return self.live.get(c, "")

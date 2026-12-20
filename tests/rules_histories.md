@@ -34,8 +34,8 @@ The promises:
 - `back`: a wake that a resume held back,
   since it was on its way to another session or waited for a read,
   is shown to a session: in the same pass when that send fails,
-  by the first pass after an ack delay when its outcome is unknown,
-  and in any case once the PR goes on showing it and the sessions that resumed can be reached,
+  by the next read or the one after when its outcome is unknown,
+  and in any case within a few reads once the PR goes on showing it and the sessions that resumed can be reached,
   which each history ends by making so.
 - `early`: a retry goes no sooner than its timer, unless a session asked for the wake, its target ended or the PR showed another state.
 - `offline`: no session is marked offline for no ack of a wake it was not shown, or that the PR's last read no longer shows.

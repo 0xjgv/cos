@@ -530,11 +530,14 @@ def log_tail(url, check_url, budget):
 
 
 def logs(s):
-    """{url: its log_tail} for each of s's failed checks, LOG_LINES lines in all."""
+    """{url: its log_tail, or why that broke} for each of s's failed checks, LOG_LINES lines in all."""
     tails, budget = {}, LOG_LINES
     for c in s["checks"]["failed"]:
         if c["url"] not in tails:
-            tails[c["url"]] = log_tail(s["url"], c["url"], budget)
+            try:
+                tails[c["url"]] = log_tail(s["url"], c["url"], budget)
+            except Exception as e:
+                tails[c["url"]] = [f"{UNREAD}{type(e).__name__}: {one_line(e)})"]
             budget -= len(tails[c["url"]])
     return tails
 

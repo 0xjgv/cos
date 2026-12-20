@@ -5,7 +5,6 @@ import contextlib
 import hashlib
 import io
 import json
-import math
 import multiprocessing
 import random
 import re
@@ -22,6 +21,7 @@ import rules  # noqa: E402
 import wakes  # noqa: E402
 
 N, START, ACK_S, LENGTH = 1, 1_800_000_000.0, 600, 40
+READS = 1  # how many reads of an unchanged PR may pass before a wake that a session came back for gets to one
 URL, SESSIONS = h.URL.format(N), (1, 2, 3)
 
 
@@ -125,14 +125,15 @@ class History(h.Wakes, unittest.TestCase):
         self.new = {}                                       # event: the check of the read at which a rule made it new
         self.again = {}                                     # event: how many of got were before a rule kept it
         self.left = {}                                      # session: the check it last ended at
-        self.retry, self.retried = None, 0                  # (event, the session it goes to, due, the one it was sent to) of a retry a timer holds, and the last check that saw it
+        self.retry, self.retried = None, 0                  # (event, the session it goes to, due) of a retry a timer holds, and the last check that saw it
         self.astray = None                                  # a session whose last send went to where it ran before
         self.out = False                                    # whether a wake is on its way to a session
-        # (event, session, due): a session back while the event's wake was on its way to another, or waited, and by when a
-        # session is to have it: None while that send is out, never (math.inf) while the PR does not show it
-        self.back = None
-        self.came = set()                                   # every session that came back so
-        self.since = 0                                      # how many requests fx had answered as that session came back
+        # event: {"came": the sessions that resumed for it and were shown nothing, "since": how many requests fx had
+        # answered by then, "tried": those it was tried on in this step, "reads": how many showed it since, "usual":
+        # whether it goes in the usual order: to the PR's owner first, since the session held it or another event's
+        # wake was taken since}
+        self.owed = {}
+        self.begun = {}                                     # session: the event its process started with
         self.queued = False                                 # whether the last step left an offer for the next pass
         self.requests = self.notices = 0                    # how many of fx's were checked
 
@@ -179,7 +180,7 @@ class History(h.Wakes, unittest.TestCase):
         wakes.drain(self.clock, self.fx, set())
         self.check(timers=False)
         turned = self.read_at[1] ^ self.now[1]
-        self.last = dict(self.pr)
+        self.last, was = dict(self.pr), (self.event(), self.read_at)
         if self.last["sha"] in self.commented:
             self.last["flags"] = re.sub(r"\+?pr-comments", "", self.last["flags"])
         flags, shown = tuple(f for f in self.pr["flags"].split("+") if f), self.last["flags"].split("+")
@@ -190,6 +191,8 @@ class History(h.Wakes, unittest.TestCase):
             self.due.add(self.event())
             self.new[self.event()] = self.checks
         threads = [dict(h.THREAD, id=self.last["thread"], url=self.last["thread"], body=self.last["text"])]
+        for event, owed in self.owed.items():
+            owed["reads"] = owed["reads"] + 1 if (event, self.now) == was and event == self.event() else 0
         self.observe(N, sha=self.last["sha"], flags=flags, threads=threads if "review-threads" in flags else [])
 
     def blip(self, flags):
@@ -236,6 +239,7 @@ class History(h.Wakes, unittest.TestCase):
             shown = [g["period"] for g in self.got if g["event"] == event]
             self.answered.add((max(shown, default=self.now[0]), event))
             self.due.discard(event)
+            self.owed.pop(event, None)
             if "pr-comments" in event[1]:
                 self.commented.add(event[0])
 
@@ -249,11 +253,10 @@ class History(h.Wakes, unittest.TestCase):
         self.asks(k)
         missed = self.state(N).get("missed")
         self.call_subscribe(N, h.sub(N, k, push={"sha": self.pr["sha"], "at": int(self.t)}), branch=forwarded)
-        answered = missed and "missed" not in self.state(N)
-        if answered:
+        if missed and "missed" not in self.state(N):
             self.due.discard(about(missed))
-        if self.back and (answered or self.back[1] == h.conv(N, k)):  # the session came back and pushed
-            self.back = None
+            if about(missed)[0] != self.pr["sha"]:  # the push answered it
+                self.owed.pop(about(missed), None)
 
     def watch(self, k):
         self.live(N, k)
@@ -273,6 +276,8 @@ class History(h.Wakes, unittest.TestCase):
     def end(self, k):
         self.die(k)
         self.left[h.conv(N, k)] = self.checks
+        for owed in self.owed.values():
+            owed["came"].discard(h.conv(N, k))
         self.session(N, k, False)
         doc = self.state(N)
         if "missed" in doc and "pending" not in doc:  # nobody is left to take it
@@ -283,19 +288,21 @@ class History(h.Wakes, unittest.TestCase):
         self.asks(k)
         me, doc = h.conv(N, k), self.state(N)
         pending, missed = doc.get("pending") or {}, doc.get("missed")
-        held, offered = bool(wakes.held(doc, me)) and not pending.get("started"), pending.get("phase") == "offered"
-        misses = bool(missed) and not doc.get("owner") and any(
+        misses = missed and not doc.get("owner") and any(
             s["conv"] == me and s["status"] != "declined" for s in doc.get("subscribers", ()))
         texts = [text for _, text in wakes.session(me, True, now=self.t)]
         for text in texts:
             self.fx.log.append(f"replay {me} {text}")
             self.shown(me, text, "started")
-        if (held or misses) and not texts:  # the wake is on its way to another session, or waits
-            out = self.out and offered
-            event = about(pending if held or out else missed)
-            self.back, self.since = (event, me, None if out else math.inf), len(self.fx.requests)
-            self.came.add(me)
-            if not offered:
+        holds = wakes.held(doc, me) and (self.begun.get(me) != about(pending) or not wakes.held(self.state(N), me))
+        if (holds or misses) and not texts:
+            event = about(pending if holds else missed)
+            if event == self.event() and self.now == self.read_at and not self.out:
+                raise Broken("back", f"{me} came back for {event}, which the PR shows, and was shown nothing")
+            owed = self.owed.setdefault(event, {"came": set(), "since": len(self.fx.requests), "tried": set(), "reads": 0,
+                                                 "usual": bool(holds)})
+            owed["came"].add(me)
+            if pending.get("phase") != "offered":
                 self.hidden.add(me)
                 self.keep(event)
         self.run_pass()
@@ -305,17 +312,23 @@ class History(h.Wakes, unittest.TestCase):
         self.fx.replies[h.conv(N, k)] = "unknown"
 
     def meanwhile(self, step, k):
-        """Session k takes step while the next wake is on its way to another session, or, resuming, to where k ran before,
-        which then fails."""
+        """Session k takes step while the next wake is on its way to another session, or, resuming, to itself: to where
+        it ran before, which then fails, unless it came back for that wake and so is where the send goes. Steps that
+        wait for one send are all taken during it, in their order."""
+        earlier = self.fx.during
+
         def during(request):
+            if earlier:
+                earlier(request)
             if "packet" in request and (step == "resume" or request["conv"] != h.conv(N, k)):
+                came = h.conv(N, k) in self.owed.get(self.event(), {"came": ()})["came"]
                 self.fx.during = None
                 with mock.patch.object(self, "run_pass"), mock.patch.object(self, "out", True):
                     try:
                         getattr(self, step)(k)
                     except Broken as e:  # the pass would log it as a failed send
                         self.broken = e
-                if request["conv"] == h.conv(N, k):
+                if request["conv"] == h.conv(N, k) and not came:
                     self.astray, self.fx.during = request["conv"], lambda _: self.arrived()
                     self.fx.replies[self.astray] = "failed"
         self.fx.during = during
@@ -351,21 +364,23 @@ class History(h.Wakes, unittest.TestCase):
     # Promises
 
     def finish(self):
-        """Whether the wake that a session came back for reaches one, once each that came back can be reached and while the
-        PR goes on showing it, though nothing says that the others read theirs."""
-        if not self.back:
+        """Each session that came back for a wake can be reached from now on, and every one when it goes in the usual
+        order: the event, while the PR shows it, gets to a session within a few reads, some after every miss's hour."""
+        if not self.owed:
             return
-        event, me, _ = self.back
-        for who in self.came:
+        self.fx.during = None  # a step that still waits for a send is not taken
+        for who in [who for owed in self.owed.values() for who in owed["came"]]:
             self.fx.replies.pop(who, None)
-        self.read()
-        self.check()
-        now = self.now
-        for step, *args in (("read",), ("read",), ("wait", ACK_S + 1)) * 2:
+        for owed in self.owed.values():
+            if owed["usual"]:
+                self.fx.replies.clear()
+            owed["usual"] = True
+        for step, *args in (("read",), ("read",), ("wait", 3601), ("read",), ("read",), ("read",)):
             getattr(self, step)(*args)
             self.check()
-        if self.back and self.back[:2] == (event, me) and event == self.event() and self.now == now:
-            raise Broken("back", f"{me} came back for {event}, and nobody has it")
+        owed = self.owed.get(self.event())
+        if owed and self.now == self.read_at and owed["came"].intersection(self.fx.live):
+            raise Broken("back", f"{sorted(owed['came'])} came back for {self.event()}, and nobody has it")
 
     def check(self, timers=True):
         """The promises, on what the last step did; timers is whether its pass has fired the timers due."""
@@ -387,15 +402,15 @@ class History(h.Wakes, unittest.TestCase):
             if "+".join(kinds) != self.event()[1] or missed and about(missed) != self.event():
                 raise Broken("popup", f"{text!r} for {missed and about(missed)}, and the PR shows {self.event()}")
         self.notices = len(popups)
-        if self.back and self.back[2] is not None:
-            event, me, due = self.back
-            if any(e == event for _, e in self.answered) or me not in self.fx.live:
-                self.back = None
-            elif event != self.event() or self.now != self.read_at:
-                self.back = event, me, math.inf
-            elif timers and self.t >= due:
-                raise Broken("back", f"{me} came back while {event} was on its way to another, which did not take it, and "
-                                     "nobody has it")
+        # One whose send failed as it came back elsewhere is offline until its miss is over, which finish waits for.
+        active = {s["conv"] for s in self.state(N).get("subscribers", ()) if s["status"] == "active"}
+        for event, owed in self.owed.items():
+            can = {who for who in owed["came"] & active - owed["tried"]
+                   if who in self.fx.live and who not in self.fx.replies}
+            if timers and can and not owed["usual"] and (event, self.read_at) == (self.event(), self.now) and (
+                    owed["tried"] or owed["reads"] > READS):
+                raise Broken("back", f"{sorted(can)} came back for {event}, and nobody has it")
+            owed["tried"] = set()
         offline = {s["conv"] for s in self.state(N).get("subscribers") or [] if (s["offline"] or {}).get("why") == "no ack"}
         if (offline - self.offline) & self.hidden:
             raise Broken("offline", f"{offline & self.hidden} offline for a wake it was not shown")
@@ -407,12 +422,11 @@ class History(h.Wakes, unittest.TestCase):
         if pending.get("phase") == "offered" and not self.queued:  # the step's pass did not try it: it waits for a rule
             self.keep(about(pending))
         missed = self.state(N).get("missed")
-        if self.missed and missed and about(missed) != self.missed:
+        if self.missed and about(missed) != self.missed if missed else self.missed and not self.event()[1]:
             self.replaced[self.missed] = self.checks
         self.missed = about(missed) if missed else self.missed
         if pending.get("phase") == "retry":
-            to = self.state(N).get("back") or pending["to"]
-            self.retry, self.retried = (about(pending), to, pending["due"], pending["to"]), self.checks
+            self.retry, self.retried = (about(pending), pending["to"], pending["due"]), self.checks
         elif not pending:  # another state took its place
             self.retry = None
         self.checks, self.queued = self.checks + 1, False
@@ -432,19 +446,27 @@ class History(h.Wakes, unittest.TestCase):
         if thread and thread[1] != self.last["text"]:
             raise Broken("text", f"{event} says {thread[1]!r}, and the last read {self.last['text']!r}")
         if self.retry and self.retry[:2] == (event, to) and self.t < self.retry[2] and event not in self.due \
-                and max(self.moved.get(to, 0), self.left.get(self.retry[3], 0)) <= self.retried:
+                and max(self.moved.get(to, 0), self.left.get(to, 0)) <= self.retried:
             raise Broken("early", f"{event} to {to} {self.retry[2] - self.t:.0f} s before its retry is due")
         self.retry = None
-        back = self.back if self.back and self.back[0] == event else None
-        if how in ("sent", "started") and self.requests >= self.since:
-            self.back = None
-        elif back and self.requests >= self.since and (back[2] is None or to == back[1]):
-            self.back = *back[:2], self.t + (ACK_S if how else 0)
+        owed = self.owed.get(event)
+        if how in ("sent", "started"):
+            for other in self.owed:
+                self.owed[other]["usual"] = True
+        if how == "started" or how and owed and to in owed["came"]:
+            self.begun[to] = event
+        if owed and self.requests >= owed["since"]:
+            if how in ("sent", "started"):
+                del self.owed[event]
+            elif how is None:
+                owed["tried"].add(to)
+            else:  # unknown: the next read goes on
+                owed["tried"].clear()
         if how in ("typed", None):
             if how:
                 self.due.discard(event)
             self.tried(event)
-            if back and to != back[1]:
+            if owed:
                 self.keep(event)
             return
         if (self.now[0], event) in self.answered:
