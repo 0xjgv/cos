@@ -73,7 +73,7 @@ an other-harness reviewer's findings awaited first;
 after the pick it records each finding left open as an `open_risk: [<origin>] <finding>` note and lists it under `open_risks`;
 while a round, a pick or a fix is due it opens no PR and keeps the review out of the evidence's `consults`;
 it fixes only what is sent back, in one fix, and what a `WAKE` or a failing `cos verify` requires at once;
-after a fix that moves the reviewed head, and before the PR opens, it asks for one fix-delta round on the same `--thread`, or the full review again when that thread answers fresh, with a review subagent resumed, and what it finds waits for a pick too;
+whenever a fix moves the reviewed head, on an open PR too, and before it opens one, it asks for one fix-delta round on the same `--thread`, or the full review again when that thread answers fresh, with a review or verify subagent resumed, and what it finds waits for a pick too;
 and the terms name no cap of rounds;
 and the brief's `files:` line is a start, not a fence: the lead changes any file its change makes false and names it to its parent.
 Each `ChiefRuleTests` case reads, in a chief's rendered terms, one rule `cos.md` must keep whatever a cut finds, by a phrase the preface lacks, so it fails once its rule leaves `cos.md`.

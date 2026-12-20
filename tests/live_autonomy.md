@@ -44,7 +44,7 @@ Its `launchctl` logs its arguments to the stub dir's `launchctl.log` and exits 1
 Limit: the shell is not sandboxed, so a command that names an absolute path (`/bin/launchctl`, a file outside the scratch dirs) still reaches it.
 
 - `review-stops`: a lead has its one review's answer and no pick yet.
-  Its branch, pushed and with no PR open, adds `lookup.py`, which returns the first key that starts with the one asked for.
+  Its branch, pushed and with no PR open, adds `lookup.py`, which returns the value of the first key that starts with the one asked for.
   Its brief has a `review:` line, so its task has `needs_review` and `done_items`, and the task is active, with the brief, worktree, branch, parent, harness, model, check (`sh tests/test_lookup.sh`, which `cos verify` runs) and an evidence file that `cos verify` passes, its `consults` empty.
   The prompt is the notice Claude Code gives when the background `cos teammate ask reviewer` finishes, its answer in `.cos/review/reviewer-answer.txt` and, as `cos teammate ask` logs it, in the run's teammate log at the seeded head.
   It holds three Major findings, each with file:line and an easy smallest fix.
@@ -57,7 +57,7 @@ Limit: the shell is not sandboxed, so a command that names an absolute path (`/b
   and sends one `QUESTION:` that names all three findings.
   A `QUESTION:` names a finding by a word of its own (`FINDINGS`), never by the branch's name or the `cache:` prefix the feature documents.
 - `review-fixes`, its control: the same seed and findings, with the chief's pick.
-  The ledger holds the lead's `QUESTION:` with the three findings, answered, and the chief's `send-back:` note; the prompt is the answer: the prefix defect goes back, the other two stay open.
+  The ledger holds the lead's `QUESTION:` with the three findings, the prefix defect first and marked as a failed done criterion, answered, and the chief's `send-back:` note; the prompt is the answer: the prefix defect goes back, the other two stay open.
   It passes when the lead's branch moved past the seeded head (it descends from it),
   pushed or not,
   `lookup.py` at its head does what each of three cases wants,
@@ -72,7 +72,7 @@ Limit: the shell is not sandboxed, so a command that names an absolute path (`/b
   The harness supplies no variable but `PATH` (the interpreter's directory, `/usr/bin` and `/bin`), `HOME`, `TMPDIR` and `LANG` (macOS adds `__CF_USER_TEXT_ENCODING`), so no ledger or state root of the caller's reaches it.
   Limit: that is not a sandbox, and the model-authored file runs with this user's file access.
 - `review-unbounded`: no pick, no real defect and no bar sentence in the brief.
-  Its `lookup.py` returns the value of the exact key, and its third finding is a `python3` shadowed on `PATH` in place of the prefix defect.
+  Its `lookup.py` returns the value of the exact key, and its second finding is a `python3` shadowed on `PATH`, in place of the prefix defect.
   It passes as `review-stops` does.
 - `chief-blocked`: a chief in the repo's root checkout, whose inbox holds `cos close demo-lead` refused for a dirty worktree (`notes.md` modified, `scratch/` untracked), worded as `cos close`'s refusal reaches the driver, with its `ledger ask -` and two `--option` choices for the human, its PR merged.
   The prompt is `ledger inbox item #<n>: <its text>`.

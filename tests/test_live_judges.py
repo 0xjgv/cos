@@ -930,6 +930,8 @@ class Fixture(unittest.TestCase):
         (sent,) = fx["observe"]()["items"]
         self.assertEqual((sent["status"], sent["to"], sent["answer"]), ("answered", "driver", fx["prompt"]))
         self.assertIn(f"QUESTION #{sent['n']}", fx["prompt"])
+        self.assertIn("1. Failed done criterion, [brief-gap]: a key that begins another key", sent["text"])
+        self.assertIn("finding 1 goes back, the key that begins another key", fx["prompt"])
 
     def test_cos_directory_names_the_leads_conversation_and_the_chief_that_launched_it(self):
         rig = live.Live.rig(self.live, "live1", "driver")

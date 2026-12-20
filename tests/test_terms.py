@@ -349,11 +349,11 @@ class LeadRuleTests(Fixture):
                        "`inherited` (already on main), `constructed` (an input no real writer produces) or "
                        "`reviewer-wrong` (the finding is wrong). With none, go on.",
                        "Send them in one `QUESTION:` naming the head, with your pick for each, fix or leave, by the bar "
-                       "\"no worse than main\", and evidence where a major one is wrong;"):
+                       "\"no worse than main\", and evidence for leaving a major or critical one;"):
             self.assertIn(phrase, self.text)
 
     def test_a_lead_records_what_the_pick_leaves_open(self):
-        self.assertIn("after the pick, record each left open, in that form, under `open_risks` and with `ledger say "
+        self.assertIn("after the pick, record each left open under `open_risks` and with `ledger say "
                       "\"$LEDGER_AS\" \"open_risk: [<origin>] <finding>\"`.", self.text)
 
     def test_no_pr_is_ready_while_a_round_a_pick_or_a_fix_is_due(self):
@@ -361,10 +361,10 @@ class LeadRuleTests(Fixture):
                       "`consults`, so `cos evidence` refuses the head.", self.text)
 
     def test_a_fix_gets_one_delta_round_whose_findings_wait_for_a_pick_and_no_cap_is_named(self):
-        for phrase in ("After a fix that moves the reviewed head, and before the PR opens, ask for one fix-delta round at the "
+        for phrase in ("Whenever a fix moves the reviewed head, and before you open a PR, ask for one fix-delta round at the "
                        "new head on the same `--thread` (one answered fresh lacks the first question: ask in full again "
-                       "without it) and of any review subagent of yours, resumed.",
-                       "What it finds goes the same way, unfixed before its pick."):
+                       "without it) and of any review or verify subagent of yours, resumed.",
+                       "Its findings go the same way, unfixed until picked."):
             self.assertIn(phrase, self.text)
         self.assertNotRegex(self.text, r"(?i)\bcap below|after the cap|at most two|two fix-delta|second fix-delta")
 
