@@ -104,6 +104,17 @@ class TellTests(unittest.TestCase):
                          [("lead-a: QUESTION: merge or hold?", "open", "pending")])
         self.assertEqual(self.sends(), [])
 
+    def test_the_same_words_again_find_the_open_item_and_send_only_a_ring_still_pending(self):
+        self.tell("QUESTION: merge or hold?")
+        self.chief()
+        key = self.items()[0]["key"]
+        for how in ("rang its chief", "its chief was rung with it already"):
+            got = self.tell("QUESTION: merge or hold?")
+            self.assertEqual((got.returncode, got.stdout), (0, f"#3 already open in cos-x (key {key}); {how}\n"))
+        # Another sender's same words are its own item.
+        self.assertIn("filed #5 ", self.tell("QUESTION: merge or hold?", env=dict(self.env, LEDGER_AS="lead-b")).stdout)
+        self.assertEqual((len(self.items()), len(self.sends())), (2, 2))
+
     def test_a_send_reason_only_queues_for_a_chief_gone_offline_reaches_no_one(self):
         self.chief()
         (self.tmp / "queued").touch()

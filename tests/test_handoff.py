@@ -132,7 +132,7 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(self.requests(self.me), [])
         # The address Reason lists for the chief's conversation now, never the ledger's name.
         self.assertEqual(self.sends(), [f"me/cos-x-2@m HANDOFF req-1 in cos-x: start a lead from the brief {shlex.quote(str(brief))}. "
-                                        f"Read it with `ledger show req-1`."])
+                                        f"Read it with `ledger show req-1`. (inbox #2)"])
 
     def test_a_chief_registered_before_its_ledgers_first_write_takes_the_handoff(self):
         # `cos chief` writes chief.json; events.jsonl comes with the ledger's first write.
@@ -140,8 +140,8 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(self.handoff("--where", "probe").returncode, 0)
         got = self.handoff(str(self.brief()))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed req-1 in cos-x; no live chief reached, so it waits on cos-x's board for "
-                                     "its chief's next start\n")
+        self.assertEqual(got.stdout, "filed req-1 in cos-x; no live chief reached, so the next cos watchdog --auto "
+                                     "pass that reads this ledger rings its chief\n")
         self.assertEqual([r["fields"]["key"] for r in self.requests()], ["handoff:probe"])
 
     def test_a_second_run_finds_the_request_and_rings_no_one(self):
@@ -152,7 +152,8 @@ class HandoffTests(unittest.TestCase):
         (self.briefs / "more").mkdir()
         again = self.handoff(str(brief), "--evidence", str(self.briefs / "more"), cwd=self.x)
         self.assertEqual((again.returncode, again.stderr), (0, ""))
-        self.assertEqual(again.stdout, "req-1 already open in cos-x (key handoff:probe); not rung again\n")
+        self.assertEqual(again.stdout, "req-1 already open in cos-x (key handoff:probe); its chief was rung with it "
+                                       "already\n")
         self.assertEqual((len(self.requests()), len(self.sends())), (1, 1))
         # Once the chief closes it, the name still finds it, and says so.
         self.ledger_run("set", "req-1", "state=done")
@@ -180,11 +181,11 @@ class HandoffTests(unittest.TestCase):
         [req] = self.requests()
         self.assertIn(f"start a lead from the brief {shlex.quote(str(brief))}\n", req["fields"]["text"])
 
-    def test_with_no_live_chief_the_request_waits_on_the_board(self):
+    def test_with_no_live_chief_the_request_is_filed_and_its_ring_stays_pending(self):
         got = self.handoff(str(self.brief()))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        self.assertEqual(got.stdout, "filed req-1 in cos-x; no live chief reached, so it waits on cos-x's board for "
-                                     "its chief's next start\n")
+        self.assertEqual(got.stdout, "filed req-1 in cos-x; no live chief reached, so the next cos watchdog --auto "
+                                     "pass that reads this ledger rings its chief\n")
         self.assertEqual([r["state"] for r in self.requests()], ["todo"])
         self.assertEqual(self.sends(), [])
 
@@ -355,8 +356,8 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         [req] = self.requests()
         hits = "overlap: other: src/a.py (declared)\noverlap: same: docs (declared), src/a.py (declared)"
-        self.assertEqual(got.stdout, f"{hits}\nfiled {req['id']} in cos-x; no live chief reached, so it waits on "
-                                     f"cos-x's board for its chief's next start\n")
+        self.assertEqual(got.stdout, f"{hits}\nfiled {req['id']} in cos-x; no live chief reached, so the next "
+                                     f"cos watchdog --auto pass that reads this ledger rings its chief\n")
         self.assertTrue(req["fields"]["text"].endswith(f"\n{hits}"), req["fields"]["text"])
 
     def test_a_request_past_the_argv_limit_is_filed(self):

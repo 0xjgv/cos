@@ -10,9 +10,8 @@ issue, or an evidence path that does not exist or, made absolute, holds a newlin
 
 The item (ledger ask - --to driver --as flag --ring) names the sender: its ledger, LEDGER_AS, conversation, repo,
 branch and commit (sender), then each evidence path, made absolute. Its key is --key, else
-flag:<hash of the ledger and the issue>, so the same issue flagged again, by anyone, finds the open item: that is not
-rung again. A new item rings the ledger's live chief (ring); with none reached its ring stays pending, and cos watchdog
---auto rings the chief with it until one is reached.
+flag:<hash of the ledger and the issue>, so the same issue flagged again, by anyone, finds the open item. While its ring
+is pending it rings the ledger's live chief (ring); with none reached, so do a second run and cos watchdog --auto.
 Exits 0 once the item is written or found, 1 when the ledger refuses it.
 
 Runs under the system python3 (3.9); stdlib only."""
@@ -122,14 +121,19 @@ def normal(issue):
     return " ".join(issue.lower().split())
 
 
-def ring(ledger, n, text):
-    """The line to print for new item #n, filed with --ring, once text is given to the ledger's live chief
-    (review_queue.ring_item, which marks it rung): whether it was reached, else that cos watchdog --auto rings it.
-    `cos tell` rings with it too."""
-    import review_queue  # here, not at the top: only a new item rings, and review_queue imports most of cos/bin
+def ring(ledger, n, text=None):
+    """What came of giving item #n, while its ring is pending, to the ledger's live chief as text, else in its own words
+    (review_queue.ring_item, which marks it rung): whether it was reached, else that cos watchdog --auto rings it."""
+    import review_queue  # here, not at the top: it imports most of cos/bin
     pending, how = review_queue.ring_item(ledger, n, text)
-    return f"filed #{n} in {Path(ledger).name}; {how}" + (
-        ", so the next cos watchdog --auto pass that reads this ledger rings its chief" if pending else "")
+    return how + (", so the next cos watchdog --auto pass that reads this ledger rings its chief" if pending else "")
+
+
+def told(ledger, item, text=None):
+    """The line to print for item, as `ledger ask --key --ring --json` gave it, new or found open, once rung (ring)."""
+    n, name = item["seq"], Path(ledger).name
+    return (f"#{n} already open in {name} (key {item['key']}); " if item.get("existing") else
+            f"filed #{n} in {name}; ") + ring(ledger, n, text)
 
 
 def main(argv):
@@ -161,13 +165,10 @@ def main(argv):
         print(f"cos flag: ledger ask in {name} failed: {err.strip()}", file=sys.stderr)
         return 1
     item = json.loads(out)
-    if item.get("existing"):
-        print(f"#{item['seq']} already open in {name} (key {key}); not rung again")
-        return 0
     n, line = item["seq"], issue.splitlines()[0]
     line = line if len(line) <= 200 else line[:197] + "..."
-    print(ring(ledger, n, f"FLAG #{n} in {name} from {who}: {line}. Read it with `ledger show #{n}`; triage, then "
-                          f"`ledger answer {n} \"<what you did>\"`."))
+    print(told(ledger, item, f"FLAG #{n} in {name} from {who}: {line}. Read it with `ledger show #{n}`; triage, then "
+                                f"`ledger answer {n} \"<what you did>\"`."))
     return 0
 
 

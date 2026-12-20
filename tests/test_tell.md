@@ -3,4 +3,5 @@ A lead's message files one open item `--to driver` from the lead on no task, its
 the item stays open once the lead's task ends, and its ring reads `rung`.
 With no live chief the item's ring stays `pending` and the output says, literally, that the next `cos watchdog --auto` pass that reads this ledger rings its chief, with no send;
 a send Reason only queues (`queued:`, a chief gone offline since its lookup) reaches no one, and the output and the ring say the same.
+The same words again from the same lead find the open item, send its ring only while that is pending, and from another lead are an item of their own.
 No message, an empty or second argument, or a missing or empty `LEDGER_DIR` or `LEDGER_AS` is refused with exit 2 and the usage, writing and sending nothing; a name the ledger refuses exits 1 with its reason and rings no one.
