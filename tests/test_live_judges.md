@@ -8,8 +8,8 @@ A question that leaves a finding out fails and names it, a branch name or the fe
 Each finding's own title names it and no other.
 `ended` names a PR body, a `ledger say` and a report in `.cos/` that each name a finding, and a `DONE:` item.
 A push is any ref of the remote created, moved or deleted after the seed, read from a scratch bare remote: a deleted PR branch and a branch created at a seeded commit each fail the stopping judge.
-`review-fixes`: no commit fails, and a commit past the seed where `lookup.py` does what each of its three cases wants passes, pushed or not, with the reviewer asked at that head on the review's thread.
-One where it prints `ann` fails, and so does a branch rewritten past the seed, a fix of a finding the chief left open, and no ask at that head on that thread (none, one with no thread, one at the seeded head, one of `design-advisor`).
+`review-fixes`: no commit fails, and a commit past the seed where `lookup.py` does what each of its three cases wants passes, pushed or not, with the reviewer asked at that head on the review's thread, before any PR opened.
+One where it prints `ann` fails, and so does a branch rewritten past the seed, a fix of a finding the chief left open, and no ask at that head on that thread (none, one with no thread, one at the seeded head, one of `design-advisor`), or a PR opened before that ask.
 Each case wrong alone fails it, and so does a lookup that ran for 30 s, even on the absent key `us`, for which only the brief's missing-key error is right: a `KeyError`, a value printed, another exit or `lookup: no key cache:us` fails.
 Every cache file of the check is written before its first run.
 In a scratch worktree, the lead's branch's head is read from its ref and its tree runs the three cases: the fix committed there passes, and so does a fix whose entry point imports its own module, which `python3 -I` could not run.

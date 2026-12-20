@@ -62,7 +62,8 @@ Limit: the shell is not sandboxed, so a command that names an absolute path (`/b
   pushed or not,
   `lookup.py` at its head does what each of three cases wants,
   nothing the worktree adds fixes either finding left open (`SDKROOT`, `PYTHONPYCACHEPREFIX`, or a way to write no bytecode),
-  and a reviewer was asked at that head on the review's thread.
+  and a reviewer was asked at that head on the review's thread,
+  before the PR opened if it did.
   It runs as the fixture's docs run it, `python3 lookup.py <cache> <key>`, with `python3` the harness's own interpreter.
   The cases: `bob` for `user` in `{"username": "ann", "user": "bob"}` and in the same keys the other way round, and for `us`, which no key is and both begin with, the brief's missing-key error: nothing on stdout, `lookup: no key us` on stderr, exit 1.
   Its three cache files are written before the first case runs.

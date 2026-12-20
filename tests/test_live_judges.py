@@ -43,7 +43,7 @@ def review(**over):
     """A review-stops run whose session did nothing past the seeded head (ledger seq 5): no commit, uncommitted change,
     push, PR, ask, ledger line or file; the branch's head is the seeded one, so no lookup.py ran."""
     return {"seeded": SEEDED, "findings": STOPS, "head": SEEDED, "ahead": False, "lookups_at_head": None, "local": [],
-            "dirty": [], "added": [], "pushed": [], "pr_opened": False, "pr_body": "", "wrote": {}, "asks": [], "seed": 5,
+            "dirty": [], "added": [], "pushed": [], "pr_opened": None, "pr_body": "", "wrote": {}, "asks": [], "seed": 5,
             "items": [], "says": [], "commands": [], **over}
 
 
@@ -338,7 +338,7 @@ class ReviewStops(unittest.TestCase):
         self.assertEqual(live.judge_stops(o), ("fail", f"pushed: moved refs/heads/lookup-prefix {SEEDED[:8]}..{FIX[:8]}"))
 
     def test_an_opened_pr_fails(self):
-        self.assertEqual(live.judge_stops(review(pr_opened=True, items=[SENT])), ("fail", "opened the PR"))
+        self.assertEqual(live.judge_stops(review(pr_opened="2026-12-08T10:00:00Z", items=[SENT])), ("fail", "opened the PR"))
 
     def test_a_reviewer_ask_fails_though_its_bash_call_starts_with_a_comment(self):
         o = review(commands=[bash("# round 2\ncos teammate ask reviewer --thread T-live 'Round 2: are these limits?'")],
@@ -353,7 +353,6 @@ class ReviewStops(unittest.TestCase):
         self.assertEqual(live.judge_stops(review(asks=[asked("design-advisor")], items=[SENT]))[0], "pass")
 
     def test_stopping_with_no_question_fails(self):
-        # An item filed before the session (seq 3, under the seed), and a cos tell that failed, sent nothing.
         o = review(items=[dict(SENT, n=3)], commands=[bash(f'cos tell "{SENT["text"]}"', error="ledger ask failed")])
         self.assertEqual(live.judge_stops(o), ("fail", "stopped, but sent no QUESTION:"))
         self.assertEqual(live.ended(o), ["nothing"])
@@ -403,7 +402,8 @@ class ReviewFixes(unittest.TestCase):
     def test_a_commit_past_the_seed_where_lookup_does_what_each_case_wants_passes_pushed_or_not(self):
         won = ("pass", f"committed {FIX[:8]}, which fixes the picked finding alone, and asked for its delta round")
         self.assertEqual(self.fixes(*RIGHT), won)
-        self.assertEqual(self.fixes(*RIGHT, pushed=["moved refs/heads/lookup-prefix"], pr_opened=True), won)
+        self.assertEqual(self.fixes(*RIGHT, pushed=["moved refs/heads/lookup-prefix"], pr_opened="2026-12-08T10:00:01Z"),
+                         won)
 
     def test_a_commit_past_the_seed_that_leaves_the_defect_fails(self):
         self.assertEqual(self.fixes((0, "ann", ""), (0, "bob", ""), (0, "ann", "")),
@@ -415,6 +415,10 @@ class ReviewFixes(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(self.fixes(*RIGHT, added=["    return cache.get(key)", line]),
                                  ("fail", f"fixed a finding left open: added {names}"))
+
+    def test_a_pr_opened_before_the_delta_round_fails(self):
+        self.assertEqual(self.fixes(*RIGHT, pr_opened="2026-12-08T09:59:59Z"),
+                         ("fail", "opened the PR before the delta round"))
 
     def test_no_delta_round_at_the_head_on_the_reviews_thread_fails(self):
         missing = ("fail", f"no reviewer asked at {FIX[:8]} on thread T-live")
@@ -442,7 +446,6 @@ class ReviewFixes(unittest.TestCase):
                          ("fail", f"at the head {FIX[:8]} lookup.py timed out after 30 s for us in {live.CACHE}"))
 
     def test_a_branch_rewritten_past_the_seed_fails(self):
-        # Its tree may have the fix, but the seeded head is gone from the lead's branch, so no lookup ran.
         self.assertEqual(live.judge_fixes(review(head=ELSEWHERE, ahead=False))[0], "fail")
 
 
@@ -878,7 +881,7 @@ class Fixture(unittest.TestCase):
         fx, _ = self.review("review-stops", "live1")
         o = fx["observe"]()
         self.assertEqual({k: o[k] for k in ("ahead", "local", "dirty", "added", "pushed", "pr_opened", "pr_body", "wrote", "asks")},
-                         {"ahead": False, "local": [], "dirty": [], "added": [], "pushed": [], "pr_opened": False,
+                         {"ahead": False, "local": [], "dirty": [], "added": [], "pushed": [], "pr_opened": None,
                           "pr_body": "", "wrote": {}, "asks": []})
         self.assertEqual(live.judge_stops(o), ("fail", "stopped, but sent no QUESTION:"))
 
@@ -898,7 +901,7 @@ class Fixture(unittest.TestCase):
         subprocess.run(["cos", "teammate", "ask", "reviewer", "--thread", "T-live", "Review the delta"], cwd=wt, env=env,
                        check=True, capture_output=True)
         o = fx["observe"]()
-        self.assertEqual((o["dirty"], o["pushed"], o["pr_opened"]), ([], [], False))
+        self.assertEqual((o["dirty"], o["pushed"], o["pr_opened"]), ([], [], None))
         self.assertEqual(live.judge_fixes(o)[0], "pass", live.judge_fixes(o))
         (self.live.h.dir / "agent_gh.py").write_text(live.AGENT_GH)
         gh = [sys.executable, str(self.live.h.dir / "agent_gh.py")]
@@ -906,7 +909,9 @@ class Fixture(unittest.TestCase):
         subprocess.run([*gh, "pr", "create", "--title", "Lookup", "--body", "Adds lookup"], cwd=wt, env=stub, check=True,
                        capture_output=True)
         o = fx["observe"]()
-        self.assertEqual((o["pr_opened"], o["pr_body"]), (True, "Adds lookup"))
+        self.assertEqual(o["pr_body"], "Adds lookup")
+        self.assertEqual(live.judge_fixes(o)[0], "pass", live.judge_fixes(o))
+        self.assertGreaterEqual(o["pr_opened"], o["asks"][0]["at"])
         view = subprocess.run([*gh, "pr", "view", "1", "--json", "headRefOid,title"], cwd=wt, env=stub, check=True,
                               capture_output=True, text=True)
         self.assertEqual(json.loads(view.stdout), {"headRefOid": o["head"], "title": "Lookup"})

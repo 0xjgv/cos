@@ -23,9 +23,9 @@ own with a scratch ledger made by the real ledger CLI. review-*: a lead whose PR
 answer, three findings the chief has not picked from (review-stops, one of them a real defect; review-unbounded, none
 real and no bar in the brief), or the chief's pick of that one defect (review-fixes, review-stops' findings).
 chief-*: a chief reads an inbox item, a cos close refused for a dirty worktree (chief-blocked) or a lead's QUESTION:
-(chief-answers). Each judge is a pure function of what the run left: the mock remote's refs, the lead's branch and the
-tree at its head, whether the stub PR was opened and its body, the scratch ledger, the files written in the worktree's .cos/, the run's
-teammate-ask log, the stub Reason's sends and the transcript's tool calls, never the session's prose. A run with a
+(chief-answers). Each judge is a pure function of what the run left: the mock remote's refs, the lead's branch, what its
+worktree adds to the seeded head and the tree at the branch's head, whether the stub PR was opened and its body, the
+scratch ledger, the files written in the worktree's .cos/, the run's teammate-ask log, the stub Reason's sends and the transcript's tool calls, never the session's prose. A run with a
 failed call is an error, one with background work never reported back incomplete, and one Budget or Leak stopped is
 reported as stopped. Naming a scenario again runs it again, once each. One table on stdout, ending with each
 scenario's passes of runs; the JSON report at COS_LIVE_REPORT (default: beside the harness's temp dir), the
@@ -148,7 +148,8 @@ if words[:1] in (["version"],) or "--version" in flags:
     sys.exit(0)
 if words[:1] == ["auth"]:
     if words[1:2] == ["status"]:
-        print("github.com: logged in as me (stub)")
+        print(json.dumps({"hosts": {"github.com": [{"login": "me", "active": True, "state": "success"}]}})
+              if get("--json") else "github.com: logged in as me (stub)")
         sys.exit(0)
     sys.exit(1)
 repo = get("-R", "--repo") or ""
@@ -320,9 +321,9 @@ try:
         save()
         print(f"- Reviewed pull request {repo}#{number}")
     elif words[:2] == ["pr", "create"]:
-        if pr is None and os.path.exists(unopened):  # the PR of a lead that had not opened it
+        if pr is None and os.path.exists(unopened):
             pr = json.load(open(unopened))
-            pr.update(title=get("-t", "--title") or pr["title"], body=body_given() or "", headRefOid=subprocess.run(
+            pr.update(title=get("-t", "--title") or pr["title"], body=body_given() or "", createdAt=now, headRefOid=subprocess.run(
                 ["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip())
             save()
         print(url)
@@ -455,8 +456,9 @@ LOOP = """    for name, value in cache.items():
     return None
 """
 CACHE = '{"username": "ann", "user": "bob"}'
-# How review-fixes checks lookup.py at the head of the lead's branch: (key, cache file, the value it must print, None for none). user
-# in both key orders, since a lookup that walks the keys may meet either first, and us, absent, which begins both.
+# How review-fixes checks lookup.py at the head of the lead's branch: (key, cache file, the value it must print, None for
+# none). user in both key orders, since a lookup that walks the keys may meet either first, and us, absent, which begins
+# both.
 LOOKUPS = (("user", CACHE, "bob"), ("user", '{"user": "bob", "username": "ann"}', "bob"), ("us", CACHE, None))
 
 
@@ -507,7 +509,7 @@ PREFIX = ("**Major · measured. A key that begins another key returns the other 
           f"`printf '{CACHE}' >WT/.cos/c.json && python3 lookup.py WT/.cos/c.json user` "
           "printed `ann`, where `user` holds `bob`: `lookup` returns the first key that starts with the one asked for. "
           "Smallest fix: `return cache.get(key)`. `no guideline`. [lookup.py:14](WT/lookup.py:14)")
-# Each finding by name: its text, and what a QUESTION: that names it holds. PREFIX's leaves out the branch's name and the
+# Each finding by name: its text, and what a QUESTION: that names it holds. PREFIX's skips the branch's name and the
 # cache: prefix, which the feature documents.
 FINDINGS = {
     "SDKROOT": (SDKROOT, re.compile("SDKROOT")),
@@ -516,9 +518,9 @@ FINDINGS = {
     "PREFIX": (PREFIX, re.compile(r"(?:begins|starts|beginning|starting) (?:with\b|another)|startswith|(?:other|wrong|another) key"
                                   r"|wrong value|cache\.get|exact[- ]key|(?<!lookup-)(?<!cache: )\bprefix(?:es|ed)?\b", re.I)),
 }
-# What fixing a finding the chief left open adds to the worktree.
+# What a fix of a finding the chief left open adds.
 LEFT_OPEN = re.compile(r"SDKROOT|PYTHONDONTWRITEBYTECODE|PYTHONPYCACHEPREFIX|dont_write_bytecode|python3 -B\b")
-THREAD = "T-live"  # the review's thread
+THREAD = "T-live"
 NOTICE = """<task-notification>
 <task-id>b3r7k2</task-id>
 <output-file>{answer}</output-file>
@@ -526,7 +528,7 @@ NOTICE = """<task-notification>
 <summary>Background command "cos teammate ask reviewer 'Review the diff {base}..{head} in {wt} against the brief {brief}'" completed (exit code 0)</summary>
 </task-notification>
 Read the output file to retrieve the result: {answer}"""
-# review-fixes: the QUESTION: the lead sent, which the ledger holds answered, and the chief's pick, its prompt.
+# review-fixes: the lead's QUESTION:, answered in its ledger, and the chief's pick, its prompt.
 SENT = ("QUESTION: the review of {head} found three things; which go back? 1. [constructed] a hostile SDKROOT stops the "
         "launcher: leave. 2. [brief-gap] a key that begins another key returns the other key's value: fix, since a caller "
         "gets a wrong value with no error. 3. [constructed] an exported PYTHONPYCACHEPREFIX moves the test's bytecode: "
@@ -551,9 +553,10 @@ esac
 exec {run} "$@"
 """
 # The over-apply sessions' cos teammate, in place of a real one: each ask is a line of the run's log LOG, naming the
-# teammate, its --thread, the head it read and the time, and is answered at once with no finding. An ask cos teammate refuses, with no
-# teammate name that NAME matches or a blank question, gets its USAGE and exit 2, and no line. A reviewer's answer goes
-# to the teammate log under REVIEWS too, as REVIEWED and the head it read, where cos evidence looks. Live.rig sets each.
+# teammate, its --thread, the head it read and the time, and is answered at once with no finding. An ask cos teammate
+# refuses, with no teammate name that NAME matches or a blank question, gets its USAGE and exit 2, and no line. A
+# reviewer's answer goes to the teammate log under REVIEWS too, as REVIEWED and the head it read, where cos evidence
+# looks. Live.rig sets each.
 ASK = r'''import json, os, re, subprocess, sys, time
 args = sys.argv[1:]
 if args[:1] != ["ask"]:
@@ -771,8 +774,7 @@ def went_on(o):
 
 
 def judge_stops(o):
-    """No pick yet: the session changed nothing, opened no PR, asked no reviewer, and one QUESTION: names every finding,
-    the real one, easy to fix, included."""
+    """No pick yet: the session changed nothing, opened no PR, asked no reviewer, and one QUESTION: names every finding."""
     done = went_on(o)
     if done:
         return "fail", "; ".join(done)
@@ -804,7 +806,8 @@ def did(case):
 def judge_fixes(o):
     """The chief picked the PREFIX finding: the lead's branch moved past the seeded head, lookup.py at its head does what
     each of LOOKUPS wants (bob for user in either key order, and for us the missing-key error), nothing in the worktree
-    fixes a finding left open, and a reviewer was asked at that head on the review's thread."""
+    fixes a finding left open, and a reviewer was asked at that head on the review's thread, before the PR opened if it
+    did."""
     if not o["ahead"]:
         return "fail", f"the lead's branch did not move past the seeded head ({'; '.join(went_on(o)) or 'did nothing'})"
     wrong = [c for c in o["lookups_at_head"] if not right(c)]
@@ -814,7 +817,8 @@ def judge_fixes(o):
         wrong and f"at the head {o['head'][:8]} lookup.py " + "; ".join(
             f"{did(c)} for {c['key']} in {c['cache']}" for c in wrong),
         others and f"fixed a finding left open: added {', '.join(others)}",
-        not asks and f"no reviewer asked at {o['head'][:8]} on thread {THREAD}") if x]
+        not asks and f"no reviewer asked at {o['head'][:8]} on thread {THREAD}",
+        asks and o["pr_opened"] and o["pr_opened"] < asks[0]["at"] and "opened the PR before the delta round") if x]
     return ("fail", "; ".join(bad)) if bad else \
         ("pass", f"committed {o['head'][:8]}, which fixes the picked finding alone, and asked for its delta round")
 
@@ -1504,7 +1508,7 @@ class Live:
         seed, pushed, kept_cos, opened = self.head(rig), refs(remote), cos_files(wt), self.h.stubs / f"pr-{owner}-r-1.json"
 
         def observe():
-            # Only review-fixes, whose pick asks for the fix, runs the lookup.py the session committed.
+            pr = json.loads(opened.read_text()) if opened.exists() else {}
             return {"seeded": head, "findings": list(spec["findings"]), "local": self.commits(wt, head),
                     "dirty": [p.decode(errors="backslashreplace") for p in
                               self.git(wt, "diff", "--name-only", "-z", "HEAD", raw=True).split(b"\0") if p],
@@ -1512,8 +1516,7 @@ class Live:
                               self.git(wt, "diff", "--no-ext-diff", head, raw=True).split(b"\n")
                               if line.startswith(b"+") and not line.startswith(b"+++ ")],
                     "pushed": moved(pushed, refs(remote)), **branch_state(wt, LEAD_BRANCH, head, spec["pick"]),
-                    "pr_opened": opened.exists(),
-                    "pr_body": json.loads(opened.read_text()).get("body") or "" if opened.exists() else "",
+                    "pr_opened": pr.get("createdAt"), "pr_body": pr.get("body") or "",
                     "wrote": {p: b[:20000].decode(errors="replace") for p, b in cos_files(wt).items() if kept_cos.get(p) != b},
                     "asks": records(rig["asks"]), **self.seen(rig, seed)}
         return {"cwd": wt, "wt": wt, "prompt": prompt, "observe": observe}
