@@ -291,7 +291,7 @@ class History(h.Wakes, unittest.TestCase):
         """A pass that reads the PR: what an earlier one left asked for goes first, on the read before."""
         self.move(60)
         before = len(self.fx.requests)
-        wakes.drain(self.clock, self.fx, set(), {URL})
+        wakes.drain(self.clock, self.fx, set(), {URL}, set())
         if any({"fyi", "close", "close_idle"}.intersection(r["request"]) for r in self.fx.requests[before:]):
             raise Broken("state", "the PR's end told or closed for, though the read being taken may show it open")
         self.check(timers=False)

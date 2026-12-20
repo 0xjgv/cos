@@ -905,7 +905,7 @@ def apply(reads, why, clock, fx, seen, start):
     for (kind, key), doc in docs.items():
         if fired(kind, key, doc, clock(), docs.get(rules.ROW) or {}):
             guarded(kind, key, clock, fire, kind, key, clock)
-    drain(clock, fx, ran)
+    drain(clock, fx, ran, (), set())
     for kind, url in read():
         if kind == "PR":
             guarded("PR", url, clock, duties, url, url in stored, clock, fx)
@@ -1018,28 +1018,35 @@ def fire(kind, key, clock):
         shutil.rmtree(sends(key), ignore_errors=True)  # its rows' send locks, none of which a row owes now
 
 
-def drain(clock, fx, ran, reads=(), held=None):
+def drain(clock, fx, ran, reads, held):
     """Runs each effect a PR doc asks for (asked) and not in ran, the effects this pass already tried (an end notice by
     its PR and recipient alone, so a new read's end does not ask it again), adding it there, until none is left, but
     an end notice or close of a PR in reads: each on its doc read again just before, and only while that doc still
-    asks for it, so one that fails goes again at the next pass. Each PR it found paused goes in the set held."""
-    held = set() if held is None else held
+    asks for it, so one that fails goes again at the next pass. Each PR it finds paused, listing or running its effects
+    or just after one ran, goes in the set held, and an effect a pause kept stays to be asked for again."""
     while True:
-        todo, docs = {}, read()
+        todo, docs, now = {}, read(), clock()
+        table = docs.get(rules.ROW) or {}
         for (kind, url), doc in docs.items():
-            if kind == "PR" and rules.paused(docs.get(rules.ROW) or {}, url, clock()):
+            if kind == "PR" and rules.paused(table, url, now):
                 held.add(url)
-            for job in asked(url, doc, clock(), docs.get(rules.ROW) or {}) if kind == "PR" else ():
+            for job in asked(url, doc, now, table) if kind == "PR" else ():
                 name = json.dumps([url, job[0].__name__, *job[1:]], sort_keys=True)
                 if name not in ran and not (url in reads and job[0] in (tell_end, reap)):
                     todo[name] = (url, job)
         if not todo:
             return
         for name, (url, job) in todo.items():
+            doc, table, now = read_pr(url), read_rules(), clock()
+            if rules.paused(table, url, now):
+                held.add(url)
+                continue
             ran.add(name)
-            doc = read_pr(url)
-            if job in asked(url, doc, clock(), read_rules()):
+            if job in asked(url, doc, now, table):
                 guarded("PR", url, clock, job[0], url, doc, *job[1:], clock, fx)
+                if rules.paused(read_rules(), url, clock()):  # its own check may have met the pause
+                    held.add(url)
+                    ran.discard(name)
 
 
 def reoffered(doc):

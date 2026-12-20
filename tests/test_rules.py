@@ -882,6 +882,65 @@ class PauseTests(Ruled, unittest.TestCase):
             self.observe(952, flags=("conflict",))
         self.assertEqual(sent()[-1], ["a952/s2", "WAKE", "conflict"])
 
+    def test_a_wake_or_pop_up_a_pause_kept_from_the_first_drain_goes_though_the_pause_ends_before_its_next_round(self):
+        # Session 1 ends with no pass after: PR 955's wake is handed to 2, and 956's, with nobody left, is missed. A pause
+        # comes just before the drain runs each, and goes before the drain's next round lists the PR again; the read
+        # that follows shows ci-failed for 955 and nothing for 956.
+        for n, ks in ((955, (1, 2)), (956, (1,))):
+            self.subscribe(n, *ks)
+            for _ in range(2):
+                self.observe(n, flags=("conflict",))
+            self.live(n, 1, False)
+            list(wakes.session(conv(n, 1), False, now=self.t))
+            steps = []
+
+            def comes(url, read=wakes.read_pr):
+                if not steps:
+                    steps.append(self.set(f"o/r#{n}", "pause", "on"))
+                return read(url)
+
+            def goes(*args, pick=wakes.read, **more):
+                if len(steps) == 1 and not more.get("only"):  # the next round's list, not read_pr
+                    steps.append(self.set(f"o/r#{n}", "pause"))
+                return pick(*args, **more)
+            with mock.patch.object(wakes, "read_pr", comes), mock.patch.object(wakes, "read", goes):
+                self.observe(n, flags=("ci-failed",) if n == 955 else ())
+            self.assertEqual(len(steps), 2)
+        self.subscribe(956, 2)
+        for _ in range(2):
+            for n in (955, 956):
+                self.observe(n, flags=("conflict",))
+        for n in (955, 956):
+            self.assertIn([f"a{n}/s2", "WAKE", "conflict"], [e.split(" ")[1:4] for e in self.sends(n)])
+
+    def test_a_wake_handed_on_goes_after_a_pause_its_first_drain_met_between_two_clock_reads(self):
+        # PR 957 exempts itself from a wider pause until just before that pause ends. The pass's first drain reads the
+        # clock as the exemption runs out, and its read is stored after the wider pause ended too.
+        self.subscribe(957, 1, 2)
+        for _ in range(2):
+            self.observe(957, flags=("conflict",))
+        self.live(957, 1, False)
+        list(wakes.session(conv(957, 1), False, now=self.t))
+        self.set("o/r#957", "pause", "off", "--for", "1m")
+        start = self.t
+        self.t += 1
+        self.set("*", "pause", "on", "--for", "1m")
+        ticks = iter((59.9, 60.5))
+        self.t = start + 59.9
+
+        def clock():
+            self.t = start + next(ticks, 62)
+            return self.t
+
+        def lookup(*args, pick=wakes.logs):
+            self.t = start + 62
+            return pick(*args)
+        with mock.patch.object(wakes, "logs", lookup):
+            wakes.apply({URL.format(957): pr_facts(957, flags=("ci-failed",))}, {}, clock, self.fx, {}, self.t)
+        for _ in range(2):
+            self.observe(957, flags=("conflict",))
+        self.assertIn(["a957/s2", "WAKE", "conflict"], [e.split(" ")[1:4] for e in self.sends(957)])
+
     def test_a_wake_handed_on_as_its_pause_ends_within_a_read_goes_to_the_session_it_was_handed_to(self):
         self.subscribe(940, 1, 2, 3)
         self.observe(940, flags=("conflict",))

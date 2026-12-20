@@ -274,7 +274,8 @@ class Watchdog(unittest.TestCase):
     def test_a_missed_wake_on_offer_to_a_session_is_filed_only_once_the_offer_is_over(self):
         missed = {"key": "b" * 40 + "/conflict/", "packet": "WAKE conflict"}
         doc = dict(last=self.read(flags=("conflict",), sha="b" * 40), missed=missed,
-                   subscribers=[{"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}])
+                   subscribers=[{"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}},
+                                {"conv": CHIEF, "status": "active", "via": "watch"}])
         self.pr_task(**doc, pending={"key": missed["key"], "to": CHIEF, "at": iso(self.t), "gen": "g", "phase": "offered",
                                      "tried": []})
         self.tick()

@@ -25,7 +25,7 @@ A PR read open with flags and a delivered wake whose lead has no live pane goes 
 A PR read open with no flags and ready to merge whose lead has no live pane files and rings nothing, while the same read with `conflict` and not ready files one item and rings the chief.
 Under a `cos set` rule, a kind it drops files and rings nothing, the kinds left are filed alone under their own wake key, and the rule's end files the missed wake whole.
 A paused PR still gets its lead subscribed but files and rings nothing, in a dry run names nothing, and goes to the chief once after the pause; a pause set while the ledger is read files and rings nothing.
-A missed wake on offer to a session files and rings nothing.
+A missed wake on offer to a session files and rings nothing until that offer ends, then files one item and rings the chief.
 A missed `conflict` wake of an older head files and rings nothing once the PR reads ready to merge with no flags, and files one item and rings the chief beside a read that holds no `ready` field; one of a kind the last read, which shows another, no longer shows files and rings nothing.
 A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) gets no subscribe (not even for a former lead's conversation rex-agents still records under its id), and its ready PR is no orphan;
 its missed wake is filed and rung with no word of a lead: `Take it: cos watch <url> --take.` A subscribe that fails (another writer holding `wakes.db`'s write lock past its 5 s) prints one line for its task, naming `database is locked`, and the next task's wake is still filed;
