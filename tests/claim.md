@@ -37,8 +37,8 @@ its declined row and another conversation's stay as they were;
 `SessionStart` with `source: resume` makes it active again with its pane and real cwd on each PR where it is active or offline (not declined, not another conversation's),
 takes the missed wake nobody owns,
 delivered and started,
-and prints it as its WAKE packet,
-the PR's URL added to the header an older cos stored without it and no next subscriber named,
+and prints it as the WAKE its PR's last read shows,
+with no next subscriber named,
 under one header line;
 `SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even when `wakes.db` cannot be opened, but not for `reason: other` (a hangup: a closed or killed pane), which leaves `wakes.db` as it was too, though the session owns a PR there;
 `SessionStart` removes the record;

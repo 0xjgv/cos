@@ -1155,7 +1155,7 @@ next if you don't answer: me/other-session@mini
 no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url>
 ```
 
-The header holds the PR's URL once, and an item under it prints its `#<fragment>` alone; any other URL prints whole, as does each item of a wake an older cos stored, which goes out with the URL added to its header.
+The header holds the PR's URL once, and an item under it prints its `#<fragment>` alone; any other URL prints whole.
 The `next if you don't answer:` line names the next candidate's Reason address, or its conversation id when it has none, and is left out when there is none.
 A log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`.
 Each wake key (`wake_key`, below) wakes once: a push,
@@ -1192,6 +1192,10 @@ A green read, another failing check or a new owner starts the count over; pendin
    `cos watchdog --auto` files it for the chief (see PR tasks).
    A session on the PR's branch that never pushed it runs `cos watch <url>`.
 
+A wake goes out only while the PR's last read shows it, and its text is built from that read as it is sent.
+A wake that a newer read replaced is not sent, shown to a resumed session or popped up, its ack timer takes no session offline, and the state that replaced it gets a wake of its own once it settles.
+A session that resumes while a pass is sending the wake it missed to another one is shown it at once and owns it, so both sessions can have it, and no session is sent it again for that.
+
 <a id="rules-on-the-fly"></a>
 **Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, or which kinds of event wake anyone, from the next pass on, with no restart.
 The scope is `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's URL, kept in lower case.
@@ -1213,9 +1217,16 @@ cos rules https://github.com/owner/repo/pull/12
   A wake for the kinds that remain names only those.
   The PR's stored read keeps every flag, so `cos queue`, `cos board`, `cos watches` and `cos pr` still show a dropped kind and the PR does not read ready.
 
-A wake offered, delivered or missed before a `kinds` rule, and naming a kind it drops, is not sent, timed or replayed; the PR's next read replaces it with one for the kinds that remain, if any, even when they woke their session before.
-When the rule is removed or its `--for <number>m|h|d` passes, a PR that still has the kind open gets its wake once, at its next read and the one that confirms it (about 6.5 minutes at most, or up to `COS_SETTLE_MAX_MIN`, 10, more while its checks run), even one its session had answered before.
-A rule set and ended between two reads of a PR brings back no wake its session already got, but for one a session resumed meanwhile was not shown.
+When a `kinds` rule starts or ends, by removal or once its `--for <number>m|h|d` passes, and drops or gives back a kind that the PR's last read found open, the PR's next read decides what goes out.
+Until that read no wake of the PR is sent, timed, replayed or popped up, not even one that names no dropped kind.
+If the kind is still open, the read then sends one wake for the kinds that show, if any, even when they woke their session before and it answered: at that read and the one that confirms it, about 6.5 minutes at most, or up to `COS_SETTLE_MAX_MIN`, 10, more while the PR's checks run.
+If the kind has closed and the rest shows as before, a wake already sent for that rest goes on as it was, with its ack timer; a read that finds the PR needing nothing clears the wake.
+A wake that names a kind a rule drops waits for as long as the rule holds.
+A session resumed while its wake waits is shown nothing, and no ack timer runs on it.
+The read that finds the wake again, once the rule is over, sends it, to the PR's owner first, if it has one.
+Until that read a `cos ack` from the session that holds the wake, or that missed it, answers it, which does not keep the read from sending what a rule changed.
+From a session that held or missed it, then resumed and was shown nothing, `cos ack` prints `cos ack: this session holds no delivered wake on <url>, so nothing was acked; …`, exits 1 and changes nothing.
+A rule set and ended between two reads of a PR leaves things as that first read had them: what it held back goes out at the next pass, and no wake its session already got comes back, unless that session resumed meanwhile and was shown nothing.
 `cos rules` lists each rule with its value, its end, when it was set and by whom: the conversation that ran `cos set`, else `shell`.
 Any shell or session may set one.
 They live in one row of `wakes.db`, which each `cos set` reads and writes in one transaction, and whose doc only `cos/bin/rules.py` reads.
@@ -1232,7 +1243,11 @@ It answers nothing else: a comment or review that comes after it, the same comme
 A wake with other flags beside `pr-comments` comes once more with those alone, since its state changed, unless the PR still keeps a delivery of that state's wake (it keeps the last 20).
 The ack moves the PR's next read up to `COS_POLL_HOT_S` from now, and the stored state changes on the next read that succeeds.
 Only an ack row of the head, with `pr-comments` in its key's flags, that names a comment answers it, so a row trimmed past the last 20 answers nothing and the flag returns.
-A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
+A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed,
+a `cos ack` from the session it was delivered to,
+while no wake of the PR is out and the PR still counts this one as delivered to it (a rule or a newer read that kept it from a session ends that, and the wake comes again),
+makes that session active and the owner again and clears `missed`;
+the pop-up already sent stays.
 A push of another head than the missed wake's, from whichever session, as `cos claim-hook` sends it through the branch (not one a branch's move onto its PR carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 The pusher is sent nothing and, unless it declined, owns the PR, whose next read is due at once, so the next wake is the new head's and goes to the pusher first.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
@@ -1246,7 +1261,7 @@ The PR's doc keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `
 
 The pass delivers each packet on its own machine, in process (`deliver.act`), since Reason resolves a conversation's address only on the session's machine and each `wakes.db` holds only its machine's sessions.
 Each hook records where its session runs on the PR entry: `cos claim-hook`'s push and `SessionStart` (`resume`) and `cos watch` send `pane` (`REX_BLOCK`) and `cwd` (the session's real one), and a later reading replaces them.
-The pass hands deliver `{conv, pane, cwd, packet, resume: true}`, one delivery at a time.
+The pass hands deliver `{conv, pane, cwd, packet, resume: true, same}`, `same` the PR and the wake key, one delivery at a time.
 deliver sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` (15 minutes; `COS_ACK_S` seconds overrides it) to ack;
 `failed` marks it `offline` (`deliver failed: <deliver's cause>`) and the next candidate is offered the wake in the same pass;
@@ -1376,7 +1391,7 @@ When `claude --resume` reopens the session (same session id),
 each PR where it is active or offline takes it back with its pane and cwd,
 so the next wake finds the pane it resumed in: it is active again,
 a live owner keeps the PR,
-and with no owner a wake that went missed while it was closed is printed into the resumed session's context,
+and with no owner a wake that went missed while it was closed is printed into the resumed session's context (not while it waits for a read, see Who gets a WAKE),
 recorded as delivered to it (and in the doc's `sessions[<conv>]`),
 with `COS_ACK_MIN` to answer.
 An `offline` session is looked up again when a later wake reaches it in the order, and comes back active when it is live, so a resume whose hook failed still comes back.
@@ -1465,7 +1480,10 @@ On a machine with no screen login, `cos install-launchd` stages `com.0xjgv.cos` 
 Rex restores each pane as an empty shell, a husk, and reruns no command; only a pane with its own Rex resume record, such as a chief launched from a shell, gets `claude --resume` from Rex.
 Every lead, chief and asker the restart killed stays down until someone brings it back (see Revive on demand); a lead with an open PR also comes back on its next WAKE.
 `cos revive` tells a lead that last wrote its transcript before the machine booted (`kern.boottime` on macOS, `btime` in `/proc/stat` on Linux) that the machine restarted and that any command it had running died with it.
-A WAKE delivered to a session that died before it answered comes back when the session resumes: its `SessionStart` hook prints the packet again and the ack timer starts over, unless the session started with that WAKE (`deliver`'s resume, or the hook already printed it).
+A WAKE delivered to a session that died before it answered comes back when the session resumes: its `SessionStart` hook prints the wake again,
+as the PR was last read,
+and the ack timer starts over,
+unless the PR no longer shows it or the session started with that WAKE (`deliver`'s resume, or the hook already printed it).
 The restart hands that WAKE to no one and pops up no one: its SIGTERM ends each Claude Code session with reason `other`, an unclean end, which keeps the session's wakes (session hooks, above).
 With FileVault on, the machine waits at its unlock screen until someone types the password, unless it restarted with `sudo fdesetup authrestart`.
 

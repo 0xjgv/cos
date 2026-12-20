@@ -201,9 +201,10 @@ mkdir -p "$COS_STATE" "$tmp/resumed-in"
 u=https://github.com/o/r/pull/
 seed "$(jq -nc --arg u "$u" '
   def e(c; st): {conv: ("claude-code:" + c), status: st, via: "watch", worktree: "/w", pane: "block:old", cwd: "/old"};
-  def wake: {key: "aaaaaaa/ci-failed", packet: "WAKE ci-failed · PR #2"};
+  def last: {state: "OPEN", sha: "aaaaaaa", flags: ["ci-failed"], wake_key: "aaaaaaa/ci-failed",
+             checks: {failed: [{name: "unit", url: ""}]}};
   [["PR", $u + "1", {subscribers: [e("s-1"; "active"), e("s-2"; "offline")], owner: "claude-code:s-1"}],
-   ["PR", $u + "2", {subscribers: [e("s-1"; "offline")], missed: wake, wake: wake}],
+   ["PR", $u + "2", {subscribers: [e("s-1"; "offline")], missed: {key: last.wake_key}, last: last}],
    ["PR", $u + "3", {subscribers: [e("s-1"; "declined")]}],
    ["PR", $u + "4", {subscribers: [e("s-10"; "active")]}],
    ["PR", $u + "6", {subscribers: [e("s-1"; "offline")]}]]')"
@@ -237,7 +238,9 @@ docs | jq -e --slurpfile was "$tmp/docs" --arg u "$u" '
 [[ $(cat "$ended" 2>/dev/null) == prompt_input_exit ]] || fail "SessionEnd records no clean end at $ended"
 session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume", "cwd": "'"$tmp/resumed-in"'"}' \
   "cos: came while this session was closed:
-WAKE ci-failed · PR #2 ${u}2
+WAKE ci-failed · ${u}2 @ aaaaaaa
+failed: unit
+do: fix the failed checks; push once, end your turn.
 no push: cos ack <url> \"<why>\" (--ask asks your human) · stop: cos unwatch <url>"
 docs | jq -e --arg u "$u" --arg cwd "$tmp/resumed-in" '
   def me(n): .["PR " + $u + n].subscribers[] | select(.conv == "claude-code:s-1");

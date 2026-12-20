@@ -961,15 +961,13 @@ class CrashTests(Wakes, unittest.TestCase):
         self.assertEqual((self.sends(914), self.state(914)["decisions"][-1]["told"],
                           list(wakes.owed(self.state(914)))), ([], "", []))
 
-    def test_a_pass_killed_while_a_reads_packet_is_built_sends_it_at_the_next_read(self):
+    def test_a_pass_killed_while_a_reads_logs_are_read_sends_its_wake_at_the_next_read(self):
         # Before the read is written: its doc is still due, so the next tick reads it again and wakes for it.
         self.subscribe(903, 1)
         read = lambda keys: ({k: pr_facts(903) for k in keys}, {})
-        self.fx.building = kill
-        with self.assertRaises(Killed):
+        with self.assertRaises(Killed), mock.patch.object(wakes, "logs", kill):
             wakes.tick(self.clock, self.fx, read)
         self.assertEqual((self.sends(903), "last" in self.state(903), self.state(903)["due"]), ([], False, 0))
-        self.fx.building = None
         self.assertTrue(wakes.tick(self.clock, self.fx, read))
         self.assertEqual((len(self.sends(903)), self.state(903)["owner"]), (1, conv(903, 1)))
 

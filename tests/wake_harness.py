@@ -133,14 +133,13 @@ class Outside:
     replies: conv → the result its deliver answers whatever else holds; closes: (close or close_idle, conv) →
     "<result>: <why>" (default delivered); failing: addresses whose send fails ("--notify" for pop-ups); down: Rex and
     Reason unreadable, every deliver unknown; gh_down: re-requests fail; during(request): runs before each deliver
-    answers, as a hook that lands while it is out; building(s): runs before each packet is built. log holds each send
-    tried, "send <to> <text>"; requests each deliver
-    request with its reply; gh each re-request's gh arguments."""
+    answers, as a hook that lands while it is out. log holds each send tried, "send <to> <text>"; requests each
+    deliver request with its reply; gh each re-request's gh arguments."""
 
     def __init__(self):
         self.live, self.resumable, self.replies, self.closes, self.failing = {}, set(), {}, {}, set()
         self.down = self.gh_down = False
-        self.during = self.building = None
+        self.during = None
         self.log, self.requests, self.gh = [], [], []
 
     def deliver(self, r):
@@ -180,12 +179,13 @@ class Outside:
         return not self.gh_down
 
     def packet(self, s, ci):
-        if self.building:
-            self.building(s)
         return effects.packet(s, ci)
 
     def moved(self, s):
         return REAL_EFFECTS.moved(self, s)  # the test's state root holds the records, and their clones are its repos
+
+    def logs(self, s):
+        return prstate.logs(s)
 
     def address(self, c):
         return self.live.get(c, "")

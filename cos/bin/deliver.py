@@ -3,7 +3,7 @@ delivers a packet to it, or closes the task it leads on an ended PR.
 
 Request: {"conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or None>,
           "cwd": <the session's directory, or "">, "packet": <text>, "resume": <bool>,
-          "same": <the packet less its PR's note, on a wake that carries one>,
+          "same": <what names the wake, whatever its packet says: its PR and key>,
           "fyi": <an ended PR's change_key, on its end notice only>}
 Reply:   (result, why[, {"gone": True}]): result "delivered" | "resumed" | "failed" | "unknown" | "busy", why a text
 
@@ -323,7 +323,7 @@ def off_reason(r):
         lead, task = t.get("lead") or t["id"], f" ({Path(ledger).name}/{t['id']})"
         env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
         text = f"cos: not sent over Reason, which has no live session for you:\n{r['packet']}"
-        # Keyed by the packet less its note (same): the pass's next offers of one WAKE reuse one open item.
+        # Keyed by what names the wake (same): the pass's next offers of one WAKE reuse one open item.
         key = f"wake:{conv}:{hashlib.sha256(r.get('same', r['packet']).encode()).hexdigest()[:16]}"
         item = effects.ask(t["id"], text, lead, key, env=env, timeout=20)
         done.append(f"inbox item #{item} for {lead}" if item else f"the inbox item for {lead} failed")
