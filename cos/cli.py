@@ -22,7 +22,7 @@ from .bin import profiles as profile_config
 from .bin import identities
 from .bin import rules as rule_book
 from . import memory as chief_memory
-from .chief import launch as launch_chief, repo
+from .chief import alive, asker_line, launch as launch_chief, recorded, repo, shell_word
 from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
@@ -79,7 +79,8 @@ HELP = (
             "then `cos install-launchd --refresh`; it stays too, with exit 1 and the cause, while `launchctl` cannot "
             "say whether it runs or its bootout leaves it loaded",
             "`--refresh` (run by every install and update) does nothing unless a job here runs this cos; then it "
-            "installs the jobs with their PATH and REX_SERVER, and restarts a `cos serve` that runs another build",
+            "installs the jobs with their PATH and REX_SERVER (a LaunchDaemon with its SSH_AUTH_SOCK too), not this "
+            "shell's, and restarts a `cos serve` that runs another build",
             "with no screen login (no gui/<uid> domain, as on the mini) no LaunchAgent loads, so it writes the jobs "
             "as LaunchDaemons that run as you (UserName, with your HOME) to <state root>/boot/, changes nothing else, "
             "and prints the commands an admin runs once: `launchctl bootout` of each retired daemon joined by `&&` "
@@ -156,10 +157,14 @@ HELP = (
             "push",
             "exits 1 when wakes.db cannot be opened or read, or is locked past 5 s, naming the file and the cause; "
             "else 0, a pass another one held included")),
-        ("update", "[vX.Y.Z]", "install the latest release, or that one", "w", ("update [vX.Y.Z]",), (
+        ("update", "[vX.Y.Z|main]", "install the latest release, that one, or main's head", "w", ("update [vX.Y.Z|main]",), (
             "`cos update` installs the latest release; `cos update v0.6.0` pins or rolls back",
             "downloads no wheel when that version is already installed; needs a gh login that can read the repo",
-            "then runs `cos install-launchd --refresh` and `cos leftovers`, so a second run finishes one cut short")),
+            "then runs `cos install-launchd --refresh` and `cos leftovers`, so a second run finishes one cut short",
+            "`cos update main` clones main, builds and installs its head as `make install` does, or neither when it is "
+            "installed, and runs the same two; it prints `cos version` and the steps left to you: the `cos asker` line of "
+            "each ledger whose chief runs without one, and `cos restart-me`; a step that fails exits 1 as `cos update: "
+            "<clone|build|install|refresh>: <cause>`, and cos stays as it was unless the install had begun")),
         ("leftovers", "[--remove]", "list what older cos versions left here that no cos code uses now", "w",
          ("leftovers [--remove]",), (
             "lists and writes nothing; every install runs it last: a `remove` line counts files of one name cos can "
@@ -1031,6 +1036,7 @@ ENV = """the environment cos reads
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
+  COS_SOURCE              the git repo `cos update main` clones (https://github.com/0xjgv/cos)
   COS_POLL_S              seconds between the wakes loop's GitHub reads of a PR (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a wake waits for its confirming read at most (10)
@@ -1411,14 +1417,31 @@ def ack(args):
 
 
 def update(args):
-    if len(args) > 1 or (args and not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", args[0])):
+    head = args == ["main"]
+    if len(args) > 1 or (args and not head and not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", args[0])):
         print(usage("update"), file=sys.stderr)
         return 2
     env = dict(os.environ)
     env.pop("COS_VERSION", None)
     if args:
-        env["COS_VERSION"] = "v" + args[0].lstrip("v")
-    return subprocess.run(["sh", str(PKG / "install.sh")], env=env).returncode
+        env["COS_VERSION"] = "main" if head else "v" + args[0].lstrip("v")
+    if head:
+        sys.path.insert(0, str(PKG / "bin"))
+        import asker  # before the install replaces this package's files
+    code = subprocess.run(["sh", str(PKG / "install.sh")], env=env).returncode
+    if code or not head:
+        return code
+    print("Left to you:")
+    for ledger in sorted({p.parent.resolve() for p in profile_config.state_root().glob("*/chief.json")}):
+        rec = recorded(ledger)
+        chief, its = alive(rec) if rec else [], asker.live(asker.recorded(ledger))
+        if chief is None or its is None:
+            print(f"cos update: cannot read whether the chief and asker of {shell_word(ledger.name)} run (ps failed)", file=sys.stderr)
+        elif chief and not its:
+            print(f"  {shell_word(ledger.name)} has a chief and no asker: in a Rex pane on the chief's right, run\n"
+                  f"    {asker_line(ledger, rec.get('cwd'), rec.get('config'))}")
+    print("  each running session takes the new hooks and prompts once it runs `cos restart-me`")
+    return 0
 
 
 def _output(*command):
@@ -1487,8 +1510,8 @@ def _bootout(domain, label, path):
 # shortcut: delete once no machine runs restate-server
 def _unimported_restate(domain):
     """Why domain's restate-server job stays, else None: launchctl did not say whether it is loaded, or it is and
-    wakes.db holds no ("Cutover", "restate") row, so retiring it now would leave its state uncarried (`cos update`'s
-    refresh runs no cutover)."""
+    wakes.db holds no ("Cutover", "restate") row, so retiring it now would leave its state uncarried (`cos update`
+    to a release runs no cutover)."""
     job = _launchd_job(domain, RESTATE_LABEL)
     if job is not True:
         return job and f"{job}, so whether it runs is unknown; run `cos install-launchd --refresh` again"
@@ -1544,11 +1567,13 @@ def install_launchd(args):
     # launchd's own PATH finds neither rex nor rex-agents, ledger, gh or reason-network where this shell does, and no
     # job reads ~/.zshenv.
     env = {key: os.environ.get(key, "") for key in ("PATH", "REX_SERVER", "SSH_AUTH_SOCK")}
-    # --refresh keeps the installed job's values; a plain install takes this shell's, but not its blanks: a shell
-    # with no ssh agent must not stage a daemon that drops the one it has.
+    # --refresh keeps the installed job's values, its lack of an ssh agent too: this shell's may be its pane's own. A
+    # plain install takes this shell's, but not its blanks, which would stage a daemon that drops the agent it has.
     for label in (*RETIRED_LABELS, COS_LABEL):
         saved = (mine.get(label) or {}).get("EnvironmentVariables", {})
         env.update((key, value) for key, value in saved.items() if refresh or not env.get(key))
+    if refresh and COS_LABEL in mine:
+        env["SSH_AUTH_SOCK"] = mine[COS_LABEL].get("EnvironmentVariables", {}).get("SSH_AUTH_SOCK", "")
     # A retired job goes when it runs this cos, as any other; restate-server's, which runs no cos, by its label.
     retired = sorted(set(mine) - labels | ({RESTATE_LABEL} if (folder / f"{RESTATE_LABEL}.plist").exists() else set()))
     kept = RESTATE_LABEL in retired and _unimported_restate(domain)

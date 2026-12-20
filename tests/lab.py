@@ -131,7 +131,8 @@ if a[:1] == ["who"]:
 elif a[:1] == ["send"] and not (E / "down").exists(): add("sent", a[1:])
 else: sys.exit("reason is down")
 ''',
-    # What launchd has loaded (label -> the plist's text when it was), in <ext>/jobs; a label in <ext>/stuck never leaves.
+    # What launchd has loaded (label -> the plist's text when it was), in <ext>/jobs; a label in <ext>/stuck never leaves,
+    # and with <ext>/no-screen nobody is logged in at the screen.
     # A job it starts or restarts is cos serve: a pid of its own in <ext>/pid, named with its build in serve.lock.
     "launchctl": r'''
 def serve():
@@ -140,7 +141,7 @@ def serve():
     lock = pathlib.Path(HOME) / ".local/state/cos/serve.lock"
     subprocess.run(["/bin/sh", "-c", 'cat > "$1"', "x", str(lock)], text=True, input=f"{get('pid', 0)} " + build.strip().replace("(", "").replace(")", "") + (" \n" if "(" not in build else "\n"))
 jobs, label = get("jobs", {}), os.path.basename(a[2])[:-6] if len(a) > 2 else a[-1].rsplit("/", 1)[-1]
-if a[0] == "print" and a[1].count("/") == 1: sys.exit(0)
+if a[0] == "print" and a[1].startswith("gui/") and a[1].count("/") == 1: sys.exit(113 if (E / "no-screen").exists() else 0)
 elif a[0] == "print":
     if label not in jobs: sys.exit(113)
     if (E / "pid").exists(): print(f"\tpid = {get('pid', 0)}")

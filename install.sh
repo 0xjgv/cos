@@ -18,7 +18,7 @@ sha256() {
 
 version=${COS_VERSION:-}
 version=${version#v}
-if [ -n "$version" ]; then
+if [ -n "$version" ] && [ "$version" != main ]; then
     printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "COS_VERSION must look like v0.1.0"
 fi
 base=${COS_DOWNLOAD_BASE:-https://github.com/$REPO/releases}
@@ -49,12 +49,6 @@ fetch() {
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' 0
 trap 'exit 1' HUP INT TERM
-
-fetch checksums.txt "$tmp/checksums.txt"
-wheel=$(awk -v v="$version" '{sub(/^\*/, "", $2)} $2 ~ /^cos-[0-9]+\.[0-9]+\.[0-9]+-py3-none-any\.whl$/ && (v == "" || $2 == "cos-" v "-py3-none-any.whl") {f = $2; n++} END {if (n == 1) print f}' "$tmp/checksums.txt")
-[ -n "$wheel" ] || die "expected one cos wheel in $release/checksums.txt"
-wheel_version=${wheel#cos-}
-wheel_version=${wheel_version%-py3-none-any.whl}
 
 bin_dir=$(uv tool dir --bin)
 # Each Claude Code config cos launches from, once: this shell's, ~/.claude, the leads' and each account
@@ -91,15 +85,53 @@ link_skill() {
         done
     done
 }
+REFRESH_FAILED=3  # the exit that says cos is installed and its service refresh failed
 # Reload this cos's launchd jobs on the new code, then list what older versions left (a rollback's cos may lack that).
 refresh() {
-    "$bin_dir/cos" install-launchd --refresh || die "installed, but the service refresh failed: run \`cos install-launchd\`"
+    "$bin_dir/cos" install-launchd --refresh ||
+        { echo "cos install: installed, but the service refresh failed: run \`cos install-launchd\`" >&2; exit $REFRESH_FAILED; }
     if "$bin_dir/cos" help leftovers >/dev/null 2>&1; then
         "$bin_dir/cos" leftovers || echo "cos install: the list of leftovers above is not whole" >&2
     fi
 }
 # `cos version` prints `<version> (<commit>)`, `ledger version` the version alone.
 at_version() { v=$("$bin_dir/$1" version 2>/dev/null) && [ "${v%% *}" = "$wheel_version" ]; }
+# Run one step of `cos update main`: a failure names the step with what it printed on stderr as the cause.
+step() {
+    name=$1 code=0
+    shift
+    { err=$("$@" 2>&1 >&3) || code=$?; } 3>&1
+    if [ "$name $code" = "install $REFRESH_FAILED" ]; then name=refresh; fi
+    if [ "$code" -ne 0 ]; then echo "cos update: $name: ${err:-exit $code}" >&2; exit 1; fi
+    if [ -n "$err" ]; then printf '%s\n' "$err" >&2; fi
+}
+if [ "$version" = main ]; then
+    src=$tmp/cos
+    step clone env GIT_TERMINAL_PROMPT=0 git clone -q --branch main "${COS_SOURCE:-https://github.com/$REPO}" "$src"
+    # As scripts/package.sh stamps a build of it.
+    tag=$(git -C "$src" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null) || tag=
+    build="${tag#v} ($(git -C "$src" describe --always --exclude '*'))"
+    wheel_version=${tag#v}
+    echo "Cloned main: $build"
+    if [ "$("$bin_dir/cos" version 2>/dev/null)" = "$build" ] && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
+        link_skill
+        echo "$bin_dir/cos is already at main's head: nothing to build or install"
+        step refresh refresh
+    else
+        step build sh "$src/scripts/package.sh" dist
+        step install python3 "$src/scripts/restate_cutover.py"
+        step install env -u COS_VERSION COS_DOWNLOAD_BASE="$src/dist" sh "$src/dist/install.sh"
+    fi
+    echo "cos version: $("$bin_dir/cos" version)"
+    exit 0
+fi
+
+fetch checksums.txt "$tmp/checksums.txt"
+wheel=$(awk -v v="$version" '{sub(/^\*/, "", $2)} $2 ~ /^cos-[0-9]+\.[0-9]+\.[0-9]+-py3-none-any\.whl$/ && (v == "" || $2 == "cos-" v "-py3-none-any.whl") {f = $2; n++} END {if (n == 1) print f}' "$tmp/checksums.txt")
+[ -n "$wheel" ] || die "expected one cos wheel in $release/checksums.txt"
+wheel_version=${wheel#cos-}
+wheel_version=${wheel_version%-py3-none-any.whl}
+
 case $release in
 /*) ;;
 *) if at_version cos && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then

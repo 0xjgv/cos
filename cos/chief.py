@@ -250,6 +250,21 @@ def check(ledger, conv):
                f"  (plain claude: {plain[0]} {shlex.quote(live)})" if live and harness(rec) == "claude" else ""))
 
 
+def shell_word(text):
+    """text as one bash or zsh word: shlex.quote's, or $'...' with each character not printable as its \\xHH bytes."""
+    if text.isprintable():
+        return shlex.quote(text)
+    return "$'" + "".join(c if c.isprintable() and c not in "\\'" else "".join(f"\\x{b:02x}" for b in os.fsencode(c))
+                          for c in text) + "'"
+
+
+def asker_line(ledger, cwd, config):
+    """The shell line that starts ledger's asker by hand in cwd, the chief's, on config, the chief's Claude Code config;
+    for a caller that has cos/bin on sys.path."""
+    import asker
+    return f"cd {shell_word(cwd) if cwd else '~'} && {' '.join(map(shell_word, asker.command(str(ledger), config)))}"
+
+
 def open_asker(ledger, block, config):
     """`cos asker` beside the chief's Rex pane block on config, the chief's Claude Code config (None: the default
     account), unless the ledger's asker runs there; one that runs on another account is moved to it (README's The
@@ -262,14 +277,13 @@ def open_asker(ledger, block, config):
     try:
         got, how = asker.open_pane(str(ledger), block, os.getcwd(), config)
     except Exception as exc:  # the line that starts it by hand, on the chief's account
-        raise RuntimeError(f"{exc}; `cd {shlex.quote(os.getcwd())} && {shlex.join(asker.command(str(ledger), config))}`"
-                           " starts it") from exc
+        raise RuntimeError(f"{exc}; `{asker_line(ledger, os.getcwd(), config)}` starts it") from exc
     if how == "moved":
         print(f"cos chief: moved {ledger.name}'s asker from {name(old)} to {name(config)}", file=sys.stderr)
     elif how == "recording":
         print(f"cos chief: {ledger.name}'s asker on {name(old)} may be recording an answer, so it stays there; once "
-              f"it is done, exit that asker (`/exit` in its session) and run `cd {shlex.quote(os.getcwd())} && "
-              f"{shlex.join(asker.command(str(ledger), config))}` in a Rex pane on the chief's right", file=sys.stderr)
+              f"it is done, exit that asker (`/exit` in its session) and run `{asker_line(ledger, os.getcwd(), config)}` "
+              "in a Rex pane on the chief's right", file=sys.stderr)
     return got, how
 
 

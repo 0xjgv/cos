@@ -5,7 +5,7 @@ The tools are the Bash and Python scripts in `cos/bin/`, shipped as package data
 Every Python file in `cos/bin/` is written for the system `python3` (3.9).
 A script finds its siblings and prompts relative to its own path (a Bash script by `$(dirname "$(realpath "$0")")`), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos serve` (`cos/serve.py`) is the one process launchd keeps alive; it runs `cos wakes`, the pass of `wakes.py`, each minute.
-`scripts/restate_cutover.py`, which `make install` runs first, carries a machine's Restate state into its `wakes.db` once.
+`scripts/restate_cutover.py`, which `make install` and `cos update main` run before they install, carries a machine's Restate state into its `wakes.db` once.
 `grep -n -E '^ *(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path.
 
 One reader per format, in `cos/bin/`:
@@ -64,6 +64,7 @@ One reader per format, in `cos/bin/`:
   your Claude Code configs,
   this machine's `wakes.db` and its restate-server alone.
   Where restate-server ran and its data dir is still found (its job file names it), the trial stops at the cutover, which exits 1 (`make` exits 2), since its own `wakes.db` holds no import; the same variables before `COS_DOWNLOAD_BASE=$PWD/dist sh dist/install.sh` install without the cutover.
+  The same variables before `COS_SOURCE=<a git repo whose main is the head to try> $tmp/bin/cos update main` then try that command on the trial install.
   Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links each skill in `cos/skills/` into the `skills/` of `~/.claude`, `$CLAUDE_CONFIG_DIR`, `$COS_LEAD_CONFIG`, each `~/.claude-<account>` and `~/.agents`.
 
 ## Rules
