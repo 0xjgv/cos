@@ -307,7 +307,7 @@ class PromptTests(unittest.TestCase):
         self.assertEqual([lines[0], *(line.split(".**")[0] for line in lines[1:])],
                          ["# Writing a brief", "- **Brief", "- **Sharpen", "- **Start"])
         self.assertEqual(hashlib.sha256(out.partition("\n")[2].encode()).hexdigest(),
-                         "21b4c6c8eeec400e07b9d35285f887a78afd570ee0796df97f3c9f75524e4da6")
+                         "2c58f9b7382382068fd4598f85986d9eaaf1fa13194199cc0c472892dafecf83")
         chief = (ROOT / "cos/agents/cos.md").read_text().splitlines()
         self.assertEqual([line for line in lines[1:] if line in chief], [])
         self.assertIn("- **Brief.** Run `cos prompt brief` and follow it before you draft a brief, run `cos start` or "

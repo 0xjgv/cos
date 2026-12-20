@@ -806,7 +806,7 @@ def dialog(qid, answer, tid=None, question="", offered=()):
         # names. A send-back keeps the human's words whatever changed, and a moved PR says so in as_human.
         now = questions([item])[0]["question"]
         if merge and saw[-1] == (item["pr"], item.get("base"), item["sha"]) and question != now:
-            return 1, f"cos: {qid}: its question changed since it was asked (its labels or title); nothing recorded"
+            return 1, f"cos: {qid}: its question changed since it was asked; nothing recorded"
         verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
         return as_human(qid, verdict, reason, shown, found, tid, saw[-1])
     offered = choices(item)

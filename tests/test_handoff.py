@@ -231,6 +231,10 @@ class HandoffTests(unittest.TestCase):
         brief = self.brief()
         got = self.handoff(str(brief), "--repo", str(plain))
         self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", f"cos handoff: not a git repo: {plain}\n"))
+        gone = f"{self.tmp}/gone-\udcff"  # a byte that is no UTF-8
+        got = self.handoff(str(brief), "--repo", gone)
+        self.assertEqual((got.returncode, got.stdout), (2, ""), got.stderr)
+        self.assertTrue(got.stderr.startswith("cos handoff: not a git repo: "), got.stderr)
         self.chief(self.cos_x)
         self.ledger("cos-x.codex", self.x)
         before = self.events()

@@ -194,7 +194,7 @@ class Board(unittest.TestCase):
     def test_after_and_beside_fields_an_earlier_cos_stored_change_nothing(self):
         self.fixture()
         plain = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
-        self.run_ledger("set", "c", "after=d", "beside=g")
+        self.run_ledger("set", "b", "after=d", "beside=g")  # b's PR waits on the human to merge it
         got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, plain.stdout, ""))
 

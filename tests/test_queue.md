@@ -184,7 +184,7 @@ a `PreToolUse` whose input has `answers` denied, and its `PostToolUse`, one whos
 a dialog answered after its item was decided in a terminal recording nothing;
 a merge answered on a question that is no longer the one its item asks,
 new evidence at the same head changing its labels meanwhile (a criterion on the lead's word added, dropped, cut to a prefix of itself),
-refused with `its question changed since it was asked (its labels or title)`,
+refused with `its question changed since it was asked`,
 nothing merged or recorded,
 and `cos asker --wait` offering the question again as it now reads;
 a send-back typed on such a question still recorded with the human's words;

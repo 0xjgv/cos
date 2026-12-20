@@ -81,14 +81,12 @@ def main(argv):
     if a.where is not None and (not a.where or a.where.startswith(".") or "/" in a.where or "\n" in a.where):
         return refuse(f"--where takes a plain file name (no /, no leading dot), not {a.where!r}")
     repo = os.path.abspath(a.repo)
-    if not effects.git(repo, "rev-parse", "--git-dir")[0]:
-        return refuse(f"not a git repo: {a.repo}")
     try:
         found = flag.repo_ledgers(repo, registered=True)
     except OSError as e:
         return refuse(f"cannot read the state root, so whether a chief works in {repo} is unknown: {e}")
     if found is None:
-        return refuse(f"cannot read the main checkout of {a.repo}")
+        return refuse(f"not a git repo: {a.repo}")
     if not found:
         print(f"no ledger for {repo} on this machine ({effects.state_root()}), so no chief takes a hand-off for it: "
               f"build the change in this session")

@@ -803,7 +803,7 @@ HELP = (
             "reviewer-<x>) of another model family than the task's, at the PR head or at an earlier commit whose diff "
             "on the base has the head's patch id, printed as `independent review: <teammate> <thread> (<model>) at "
             "<sha7>`; git failing on that judgment fails as `independent review: could not judge the answer at <sha7>: "
-            "<why>` (README's Independent review)",
+            "<why>` unless another answer counts (README's Independent review)",
             "without it, no review prints `independent review: not required: no needs_review on the task`",
             "it refuses the chief's own task (`not a lead's task`) and a request, and needs the fields pr, worktree "
             "and evidence; it reads the evidence file once, judging every field from that read; `cos queue` stalls a "

@@ -2152,8 +2152,7 @@ class Queue(unittest.TestCase):
             self.assertIsNone(self.ask("PreToolUse", [r], "t1"))
             claims(*after)
             said = self.ask("PostToolUse", [r], "t1", {r["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
-            self.assertIn("cos-x:ready:r: its question changed since it was asked (its labels or title); nothing "
-                          "recorded", said["additionalContext"], after)
+            self.assertIn("cos-x:ready:r: its question changed since it was asked; nothing recorded", said["additionalContext"], after)
             self.assertEqual((self.merges(), self.decisions()), ([], []), after)
             again = offered()
             self.assertEqual(again["question"], self.question("cos-x:ready:r")["question"], after)
