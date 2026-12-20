@@ -1023,7 +1023,8 @@ def drain(clock, fx, ran, reads, held):
     its PR and recipient alone, so a new read's end does not ask it again), adding it there, until none is left, but
     an end notice or close of a PR in reads: each on its doc read again just before, and only while that doc still
     asks for it, so one that fails goes again at the next pass. Each PR it finds paused, listing or running its effects
-    or just after one ran, goes in the set held, and an effect a pause kept stays to be asked for again."""
+    or as an effect's own check refuses its send, goes in the set held, and an effect a pause kept from going is asked
+    for again in the next round."""
     while True:
         todo, docs, now = {}, read(), clock()
         table = docs.get(rules.ROW) or {}
@@ -1042,11 +1043,10 @@ def drain(clock, fx, ran, reads, held):
                 held.add(url)
                 continue
             ran.add(name)
-            if job in asked(url, doc, now, table):
-                guarded("PR", url, clock, job[0], url, doc, *job[1:], clock, fx)
-                if rules.paused(read_rules(), url, clock()):  # its own check may have met the pause
-                    held.add(url)
-                    ran.discard(name)
+            if job in asked(url, doc, now, table) and \
+                    guarded("PR", url, clock, job[0], url, doc, *job[1:], clock, fx) == "paused":
+                held.add(url)
+                ran.discard(name)
 
 
 def reoffered(doc):
@@ -1090,15 +1090,16 @@ def offer_wake(url, doc, pending, clock, fx):
     """Delivers the offered wake (resuming a gone session), its CI round from 2, its PR's note and its footer naming the
     next, and reports the answer: one to an entry gone or declined since is reported unsent, which offers the wake on.
     The rules are read here, just before the send: a wake that waits (waits), or that a hook took since, is left as it
-    is."""
+    is, and one its PR's pause holds too, which returns "paused"."""
     import effects
     result, why = None, ""
     to, key = pending["to"], pending["key"]
     doc, table, now = read_pr(url), read_rules(), clock()
     dropped, offered = rules.dropped(table, url, now), doc.get("pending") or {}
-    if (offered.get("gen"), offered.get("phase")) != (pending["gen"], "offered") or rules.paused(table, url, now) \
-            or waits(doc, key, dropped):
+    if (offered.get("gen"), offered.get("phase")) != (pending["gen"], "offered") or waits(doc, key, dropped):
         return
+    if rules.paused(table, url, now):
+        return "paused"
     last = prstate.only(doc.get("last") or {}, dropped)
     entry, mine = sub_of(doc, to) or {}, (doc.get("sessions") or {}).get(to) or {}
     ci = effects.ci_round(mine.get("ci"), url, to, last) if last.get("wake_key") == key else None

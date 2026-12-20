@@ -27,7 +27,14 @@ Each test runs the commands in its own process on `tests/wake_harness.py`'s scra
   its holder has a whole ack delay again;
   a wake answered before or in it does not come again;
   a session resumed in it is shown nothing, then gets its wake;
-  a wake handed on in it reaches the next session though one read showed another state, whether the read came later, during the hand-on, as the pause began or ended, or both, or the pause came and went within the pass's first sends;
+  a wake handed on in it reaches the next session though one read showed another state,
+  whether the read came later,
+  during the hand-on,
+  as the pause began or ended,
+  or both,
+  or the pause came and went within the pass's first sends,
+  between two of its rounds,
+  between two clock reads or within one send's own check;
   a push after a resume in it takes back the missed wake it answers;
   a missed wake pops up once, and not when a session that can take it came back in the pause;
   a PR that ended in it tells and closes each session once, and one that closed and reopened in it tells nobody;
