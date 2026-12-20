@@ -235,6 +235,11 @@ class HandoffTests(unittest.TestCase):
         got = self.handoff(str(brief), "--repo", gone)
         self.assertEqual((got.returncode, got.stdout), (2, ""), got.stderr)
         self.assertTrue(got.stderr.startswith("cos handoff: not a git repo: "), got.stderr)
+        # A folder git cannot enter, its name such a byte: APFS holds none, so git's words come from a stub.
+        stub(self.bin, "git", "[ \"$1\" = -C ] || exit 0; printf 'fatal: cannot change to \\377\\n' >&2; exit 128")
+        got = self.handoff(str(brief), "--repo", str(plain))
+        (self.bin / "git").unlink()
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", f"cos handoff: not a git repo: {plain}\n"))
         self.chief(self.cos_x)
         self.ledger("cos-x.codex", self.x)
         before = self.events()

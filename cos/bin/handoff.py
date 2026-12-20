@@ -85,6 +85,8 @@ def main(argv):
         found = flag.repo_ledgers(repo, registered=True)
     except OSError as e:
         return refuse(f"cannot read the state root, so whether a chief works in {repo} is unknown: {e}")
+    except UnicodeDecodeError:  # git names a folder it cannot read in bytes that are no UTF-8
+        found = None
     if found is None:
         return refuse(f"not a git repo: {a.repo}")
     if not found:

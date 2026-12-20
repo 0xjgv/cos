@@ -6,7 +6,9 @@ A second run, from the main checkout with another evidence folder, finds the ope
 A brief name a ledger key cannot hold, one with a space or past 112 characters, is keyed `handoff#<hash>`, apart from every literal key, and a rerun finds it.
 With no live chief the request is filed, its ring stays pending and the output says what rings it, with no send.
 A brief out of the spec's shape is refused with exit 2 and exactly `spec.py`'s problem lines and template, and writes nothing.
-A repo with no ledger exits 3 with one line on stdout, from its own directory or with `--repo`, `--where` included; a folder git cannot read, a missing one whose name holds a byte that is no UTF-8, and a repo two ledgers share, are refused with exit 2; none writes anything.
+A repo with no ledger exits 3 with one line on stdout, from its own directory or with `--repo`, `--where` included;
+a folder git cannot read, a missing one whose name holds a byte that is no UTF-8, one git refuses in such bytes (a stub `git`), and a repo two ledgers share, are refused with exit 2;
+none writes anything.
 A brief or evidence path outside the ledger's `briefs/` (a link under it to a scratchpad included), a brief in a subfolder of `briefs/`, a brief not named `*.md`, a missing brief and missing evidence are each refused with exit 2, naming the folder to write to, and write nothing.
 So is a brief whose evidence holds no folder: none, or a file alone.
 `--where` prints the brief's and the evidence's paths and the template, and creates nothing; a name that is empty, starts with a dot or holds `/`, `--where` beside a brief or `--evidence`, and no argument are refused.
