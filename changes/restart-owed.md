@@ -1,0 +1,2 @@
+A `cos restart-stale` pass killed after it typed `/exit` into a chief's pane no longer leaves the chief down with nobody told and its `cos restart-me` note or `--fresh` handoff lost.
+The pass writes the line that brings the chief back to `<ledger>/chief.reopen.json` before the `/exit`, and the next pass types it, or pops you up with it when the pane shows no shell, the line was already typed or 5 minutes have passed.
