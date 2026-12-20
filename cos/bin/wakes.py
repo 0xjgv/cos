@@ -1095,11 +1095,11 @@ def offer_wake(url, doc, pending, clock, fx):
     result, why = None, ""
     to, key = pending["to"], pending["key"]
     doc, table, now = read_pr(url), read_rules(), clock()
-    dropped, offered = rules.dropped(table, url, now), doc.get("pending") or {}
-    if (offered.get("gen"), offered.get("phase")) != (pending["gen"], "offered") or waits(doc, key, dropped):
+    dropped, offered, paused = rules.dropped(table, url, now), doc.get("pending") or {}, rules.paused(table, url, now)
+    if (offered.get("gen"), offered.get("phase")) != (pending["gen"], "offered"):
         return
-    if rules.paused(table, url, now):
-        return "paused"
+    if paused or waits(doc, key, dropped):
+        return "paused" if paused else None
     last = prstate.only(doc.get("last") or {}, dropped)
     entry, mine = sub_of(doc, to) or {}, (doc.get("sessions") or {}).get(to) or {}
     ci = effects.ci_round(mine.get("ci"), url, to, last) if last.get("wake_key") == key else None

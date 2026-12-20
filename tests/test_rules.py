@@ -917,31 +917,37 @@ class PauseTests(Ruled, unittest.TestCase):
 
     def test_a_wake_handed_on_goes_after_a_pause_that_held_its_send_alone(self):
         # Session 1 ends with no pass after, handing its wake to 2. The pause comes as the send reads its PR's doc, and
-        # goes once the send returns, so only the send's own check sees it.
-        self.subscribe(958, 1, 2)
-        for _ in range(2):
-            self.observe(958, flags=("conflict",))
-        self.live(958, 1, False)
-        list(wakes.session(conv(958, 1), False, now=self.t))
-        reads, steps = [], []
+        # goes once the send returns, so only the send's own check sees it; in PR 959 a rule that drops the wake's kind
+        # comes and goes with it.
+        for n, more in ((958, ()), (959, ("kinds", "-conflict"))):
+            self.subscribe(n, 1, 2)
+            for _ in range(2):
+                self.observe(n, flags=("conflict",))
+            self.live(n, 1, False)
+            list(wakes.session(conv(n, 1), False, now=self.t))
+            reads, steps = [], []
 
-        def comes(url, read=wakes.read_pr):
-            reads.append(url)
-            if len(reads) == 2:  # the drain's read, then the send's own
-                steps.append(self.set("o/r#958", "pause", "on"))
-            return read(url)
+            def comes(url, read=wakes.read_pr):
+                reads.append(url)
+                if len(reads) == 2:  # the drain's read, then the send's own
+                    steps.append(self.set(f"o/r#{n}", "pause", "on"))
+                    if more:
+                        self.set("o/r", *more)
+                return read(url)
 
-        def sends(*args, send=wakes.offer_wake):
-            got = send(*args)
-            if len(steps) == 1:
-                steps.append(self.set("o/r#958", "pause"))
-            return got
-        with mock.patch.object(wakes, "read_pr", comes), mock.patch.object(wakes, "offer_wake", sends):
-            self.observe(958, flags=("ci-failed",))
-        self.assertEqual(len(steps), 2)
-        for _ in range(2):
-            self.observe(958, flags=("conflict",))
-        self.assertIn(["a958/s2", "WAKE", "conflict"], [e.split(" ")[1:4] for e in self.sends(958)])
+            def sends(*args, send=wakes.offer_wake):
+                got = send(*args)
+                if len(steps) == 1:
+                    steps.append(self.set(f"o/r#{n}", "pause"))
+                    if more:
+                        self.set("o/r", more[0])
+                return got
+            with mock.patch.object(wakes, "read_pr", comes), mock.patch.object(wakes, "offer_wake", sends):
+                self.observe(n, flags=("ci-failed",))
+            self.assertEqual(len(steps), 2)
+            for _ in range(2):
+                self.observe(n, flags=("conflict",))
+            self.assertIn([f"a{n}/s2", "WAKE", "conflict"], [e.split(" ")[1:4] for e in self.sends(n)])
 
     def test_a_wake_handed_on_goes_after_a_pause_its_first_drain_met_between_two_clock_reads(self):
         # PR 957 exempts itself from a wider pause until just before that pause ends. The pass's first drain reads the
