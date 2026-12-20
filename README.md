@@ -62,10 +62,7 @@ Until they run, the old `cos serve` keeps the old code.
 A job launchd will not let go keeps its file, is named on stderr with the cause, and makes the refresh exit 1; run it again.
 On a machine where no job runs this cos, a refresh does nothing.
 Last, every install runs `cos leftovers`, which lists what older versions left here and writes nothing.
-`cos leftovers --remove` deletes the rows it marks `remove`: files no cos code uses now,
-under names only cos gives,
-that hold what cos wrote there (the doctor's, the old revive's and the heartbeat's state, the wheels of earlier versions),
-and dead skill links into a cos install.
+`cos leftovers --remove` deletes the rows it marks `remove`: files no cos code uses now, under names only cos gives, that hold what cos wrote there (the doctor's, the old revive's and the heartbeat's state, the wheels of earlier versions), and dead skill links into a cos install.
 A file it cannot prove cos's is named `kept` with the reason, and so is each record no rerun can make again (old logs, `distill/`, `improve/`, Restate's data), which is yours to delete.
 A file it cannot read or delete is named on stderr with the cause, and it exits 1.
 Its last line counts what cos keeps on purpose: verify records, ledgers, and the worktrees and branches of closed tasks.
