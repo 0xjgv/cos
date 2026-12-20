@@ -65,8 +65,7 @@ Last, every install runs `cos leftovers`, which lists what older versions left h
 `cos leftovers --remove` deletes the rows it marks `remove`: files no cos code uses now,
 under names only cos gives,
 that hold what cos wrote there (the doctor's, the old revive's and the heartbeat's state, the wheels of earlier versions),
-dead skill links into a cos install,
-and the empty `.sweeps` and `.sessions/claims`.
+and dead skill links into a cos install.
 A file it cannot prove cos's is named `kept` with the reason, and so is each record no rerun can make again (old logs, `distill/`, `improve/`, Restate's data), which is yours to delete.
 A file it cannot read or delete is named on stderr with the cause, and it exits 1.
 Its last line counts what cos keeps on purpose: verify records, ledgers, and the worktrees and branches of closed tasks.
@@ -1776,7 +1775,7 @@ It runs `cos overlap`'s lookup on the brief's `files:` line against every open t
 The request names the brief, its evidence, the sender as `cos flag` names one and the overlap lines; its key is `handoff:<brief stem>`, or `handoff#<hash of the stem>` for a stem past 112 characters or holding a character a key cannot, so a second run finds it.
 A request with that key that the chief closed (done or dropped) is found too: the run files and rings nothing, and a brief for new work needs a name of its own.
 The ring is an inbox item on the request, keyed `handoff-ring:<request>`: it goes to the ledger's live chief once, and with none reached from a second run or from `cos watchdog --auto` (The inbox).
-It exits 0 once the request is filed or found, 1 when the ledger refuses a write, 2 when refused, and 3 with one line when the repo has no ledger on this machine.
+It exits 0 once the request is filed or found, 1 when the ledger refuses a write or a second run cannot read its board, 2 when refused, and 3 with one line when the repo has no ledger on this machine.
 The command cannot tell whether you asked for the hand-off: the `handoff` skill (`cos/skills/handoff/`) carries that rule, with when a thread hands off and when it builds the change itself.
 
 cos reads, merges and re-requests reviews on the PRs of a repo whose owner is a logged-in gh account with that account's token (`cos/bin/cos-gh`); an owner with no login gets gh's active account.

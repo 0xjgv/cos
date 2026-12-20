@@ -165,7 +165,7 @@ HELP = (
             "lists and writes nothing; every install runs it last: a `remove` line counts files of one name cos can "
             "prove it made, a `kept` line names one it cannot, or a record no rerun can make again; the last line "
             "counts what cos keeps: verify records, ledgers, and the worktrees and branches of closed tasks",
-            "`--remove` deletes the `remove` lines' files and the empty `.sweeps` and `.sessions/claims` alone, and a second run finds none left; one it cannot read "
+            "`--remove` deletes the `remove` lines' files alone, and a second run finds none left; one it cannot read "
             "or delete is named with the cause on stderr, exit 1")),
         ("version", "", "print the cos version and the commit it was built from", "r", ("version",), (
             "as `0.9.0 (16002b9)`; the commit ends in -dirty when the build had uncommitted changes",
@@ -735,7 +735,7 @@ HELP = (
             "`cos flag` names a sender) and the overlap lines; a second run finds that request, and sends its ring if still pending",
             "the ring is an inbox item on the request, handoff-ring:<request>, given to the ledger's live chief as "
             "`cos flag` gives its item; with none reached, each `cos watchdog --auto` pass rings again",
-            "exits 0 filed or found, 1 when the ledger refuses the write, 2 refused, 3 when the repo has no ledger on "
+            "exits 0 filed or found, 1 when the ledger refuses the write or a second run cannot read its board, 2 refused, 3 when the repo has no ledger on "
             "this machine: then build the change in this session")),
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
          ('tell "<message>"',), (
@@ -1554,7 +1554,7 @@ def install_launchd(args):
     if gui:
         for label in retired:
             agent = folder / f"{label}.plist"
-            if _bootout(domain, label, agent):
+            if _bootout(domain, (mine.get(label) or {}).get("Label") or label, agent):
                 gone.append(agent)
             else:
                 failed = True
@@ -1607,12 +1607,12 @@ def install_launchd(args):
             continue
         # The file lands whole, once its job is out: a run cut here leaves no job, which the next one loads.
         job.parent.mkdir(parents=True, exist_ok=True)
-        (new := (real := job.resolve()).with_name(f".{label}.new")).write_text(text)
+        new = job if job.is_symlink() else job.with_name(f".{label}.new")  # a link you made is written through
+        new.write_text(text)
         if not _bootout(domain, label, job):
-            new.unlink()
             failed = True
             continue
-        os.replace(new, real)
+        os.replace(new, job)
         if subprocess.run(["launchctl", "bootstrap", domain, str(job)]).returncode:
             print(f"cos install-launchd: launchctl bootstrap {domain} {job} failed", file=sys.stderr)
             failed = True

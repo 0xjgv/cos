@@ -13,7 +13,6 @@ import os
 import re
 import stat
 import sys
-from contextlib import suppress
 from pathlib import Path
 
 import actions
@@ -21,16 +20,17 @@ import effects
 from verify import escaped
 
 HEX = "[0-9a-f]" * 16
-# What cos wrote in a file: the files that hold it, under the state root; */ is a ledger.
+# What cos wrote in a file: the files that hold it, under the state root; */ is a ledger. A lock goes after what it guards.
 GONE = {
+    rb"[\d.]+ [\d.]+\n": " ".join(f".sweeps/{loop}" for loop in (
+        "canary", "doctor", "failover", "merge-verified", "promises", "restart-stale", "revive", "wakes", "watchdog")),
+    rb"[\[{].*": ".doctor-alerted.json .sessions/failover.json .sessions/revives.json .sessions/chief-revives.json "
+                f".sessions/asker-revives.json .sessions/claims/{HEX}.json */pr-state.json */chief-address.json */chief.lock",
     rb"": f".doctor-alerted.lock .sessions/stops-{HEX}.lock .sessions/failover.lock .sessions/revives.lock "
           ".sessions/chief-revives.lock .sessions/asker-revives.lock .sessions/revive-since "
-          ".sessions/revive-all-leads-since */heartbeat.lock */chief-address.json.lock",
-    rb"[\d.]+ [\d.]+\n": ".sweeps/*",
-    rb"[\[{].*": ".doctor-alerted.json .sessions/failover.json .sessions/revives.json .sessions/chief-revives.json "
-                f".sessions/asker-revives.json .sessions/claims/{HEX}.json */pr-state.json */chief-address.json */chief.lock"}
+          ".sessions/revive-all-leads-since */heartbeat.lock */chief-address.json.lock"}
 KEPT = ("doctor-launchd.log", "heartbeat-launchd.log", "restate-server-launchd.log", ".sessions/stops.jsonl",
-        ".sessions/stops-*.lock", ".sessions/claims/*", "*/doorbell.log", "*/agy", "*/actions.jsonl", "distill",
+        ".sessions/stops-*.lock", ".sessions/claims", ".sweeps", "*/doorbell.log", "*/agy", "*/actions.jsonl", "distill",
         ".distill-*", "improve", ".canary", ".verify", ".restate", "profiles/*/memory")
 WHEEL = re.compile(r"cos-(\d+)\.(\d+)\.(\d+)-py3-none-any\.whl")
 
@@ -99,8 +99,8 @@ def main(argv):
     rows = [(root, name, wrote, found(name)) for wrote, names in GONE.items() for name in names.split()]
     rows.append((releases, "cos-*-py3-none-any.whl", rb"PK\x03\x04.*", [  # newer: an install under way
         p for p in sorted(releases.glob("cos-*.whl"))
-        if (v := WHEEL.fullmatch(p.name)) and tuple(map(int, v.groups())) < tuple(map(int, mine.groups()))]))
-    for home in map(Path, dict.fromkeys((*actions.homes(), os.path.expanduser("~/.agents")))):
+        if (releases / f"cos-{'.'.join(mine.groups())}-py3-none-any.whl").exists() and (v := WHEEL.fullmatch(p.name)) and tuple(map(int, v.groups())) < tuple(map(int, mine.groups()))]))
+    for home in {os.path.realpath(h): Path(h) for h in (*actions.homes(), os.path.expanduser("~/.agents"))}.values():
         rows.append((home, "skills/*", None, [p for p in sorted(home.glob("skills/*")) if not p.exists()]))
     for base, name, wrote, paths in rows:
         why = {p: doubt(p, base, wrote, argv) for p in paths}
@@ -110,9 +110,6 @@ def main(argv):
             if w:
                 print(f"kept {escaped(str(p))}: {w}", file=sys.stderr if w.startswith("failed") else sys.stdout)
                 failed |= w.startswith("failed")
-    for empty in (".sweeps", ".sessions/claims") if argv else ():
-        with suppress(OSError):  # gone, or holding what stays
-            (root / empty).rmdir()
     judged = {p for *_, paths in rows for p in paths}
     for p in (p for name in KEPT for p in found(name) if p not in judged):
         print(f"kept {escaped(str(p))}: cos never removes it; it is yours to keep or delete")

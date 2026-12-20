@@ -91,7 +91,9 @@ def retired_job(lab):
     older_job(lab)
     agents, jobs = lab.home / "Library/LaunchAgents", lab.get("jobs")
     os.rename(agents / "com.0xjgv.cos.plist", agents / "com.0xjgv.cos-teammates.plist")
-    lab.put("jobs", {"com.0xjgv.cos-teammates": jobs["com.0xjgv.cos"]})
+    old = agents / "com.0xjgv.cos-teammates.plist"
+    old.write_text(jobs["com.0xjgv.cos"].replace("<string>com.0xjgv.cos</string>", "<string>com.0xjgv.cos-teammates</string>"))
+    lab.put("jobs", {"com.0xjgv.cos-teammates": old.read_text()})
 
 
 def nothing(lab):
@@ -324,6 +326,15 @@ class Once(Twice):
         self.assertIn("its chief has it", ok(lab.run(*handoff)).stdout)
         self.assertEqual((lab.log("ask"), lab.get("sent")), ([], None))
 
+    def test_a_handoff_rings_no_second_time_while_another_question_is_open_on_it(self):
+        lab = self.ready(Once.evidence)
+        handoff = ["cos", "handoff", str(lab.ledger / "briefs/fix.md")]
+        ok(lab.run(*handoff))
+        lab.sh("ledger", "answer", "2", "started")
+        lab.sh("ledger", "ask", "req-1", "Which port?", "--to", "human")
+        self.assertIn("not rung: #2 is answered", ok(lab.run(*handoff)).stdout)
+        self.assertEqual((len(lab.log("ask")), len(lab.get("sent"))), (2, 1))
+
     def test_a_handoff_whose_board_cannot_be_read_says_so(self):
         lab = self.ready(Once.evidence)
         handoff = ["cos", "handoff", str(lab.ledger / "briefs/fix.md")]
@@ -375,7 +386,8 @@ class Launchd(Twice):
             with self.subTest(label):
                 lab, agents = self.installed()
                 job = agents / f"{label}.plist"
-                old = (agents / "com.0xjgv.cos.plist").read_text().replace("unix:///r", "unix:///old")
+                old = (agents / "com.0xjgv.cos.plist").read_text().replace("unix:///r", "unix:///old").replace(
+                    "<string>com.0xjgv.cos</string>", f"<string>{label}</string>")
                 job.write_text(old)
                 lab.put("jobs", {"com.0xjgv.cos": old, label: old})
                 lab.put("stuck", [label])
@@ -406,6 +418,23 @@ class Launchd(Twice):
         ok(lab.run("cos", "install-launchd", REX_SERVER="unix:///new"))
         self.assertTrue(job.is_symlink())
         self.assertIn("unix:///new", real.read_text())
+        # One whose folder is gone is not written anywhere else.
+        job.unlink()
+        job.symlink_to(lab.home / "gone/../serve.plist")
+        (lab.home / "serve.plist").write_text("mine")
+        self.assertNotEqual(lab.run("cos", "install-launchd", REX_SERVER="unix:///newer").returncode, 0)
+        self.assertEqual((lab.home / "serve.plist").read_text(), "mine")
+        self.assertEqual(list(lab.get("jobs")), ["com.0xjgv.cos"])
+
+    @MAC
+    def test_a_retired_job_is_stopped_by_the_label_its_file_names(self):
+        lab, agents = self.installed()
+        text = (agents / "com.0xjgv.cos.plist").read_text().replace("<string>com.0xjgv.cos</string>", "<string>com.0xjgv.cos-doctor</string>")
+        (agents / "renamed.plist").write_text(text)
+        lab.put("jobs", {**lab.get("jobs"), "com.0xjgv.cos-doctor": text})
+        ok(lab.run("cos", "install-launchd"))
+        self.assertEqual(list(lab.get("jobs")), ["com.0xjgv.cos"])
+        self.assertFalse((agents / "renamed.plist").exists())
 
     @MAC
     def test_installs_at_once_leave_one_whole_file_and_its_job(self):
@@ -447,7 +476,7 @@ class Leftovers(Twice):
     # Beside them: another hand's file under a name like cos's (each passes for a sibling of another kind), a record, what
     # cos uses today, and folders that are no ledger.
     NOT_OURS = {
-        ".sessions/stops-tutorial.lock": "", ".sessions/stops-0123.lock": "", ".sweeps/plan.json": "{}", ".sweeps/empty": "",
+        ".sessions/stops-tutorial.lock": "", ".sessions/stops-0123.lock": "", ".sweeps/plan.json": "{}", ".sweeps/doctor.txt": "1 2\n",
         ".sweeps/notes.zip": "PK\x03\x04", ".sessions/claims/preferences.json": '{"at": 1}',
         ".sessions/stops-fedcba9876543210.lock": "why it stopped\n"}
     STAY = {
@@ -495,8 +524,9 @@ class Leftovers(Twice):
         gone = {state + name for name in self.OURS} | {
             f".local/share/cos/releases/cos-{v}-py3-none-any.whl" for v in ("0.2.0", "0.9.0")}
         self.assertEqual(was - set(self.files(lab)), gone)
-        for name in self.NOT_OURS:
-            self.assertIn(f"kept {lab.state / name}: ", got.stdout)
+        for name in (".sessions/stops-tutorial.lock", ".sessions/stops-0123.lock", ".sweeps", ".sessions/claims"):
+            self.assertIn(f"kept {lab.state / name}: cos never removes it", got.stdout)
+        self.assertIn(f"kept {lab.state}/.sessions/stops-fedcba9876543210.lock: not what cos wrote there\n", got.stdout)
         self.assertIn(f"kept {self.releases}/cos-0.8.0-py3-none-any.whl: not what cos wrote there\n", got.stdout)
         self.assertNotIn("teammates/agy", got.stdout)
         for name in ("distill", ".sessions/stops.jsonl", "doctor-launchd.log", "profiles/lead/memory"):
@@ -543,6 +573,13 @@ class Leftovers(Twice):
         for name in (*pairs, *pairs.values()):
             self.assertIn(f"kept {lab.state / name}: a process holds its lock\n", got.stdout)
             self.assertTrue((lab.state / name).exists())
+
+    def test_old_wheels_stay_while_this_coss_own_is_not_among_them(self):
+        lab = self.machine()
+        (self.releases / "cos-0.10.0-py3-none-any.whl").unlink()
+        was = sorted(self.releases.iterdir())
+        ok(lab.run("cos", "leftovers", "--remove"))
+        self.assertEqual(sorted(self.releases.iterdir()), was)
 
     def test_it_reads_the_machines_state_root_not_the_folder_of_the_ledger_it_is_given(self):
         lab = self.machine()
@@ -711,13 +748,17 @@ class Upgrade(Twice):
         self.assertTrue({".local/state/cos/.sweeps/doctor", ".local/state/cos/.doctor-alerted.lock",
                          ".local/share/cos/releases/cos-0.19.0-py3-none-any.whl"} <= kept <= left, kept)
         ok(old.run("cos", "leftovers", "--remove"))
-        self.assertEqual(diff(fresh, self.shape(old)), [])
+        stays = [".local/state/cos/.sweeps: "]  # the folder, named kept
+        self.assertEqual([d for d in diff(fresh, self.shape(old)) if not d.startswith(tuple(stays))], [])
+        self.assertIn(f"kept {old.state}/.sweeps: ", ok(old.run("cos", "leftovers")).stdout)
 
     def test_a_second_install_changes_nothing(self):
         lab = self.ready(self.old)
         ok(self.install(lab))
         once = self.shape(lab)
         self.assertIn("already up to date", ok(self.install(lab)).stdout)
+        if "-dirty" not in once["cos version"]:  # a build of uncommitted changes is always restarted
+            self.assertEqual([c for c in lab.calls("launchctl") if c[1] in CHANGES["launchctl"]], [])
         self.assertEqual(diff(once, self.shape(lab)), [])
 
     def test_killed_at_each_change_and_run_again_the_install_finishes(self):

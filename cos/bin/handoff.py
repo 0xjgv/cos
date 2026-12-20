@@ -28,7 +28,7 @@ Its key is handoff:<brief stem>, or handoff#<hash of the stem> for a stem past 1
 key may not, so a second run finds that request, open or closed. Its ring is an item on it, handoff-ring:<request>,
 which flag.ring gives the ledger's live chief; while none is reached a second run or cos watchdog --auto rings again.
 It cannot tell whether the human asked for the hand-off: the handoff skill carries that rule.
-Exits 0 once the request is filed or found, 1 when the ledger refuses a write, 2 when refused, 3 with no ledger for the repo
+Exits 0 once the request is filed or found, 1 when the ledger refuses a write or the board cannot be read, 2 when refused, 3 with no ledger for the repo
 on this machine.
 
 Runs under the system python3 (3.9); stdlib only."""
@@ -201,8 +201,10 @@ def main(argv):
             print(f"{req['task']} already filed in {name} (key {key}) and {row['status']}; not filed or rung again: a "
                   f"brief for new work needs a name of its own")
             return 0
-        if row["status"] != "waiting" and row["children"]:  # a lead, or an item its chief answered
-            print(f"{req['task']} already open in {name} (key {key}); its chief has it, so not rung again")
+        if row["children"]:  # its first item is the ring below; one with none, which an older cos filed, has a lead
+            bell = next((c[1:] for c in row["children"] if c[0] == "#"), None)
+            print(f"{req['task']} already open in {name} (key {key}); "
+                  + (flag.ring(ledger, bell) if bell else "its chief has it, so not rung again"))
             return 0
     # The ring is an item on the request, so one cut or missed goes again: from a rerun, or from cos watchdog --auto.
     ok, out, err = effects.run("ledger", "ask", req["task"], f"HANDOFF {req['task']} in {name}: start a lead from the "

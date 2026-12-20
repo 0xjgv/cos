@@ -22,7 +22,7 @@ You are a thread: a session the human opened outside any cos lead. The repo may 
    - 0, `already filed ... and done`: a brief of that name was handled before. Pick a new name with `--where` for new work.
    - 2: refused. Fix what it names (the brief's shape, a path outside the folder it names, no evidence folder) and run it again.
    - 3: no ledger. Go to step 6.
-   - 1: the ledger refused a write. Run it again once; if it fails again, tell the human, with the error.
+   - 1: the ledger refused a write, or its board cannot be read. Run it again once; if it fails again, tell the human, with the error.
 
 6. **No ledger: build it here.** The repo has no chief, so you are the lead. Build the change in this session, with its tests. In your final report, name the lead gates you skipped: the other-model reviewer and `cos verify`.
 

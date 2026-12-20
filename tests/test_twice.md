@@ -34,13 +34,13 @@ A write by Bash redirection, by git or by uv is no kill point of its own.
   where a kill between Reason taking the message and the ledger saying so may send it twice;
   other words, or the same once their item is answered, are a new `tell`;
   `ledger ask --key`, `ledger request --key`, `ledger answer`, `ack`, `wakes` and `watchdog --auto` add nothing the second time;
-  a flag found by its key rings with the words it holds, a hand-off its chief already has rings no one, and one whose board cannot be read says so and exits 1.
+  a flag found by its key rings with the words it holds, a hand-off its chief already has rings no one, whatever else is asked on it, and one whose board cannot be read says so and exits 1.
 - `Launchd` (macOS): a job launchd will not let go, cos's own or a retired one, keeps its file and is named with exit 1 until it goes;
   a refresh restarts `cos serve` unless `serve.lock` names the running pid and this build;
-  an install that cannot write the job's file leaves the job running, a file that is a link is written where it points, and six installs at once leave one whole file and its job.
+  an install that cannot write the job's file leaves the job running, a file that is a link is written where it points and nowhere else, a retired job is stopped by the label its file names, and six installs at once leave one whole file and its job.
 - `Leftovers`: the listing writes nothing, mtimes included;
   `--remove` deletes one file of each name older versions wrote,
-  and the wheels older than this cos,
+  and the wheels older than this cos while its own is there,
   and nothing else: not another hand's file under a name like one of them,
   a file in a linked folder,
   a link,
