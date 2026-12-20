@@ -441,15 +441,14 @@ def after_end(doc):
     return any(doc.get(k) for k in ENDS) or (doc.get("last") or {}).get("state") in ("MERGED", "CLOSED")
 
 
-def observe(doc, s, now, dropped, left):
+def observe(doc, s, now, dropped, held):
     """Stores the read s whole, with the dropped kinds, and acts on what they leave of it (prstate.only). A merged or
     closed read takes the PR out of the poll set when its end is recorded, so an entry added after the end is told
-    nothing, and else ends it (end). left is the pending wake a pause held, or None."""
+    nothing, and else ends it (end). held is whether a pause holds what is offered or missed."""
     if prstate.superseded(doc.get("last"), s):
         return
-    reopens, pending = after_end(doc), doc.get("pending")
-    unsent = pending and pending["phase"] == "offered" and (
-        (left or {}).get("phase") == "offered" and left["key"] == pending["key"] or waits(doc, pending["key"], dropped))
+    reopens, pending, missed = after_end(doc), doc.get("pending"), doc.get("missed")
+    unsent = pending and pending["phase"] == "offered" and (held or waits(doc, pending["key"], dropped))
     doc["last"] = dict(s, read_at=iso(now), **({"dropped": sorted(dropped)} if dropped else {}))
     s = prstate.only(s, dropped)
     # The head's no-checks wait: an open read with no checks keeps it (a new head's starts over), one with checks ends
@@ -481,6 +480,8 @@ def observe(doc, s, now, dropped, left):
     if unsent and pending["key"] != key and key not in marks:
         marks.pop(pending["key"], None)  # its offer waited and went to nobody: a read that finds it again sends it
     if not s["flags"]:
+        if held and missed and not popped(doc, missed):
+            marks.pop(missed["key"], None)  # its pop-up waited and told nobody: the same
         for k in ("missed", "pending", "backoff"):
             doc.pop(k, None)
         return
@@ -891,11 +892,11 @@ def apply(reads, why, clock, fx, seen, start):
     hurried count as read, then the timers due, the effects asked for, none the first drain tried, and the duties,
     those of a read for each PR whose read this pass stored."""
     ran = set()
-    left = drain(clock, fx, ran, reads)
+    table, began = read_rules(), clock()
+    drain(clock, fx, ran, reads)
     prs = [facts for key, facts in reads.items() if is_pr(key) and facts]
     stored = {key for key, facts in reads.items() if is_pr(key) and guarded(
-        "PR", key, clock, observed, key, facts, seen.get(key), start, clock, fx,
-        (left.get(("PR", key)) or {}).get("pending"))}
+        "PR", key, clock, observed, key, facts, seen.get(key), start, clock, fx, rules.paused(table, key, began))}
     for url, facts in reads.items():
         m = not is_pr(url) and prstate.TREE.fullmatch(url)
         if m:
@@ -911,12 +912,12 @@ def apply(reads, why, clock, fx, seen, start):
             guarded("PR", url, clock, duties, url, url in stored, clock, fx)
 
 
-def observed(key, facts, seen, start, clock, fx, left=None):
+def observed(key, facts, seen, start, clock, fx, held=False):
     """Applies a read of PR key begun at start (observe), the logs of its failed checks (logs) and, each time it reads
     ready, whether its base moved over its files (fx.moved) read first, outside the transaction; its next read is due
     HOT or POLL after start (hot), facts None (a failed read) too. A due asked for since the read began (hurry: a
-    hurried count other than seen, the one it was read at) stands. left is what the pass's first drain left pending,
-    whose pause may be over by now. True when it stored a read."""
+    hurried count other than seen, the one it was read at) stands. held is whether a pause held the pass's first
+    drain, though it may be over by now. True when it stored a read."""
     def derived(doc, now):
         return facts and prstate.derive(prstate.check_facts(facts), dict(prstate.object_prior(doc), moved=moved), now)
 
@@ -946,7 +947,7 @@ def observed(key, facts, seen, start, clock, fx, left=None):
                 doc["due"] = start + (HOT if last.get("state") and hot(last, now) else POLL)
             if s:
                 rearm(doc, s, dropped)
-                observe(doc, s, now, dropped, doc.get("pending") if rules.paused(table, key, now) else left)
+                observe(doc, s, now, dropped, held or rules.paused(table, key, now))
             if "due" in doc and asked is not None and seen is not None and hurried != seen:
                 doc["due"] = min(doc["due"], asked)
             tx.put("PR", key, doc)
@@ -1022,7 +1023,7 @@ def drain(clock, fx, ran, reads=()):
     """Runs each effect a PR doc asks for (asked) and not in ran, the effects this pass already tried (an end notice by
     its PR and recipient alone, so a new read's end does not ask it again), adding it there, until none is left, but
     an end notice or close of a PR in reads: each on its doc read again just before, and only while that doc still
-    asks for it, so one that fails goes again at the next pass. The docs as it left them."""
+    asks for it, so one that fails goes again at the next pass."""
     while True:
         todo, docs = {}, read()
         for (kind, url), doc in docs.items():
@@ -1031,7 +1032,7 @@ def drain(clock, fx, ran, reads=()):
                 if name not in ran and not (url in reads and job[0] in (tell_end, reap)):
                     todo[name] = (url, job)
         if not todo:
-            return docs
+            return
         for name, (url, job) in todo.items():
             ran.add(name)
             doc = read_pr(url)
@@ -1039,11 +1040,23 @@ def drain(clock, fx, ran, reads=()):
                 guarded("PR", url, clock, job[0], url, doc, *job[1:], clock, fx)
 
 
+def reoffered(doc):
+    """Whether doc's missed wake is on offer to a session, so nobody is told yet that none can take it."""
+    pending, missed = doc.get("pending") or {}, doc.get("missed") or {}
+    return pending.get("phase") == "offered" and pending["key"] == missed.get("key")
+
+
+def popped(doc, missed):
+    """Whether the human was popped up with a missed wake of missed's head."""
+    return missed["key"].split("/")[0] in (doc.get("notified") or {})
+
+
 def owed(doc, dropped=frozenset()):
     """(what, due, job) for each effect doc asks for, job its step and the step's arguments: the offer pending, each end
     notice being told, each close not answered, each question an ack --ask and each rejection a decide recorded and
     did not send (owes; due CLAIM_S after its record, so the call that wrote it sends it first), and the pop-up of a
-    missed wake an offline entry could take; no offer nor pop-up of a wake that waits (waits)."""
+    missed wake an offline entry could take, none while it is on offer (reoffered); no offer nor pop-up of a wake that
+    waits (waits)."""
     pending = doc.get("pending") or {}
     if pending.get("phase") == "offered" and not waits(doc, pending["key"], dropped):
         yield "offer", prstate.epoch(pending["at"]) or 0, (offer_wake, pending)
@@ -1057,8 +1070,8 @@ def owed(doc, dropped=frozenset()):
             if owes(row):
                 yield what, (prstate.epoch(row["at"]) or 0) + CLAIM_S, (step, row)
     missed = doc.get("missed")
-    if missed and not waits(doc, missed["key"], dropped) \
-            and missed["key"].split("/")[0] not in (doc.get("notified") or {}) \
+    if missed and not reoffered(doc) and not waits(doc, missed["key"], dropped) \
+            and not popped(doc, missed) \
             and any(s["status"] == "offline" for s in subscribers(doc)):
         yield "missed pop-up", 0, (pop_missed, missed)
 

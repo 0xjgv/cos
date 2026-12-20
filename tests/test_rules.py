@@ -1193,7 +1193,21 @@ class HistoryTests(unittest.TestCase):
             ("watch", 1), ("flags", "conflict"), ("settle",), ("pause", "o/r#1", "on", 400), ("wait", 601)],
         "reached: a wake handed on in a pause, and another state for one read": [
             ("watch", 2), ("watch", 3), ("flags", "changes-requested"), ("settle",), ("pause", "*", "on", None), ("end", 2),
-            ("blip", "conflict"), ("read",)]}
+            ("blip", "conflict"), ("read",)],
+        "told: a session that ends and a pause that runs out, both during one read of another state": [
+            ("watch", 1), ("watch", 3), ("flags", "conflict"), ("read",), ("lookup", 1, 400), ("pause", "*", "on", 400),
+            ("blip", ""), ("settle",)],
+        "reached: the last session in line ends in a pause during a read that shows nothing": [
+            ("flags", "changes-requested+review-threads"), ("watch", 2), ("end", 2), ("meanwhile", "watch", 1), ("read",),
+            ("join", 3), ("read",), ("settle",), ("pause", "o/r#1", "on", None), ("end", 3), ("lookup", 1, 400),
+            ("blip", "")],
+        "late: an ack of a wake missed in a pause, after a read of fewer kinds": [
+            ("flags", "conflict+changes-requested"), ("read",), ("read",), ("watch", 3), ("pause", "*", "on", 400),
+            ("end", 3), ("blip", "changes-requested"), ("ack", 3)],
+        "alarm: the pop-up, with the missed wake on offer to a session that joined in a pause": [
+            ("flags", "review-threads"), ("pausing", 90), ("chief",), ("read",), ("read",), ("read",), ("join", 3)],
+        "alarm: the chief's item, with the missed wake on offer to a session that joined": [
+            ("flags", "changes-requested"), ("chief",), ("lookup", 1, 0), ("settle",), ("join", 3), ("chief",)]}
 
     def test_no_history_that_once_broke_a_promise_breaks_one(self):
         for name, history in self.BROKE.items():

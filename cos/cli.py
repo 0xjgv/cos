@@ -694,11 +694,13 @@ HELP = (
             "pr-comments, base-moved) that wake nobody and file nothing for the chief; `cos queue`, "
             "`cos board`, `cos watches` and `cos pr` still show them",
             "`pause on`: cos sends nothing about the PR by itself: no wake, resume, replay, end notice, close, review "
-            "re-request, pop-up or item for the chief; its reads go on, and `cos decide`, `cos ack` and `cos watch` work "
-            "as ever, but a rejection or an `--ask` question whose command stopped before its send was recorded waits "
-            "for the pause's end",
+            "re-request, pop-up or item for the chief, but a message already on its way arrives; its reads go on, and "
+            "`cos decide`, `cos ack` and `cos watch` work as ever, but a rejection or an `--ask` question whose command "
+            "stopped before its send was recorded waits for the pause's end",
             "once a pause ends, the next pass sends what is still due, once each; the session that holds a wake has a "
-            "whole ack delay again, from the pause's last pass; `pause off` exempts a narrower scope from a wider pause",
+            "whole ack delay again, from the last pass that ran its timers in the pause: a pause in which none did, one a "
+            "few minutes long during a slow pass or one with `cos serve` off, leaves the delay as it was; `pause off` exempts "
+            "a narrower scope from a wider pause",
             "with no value it removes the rule; `--for <number>m|h|d` (1 to 99999) ends it by itself; every other word after the key "
             "is the value",
             "once a `kinds` rule ends, a PR that still has the kind open gets its wake at its next read and the one "

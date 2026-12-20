@@ -39,6 +39,6 @@ Each test runs the commands in its own process on `tests/wake_harness.py`'s scra
   a `kinds` rule set in it decides what goes after it, and one that started and ended in it sends an answered wake again only if a read saw it;
   `off` at a narrower scope exempts a PR, and `cos rules <PR url>` names the rule that holds and its scope.
 - `SettledKindsTests`: a late ack by a session that resumed under a rule, and was shown nothing, does not answer a thread edited since it saw it, whose wake still goes.
-- `HistoryTests`: on `tests/rules_histories.py`'s promises, the histories written out as its steps, each of which broke one once, and 150 seeds of its random histories in mode `rules`, in a few seconds.
+- `HistoryTests`: on `tests/rules_histories.py`'s promises, the histories written out as its steps, each of which broke one once, a wake lost or a false alarm around a pause included, and 150 seeds of its random histories in mode `rules`, in a few seconds.
 
 `tests/test_watchdog.py` covers what `cos watchdog` files for the chief under a `kinds` rule and after a pause.

@@ -271,6 +271,18 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
         self.assertEqual(self.docs(), {("PR", self.PR): state}, "an offline lead is listed: no subscribe")
 
+    def test_a_missed_wake_on_offer_to_a_session_is_filed_only_once_the_offer_is_over(self):
+        missed = {"key": "b" * 40 + "/conflict/", "packet": "WAKE conflict"}
+        doc = dict(last=self.read(flags=("conflict",), sha="b" * 40), missed=missed,
+                   subscribers=[{"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}])
+        self.pr_task(**doc, pending={"key": missed["key"], "to": CHIEF, "at": iso(self.t), "gen": "g", "phase": "offered",
+                                     "tried": []})
+        self.tick()
+        self.assertEqual((self.items(), self.sent()), ([], []))
+        self.put(**doc)
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed["key"]), "open")], [CHIEF_AT]))
+
     def test_a_missed_wake_is_not_filed_while_its_lead_waits_on_a_teammate(self):
         missed = "b" * 40 + "/conflict/"
         gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}

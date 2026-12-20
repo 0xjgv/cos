@@ -1210,7 +1210,10 @@ A green read, another failing check or a new owner starts the count over; pendin
    The poller hands the branch's subscribers to the PR once it opens; each later push goes to that PR at once, so the owner's own push acks its pending wake.
    `cos watch <url>` subscribes a session directly, and `cos unwatch <url>` declines it for good: its later pushes and watches stay declined until `cos watch <url> --take`.
    A lead is a subscriber like any session: its push subscribes it, and a wake it does not answer with a push or `cos ack` within `COS_ACK_MIN` passes on as a session's does.
-2. Nobody left: the PR keeps the wake as `missed`, and once per head pops you up with the resume line of each offline subscriber, a pop-up that does not go again at each pass while the wake stays missed, and a read that finds the PR needing nothing ends it;
+2. Nobody left: the PR keeps the wake as `missed`,
+   and once per head pops you up with the resume line of each offline subscriber,
+   a pop-up that waits while the wake is on offer to a session that came since and does not go again at each pass while the wake stays missed,
+   and a read that finds the PR needing nothing ends it;
    `cos watchdog --auto` files it for the chief (see PR tasks).
    A session on the PR's branch that never pushed it runs `cos watch <url>`.
 
@@ -1698,7 +1701,7 @@ When that doc lists no entry for the task's lead conversation, in any status, it
 `wakes.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included.
 That covers a push `cos claim-hook` never saw: a `git push` the lead ran in the background fires its `PostToolUse` hook when it starts, before the push lands, so the hook finds no fresh push and subscribes nothing.
 A lead that declined the PR stays declined.
-A PR read open whose flagged wake no live session takes is `missed` (no subscriber could take it), or flagged while the lead has no live pane (a wake the lead acked with `cos ack` before it died stays delivered and never sets `missed`);
+A PR read open whose flagged wake no live session takes is `missed` (no subscriber could take it) and on offer to none, or flagged while the lead has no live pane (a wake the lead acked with `cos ack` before it died stays delivered and never sets `missed`);
 a PR only ready to merge files nothing, since `cos queue` holds it for you;
 one that another active subscriber owns is not, since that session holds the wake, and neither is one whose lead has a `cos teammate ask` in flight that started under an hour ago.
 For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex digits of the SHA-256 of the PR and wake key (a wake key can outrun the 128 characters an item key holds), and rings the chief with the same text.
