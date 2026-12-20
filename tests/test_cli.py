@@ -98,14 +98,14 @@ class DispatchTests(unittest.TestCase):
     def test_update_runs_the_bundled_installer(self):
         installer = cli.PKG / "install.sh"
         self.assertTrue(installer.is_file())
-        for args, want in (([], None), (["v0.4.1"], "v0.4.1"), (["0.4.1"], "v0.4.1")):
+        for args, want in (([], None), (["v0.4.1"], "v0.4.1"), (["0.4.1"], "v0.4.1"), (["main"], "main")):
             with mock.patch.object(cli.subprocess, "run", return_value=subprocess.CompletedProcess([], 3)) as run, \
                     mock.patch.dict(os.environ, COS_VERSION="v9.9.9"):
                 self.assertEqual(cli.main(["update", *args]), 3)
             self.assertEqual(run.call_args.args[0], ["sh", str(installer)])
             self.assertEqual(run.call_args.kwargs["env"].get("COS_VERSION"), want)
         with mock.patch.object(cli.subprocess, "run") as run:
-            for bad in (["latest"], ["v1.2"], ["v0.4.1", "v0.4.2"]):
+            for bad in (["latest"], ["v1.2"], ["v0.4.1", "v0.4.2"], ["main", "v0.4.1"]):
                 self.assertEqual(cli.main(["update", *bad]), 2, bad)
             run.assert_not_called()
 
@@ -253,14 +253,15 @@ class HelpTests(unittest.TestCase):
         for flag in ("--repo", "--branch", "--title", "--brief", "--done", "--recover", "--dry-run"):
             self.assertIn(flag, start)
 
-    def test_set_and_rules_print_on_bad_input_the_usage_their_help_and_the_readme_show(self):
+    def test_set_rules_and_update_print_on_bad_input_the_usage_their_help_and_the_readme_show(self):
         readme = (ROOT / "README.md").read_text()
         for name, bad, want in (("set", ["o/r", "nope", "x"], "cos set <scope> <key> [<value>] [--for <duration>]"),
-                                ("rules", ["o/r"], "cos rules [<PR url>]")):
+                                ("rules", ["o/r"], "cos rules [<PR url>]"),
+                                ("update", ["latest"], "cos update [vX.Y.Z|main]")):
             got, shown = cos([name, *bad]), cos(["help", name])
             self.assertEqual((got.returncode, got.stdout, got.stderr.splitlines()[-1]), (2, "", f"usage: {want}"))
             self.assertEqual(shown.stdout.splitlines()[0], f"usage: {want}")
-            self.assertIn(f"| `{want}` |", readme)
+            self.assertIn("| `" + want.replace("|", "\\|") + "` |", readme)
 
     def test_help_env_and_an_unknown_topic(self):
         env = cos(["help", "env"])
@@ -920,12 +921,13 @@ class LaunchdTests(unittest.TestCase):
         self.addCleanup(serving.kill)
         (self.root / "pid-com.0xjgv.cos").write_text(f"\tstate = running\n\tpid = {serving.pid}\n")
         self.loaded("cos")
-        got = self.install("--refresh", env=shell)
+        got = self.install("--refresh", env=dict(shell, SSH_AUTH_SOCK="/pane.sock"))
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(got.stdout, f"Restarted {self.daemons}/com.0xjgv.cos.plist ({self.SERVE}): stopped pid "
                                      f"{serving.pid}\n")
         self.assertEqual(serving.wait(timeout=5), -signal.SIGTERM)
         self.assertFalse(self.agents.exists())
+        self.assertNotIn("/pane.sock", (self.boot / "com.0xjgv.cos.plist").read_text())
         got = self.install(env=dict(self.env, REX_SERVER="unix:///elsewhere"))
         staged, daemon = (shlex.quote(str(folder / "com.0xjgv.cos.plist")) for folder in (self.boot, self.daemons))
         self.assertEqual(got.stdout.splitlines()[1:], ["  sudo launchctl bootout system/com.0xjgv.cos",
@@ -940,11 +942,12 @@ class LaunchdTests(unittest.TestCase):
         self.daemons.mkdir(parents=True, exist_ok=True)
         (self.daemons / "com.0xjgv.cos.plist").write_bytes((self.boot / "com.0xjgv.cos.plist").read_bytes())
         self.loaded("cos")
-        got = self.install(env=shell)
-        self.assertEqual((got.returncode, got.stdout),
-                         (0, f"Unchanged {self.daemons}/com.0xjgv.cos.plist ({self.SERVE})\n"), got.stderr)
-        staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
-        self.assertEqual(staged["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")
+        for argv, env in (([], shell), (["--refresh"], dict(shell, SSH_AUTH_SOCK="/pane.sock"))):
+            got = self.install(*argv, env=env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertRegex(got.stdout, rf"\A(Unchanged|Restarted) {re.escape(str(self.daemons))}/com\.0xjgv\.cos\.plist .*\n\Z")
+            staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
+            self.assertEqual(staged["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")
         self.assertEqual([c for c in self.calls() if not c.startswith("print")], [])
 
 

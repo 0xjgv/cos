@@ -41,6 +41,12 @@ gh release download -R 0xjgv/cos -p install.sh -O - | COS_VERSION=v0.4.0 sh
 
 Once installed, `cos update` runs the installer bundled with the installed version for the latest release, and `cos update vX.Y.Z` installs that release.
 When a release download finds `cos` and `ledger` already at that version and no standalone `ledger` tool left, either relinks the skills, prints `<bin dir>/cos is already up to date: <version>` and runs the two steps below, so running it again finishes an update that was cut short.
+`cos update main` installs the head of main, released or not, from any directory.
+It clones `https://github.com/0xjgv/cos` (`COS_SOURCE`) into a temp folder that it removes, then builds and installs the clone as `make install` does (below), without `make test`; it needs `git`, `uv` and `python3`, and no GitHub login.
+When the installed `cos` and `ledger` are already that build and no standalone `ledger` tool is left, it builds and installs nothing, says so, relinks the skills and runs the two steps below.
+It ends with the installed `cos version` line and the steps left to you, which it never takes itself: for each ledger whose chief runs and whose asker does not, the line that starts the asker in a Rex pane, and `cos restart-me` in each running session.
+A step that fails exits 1 with `cos update: <clone|build|install|refresh>: <cause>`.
+A failed clone or build leaves the installed cos as it was, and after a failed refresh the new one is installed; run it again.
 On a new macOS machine, run `cos install-launchd` once, and add the Claude Code hook block ([Leads](#leads)) to each Claude Code config by hand: the installer writes neither.
 Every install then runs `cos install-launchd --refresh`: it removes launchd jobs that run this cos but that it no longer ships (the distill,
 durable,
@@ -52,7 +58,8 @@ once `wakes.db` holds its import (below);
 a LaunchDaemon only once an admin runs the commands it prints),
 and,
 when a job here runs this cos,
-installs this machine's jobs with their own `PATH` and `REX_SERVER` (a LaunchDaemon's `cos serve` also keeps the installing shell's `SSH_AUTH_SOCK`).
+installs this machine's jobs with their own `PATH` and `REX_SERVER` (a LaunchDaemon's `cos serve` also keeps its `SSH_AUTH_SOCK`, or its lack of one, and never takes this shell's, which may be a Rex pane's own;
+a plain `cos install-launchd` takes this shell's when it has one, else keeps the installed job's).
 A job loaded with the same file keeps running, and a job disabled in launchd stays off;
 an enabled `com.0xjgv.cos` whose file is unchanged is restarted when its `cos serve` runs another build than this one (`serve.lock` names the one it runs; a build from a checkout with uncommitted changes always restarts),
 so `cos serve` runs the new code: `launchctl kickstart -k` for a LaunchAgent,
@@ -124,8 +131,8 @@ With no admin answering, it exits 0 only where Restate never ran (`launchctl` sa
 else it exits 1, `launchctl` saying neither loaded nor absent included, as it does when `machine.json` names no Reason person, and `make install` stops before the installer retires restate-server.
 The installer's `cos install-launchd --refresh` then retires `com.0xjgv.restate-server` and leaves its data dir in place.
 On a machine with no screen login, where restate-server is a LaunchDaemon, the refresh cannot retire it: it prints the line an admin runs for it, `sudo launchctl bootout system/com.0xjgv.restate-server && sudo rm <its plist>`, or the `sudo rm` alone when launchd says it has no such job.
-`cos update` on that machine installs the new cos,
-but its refresh leaves a loaded restate-server job in place while `wakes.db` holds no `("Cutover", "restate")` row (or while `launchctl` cannot say whether it runs, or its bootout leaves it loaded, each named): it refreshes the other jobs and exits 1 naming the fix,
+`cos update` to a release on that machine installs the new cos,
+but its refresh leaves a loaded restate-server job in place while `wakes.db` holds no `("Cutover", "restate")` row (or while `launchctl` cannot say whether it runs, or its bootout leaves it loaded, each named): it refreshes the other jobs and exits 1 (`cos update` then exits 3) naming the fix,
 `python3 scripts/restate_cutover.py` from a checkout,
 then `cos install-launchd --refresh`.
 Another machine gets no wakes until it installs this build; each of its sessions then comes back on its PRs by its next push, `cos watch` or `cos watchdog --auto`.
@@ -188,7 +195,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos prompt <cos\|brief\|lead\|lead-codemode> [--chief ADDR]` | Prints a packaged prompt; `--chief` fills in a lead's parent |
 | `cos terms lead … \| --hook` | Prints a lead's terms; as a hook, points a session at its changed terms |
 | `cos install-launchd [--refresh]` | Installs the launchd job that runs `cos serve` |
-| `cos update [vX.Y.Z]` | Installs the latest release, or that one ([Install](#install)) |
+| `cos update [vX.Y.Z\|main]` | Installs the latest release, that one, or the head of main ([Install](#install)) |
 | `cos leftovers [--remove]` | Lists what older cos versions left on this machine, and with `--remove` deletes what is provably cos's ([Install](#install)) |
 | `cos serve [--host-only]` | The one long-running cos process, which launchd keeps alive |
 | `cos wakes` | Runs one pass of the loop that wakes sessions for their PRs, as `cos serve` does each minute |
@@ -2157,7 +2164,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/launchd/` | The `com.0xjgv.cos` launchd job template |
 | `tests/` | Bash tests per tool, `test_cli.py` for the command, `test_ledger.py` for ledger, `test_wakes_pr.py`, `test_wakes_poller.py`, `test_wakes_close.py`, `test_wakes_decide.py`, `test_wakes_deliver.py`, `test_wakes_subscribe.py`, `test_wakes_store.py` and `test_wakes_e2e.py` for `wakes.py` through `wake_harness.py` (a scratch state root, a clock the test sets and a fake of what a pass reaches), and `test_restate_cutover.py` for the cutover; a `tests/<stem>.md` beside a test says what it covers |
 | `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums; `cos/install.sh` links the installer into the wheel for `cos update` |
-| `scripts/restate_cutover.py` | Carries the Restate state of the machine that ran restate-server into its `wakes.db` once, before `make install` installs ([Install](#install)) |
+| `scripts/restate_cutover.py` | Carries the Restate state of the machine that ran restate-server into its `wakes.db` once, before `make install` or `cos update main` installs ([Install](#install)) |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish |
 | `changes/`, `scripts/changelog.sh` | Each PR's changelog entry as its own file, which `sh scripts/changelog.sh X.Y.Z` folds into `CHANGELOG.md` at release; `scripts/release.sh` refuses while one is left |
 | `scripts/reflow.py` | Puts each sentence of a Markdown file on its own line; `make test` runs its `--check` on `README.md`, `AGENTS.md`, `tests/*.md` and `changes/*.md` |

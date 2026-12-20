@@ -65,3 +65,9 @@ A write by Bash redirection, by git or by uv is no kill point of its own.
 - `Upgrade` (needs `uv`): a machine v0.19.0's own wheel installed and its own commands used, with this tree's `install.sh` run over it, ends as a fresh install of this tree once `cos leftovers --remove` ran, and before it differs only by files v0.19.0 left;
   a second install changes nothing, and one killed at each change and run again ends as one clean run does.
   v0.19.0 is built from its commit, so the test needs the repo's history and tags.
+- `UpdateMain` (needs `uv`): `cos update main`, run in a directory that is no checkout, on a machine one commit behind a local repo made of this tree (`COS_SOURCE`).
+  It ends at the head's `cos version` with `cos serve` restarted (macOS), the skills linked and no clone left, and a second run builds and installs nothing, says so, puts back a missing skill link and still refreshes and lists leftovers;
+  a clone, build, install or refresh that fails exits 1 naming the step and the cause, the first three with the old cos still there;
+  from a pane with its own `SSH_AUTH_SOCK`, an installed LaunchDaemon is restarted with no admin line and no such variable staged;
+  the asker line is printed for each ledger whose chief runs and whose asker does not, one with no event yet included, as one line even for a directory whose name holds a control character, no pane, session or message is started, and the line run by hand starts an asker on the chief's account.
+- `UpdateMainKilled` (needs `uv`): killed in the build and at each change it makes to the machine, then run again, it ends as one clean run does.

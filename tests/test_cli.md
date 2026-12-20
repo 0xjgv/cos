@@ -4,7 +4,8 @@ no line over 80 columns and each row holding its command,
 tags and every word of its summary in order,
 `cos help <command>` with its usage and at least two hints,
 a script's usage line matching the script's own,
-`cos set` and `cos rules` printing on bad input the usage line their help and the README's command table show,
+`cos set`,
+`cos rules` and `cos update` printing on bad input the usage line their help and the README's command table show,
 `cos help env`,
 and no topic or `cos help env` naming Restate,
 its ingress or admin API,
@@ -87,8 +88,8 @@ USER and LOGNAME and the shell's SSH_AUTH_SOCK,
 a staged retired job removed,
 nothing written to `/Library/LaunchDaemons` and no launchctl call but `print`,
 and the admin's commands printed in order (bootout and rm of each loaded retired daemon, cos-doctor's among them, and restate-server's once `wakes.db` holds its import, rm alone for a restate-server daemon not loaded, then bootout of a loaded changed one, install and bootstrap);
-a `--refresh` with an unchanged `com.0xjgv.cos` daemon SIGTERMing the pid `launchctl print` names, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
-a plain install from a shell with no SSH_AUTH_SOCK keeping the installed daemon's and reporting it unchanged, with no admin commands),
+a `--refresh` from a shell whose SSH_AUTH_SOCK the unchanged `com.0xjgv.cos` daemon lacks SIGTERMing the pid `launchctl print` names and staging no such variable, a gui domain there since writing no LaunchAgent, and a changed one printing the commands instead;
+a plain install from a shell with no SSH_AUTH_SOCK, and a `--refresh` from one with another, keeping the installed daemon's, with no admin commands),
 `cos watch` against a scratch state root's wakes.db (the session's entry stored with its conversation,
 Reason address,
 cwd as its worktree,
@@ -112,6 +113,6 @@ usage refused with no reason, a blank one, `--ask` and a URL alone, or an issue 
 `cos watch`,
 `cos unwatch` and `cos ack` each exiting 1 with `cos <command>: <wakes.db>: database is locked` and nothing written while another writer holds wakes.db past the 5 s timeout,
 and with `unable to open database file` when wakes.db is a directory (`cos unwatch` outside a session failing on its read of the branch first),
-`cos update` running the bundled installer with `COS_VERSION`,
+`cos update` running the bundled installer with `COS_VERSION` (a release's, or `main`),
 every `cos/bin/*.py` parsing as Python 3.9 (the system `python3` runs them).
 `cos watch` from an agy session subscribes `antigravity:<id>` with the address Reason gives it when told its agent and conversation.
