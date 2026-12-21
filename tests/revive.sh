@@ -72,7 +72,7 @@ task() {
   echo '{"tasks": ['
   task live active "$me"; echo ,
   task husk review "$me"; echo ,
-  task gone blocked "$me" "" https://github.com/o/r/pull/1 | jq -c '.fields += {model: "claude-opus-5-5", effort: "medium"}'; echo ,
+  task gone blocked "$me" "" https://github.com/o/r/pull/1 | jq -c '.fields += {harness: "claude:opus:medium", model: "claude-opus-5-5", effort: "medium"}'; echo ,
   task merged review "$me" "" https://github.com/o/r/pull/2; echo ,
   task closed blocked "$me" "" https://github.com/o/r/pull/3; echo ,
   task unread active "$me" "" https://github.com/o/r/pull/4; echo ,
@@ -110,7 +110,8 @@ export XDG_STATE_HOME="$tmp/xdg"
 mkdir -p "$tmp/xdg/rex-agents/workers/$h"
 # lost has no record and no recorded conversation: nothing to check, and its resume says it is lost.
 for n in husk gone merged closed unread clean far; do echo "{\"kind\": \"claude\", \"id\": \"c-$n\"}" >"$tmp/xdg/rex-agents/workers/$h/$n.json"; done
-# A resume reruns the model and effort a record holds: gone's are its task's, other's are not.
+# A resume reruns the model and effort a record holds: gone's are its task's, though its harness's alias names
+# a newer model; other's are not.
 echo '{"kind": "claude", "id": "c-gone", "model": "claude-opus-5-5", "effort": "medium"}' >"$tmp/xdg/rex-agents/workers/$h/gone.json"
 echo '{"kind": "claude", "id": "c-other", "model": "claude-opus-5-5", "effort": "medium"}' >"$tmp/xdg/rex-agents/workers/$h/other.json"
 revive() { python3 "$root/bin/revive.py" "$@"; }

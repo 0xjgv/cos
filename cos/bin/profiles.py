@@ -30,7 +30,7 @@ LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "gpt-6.2-astra*
 # shortcut: models their maker no longer serves; add one when it retires.
 RETIRED = ("claude-2*", "claude-instant-*", "claude-3-*")
 # shortcut: hand map, update when a model ships.
-CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-5",
                  "haiku": "claude-haiku-5-5"}
 
 
