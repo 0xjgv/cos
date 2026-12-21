@@ -118,6 +118,8 @@ class Contract(unittest.TestCase):
         # The chief's terms reload: /restart and /compact keep the terms it launched with.
         want["SessionStart"].append("cos terms --hook || true")
         want["SessionStart"].append("ledger _hook session-start --channel-only || true")
+        # The chief's memory writes reach the human's other machines after each turn.
+        want["Stop"] = [f"cd {shlex.quote(os.path.realpath(self.root))} && cos memory sync --if-changed || exit 1"]
         self.assertEqual(self.hooks(argv), want)
 
     def test_the_chief_drops_the_identity_it_inherited(self):
