@@ -14,8 +14,7 @@ from .bin.profiles import CLAUDE_MODELS, ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
 PKG = Path(__file__).parent
-# The chief runs on the model a harness spec's `opus` names, at xhigh effort with low verbosity, set per session:
-# --model <its ID> --effort xhigh and the Concise output style.
+# The chief's model, effort (xhigh) and low verbosity (the Concise output style) are set per session, in launch.
 # The events cos's hook reads, passed to the chief per session, PreCompact too. Where the user's own Claude Code
 # settings run it too (README's hooks), it runs twice and takes it: a push subscribes once.
 CHIEF_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "SessionEnd")
