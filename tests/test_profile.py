@@ -108,7 +108,7 @@ class ResolveTests(unittest.TestCase):
                           overrides["anthropic-skills:docs"], "notes" in overrides, "code-review" in overrides,
                           "simplify" in overrides), ("off", "on", "off", "off", "off", False, False, False))
         self.assertEqual((got["harness"], got["model"], got["effort"], got["permission_mode"], got["path"]),
-                         ("claude:opus:high", "claude-opus-5-6", "high", "bypassPermissions",
+                         ("claude:opus:low", "claude-opus-5-6", "low", "bypassPermissions",
                           str(ROOT / "cos/agents/poteto/on-claude.md")))
         self.assertEqual(got["plugin_dir"], str(self.plugin))
         self.assertEqual(got["inline"], [str(self.plugin / "skills/poteto-mode/SKILL.md"),
@@ -192,10 +192,11 @@ class ResolveTests(unittest.TestCase):
 
     def test_the_lead_on_claude_leaves_subagent_models_to_the_users_pstack_rule(self):
         self.assertNotRegex(profiles.resolve()["terms"], r"(?i)pstack-models|subagents? .*(opus|effort)|effort: ")
-        self.assertEqual(profiles.LEAD_HARNESS, "claude:opus:high")
+        self.assertEqual(profiles.LEAD_HARNESS, "claude:opus:low")
 
     def test_harness_override(self):
-        self.assertEqual(profiles.resolve(harness="claude:haiku:low")["model"], "claude-haiku-5-5")
+        got = profiles.resolve(harness="claude:haiku:medium")
+        self.assertEqual((got["model"], got["effort"]), ("claude-haiku-5-5", "medium"))
 
     def test_a_lead_with_no_harness_runs_on_its_repos_entry_in_leads_json(self):
         def repo(name, remote):
@@ -208,24 +209,24 @@ class ResolveTests(unittest.TestCase):
                                            repo("fusion", "https://github.com/Corgea/Fusion"),
                                            repo("other", "https://github.com/someone/else.git"), repo("bare", None),
                                            repo("local", "/srv/mirrors/0xjgv/cos"))
-        self.assertEqual(profiles.resolve(worktree=cos)["harness"], "claude:opus:high", "no file: the built-in default")
+        self.assertEqual(profiles.resolve(worktree=cos)["harness"], "claude:opus:low", "no file: the built-in default")
         (self.config / "cos").mkdir(parents=True, exist_ok=True)
         leads = self.config / "cos/leads.json"
         # `*` first in the file still yields to every other pattern; a pattern matches either case.
-        leads.write_text(json.dumps({"version": 1, "harness": {"*": "claude:sonnet:low", "0xjgv/cos": "claude:haiku:low",
-                                                                "CORGEA/f*": "claude:opus:medium"}}))
+        leads.write_text(json.dumps({"version": 1, "harness": {"*": "claude:sonnet:high", "0xjgv/cos": "claude:haiku:medium",
+                                                                "CORGEA/f*": "claude:opus:xhigh"}}))
         # An origin on no host (a path) names no repo, so only `*` matches it.
-        for root, want in ((cos, "claude:haiku:low"), (corgea, "claude:opus:medium"), (other, "claude:sonnet:low"),
-                           (bare, "claude:sonnet:low"), (None, "claude:sonnet:low"), (local, "claude:sonnet:low")):
+        for root, want in ((cos, "claude:haiku:medium"), (corgea, "claude:opus:xhigh"), (other, "claude:sonnet:high"),
+                           (bare, "claude:sonnet:high"), (None, "claude:sonnet:high"), (local, "claude:sonnet:high")):
             self.assertEqual(profiles.resolve(worktree=root)["harness"], want, root)
-        self.assertEqual(profiles.resolve(harness="claude:fable:low", worktree=cos)["harness"], "claude:fable:low",
+        self.assertEqual(profiles.resolve(harness="claude:fable:high", worktree=cos)["harness"], "claude:fable:high",
                          "--harness wins over the file")
         # git failing to say is a refusal, never the fallback.
         (self.tmp / "not a repo").mkdir()
         with self.assertRaisesRegex(profiles.Error, "cannot read the origin remote of .*not a git repository"):
             profiles.resolve(worktree=str(self.tmp / "not a repo"))
-        leads.write_text(json.dumps({"version": 1, "harness": {"0xjgv/cos": "claude:haiku:low"}}))
-        self.assertEqual(profiles.resolve(worktree=other)["harness"], "claude:opus:high", "no match: the default")
+        leads.write_text(json.dumps({"version": 1, "harness": {"0xjgv/cos": "claude:haiku:medium"}}))
+        self.assertEqual(profiles.resolve(worktree=other)["harness"], "claude:opus:low", "no match: the default")
         self.limits('{"version": 1, "max_effort": {"claude-haiku-*": "none"}}')
         with self.assertRaisesRegex(profiles.Error, "over the limits"):
             profiles.resolve(worktree=cos)
@@ -278,8 +279,8 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(self.allowed("codex:gpt-6.1-sol:none"), "codex:gpt-6.1-sol:none")
         self.assertEqual(profiles.resolve(harness="claude:opus:low")["effort"], "low")
         # The lead's default harness is held to them too.
-        self.limits('{"version": 1, "max_effort": {"claude-opus-*": "low"}}')
-        self.assertIn(": claude-opus-*:low;", self.refused(None))
+        self.limits('{"version": 1, "max_effort": {"claude-opus-*": "none"}}')
+        self.assertIn(": claude-opus-*:none;", self.refused(None))
 
     def test_star_caps_only_a_model_no_other_pattern_matches(self):
         self.limits('{"version": 1, "max_effort": {"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}}')

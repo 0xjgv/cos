@@ -19,7 +19,7 @@ PKG = Path(__file__).resolve().parent.parent
 LEAD = PKG / "agents/poteto"  # the lead's overlays and LEAD.md
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DEFAULT_HARNESS = "claude:opus:medium"  # a teammate's
-LEAD_HARNESS = "claude:opus:high"
+LEAD_HARNESS = "claude:opus:low"
 KINDS = ("claude", "codex")
 AGY = ("cos runs no lead on agy, only a teammate: rex-agents cannot launch, resume or revive an agy session (it takes "
        "only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes")

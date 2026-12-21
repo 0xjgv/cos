@@ -478,7 +478,7 @@ its `PreToolUse` hook also refuses a Bash command that names `ledger decide` or 
 
 ### Lead harness per repo
 
-A lead started without `--harness`, and `cos profile` without one, runs on the harness `${XDG_CONFIG_HOME:-~/.config}/cos/leads.json` names for its repo, else on `claude:opus:high`.
+A lead started without `--harness`, and `cos profile` without one, runs on the harness `${XDG_CONFIG_HOME:-~/.config}/cos/leads.json` names for its repo, else on `claude:opus:low`.
 The file is yours: cos never writes it, and a chief or lead never edits it.
 
 ```json
@@ -1025,7 +1025,7 @@ A step that raises costs only itself: one stderr line naming its PR or branch, w
 A `wakes.db` that cannot be opened, read or written ends the pass instead, before any further effect.
 `cos wakes` runs one pass by hand, and exits 1 on a `wakes.db` it cannot open, read or write, naming the file and the cause.
 
-There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks, else its repo's in `leads.json` (Lead harness per repo), else `claude:opus:high` (`cos help profile` has its shape).
+There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks, else its repo's in `leads.json` (Lead harness per repo), else `claude:opus:low` (`cos help profile` has its shape).
 A lead is for work that ends in a PR.
 `cos start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text>` creates the task, the worktree, the terms and the launch in one step that is safe to rerun, and `--dry-run` shows what it would do.
 `--harness <spec> --why <reason>` runs one lead on another model and effort within the limits (Model limits),

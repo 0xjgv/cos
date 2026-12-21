@@ -176,7 +176,7 @@ out=$(recover) || fail "recover rerun: exited $?"
 [[ $(grep -c '^## Terms' "$terms1") == 1 ]] || fail "recover rerun: terms added $(grep -c '^## Terms' "$terms1") times"
 grep -q '^## Terms' "$new1" && fail "recover rerun: brief holds the terms"
 [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "recover rerun: launches $(cat "$tmp/log")"
-grep -qF -- "--name r --cwd $rwt --model claude-opus-5-6 --effort high --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env COS_TERMS=$(digest "$terms1") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--name r --cwd $rwt --model claude-opus-5-6 --effort low --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env COS_TERMS=$(digest "$terms1") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r '.fields.profile // "none"' "$tmp/tasks/r.json") == none ]] || fail "recover rerun: recorded a profile: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
@@ -233,7 +233,7 @@ terms5="$rbrief.recover-5.terms.md"
 grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "humanlayer recover: no plugin path"
 [[ $(grep -cxF -- "$skill_line" "$terms5") == 1 ]] || fail "humanlayer recover: skill not inlined once: $(cat "$terms5")"
 ends_with_addendum "$terms5" || fail "humanlayer recover: the code-mode terms are not last"
-grep -qF -- "--model claude-opus-5-6 --effort high --permission-mode bypassPermissions --task-file" "$tmp/log" ||
+grep -qF -- "--model claude-opus-5-6 --effort low --permission-mode bypassPermissions --task-file" "$tmp/log" ||
   fail "humanlayer recover: not the lead's harness and mode: $(cat "$tmp/log")"
 grep -qF -- "--env COS_ROLE=lead --env COS_PROFILE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "humanlayer recover: not the lead's settings: $(cat "$tmp/log")"
@@ -243,21 +243,21 @@ same_terms r "$terms5" || fail "humanlayer recover: cos terms renders other term
 # started before cos recorded them) relaunches on its harness and records them.
 refuses "recover --harness" "cos-start: $usage" --recover r --harness claude:fable
 refuses "recover --why" "cos-start: $usage" --recover r --why trial
-[[ $(jq -r '"\(.fields.model) \(.fields.effort)"' "$tmp/tasks/r.json") == "claude-opus-5-6 high" ]] ||
+[[ $(jq -r '"\(.fields.model) \(.fields.effort)"' "$tmp/tasks/r.json") == "claude-opus-5-6 low" ]] ||
   fail "recover: no model and effort recorded: $(jq -c .fields "$tmp/tasks/r.json")"
-jq '.fields.harness = "claude:sonnet:low" | del(.fields.model, .fields.effort)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+jq '.fields.harness = "claude:sonnet:medium" | del(.fields.model, .fields.effort)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover >/dev/null || fail "harness recover: exited $?"
-grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
-grep -qF -- "model=claude-sonnet-5-5 effort=low owner=" "$tmp/log" || fail "harness recover: model and effort not recorded: $(cat "$tmp/log")"
+grep -qF -- "--model claude-sonnet-5-5 --effort medium --permission-mode" "$tmp/log" || fail "harness recover: $(cat "$tmp/log")"
+grep -qF -- "model=claude-sonnet-5-5 effort=medium owner=" "$tmp/log" || fail "harness recover: model and effort not recorded: $(cat "$tmp/log")"
 # The model ID and effort the task recorded win over its harness's alias, which names a newer model.
-jq '.fields.harness = "claude:opus:medium" | .fields.model = "claude-opus-5-5" | .fields.effort = "low"' "$tmp/tasks/r.json" >"$tmp/r.p" &&
+jq '.fields.harness = "claude:opus:medium" | .fields.model = "claude-opus-5-5" | .fields.effort = "high"' "$tmp/tasks/r.json" >"$tmp/r.p" &&
   mv "$tmp/r.p" "$tmp/tasks/r.json"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 recover >/dev/null || fail "recorded model recover: exited $?"
-grep -qF -- "--model claude-opus-5-5 --effort low --permission-mode" "$tmp/log" || fail "recorded model recover: $(cat "$tmp/log")"
+grep -qF -- "--model claude-opus-5-5 --effort high --permission-mode" "$tmp/log" || fail "recorded model recover: $(cat "$tmp/log")"
 # --recover keeps the task's account, whatever COS_LEAD_CONFIG its caller has; a task with none recorded (one started
 # before accounts) takes the caller's.
 jq --arg a "$HOME/.claude-work" '.fields.account = $a' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
@@ -315,8 +315,8 @@ grep -qF -- "--model gpt-6.2-sol --effort high --task-file" <<<"$dry" && grep -q
   fail "recover, poteto on Sol: launch $dry"
 jq '.fields += {profile: "poteto-sol"} | del(.fields.harness, .fields.model, .fields.effort)' "$tmp/r.keep" >"$tmp/tasks/r.json"
 dry=$(CODEX_HOME="$tmp/codex settings" recover --dry-run) || fail "recover, poteto-sol: dry run exited $?"
-grep -qF -- "/terms.py lead --parent me/cos-chief-home --harness claude:opus:high --worktree " <<<"$dry" &&
-  grep -qF -- "--model claude-opus-5-6 --effort high --permission-mode bypassPermissions --task-file" <<<"$dry" ||
+grep -qF -- "/terms.py lead --parent me/cos-chief-home --harness claude:opus:low --worktree " <<<"$dry" &&
+  grep -qF -- "--model claude-opus-5-6 --effort low --permission-mode bypassPermissions --task-file" <<<"$dry" ||
   fail "recover, poteto-sol: launch $dry"
 cp "$tmp/r.keep" "$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
@@ -358,17 +358,17 @@ err=$(recover 2>&1 >/dev/null) || status=$?
   fail "retired model: want only the ask, ran $(cat "$tmp/log")"
 # Once the chief sets the human's pick on the task, a conversation whose rex-agents record runs another model or effort
 # is relaunched on the task's, not resumed (a resume reruns the record's); one on the task's resumes.
-jq '.fields.model = "claude-sonnet-5-5" | .fields.effort = "low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+jq '.fields.model = "claude-sonnet-5-5" | .fields.effort = "medium"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 mkdir -p "$HOME/.local/state/rex-agents/workers/$my_key"
 echo '{"kind": "claude", "id": "conv-r", "model": "claude-3-opus-20240229", "effort": "high"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 out=$(recover) || fail "another model recover: exited $?"
-grep -qxF "cos-start: r's conversation runs claude-3-opus-20240229 at effort high, not the task's claude-sonnet-5-5 at effort low: relaunching it, not resuming it" <<<"$out" ||
+grep -qxF "cos-start: r's conversation runs claude-3-opus-20240229 at effort high, not the task's claude-sonnet-5-5 at effort medium: relaunching it, not resuming it" <<<"$out" ||
   fail "another model recover: no reason: $out"
 grep -q '^rex-agents resume' "$tmp/log" && fail "another model recover: resumed: $(cat "$tmp/log")"
-grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "another model recover: $(cat "$tmp/log")"
-echo '{"kind": "claude", "id": "conv-r", "model": "claude-sonnet-5-5", "effort": "low"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+grep -qF -- "--model claude-sonnet-5-5 --effort medium --permission-mode" "$tmp/log" || fail "another model recover: $(cat "$tmp/log")"
+echo '{"kind": "claude", "id": "conv-r", "model": "claude-sonnet-5-5", "effort": "medium"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
 : >"$tmp/workers"
 [[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "same model recover: not resumed"
 # A conversation that never wrote a transcript (its lead killed before its first turn) is relaunched, not resumed:
