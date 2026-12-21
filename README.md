@@ -271,7 +271,9 @@ git merges a file one side changed;
 a file both sides changed keeps this machine's version under its name and the other's beside it as `<stem>.<their machine><ext>` (`memory.place`'s rule, the machine the name of the remote commit's author, reduced to letters, digits, `_` and `-`), said on stdout;
 a file one side edited and the other deleted stays.
 `MEMORY.md` merges by line, and a line lives as long as its file: this machine's lines stay where they were, bytes and copies, less those whose file the merge removed and those the other side removed while another line indexes their file;
-then come the other side's new lines once, then, for each file no line indexes, the other side's line for it, a copy's pointed at the copy.
+then come the other side's new lines once, then, for each file no line indexes, the other side's line for it;
+sync rewrites no line of either side.
+A copy gets one line cos writes, `- [<copy>](<<copy>>) — <their machine>'s version of <name>, kept beside it by cos memory sync`, and the other side's lines for that file are not added, so its own description of its version is not carried over.
 Its local git calls read the folder's own `.git` and nothing of the human's setup: no system or global config, no `~/.config/git/ignore` or `attributes`, no system attributes and no git variable, so signing, an ignore rule or a missing `user.name` cannot touch them;
 `fetch` and `push` keep the human's config and environment, less the variables that point git at another repo, for their credentials and transport rules, with hooks off and no prompt.
 Each sync adds cos's lines to the folder's `.git/info/exclude` and `attributes` when they are missing, keeping what is there.

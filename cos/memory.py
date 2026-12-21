@@ -444,8 +444,9 @@ def merged(git, head, theirs, base, me):
                     os.replace(side, copy)
                 renamed[path] = copy.relative_to(work).as_posix()
         texts = [blob(f"{c}:MEMORY.md") if c and "MEMORY.md" in names[c] else b"" for c in (base, head, theirs)]
-        facts = (names.get(base, set()), names[head], names[theirs], names[tree.decode()] | set(renamed.values()))
-        text = index(*texts, facts, renamed)
+        facts = (names.get(base, set()), names[head], names[theirs], names[tree.decode()])
+        text = joined(index(*texts, facts, set(renamed)).decode(errors="surrogateescape"),
+                      [copy_line(path, copy, other) for path, copy in renamed.items()])
         if text or (work / "MEMORY.md").exists():
             (work / "MEMORY.md").write_bytes(text)
         git("add", "-A", env=env)
@@ -454,31 +455,40 @@ def merged(git, head, theirs, base, me):
     return sha, {path: (copy, other) for path, copy in renamed.items()}
 
 
-def index(base, ours, theirs, facts, renamed):
-    """MEMORY.md merged by line from the texts, facts (the fact paths of base, ours, theirs and the result) and renamed
-    alone. A line lives as long as its file: ours' lines stay where they were, bytes and copies, less those whose file
-    is gone and those theirs removed while another line indexes their file; then theirs' new lines (judged before
-    repoint) once, then for each file no line indexes a line of theirs that did."""
+def index(base, ours, theirs, facts, copied):
+    """MEMORY.md merged by line from the texts, facts (the fact paths of base, ours, theirs and git's merge tree) and
+    copied (the paths both sides changed) alone, rewriting no line. A line lives as long as its file: ours' lines stay
+    where they were, bytes and copies, less those whose file is gone and those theirs removed while another line
+    indexes their file; then theirs' new lines once, then for each file no line indexes a line of theirs that did; a
+    copied path keeps ours' lines alone."""
     def lines(data):
         return re.findall(r"[^\n]*\n|[^\n]+$", data.decode(errors="surrogateescape"))
 
     def key(line):
         return line.rstrip("\n")
-    was, result = {key(line) for line in lines(base)}, facts[3]
-    gone = set().union(*facts[:3]) - result
+    was, tree = {key(line) for line in lines(base)}, facts[3]
+    gone = set().union(*facts[:3]) - tree
     cut = was - {key(line) for line in lines(theirs)}
     mine = [line for line in lines(ours) if entry(line) not in gone]
-    new = missing({key(line) for line in mine}, [repoint(line, renamed) for line in missing(
-        {key(line) for line in mine} | was, [key(line) for line in lines(theirs)])])
-    new = [line for line in new if entry(line) not in gone]
+    told = [key(line) for line in lines(theirs) if entry(line) not in gone | copied]
+    new = missing({key(line) for line in mine} | was, told)
     held = {entry(line) for line in mine if key(line) not in cut} | {entry(line) for line in new}
-    orphans = result - held
+    orphans = tree - held
     out = [line for line in mine if key(line) not in cut or entry(line) in orphans]
     indexed = held | {entry(line) for line in out}
-    for line in [repoint(key(line), renamed) for line in lines(theirs)] + [key(line) for line in lines(theirs)]:
-        if entry(line) in result and entry(line) not in indexed:
+    for line in told:
+        if entry(line) in tree and entry(line) not in indexed:
             indexed.add(entry(line))
             new.append(line)
-    text = "".join(out)
+    return joined("".join(out), new)
+
+
+def joined(text, new):
+    """text, then each of new on a line of its own, as bytes."""
     return (text + ("\n" if text and new and not text.endswith("\n") else "") +
             "".join(line + "\n" for line in new)).encode(errors="surrogateescape")
+
+
+def copy_line(path, copy, other):
+    """The MEMORY.md line cos writes for copy, other's version of path, which a merge kept beside it."""
+    return f"- [{copy}](<{copy}>) — {other}'s version of {path}, kept beside it by cos memory sync"
