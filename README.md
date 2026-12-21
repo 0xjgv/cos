@@ -268,11 +268,12 @@ The folder syncs between the human's machines through a git remote, a private re
 A sync, under the lock prune takes and within 15 s, commits the folder's changes, fetches, and pushes, fast-forwards or merges on branch `main`;
 a merge is made outside the folder and pushed before the folder changes, so a failure leaves the files as they were (a local commit may stay), and it exits 1 with git's cause.
 git merges a file one side changed;
-a file both sides changed keeps this machine's version under its name and the other's beside it as `<stem>.<their machine><ext>` (`memory.place`'s rule, the machine the name of the remote commit's author, reduced to letters, digits, `_` and `-`),
-said on stdout and given a `MEMORY.md` line of its own;
-a file one side edited and the other deleted stays, with its index line.
+a file both sides changed keeps this machine's version under its name and the other's beside it as `<stem>.<their machine><ext>` (`memory.place`'s rule, the machine the name of the remote commit's author, reduced to letters, digits, `_` and `-`), said on stdout;
+a file one side edited and the other deleted stays, and every version a merge keeps keeps the index line of the side it came from, a copy's pointed at the copy.
 `MEMORY.md` merges by line: this machine's lines, their bytes as they were, less those the other side removed, then the other side's new lines once, and no line whose file the merge removed.
-Its local git calls read none of the human's git config, so signing or a missing `user.name` cannot stop a commit; `fetch` and `push` keep it for their credentials, with hooks off and no prompt.
+Its local git calls read the folder's own `.git` and nothing of the human's setup: no system or global config, no `~/.config/git/ignore` or `attributes`, no system attributes and no git variable, so signing, an ignore rule or a missing `user.name` cannot touch them;
+`fetch` and `push` keep the human's config and git's config and transport variables for their credentials, with hooks off and no prompt.
+Each sync adds cos's lines to the folder's `.git/info/exclude` and `attributes` when they are missing, keeping what is there.
 `cos chief` syncs before Claude Code reads the folder and starts anyway, with a warning, when the sync fails or runs past 15 s; its `Stop` hook, `cos memory sync --if-changed`, pushes each turn's writes, and makes no network call when nothing is left to commit or push.
 `cos memory migrate` and `cos memory prune` sync at their end and, since their own work is done, warn with the cause and exit 0 when that fails.
 A folder with no `.git` or no `origin` does not sync: chief, migrate and prune run no git that writes there and print nothing more.

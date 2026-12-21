@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -321,7 +322,7 @@ class SyncTests(RepoTest):
     def notes(self, machine):
         """Each file in the machine's folder and its text, outside .git and less the lock."""
         top = self.at(machine)
-        return {p.relative_to(top).as_posix(): p.read_text() for p in sorted(top.rglob("*"))
+        return {p.relative_to(top).as_posix(): p.read_bytes().decode() for p in sorted(top.rglob("*"))
                 if p.is_file() and ".git" not in p.relative_to(top).parts and p.name != ".MEMORY.md.lock"}
 
     def remote_notes(self):
@@ -385,6 +386,54 @@ class SyncTests(RepoTest):
             self.assertEqual(self.notes(machine), want, machine)
             self.clean(machine)
         self.assertEqual(self.remote_notes(), want)
+
+    def test_no_source_of_the_humans_git_setup_reaches_a_local_git_call(self):
+        # Beside setUp's ~/.gitconfig: the XDG config, ignore and attributes files, a system config file, and git's
+        # variables that carry -c, name another index, or point attributes at a tree. GIT_DIR is left out: it moves
+        # cos's discovery of the folder itself (profiles.repo_memory), before any sync.
+        xdg = self.home / ".config" / "git"
+        xdg.mkdir(parents=True)
+        (xdg / "config").write_text("[commit]\n\tgpgsign = true\n")
+        (xdg / "ignore").write_text("scratch.md\n")
+        (xdg / "attributes").write_text("* text eol=crlf\n")
+        (self.tmp / "system.gitconfig").write_text("[core]\n\thooksPath = /nonexistent\n[commit]\n\tgpgsign = true\n")
+        env = {"GIT_CONFIG_SYSTEM": str(self.tmp / "system.gitconfig"), "GIT_INDEX_FILE": "/nonexistent/index", "GIT_CONFIG_PARAMETERS": "'commit.gpgsign'='true'",
+               "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.useConfigOnly", "GIT_CONFIG_VALUE_0": "true",
+               "GIT_ATTR_SOURCE": "nonexistent"}
+        self.put("mini", {"scratch.md": "scratch on mini\n", "a.md": "a\n"})
+        self.sync("mini", "--remote", str(self.remote), **env)
+        self.put("air", {"scratch.md": "scratch on air\n"})
+        self.assertIn("kept both: scratch.md differs on mini; its version is scratch.mini.md\n",
+                      self.sync("air", "--remote", str(self.remote), **env))
+        self.sync("mini", **env)
+        for machine in ("mini", "air"):
+            self.assertEqual(self.notes(machine), {"a.md": "a\n", "scratch.md": "scratch on air\n",
+                                                   "scratch.mini.md": "scratch on mini\n"}, machine)
+
+    def test_cos_adds_its_info_lines_to_a_clone_made_by_hand_and_keeps_the_rules_there(self):
+        self.join()
+        subprocess.run(["git", "clone", "-q", self.remote, self.tmp / "clone"], check=True)
+        (self.tmp / "clone" / ".git" / "info" / "exclude").write_text("secret.md")
+        shutil.rmtree(self.at("air"))
+        (self.tmp / "clone").rename(self.at("air"))
+        self.put("air", {"secret.md": "never pushed", ".MEMORY.md.lock": "", ".x.md.partial": "in flight",
+                         "c.md": "c"})
+        self.sync("air")
+        self.assertEqual((self.at("air") / ".git" / "info" / "exclude").read_text(),
+                         "secret.md\n.MEMORY.md.lock\n.MEMORY.md.tmp\n.*.partial\n")
+        self.assertEqual((self.at("air") / ".git" / "info" / "attributes").read_text(), "* -merge\n")
+        self.assertEqual(sorted(self.remote_notes()), ["MEMORY.md", "a.md", "b.md", "c.md"])
+        self.sync("air")
+        self.assertEqual((self.at("air") / ".git" / "info" / "exclude").read_text().count(".*.partial"), 1)
+
+    def test_a_new_empty_remote_gets_the_folders_notes(self):
+        self.join()
+        other = self.tmp / "other.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", other], check=True)
+        self.assertEqual(self.sync("mini", "--remote", str(other)), f"pushed {self.at('mini')} to origin\n")
+        git = ["git", "--git-dir", str(other), "ls-tree", "-r", "--name-only", "main"]
+        self.assertEqual(subprocess.run(git, capture_output=True, text=True, check=True).stdout,
+                         "MEMORY.md\na.md\nb.md\n")
 
     def test_a_plain_sync_refuses_to_join_an_unrelated_history(self):
         self.put("mini", {"a.md": "a"})
@@ -451,24 +500,31 @@ class SyncTests(RepoTest):
         for machine in ("mini", "air"):
             self.assertEqual(self.lines(machine), ["- [B](b.md) — b"], machine)
 
-    def test_a_file_edited_on_one_machine_and_pruned_on_the_other_stays_with_its_line(self):
+    def test_a_file_whose_version_stays_keeps_the_index_line_of_the_side_it_came_from(self):
         self.join()
-        self.assertEqual(self.cos("mini", "prune", "a.md", "--why", "gone").returncode, 0)
-        self.put("air", {"a.md": "a, edited on air"})
+        self.put("mini", {"x.md": "x", "y.md": "y", "z.md": "z", "w.md": "w"})
+        for name in "xyzw":
+            self.append("mini", f"- [{name.upper()}]({name}.md) — {name}")
+        self.sync("mini")
         self.sync("air")
+        # mini prunes x and edits y, z and w, and z's line; air edits x, y and z, and its prune of w merges them.
+        self.assertEqual(self.cos("mini", "prune", "x.md", "--why", "gone").returncode, 0)
+        self.put("mini", {"y.md": "y on mini", "z.md": "z on mini", "w.md": "w on mini"})
+        index = (self.at("mini") / "MEMORY.md").read_text().replace("— z", "— z, said better")
+        (self.at("mini") / "MEMORY.md").write_text(index)
+        self.sync("mini")
+        self.put("air", {"x.md": "x on air", "y.md": "y on air", "z.md": "z on air"})
+        done = self.cos("air", "prune", "w.md", "--why", "gone")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.sync("mini")
         for machine in ("mini", "air"):
-            self.assertEqual(self.notes(machine)["a.md"], "a, edited on air", machine)
-            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [A](a.md) — a"], machine)
+            self.assertEqual({k: v for k, v in self.notes(machine).items() if k[0] in "xyzw"},
+                             {"x.md": "x on air", "w.md": "w on mini", "y.md": "y on air", "y.mini.md": "y on mini",
+                              "z.md": "z on air", "z.mini.md": "z on mini"}, machine)
+            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [A](a.md) — a", "- [X](x.md) — x",
+                                                   "- [Y](y.md) — y", "- [Z](z.md) — z", "- [Y](y.mini.md) — y",
+                                                   "- [Z](z.mini.md) — z, said better", "- [W](w.md) — w"], machine)
             self.clean(machine)
-        # The other way round: mini's edit is on the remote when air's prune merges it.
-        self.put("mini", {"b.md": "b, edited on mini"})
-        self.sync("mini")
-        self.assertEqual(self.cos("air", "prune", "b.md", "--why", "gone").returncode, 0)
-        self.sync("mini")
-        for machine in ("mini", "air"):
-            self.assertEqual(self.notes(machine)["b.md"], "b, edited on mini", machine)
-            self.assertIn("- [B](b.md) — b", self.lines(machine), machine)
 
     def test_a_note_edited_on_both_keeps_both_versions_and_names_them(self):
         self.join()
@@ -482,8 +538,8 @@ class SyncTests(RepoTest):
         for machine in ("mini", "air"):
             self.assertEqual({k: v for k, v in self.notes(machine).items() if k.startswith("a.")},
                              {"a.md": "a, as air has it", "a.mini.md": "a, as mini has it"}, machine)
-            self.assertEqual(self.lines(machine)[-1], "- [a.mini.md](a.mini.md) — mini's version of a.md, kept "
-                                                      "beside it by cos memory sync", machine)
+            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [A](a.md) — a", "- [A](a.mini.md) — a"],
+                             machine)
             self.clean(machine)
 
     def test_a_label_from_the_remote_is_reduced_before_it_names_a_file(self):

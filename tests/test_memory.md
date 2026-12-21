@@ -41,9 +41,9 @@ A round trip carries a note and its line from `mini` to `air`, and lines both ma
 A merge keeps `air`'s duplicate line, its CRLF, U+2028 and last line with no newline as they were, and `mini`'s new line holding a U+2028 whole.
 A prune on `mini` travels to `air`, which appended the next line meanwhile, and no line on either points at the pruned file;
 a line `air` edited for a file `mini` pruned goes with the file;
-a file one machine edited and the other pruned stays with its line, whichever syncs first;
+in one merge, a file pruned on one machine and edited on the other (either way round), a file both edited, and a file both edited whose line one machine changed each keep the index line of the side their version came from;
 an index line one machine edited replaces the old one on both.
-A note both machines edited keeps both versions with no conflict marker, no merge in progress and nothing left to commit, the other's version given its own `MEMORY.md` line;
+A note both machines edited keeps both versions with no conflict marker, no merge in progress and nothing left to commit, the other's version with its own line pointed at it;
 a note whose name holds a newline, an escape, a bidirectional mark and a non-ASCII letter keeps its bytes and is printed escaped;
 a commit pushed from a plain clone by an author named `a/b<ESC>[2J` names the copy `a.ab2J.md`.
 A remote that is gone exits 1 with git's fetch error, and a remote that refuses the push (`receive.maxInputSize`) exits 1 with git's push error, the files as they were and no merge in progress; once the remote takes it, the next sync merges.
@@ -53,3 +53,12 @@ A sync waits for another process holding the folder's lock.
 A folder with no `.git`, then one with no `origin`, gets no `.git` and no commit from prune, which prints only its own lines, and migrate prints only `nothing to migrate`.
 A prune whose sync fails exits 0 with a stderr warning naming git's cause and that the next sync pushes it; the next sync does.
 `sync` with any other arguments exits 2 with the usage.
+A local git call reads none of the human's setup: with `~/.config/git/config` signing,
+`~/.config/git/ignore` naming `scratch.md`,
+`~/.config/git/attributes` setting `eol=crlf`,
+a `GIT_CONFIG_SYSTEM` file and `GIT_CONFIG_PARAMETERS`,
+`GIT_CONFIG_COUNT`,
+`GIT_INDEX_FILE` and `GIT_ATTR_SOURCE` set,
+both versions of `scratch.md` are kept and every note keeps its LF bytes.
+A folder cloned from the remote by hand gains cos's `info/exclude` lines after its own rule and `info/attributes`, so neither its rule's file nor the lock nor a `.partial` copy is pushed, and a second sync adds nothing.
+Switching a synced folder to a new empty remote with `--remote` pushes its notes there.

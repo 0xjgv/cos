@@ -253,12 +253,11 @@ def prune(root, names, why):
 
 
 SYNC_S = 15
-# Never tracked: the lock, prune's temp file and migrate's copies in flight.
-EXCLUDE = ".MEMORY.md.lock\n.MEMORY.md.tmp\n.*.partial\n"
-# git's variables that point a command at another repo, index or work tree, or carry a caller's -c.
-REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
-            "GIT_CONFIG_COUNT")
+# cos's lines in the repo's own info files: the lock, prune's temp file and migrate's copies in flight never tracked,
+# and a path both sides changed left to cos to merge.
+INFO = {"exclude": [".MEMORY.md.lock", ".MEMORY.md.tmp", ".*.partial"], "attributes": ["* -merge"]}
+TRANSPORT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_SSH", "GIT_ASKPASS", "GIT_PROXY",
+             "GIT_SSL", "GIT_HTTP", "GIT_TRACE")
 
 
 class Failed(Exception):
@@ -284,18 +283,21 @@ def label():
 
 def runner(to, name, deadline):
     """git in to, bytes out, each call bounded by deadline (time.monotonic()); Failed with git's cause on a status
-    not in ok. A local call reads no global or system config, so the human's signing, hooks or missing user.name
-    cannot touch it; a network call (net) keeps them, for its credentials, with hooks and push signing off and no
+    not in ok. A local call reads the repo's own .git and nothing of the human's: no system or global config, no
+    default ignore or attributes file (~/.config/git/), no system attributes, and no variable but PATH, HOME, TMPDIR
+    and the locale. A network call (net) keeps the human's config and environment for its credentials, of git's
+    variables only those of its config files and transport (TRANSPORT), with hooks and push signing off and no
     prompt."""
-    plain = {k: v for k, v in os.environ.items() if k not in REPO_ENV and not k.startswith("GIT_CONFIG_KEY_")
-             and not k.startswith("GIT_CONFIG_VALUE_")}
-    local = dict(plain, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME=name,
+    local = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "TMPDIR", "LANG") or k.startswith("LC_")}
+    local.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ATTR_NOSYSTEM="1", GIT_AUTHOR_NAME=name,
                  GIT_AUTHOR_EMAIL=f"{name}@cos", GIT_COMMITTER_NAME=name, GIT_COMMITTER_EMAIL=f"{name}@cos")
-    remote = dict(plain, GIT_TERMINAL_PROMPT="0")
+    remote = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith(TRANSPORT)}
+    remote["GIT_TERMINAL_PROMPT"] = "0"
 
     def git(*args, net=False, ok=(0,), env=None):
         left = deadline - time.monotonic()
-        flags = ("-c", f"core.hooksPath={os.devnull}", "-c", "push.gpgSign=false") if net else ()
+        flags = ("-c", f"core.hooksPath={os.devnull}", "-c", "push.gpgSign=false") if net else \
+            ("-c", f"core.excludesFile={os.devnull}", "-c", f"core.attributesFile={os.devnull}")
         try:
             if left <= 0:
                 raise subprocess.TimeoutExpired(args, 0)
@@ -364,19 +366,23 @@ def synced(to, remote, if_changed, deadline):
     if remote:
         if not dot.exists():
             git("init", "-q", "-b", "main", "--template=")
-        (dot / "info").mkdir(exist_ok=True)
-        (dot / "info" / "exclude").write_text(EXCLUDE)
-        (dot / "info" / "attributes").write_text("* -merge\n")  # a path both sides changed is cos's to merge
         git("remote", "set-url" if origin() else "add", "origin", remote)
     elif not dot.is_dir() or not origin():
         return None
+    (dot / "info").mkdir(exist_ok=True)
+    for name, lines in INFO.items():
+        have = (dot / "info" / name).read_text() if (dot / "info" / name).exists() else ""
+        add = missing(set(have.splitlines()), lines)
+        if add:
+            with open(dot / "info" / name, "a") as out:
+                out.write(("\n" if have and not have.endswith("\n") else "") + "\n".join(add) + "\n")
     git("add", "-A")
     if git("diff", "--cached", "--quiet", ok=(0, 1)).returncode:
         git("commit", "-q", "--no-verify", "-m", f"memory on {me}")
     head = rev("HEAD")
     if if_changed and head == rev("refs/remotes/origin/main"):
         return ""
-    git("fetch", "-q", "origin", net=True)
+    git("fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*", net=True)
     theirs = rev("refs/remotes/origin/main")
     if head == theirs:
         return ""
@@ -424,11 +430,10 @@ def merged(git, head, theirs, base, me):
         work.mkdir()
         env = {"GIT_INDEX_FILE": str(Path(tmp, "index")), "GIT_WORK_TREE": str(work)}
         git("read-tree", "--reset", "-u", tree.decode(), env=env)
-        kept, renamed = set(), {}
+        kept, renamed = {}, {}
         for path, st in stages.items():
             if path == "MEMORY.md":
                 continue
-            (work / path).write_bytes(blob(st[2] if 2 in st else st[3]))
             if 2 in st and 3 in st:
                 side = Path(tmp, "theirs", path)
                 side.parent.mkdir(parents=True, exist_ok=True)
@@ -438,9 +443,10 @@ def merged(git, head, theirs, base, me):
                     os.replace(side, copy)
                 renamed[path] = copy.relative_to(work).as_posix()
             else:
-                kept.add(path)
+                kept[path] = 2 if 2 in st else 3
         texts = [blob(f"{c}:MEMORY.md") if c and "MEMORY.md" in names[c] else b"" for c in (base, head, theirs)]
-        text = index(*texts, kept, renamed, other, names[head] | names[theirs], work)
+        ours, mine = ({p for p, side in kept.items() if side == n} | set(renamed) for n in (2, 3))
+        text = index(*texts, ours, mine, renamed, names[head] | names[theirs], work)
         if text or (work / "MEMORY.md").exists():
             (work / "MEMORY.md").write_bytes(text)
         git("add", "-A", env=env)
@@ -449,11 +455,12 @@ def merged(git, head, theirs, base, me):
     return sha, {path: (copy, other) for path, copy in renamed.items()}
 
 
-def index(base, ours, theirs, kept, renamed, other, known, work):
+def index(base, ours, theirs, from_ours, from_theirs, renamed, known, work):
     """MEMORY.md merged by line: ours' lines, their bytes as they were, less each line theirs removed, then each line
-    theirs added that ours lacks, pointing at a copy merged kept under another name (repoint), once (missing). A line
-    of a file kept after a delete (kept) is neither removed nor left out; a line whose file was in a side (known) and
-    is not in work is dropped; a copy no line points at gets one."""
+    theirs added that ours lacks, pointing at a copy merged kept under another name (repoint), once (missing). A file
+    whose version stays keeps the lines of the side it came from: ours' lines of from_ours are never removed, and
+    theirs' lines of from_theirs always come (a copy's repointed to it). A line whose file was in a side (known) and
+    is not in work is dropped."""
     def lines(data):
         return re.findall(r"[^\n]*\n|[^\n]+$", data.decode(errors="surrogateescape"))
 
@@ -461,14 +468,11 @@ def index(base, ours, theirs, kept, renamed, other, known, work):
         return line.rstrip("\n")
     was = {key(line) for line in lines(base)}
     gone = was - {key(line) for line in lines(theirs)}
-    out = [line for line in lines(ours) if key(line) not in gone or entry(line) in kept]
+    out = [line for line in lines(ours) if key(line) not in gone or entry(line) in from_ours]
     new = missing({key(line) for line in out}, [repoint(key(line), renamed) for line in lines(theirs)
-                                                if key(line) not in was or entry(line) in kept])
+                                                if key(line) not in was or entry(line) in from_theirs])
     out, new = ([line for line in got if not (entry(line) in known and not (work / entry(line)).exists())]
                 for got in (out, new))
-    pointed = {entry(line) for line in out + new}
-    new += [f"- [{copy}]({copy}) — {other}'s version of {path}, kept beside it by cos memory sync"
-            for path, copy in renamed.items() if copy not in pointed]
     text = "".join(out)
     return (text + ("\n" if text and new and not text.endswith("\n") else "") +
             "".join(line + "\n" for line in new)).encode(errors="surrogateescape")

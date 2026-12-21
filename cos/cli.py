@@ -207,9 +207,8 @@ HELP = (
             "every chief of the repo on any Claude Code account, as its autoMemoryDirectory",
             "chiefs alone write it: a lead reads it at the end of its terms and sends a lesson as a `lesson:` line, "
             "which its chief promotes into it",
-            "a folder joined to a remote (`cos memory sync --remote`) is synced before claude starts, within 15 s, with "
-            "a warning and a start anyway when that fails; a Stop hook runs `cos memory sync --if-changed` after each "
-            "turn, so the chief's writes reach the human's other machines")),
+            "a folder joined to a remote (`cos memory sync`) syncs before claude starts, warning when it cannot in "
+            "15 s, and after each turn from a Stop hook")),
         ("memory", "migrate [--config <dir>]... | prune <file>... --why <reason> | sync [--remote <url> | --if-changed]",
          "fold each Claude Code account's memory of this repo into the chiefs' shared folder, remove notes from it, or "
          "sync it with the human's other machines", "w",
@@ -229,22 +228,14 @@ HELP = (
             "reason the ledger refuses changes nothing; it refuses, "
             "changing nothing, a name that is no plain file in the folder, and while another chief of the repo is "
             "live, since a chief appends to MEMORY.md with its own file tools, which take no lock",
-            "sync makes the folder a git repo whose origin is <url> (a private repo the human made; cos never makes "
-            "one) and syncs it, joining its notes to the remote's: run it once per machine with `--remote`, then bare",
-            "it commits the folder's changes, fetches, and pushes, fast-forwards or merges on branch main, under the "
-            "lock prune takes, within 15 s; a merge is pushed before the folder changes, so a failure leaves the files "
-            "as they were (a local commit may stay)",
-            "a file both machines changed keeps ours under its name and theirs beside it as <stem>.<their machine><ext>, "
-            "said on stdout and given a MEMORY.md line; MEMORY.md merges by line, keeping both sides' new lines once "
-            "and the lines a side removed gone, but a line whose file one side edited and the other deleted stays with "
-            "the file",
-            "it reads none of the human's git config for its local commits, and the human's for fetch and push, whose "
-            "credentials live there",
-            "exits 1 with git's cause when a git call fails, the folder has no remote, or its history and origin's "
-            "share none without `--remote`; `--if-changed` (the chief's Stop hook) does nothing, with no network "
-            "call, when nothing is left to commit or push",
-            "migrate and prune sync at their end, warning on stderr with the cause when that fails, and exit 0, since "
-            "their own work is done; a folder with no origin runs no git that writes and prints nothing more")),
+            "sync, once per machine with `--remote <url>` (a private repo the human made), then bare, commits the "
+            "folder, fetches, and pushes, fast-forwards or merges branch main, under prune's lock, within 15 s, reading "
+            "none of the human's git setup but fetch's and push's credentials; a merge is pushed before the folder "
+            "changes, so a failure exits 1 with git's cause and the files as they were",
+            "a note both machines changed keeps ours and theirs as <stem>.<their machine><ext>, said on stdout; "
+            "MEMORY.md merges by line, and a kept version keeps its side's line; `--if-changed` (the chief's Stop "
+            "hook) makes no network call with nothing to commit or push",
+            "migrate and prune sync at their end and only warn when that fails; a folder with no origin never syncs")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
