@@ -10,12 +10,12 @@ from pathlib import Path
 
 from . import memory
 from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart, same
-from .bin.profiles import ledger_name, state_root
+from .bin.profiles import CLAUDE_MODELS, ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
 PKG = Path(__file__).parent
-# The chief runs on Fable at high effort with low verbosity, set per session: --model fable --effort high and the
-# Concise output style.
+# The chief runs on the model a harness spec's `opus` names, at xhigh effort with low verbosity, set per session:
+# --model <its ID> --effort xhigh and the Concise output style.
 # The events cos's hook reads, passed to the chief per session, PreCompact too. Where the user's own Claude Code
 # settings run it too (README's hooks), it runs twice and takes it: a push subscribes once.
 CHIEF_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "SessionEnd")
@@ -419,9 +419,10 @@ def launch(args):
         # = form, since the flag takes a list that would swallow the words after it. cos's options go before the
         # caller's `--`, after which claude reads none.
         end = args.index("--") if "--" in args else len(args)
-        command = ["claude", "--model", "fable", "--effort", "high", "--name", name, *args[:end], "--settings",
-                   json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions",
-                   "--disallowedTools=AskUserQuestion", *args[end:], *([first_prompt] if first_prompt else [])]
+        command = ["claude", "--model", CLAUDE_MODELS["opus"], "--effort", "xhigh", "--name", name, *args[:end],
+                   "--settings", json.dumps(settings), "--append-system-prompt", prompt,
+                   "--dangerously-skip-permissions", "--disallowedTools=AskUserQuestion", *args[end:],
+                   *([first_prompt] if first_prompt else [])]
         os.execvpe(command[0], command, env)
     except OSError as exc:
         if before is not None:

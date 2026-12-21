@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "cos" / "bin"))
 sys.path.insert(0, str(ROOT))
 import claim  # noqa: E402
 import identities  # noqa: E402
+import profiles  # noqa: E402
 from cos.ledger import cli as ledger_cli  # noqa: E402
 
 CLI = [sys.executable, "-m", "cos.cli"]
@@ -101,10 +102,10 @@ class Contract(unittest.TestCase):
         self.assertIn(preface, terms)
         self.assertLess(terms.index(preface), terms.index("# Chief of staff"))
 
-    def test_the_chief_runs_on_fable_at_high_effort_and_low_verbosity_set_per_session(self):
+    def test_the_chief_runs_on_opus_at_xhigh_effort_and_low_verbosity_set_per_session(self):
         argv, _, _ = self.launch()
-        self.assertEqual(self.value(argv, "--model"), ["fable"])
-        self.assertEqual(self.value(argv, "--effort"), ["high"])
+        self.assertEqual(self.value(argv, "--model"), [profiles.CLAUDE_MODELS["opus"]])
+        self.assertEqual(self.value(argv, "--effort"), ["xhigh"])
         self.assertEqual(json.loads(self.value(argv, "--settings")[-1])["outputStyle"], "Concise")
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), [], "a launch writes nothing under HOME")
 

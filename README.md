@@ -233,7 +233,9 @@ and the chief's launch against a stub `claude`.
 | Clean exit (`cos revive`, wake hand-off) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
 | Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 
-`cos chief` runs `claude` on `fable` at `--effort high` with the `Concise` output style and the advisor off,
+`cos chief` runs `claude` on `claude-opus-5-6`,
+the model `opus` names in a harness spec,
+at `--effort xhigh` with the `Concise` output style and the advisor off,
 `--name cos-<repo dir>`,
 the terms in `--append-system-prompt`,
 `--dangerously-skip-permissions`,
@@ -243,7 +245,7 @@ cos's hook on each event it reads (`SessionStart`, `PreToolUse` and `PostToolUse
 and a `Stop` hook that runs `cos memory sync --if-changed` in the repo,
 in `--settings` (run twice where the user's settings run them too, which the hook takes).
 `cos chief <claude args>` passes the arguments before a `--` you give after cos's default model, effort and name and before its `--settings`, terms and other options; the `--` and what follows it come after cos's options, followed only by a restart's prompt, since claude reads no option after it.
-A reopen that names the recorded chief's conversation (plain `cos chief`, `cos chief --resume <its id>`, `cos restart-stale`'s line, or another process of the live chief) launches with the `--model` and `--effort` `chief.json` recorded, after cos's, so a recorded one beats Fable high;
+A reopen that names the recorded chief's conversation (plain `cos chief`, `cos chief --resume <its id>`, `cos restart-stale`'s line, or another process of the live chief) launches with the `--model` and `--effort` `chief.json` recorded, after cos's, so a recorded one beats the default;
 a `--model` or `--effort` the caller gives replaces the recorded one, and a reopen of an exited chief records it;
 `--continue`, the picker, `--fresh` and `--session-id` keep none.
 Every launch argument is per session: a chief writes nothing under `~/.claude`.
