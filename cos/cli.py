@@ -206,10 +206,15 @@ HELP = (
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
             "every chief of the repo on any Claude Code account, as its autoMemoryDirectory",
             "chiefs alone write it: a lead reads it at the end of its terms and sends a lesson as a `lesson:` line, "
-            "which its chief promotes into it")),
-        ("memory", "migrate [--config <dir>]... | prune <file>... --why <reason>", "fold each Claude Code account's "
-         "memory of this repo into the chiefs' shared folder, or remove notes from it", "w",
-         ("memory migrate [--config <dir>]...", "memory prune <file>... --why <reason>"), (
+            "which its chief promotes into it",
+            "a folder joined to a remote (`cos memory sync --remote`) is synced before claude starts, within 15 s, with "
+            "a warning and a start anyway when that fails; a Stop hook runs `cos memory sync --if-changed` after each "
+            "turn, so the chief's writes reach the human's other machines")),
+        ("memory", "migrate [--config <dir>]... | prune <file>... --why <reason> | sync [--remote <url> | --if-changed]",
+         "fold each Claude Code account's memory of this repo into the chiefs' shared folder, remove notes from it, or "
+         "sync it with the human's other machines", "w",
+         ("memory migrate [--config <dir>]...", "memory prune <file>... --why <reason>",
+          "memory sync [--remote <url> | --if-changed]"), (
             "every chief of a repo shares ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>); run this once in the repo, by hand: nothing migrates on its own",
             "it copies each config dir's projects/<main checkout's path, each character but a letter or digit a "
@@ -223,7 +228,23 @@ HELP = (
             "names it), under a lock migrate and every prune take, posting the reason with `ledger post` first, so a "
             "reason the ledger refuses changes nothing; it refuses, "
             "changing nothing, a name that is no plain file in the folder, and while another chief of the repo is "
-            "live, since a chief appends to MEMORY.md with its own file tools, which take no lock")),
+            "live, since a chief appends to MEMORY.md with its own file tools, which take no lock",
+            "sync makes the folder a git repo whose origin is <url> (a private repo the human made; cos never makes "
+            "one) and syncs it, joining its notes to the remote's: run it once per machine with `--remote`, then bare",
+            "it commits the folder's changes, fetches, and pushes, fast-forwards or merges on branch main, under the "
+            "lock prune takes, within 15 s; a merge is pushed before the folder changes, so a failure leaves the files "
+            "as they were (a local commit may stay)",
+            "a file both machines changed keeps ours under its name and theirs beside it as <stem>.<their machine><ext>, "
+            "said on stdout and given a MEMORY.md line; MEMORY.md merges by line, keeping both sides' new lines once "
+            "and the lines a side removed gone, but a line whose file one side edited and the other deleted stays with "
+            "the file",
+            "it reads none of the human's git config for its local commits, and the human's for fetch and push, whose "
+            "credentials live there",
+            "exits 1 with git's cause when a git call fails, the folder has no remote, or its history and origin's "
+            "share none without `--remote`; `--if-changed` (the chief's Stop hook) does nothing, with no network "
+            "call, when nothing is left to commit or push",
+            "migrate and prune sync at their end, warning on stderr with the cause when that fails, and exit 0, since "
+            "their own work is done; a folder with no origin runs no git that writes and prints nothing more")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
@@ -1062,6 +1083,21 @@ def memory(args):
     if args[:1] == ["prune"] and len(args) >= 4 and args[-2] == "--why" and args[-1].strip() \
             and "--why" not in args[1:-2]:
         return chief_memory.prune(repo()[0], args[1:-2], args[-1])
+    if args[:1] == ["sync"] and (args[1:] in ([], ["--if-changed"]) or len(args) == 3 and args[1] == "--remote"
+                                 and args[2]):
+        root = repo()[0]
+        try:
+            done = chief_memory.sync(root, args[2] if len(args) == 3 else None, args[1:] == ["--if-changed"])
+        except chief_memory.Failed as exc:
+            print(f"cos memory sync: {chief_memory.shown(str(exc))}", file=sys.stderr)
+            return 1
+        if done is None and args[1:] != ["--if-changed"]:
+            print(f"cos memory sync: {chief_memory.folder(root)} has no remote: `cos memory sync --remote <url>` "
+                  "gives it one", file=sys.stderr)
+            return 1
+        if done or args[1:] != ["--if-changed"]:
+            print(done or "up to date")
+        return 0
     print(usage("memory"), file=sys.stderr)
     return 2
 

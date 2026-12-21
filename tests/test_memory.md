@@ -28,3 +28,28 @@ when `ps` cannot be read, every chief counts as live, the caller's own too.
 A `ledger post` that fails exits 1 with its stderr and removes nothing.
 A prune with no file, no `--why`, an empty reason or two `--why` exits 2 with the usage.
 Migrate runs whole under the same lock, `.MEMORY.md.lock`, which the folder comparisons leave out.
+`cos memory sync` runs on two machines,
+`mini` and `air`: two state roots,
+each naming itself in `machine.json`,
+`air`'s spelled through `/var` where `mini`'s is `/private/var`,
+both syncing to one bare remote in the temp dir,
+with `HOME`'s git config signing each commit with a program that fails and naming no user.
+A first push with `--remote` puts every note (one in a subfolder) and `MEMORY.md` on the remote, leaves out the lock and a `.partial` copy, authors the commit as `mini`, unsigned, and a second sync prints `up to date`.
+A first join, after a bare sync refused for want of a remote, keeps every note of both, a note both hold alike once, both versions of `n.md` (`mini`'s as `n.mini.md`, said on stdout, its index line pointing there) and each `MEMORY.md` line once, the same on both machines and the remote.
+A bare sync of a folder whose history shares none with its origin exits 1 naming `--remote`, the folder as it was.
+A round trip carries a note and its line from `mini` to `air`, and lines both machines appended between syncs are all kept on both.
+A merge keeps `air`'s duplicate line, its CRLF, U+2028 and last line with no newline as they were, and `mini`'s new line holding a U+2028 whole.
+A prune on `mini` travels to `air`, which appended the next line meanwhile, and no line on either points at the pruned file;
+a line `air` edited for a file `mini` pruned goes with the file;
+a file one machine edited and the other pruned stays with its line, whichever syncs first;
+an index line one machine edited replaces the old one on both.
+A note both machines edited keeps both versions with no conflict marker, no merge in progress and nothing left to commit, the other's version given its own `MEMORY.md` line;
+a note whose name holds a newline, an escape, a bidirectional mark and a non-ASCII letter keeps its bytes and is printed escaped;
+a commit pushed from a plain clone by an author named `a/b<ESC>[2J` names the copy `a.ab2J.md`.
+A remote that is gone exits 1 with git's fetch error, and a remote that refuses the push (`receive.maxInputSize`) exits 1 with git's push error, the files as they were and no merge in progress; once the remote takes it, the next sync merges.
+With no `git` on PATH a sync exits 1 naming git's `OSError`.
+A sync waits for another process holding the folder's lock.
+`--if-changed` pushes an unsynced note, and with nothing changed and the remote gone exits 0 with no output, so it made no fetch.
+A folder with no `.git`, then one with no `origin`, gets no `.git` and no commit from prune, which prints only its own lines, and migrate prints only `nothing to migrate`.
+A prune whose sync fails exits 0 with a stderr warning naming git's cause and that the next sync pushes it; the next sync does.
+`sync` with any other arguments exits 2 with the usage.

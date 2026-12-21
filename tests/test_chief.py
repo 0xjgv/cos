@@ -366,6 +366,88 @@ sys.stdin.readline()
         args = self.launched(done)
         self.assertNotIn("autoMemoryDirectory", json.loads(args[args.index("--settings") + 1]))
 
+    def synced_repo(self):
+        """A repo whose memory syncs: this machine's folder (the state root under HOME) joined to a bare remote that
+        another machine, its own state root, pushed o.md to; (the repo, this machine's folder, the remote)."""
+        remote, other = self.root / "remote.git", self.root / "other-state"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", remote], check=True)
+        repo = self.repo("synced", "git@github.com:o/r.git")
+        folder = self.root / "home" / ".local" / "state" / "cos" / "memory" / "o-r"
+        for state in (None, other):
+            env = dict(self.env, **({"COS_STATE": str(state)} if state else {}))
+            if state:
+                (state / "memory" / "o-r").mkdir(parents=True)
+                (state / "memory" / "o-r" / "o.md").write_text("o from the other machine")
+            done = subprocess.run([*CLI, "memory", "sync", "--remote", str(remote)], env=env, cwd=repo,
+                                  capture_output=True, text=True, timeout=30)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertFalse((folder / "o.md").exists())
+        return repo, folder, remote
+
+    def test_a_chief_brings_the_remotes_notes_into_its_folder_before_claude_starts(self):
+        repo, folder, _ = self.synced_repo()
+        self.script("claude", f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+print(json.dumps([sys.argv[1:], Path({str(folder / "o.md")!r}).read_text()]))
+""")
+        done = subprocess.run([*CLI, "chief", "--report"], env=self.env, cwd=repo, capture_output=True, text=True,
+                              timeout=30)
+        self.assertEqual(json.loads(done.stdout.splitlines()[-1])[1], "o from the other machine",
+                         "in the folder when claude starts")
+        self.assertIn(f"cos chief: pulled origin into {folder.resolve()}\n", done.stdout)
+        self.assertEqual(done.stderr, "")
+
+    def test_a_chief_whose_sync_cannot_finish_warns_and_starts_within_the_bound(self):
+        repo, folder, _ = self.synced_repo()
+        holder = subprocess.Popen([sys.executable, "-c", "import fcntl, sys, time\n"
+                                   f"f = open({str(folder / '.MEMORY.md.lock')!r}, 'a')\n"
+                                   "fcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(60)\n"],
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(self.stop, holder)
+        self.assertEqual(holder.stdout.readline(), "held\n")
+        started = time.monotonic()
+        done = subprocess.run([*CLI, "chief", "--report"], env=self.env, cwd=repo, capture_output=True, text=True,
+                              timeout=60)
+        took = time.monotonic() - started
+        self.launched(done)
+        self.assertEqual(done.stderr, f"cos chief: warning: memory not synced: another cos memory command holds "
+                                      f"{folder.resolve() / '.MEMORY.md.lock'}\n")
+        self.assertTrue(15 <= took < 25, took)
+        self.assertFalse((folder / "o.md").exists())
+
+    def test_the_stop_hook_pushes_a_chiefs_unsynced_note_and_with_none_makes_no_network_call(self):
+        repo, folder, remote = self.synced_repo()
+        self.script("cos", f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -m cos.cli \"$@\"\n")
+        args = self.launched(subprocess.run([*CLI, "chief", "--report"], env=self.env, cwd=repo, capture_output=True,
+                                            text=True, timeout=30))
+        [stop] = json.loads(args[args.index("--settings") + 1])["hooks"]["Stop"]
+        command = stop["hooks"][0]["command"]
+        (folder / "c.md").write_text("c from this chief")
+        done = subprocess.run(["bash", "-c", command], env=self.env, cwd=self.root, capture_output=True, text=True,
+                              timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        shown = subprocess.run(["git", "--git-dir", remote, "show", "main:c.md"], capture_output=True, text=True)
+        self.assertEqual(shown.stdout, "c from this chief")
+        remote.rename(self.root / "away.git")
+        done = subprocess.run(["bash", "-c", command], env=self.env, cwd=self.root, capture_output=True, text=True,
+                              timeout=30)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""), "no fetch of the remote that is gone")
+        (folder / "d.md").write_text("d")
+        done = subprocess.run(["bash", "-c", command], env=self.env, cwd=self.root, capture_output=True, text=True,
+                              timeout=30)
+        self.assertEqual(done.returncode, 1, "a failed push is a hook error the human sees")
+        self.assertIn("cos memory sync: git fetch failed: ", done.stderr)
+
+    def test_a_chief_whose_memory_has_no_origin_runs_no_git_that_writes_and_prints_no_line(self):
+        repo = self.repo("plainmem", "git@github.com:o/r.git")
+        done = subprocess.run([*CLI, "chief", "--report"], env=self.env, cwd=repo, capture_output=True, text=True,
+                              timeout=30)
+        self.launched(done)
+        folder = self.root / "home" / ".local" / "state" / "cos" / "memory" / "o-r"
+        self.assertEqual((done.stderr, len(done.stdout.splitlines())), ("", 1))
+        self.assertEqual(list(folder.iterdir()), [])
+
     def stub_reason(self, live_convs=()):
         """Reason's `who` lists each conversation in live_convs online."""
         self.script("reason", f"""#!{sys.executable}
@@ -418,7 +500,9 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
             **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("SessionEnd", "PreCompact")},
             "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]},
-                             {"hooks": [{"type": "command", "command": "ledger _hook session-start --channel-only || true"}]}]})
+                             {"hooks": [{"type": "command", "command": "ledger _hook session-start --channel-only || true"}]}],
+            "Stop": [{"hooks": [{"type": "command", "timeout": 30, "command":
+                                 f"cd {shlex.quote(os.path.realpath(self.root))} && cos memory sync --if-changed || exit 1"}]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual(rec["args"], args[args.index("--name") + 2:args.index("--settings")], "its own flags")

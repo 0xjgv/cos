@@ -4,12 +4,16 @@ import contextlib
 import fcntl
 import filecmp
 import itertools
+import json
 import os
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 from .bin.identities import same as samefile
@@ -56,12 +60,15 @@ def place(src, to, label):
 
 
 def migrate(root, dirs):
-    """Fold each config dir's own memory folder for root (fold) under locked, which prune holds too. Returns the exit
-    code."""
+    """Fold each config dir's own memory folder for root (fold) under locked, which prune holds too, then sync (trail).
+    Returns the exit code."""
     try:
         to = folder(root)
         with locked(to):
-            return fold(root, to, dirs)
+            code = fold(root, to, dirs)
+            if code == 0:
+                trail(to, "migrate")
+            return code
     except OSError as exc:  # the folder or its lock; fold reports its own
         print(f"cos memory migrate: {exc}", file=sys.stderr)
         return 1
@@ -111,8 +118,7 @@ def fold(root, to, dirs):
                       f"kept both: {src} differs from {to / src.name}; copied it as {dest}")
             index, mine = old / "MEMORY.md", to / "MEMORY.md"
             if index.is_file():
-                # Its pointers to a file kept under another name point at that copy.
-                text = re.sub(r"\(([^()\s]+)\)", lambda m: f"({renamed.get(m[1], m[1])})", index.read_text())
+                text = repoint(index.read_text(), renamed)
                 if not mine.exists():
                     with mine.open("x") as out:
                         out.write(text)
@@ -120,8 +126,7 @@ def fold(root, to, dirs):
                     print(f"copied {index} to {mine}")
                 else:
                     have = mine.read_text()
-                    lines = set(have.splitlines())
-                    new = [line for line in dict.fromkeys(text.splitlines()) if line.strip() and line not in lines]
+                    new = missing(set(have.splitlines()), text.splitlines())
                     if new:
                         with mine.open("a") as out:
                             out.write(("\n" if have and not have.endswith("\n") else "") + "\n".join(new) + "\n")
@@ -141,11 +146,29 @@ def fold(root, to, dirs):
     return 0
 
 
+def repoint(text, renamed):
+    """text with each (name) of a file kept under another name (renamed: name to that name) pointing at that copy."""
+    return re.sub(r"\(([^()\s]+)\)", lambda m: f"({renamed.get(m[1], m[1])})", text)
+
+
+def missing(have, lines):
+    """The nonblank lines not in have, once each, in order."""
+    return [line for line in dict.fromkeys(lines) if line.strip() and line not in have]
+
+
 @contextlib.contextmanager
-def locked(to):
-    """The flock on to's .MEMORY.md.lock that each cos write of MEMORY.md (migrate, prune) holds."""
+def locked(to, deadline=None):
+    """The flock on to's .MEMORY.md.lock that each cos write of MEMORY.md (migrate, prune, sync) holds; with a deadline
+    (time.monotonic()), Failed once it passes with the lock still held elsewhere."""
     with open(to / ".MEMORY.md.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if deadline else 0))
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise Failed(f"another cos memory command holds {to / '.MEMORY.md.lock'}") from None
+                time.sleep(0.1)
         yield
 
 
@@ -222,7 +245,230 @@ def prune(root, names, why):
             for name in files:
                 (to / name).unlink()
                 print(f"removed {to / name}")
+            trail(to, "prune")
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"cos memory prune: {exc}", file=sys.stderr)
         return 1
     return 0
+
+
+SYNC_S = 15
+# Never tracked: the lock, prune's temp file and migrate's copies in flight.
+EXCLUDE = ".MEMORY.md.lock\n.MEMORY.md.tmp\n.*.partial\n"
+# git's variables that point a command at another repo, index or work tree, or carry a caller's -c.
+REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+            "GIT_CONFIG_COUNT")
+
+
+class Failed(Exception):
+    """A sync that did not finish, with its cause."""
+
+
+def shown(text):
+    """text on one line, quoted and escaped when it holds a character that does not print."""
+    return text if text.isprintable() else json.dumps(text)
+
+
+def reduced(name):
+    """name with every character but [A-Za-z0-9_-] dropped, else remote: safe in a file name."""
+    return re.sub(r"[^A-Za-z0-9_-]", "", name) or "remote"
+
+
+def label():
+    """This machine's name on its memory commits: its Reason name (machine.json), else its short host name."""
+    sys.path.insert(0, str(Path(__file__).parent / "bin"))
+    import machine
+    return reduced((machine.read() or {}).get("reason") or socket.gethostname().split(".")[0])
+
+
+def runner(to, name, deadline):
+    """git in to, bytes out, each call bounded by deadline (time.monotonic()); Failed with git's cause on a status
+    not in ok. A local call reads no global or system config, so the human's signing, hooks or missing user.name
+    cannot touch it; a network call (net) keeps them, for its credentials, with hooks and push signing off and no
+    prompt."""
+    plain = {k: v for k, v in os.environ.items() if k not in REPO_ENV and not k.startswith("GIT_CONFIG_KEY_")
+             and not k.startswith("GIT_CONFIG_VALUE_")}
+    local = dict(plain, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME=name,
+                 GIT_AUTHOR_EMAIL=f"{name}@cos", GIT_COMMITTER_NAME=name, GIT_COMMITTER_EMAIL=f"{name}@cos")
+    remote = dict(plain, GIT_TERMINAL_PROMPT="0")
+
+    def git(*args, net=False, ok=(0,), env=None):
+        left = deadline - time.monotonic()
+        flags = ("-c", f"core.hooksPath={os.devnull}", "-c", "push.gpgSign=false") if net else ()
+        try:
+            if left <= 0:
+                raise subprocess.TimeoutExpired(args, 0)
+            done = subprocess.run(["git", "-C", str(to), *flags, *args], capture_output=True, timeout=left,
+                                  env={**(remote if net else local), **(env or {})})
+        except subprocess.TimeoutExpired:
+            raise Failed(f"git {args[0]} timed out: the sync is bounded at {SYNC_S} s") from None
+        except OSError as exc:
+            raise Failed(f"git {args[0]}: {exc}") from None
+        if done.returncode not in ok:
+            said = [line for line in done.stderr.decode(errors="replace").splitlines()
+                    if line.strip() and not line.startswith("hint:")]
+            raise Failed(f"git {args[0]} failed: {'; '.join(said) or f'exit {done.returncode}'}")
+        return done
+    return git
+
+
+def sync(root, remote=None, if_changed=False):
+    """Sync root's memory folder with its origin, under locked, within SYNC_S (synced). Returns synced's line, or
+    None for a folder that does not sync; Failed with the cause."""
+    deadline = time.monotonic() + SYNC_S
+    try:
+        to = folder(root)
+        if not remote and not (to / ".git").is_dir():
+            return None
+        with locked(to, deadline):
+            return synced(to, remote, if_changed, deadline)
+    except OSError as exc:
+        raise Failed(str(exc)) from None
+
+
+def trail(to, what):
+    """The sync at the end of migrate or prune, under the lock they hold: its line printed, and its failure a warning,
+    since their own work is done and committed."""
+    try:
+        done = synced(to, None, False, time.monotonic() + SYNC_S)
+    except (Failed, OSError) as exc:
+        print(f"cos memory {what}: warning: not synced: {shown(str(exc))}; the next sync pushes it", file=sys.stderr)
+    else:
+        if done:
+            print(done)
+
+
+def synced(to, remote, if_changed, deadline):
+    """sync's work, under its lock. The folder syncs when it is a git repo with an origin; remote makes it one, its
+    origin remote, and lets its history join one it does not share. Commits what changed, fetches, and pushes,
+    fast-forwards or merges (merged); a merge reaches the remote before the folder changes, so a failure leaves the
+    files as they were. With if_changed, a folder with nothing to commit or push stops before the network. Returns
+    None for a folder that does not sync, "" when nothing moved, else a line saying what moved."""
+    me = label()
+    git = runner(to, me, deadline)
+    dot = to / ".git"
+
+    def origin():
+        return git("config", "--get", "remote.origin.url", ok=(0, 1)).returncode == 0
+
+    def rev(what):
+        return git("rev-parse", "-q", "--verify", f"{what}^{{commit}}", ok=(0, 1)).stdout.decode().strip() or None
+
+    def under(a, b):
+        return git("merge-base", "--is-ancestor", a, b, ok=(0, 1)).returncode == 0
+
+    def push(sha):
+        git("push", "-q", "--no-verify", "origin", f"{sha}:refs/heads/main", net=True)
+
+    if remote:
+        if not dot.exists():
+            git("init", "-q", "-b", "main", "--template=")
+        (dot / "info").mkdir(exist_ok=True)
+        (dot / "info" / "exclude").write_text(EXCLUDE)
+        (dot / "info" / "attributes").write_text("* -merge\n")  # a path both sides changed is cos's to merge
+        git("remote", "set-url" if origin() else "add", "origin", remote)
+    elif not dot.is_dir() or not origin():
+        return None
+    git("add", "-A")
+    if git("diff", "--cached", "--quiet", ok=(0, 1)).returncode:
+        git("commit", "-q", "--no-verify", "-m", f"memory on {me}")
+    head = rev("HEAD")
+    if if_changed and head == rev("refs/remotes/origin/main"):
+        return ""
+    git("fetch", "-q", "origin", net=True)
+    theirs = rev("refs/remotes/origin/main")
+    if head == theirs:
+        return ""
+    if head is None or theirs is not None and under(head, theirs):
+        git("merge", "-q", "--ff-only", theirs)
+        return f"pulled origin into {to}"
+    if theirs is None or under(theirs, head):
+        push(head)
+        return f"pushed {to} to origin"
+    base = git("merge-base", head, theirs, ok=(0, 1)).stdout.decode().strip() or None
+    if base is None and not remote:
+        raise Failed(f"{to} and origin share no history: `cos memory sync --remote <url>` joins them")
+    sha, kept = merged(git, head, theirs, base, me)
+    push(sha)
+    git("merge", "-q", "--ff-only", sha)
+    return "".join(f"kept both: {shown(path)} differs on {other}; its version is {shown(copy)}\n"
+                   for path, (copy, other) in kept.items()) + f"merged origin into {to} and pushed it"
+
+
+def merged(git, head, theirs, base, me):
+    """(The merge commit of head and theirs (base their merge base, None for none), made outside the folder, and
+    {each path both changed: (where theirs is kept, the label)}). git
+    merges a path one side changed; for one both changed, ours stays and theirs is kept beside it at the name place
+    gives, labelled with the machine that pushed theirs, a modified file outlives a delete, and MEMORY.md is merged
+    by line (index)."""
+    tree = git("-c", "merge.renames=false", "merge-tree", "--write-tree", "-z", "--no-messages",
+               *(() if base else ("--allow-unrelated-histories",)), head, theirs, ok=(0, 1)).stdout
+    tree, _, rest = tree.partition(b"\0")
+    stages = {}
+    for item in rest.split(b"\0"):
+        if not item:
+            break
+        meta, path = item.split(b"\t", 1)
+        stages.setdefault(os.fsdecode(path), {})[int(meta.split()[2])] = meta.split()[1].decode()
+    other = reduced(git("log", "-1", "--format=%an", theirs).stdout.decode(errors="replace").strip())
+
+    def blob(spec):
+        return git("cat-file", "blob", spec).stdout
+
+    names = {c: set(map(os.fsdecode, git("ls-tree", "-r", "-z", "--name-only", c).stdout.split(b"\0"))) - {""}
+             for c in (base, head, theirs) if c}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp, "tree")
+        work.mkdir()
+        env = {"GIT_INDEX_FILE": str(Path(tmp, "index")), "GIT_WORK_TREE": str(work)}
+        git("read-tree", "--reset", "-u", tree.decode(), env=env)
+        kept, renamed = set(), {}
+        for path, st in stages.items():
+            if path == "MEMORY.md":
+                continue
+            (work / path).write_bytes(blob(st[2] if 2 in st else st[3]))
+            if 2 in st and 3 in st:
+                side = Path(tmp, "theirs", path)
+                side.parent.mkdir(parents=True, exist_ok=True)
+                side.write_bytes(blob(st[3]))
+                copy, there = place(side, (work / path).parent, other)
+                if not there:
+                    os.replace(side, copy)
+                renamed[path] = copy.relative_to(work).as_posix()
+            else:
+                kept.add(path)
+        texts = [blob(f"{c}:MEMORY.md") if c and "MEMORY.md" in names[c] else b"" for c in (base, head, theirs)]
+        text = index(*texts, kept, renamed, other, names[head] | names[theirs], work)
+        if text or (work / "MEMORY.md").exists():
+            (work / "MEMORY.md").write_bytes(text)
+        git("add", "-A", env=env)
+        tree = git("write-tree", env=env).stdout.decode().strip()
+    sha = git("commit-tree", tree, "-p", head, "-p", theirs, "-m", f"memory merge on {me}").stdout.decode().strip()
+    return sha, {path: (copy, other) for path, copy in renamed.items()}
+
+
+def index(base, ours, theirs, kept, renamed, other, known, work):
+    """MEMORY.md merged by line: ours' lines, their bytes as they were, less each line theirs removed, then each line
+    theirs added that ours lacks, pointing at a copy merged kept under another name (repoint), once (missing). A line
+    of a file kept after a delete (kept) is neither removed nor left out; a line whose file was in a side (known) and
+    is not in work is dropped; a copy no line points at gets one."""
+    def lines(data):
+        return re.findall(r"[^\n]*\n|[^\n]+$", data.decode(errors="surrogateescape"))
+
+    def key(line):
+        return line.rstrip("\n")
+    was = {key(line) for line in lines(base)}
+    gone = was - {key(line) for line in lines(theirs)}
+    out = [line for line in lines(ours) if key(line) not in gone or entry(line) in kept]
+    new = missing({key(line) for line in out}, [repoint(key(line), renamed) for line in lines(theirs)
+                                                if key(line) not in was or entry(line) in kept])
+    out, new = ([line for line in got if not (entry(line) in known and not (work / entry(line)).exists())]
+                for got in (out, new))
+    pointed = {entry(line) for line in out + new}
+    new += [f"- [{copy}]({copy}) — {other}'s version of {path}, kept beside it by cos memory sync"
+            for path, copy in renamed.items() if copy not in pointed]
+    text = "".join(out)
+    return (text + ("\n" if text and new and not text.endswith("\n") else "") +
+            "".join(line + "\n" for line in new)).encode(errors="surrogateescape")
