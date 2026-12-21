@@ -392,8 +392,10 @@ HELP = (
             "deliver: a live Reason session with no pane here is `failed`; so is a pane that runs a program with no "
             "live Reason session for its conversation, after its packet goes to the ledger inbox of the open task "
             "the session leads (`--to` its lead, keyed by the PR and its state, so a retried WAKE reuses the item) and you get "
-            "one pop-up a week per conversation to run `/mcp` in that pane and reconnect reason-network; a Rex or "
-            "Reason read that fails is `unknown`, with nothing done",
+            "one pop-up a week per conversation: if the pane still runs it, run `/mcp` there and reconnect "
+            "reason-network; if it runs another conversation, run `cos watch <PR url>` in it, named only on a WAKE "
+            "whose own PR URL cos reads (never on an end notice); a Rex or Reason read that fails is `unknown`, "
+            "with nothing done",
             "deliver keeps a close's result a week per PR, conversation and end, and the pop-up for a session off "
             "Reason a week per conversation, in <state root>/deliveries.json")),
         ("teammates", "[--json|--all|--report]", "list the teammates you can ask from here", "r",

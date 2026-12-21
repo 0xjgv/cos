@@ -191,15 +191,18 @@ class Deliver(unittest.TestCase):
         return ([c for c in calls if c["cmd"] == "ledger" and c["argv"][:1] == ["ask"]],
                 [c for c in calls if c["argv"][:2] == ["send", "--notify"]])
 
-    PACKET_KEY = hashlib.sha256("WAKE ci-failed · PR #7".encode()).hexdigest()[:16]
+    SAME = f"{PR} ci-failed:abc"
+    PACKET_KEY = hashlib.sha256(SAME.encode()).hexdigest()[:16]
     OFF = f"pane {PANE} runs a program, but Reason has no live session for {CONV}"
+    ADVICE = (f"if that pane still runs it, run /mcp there and reconnect reason-network; if it runs another "
+              f"conversation, run cos watch {PR} in it")
     WHO = {"person": "laptop-person", "sessions": []}  # this machine's person; no live session for the conversation
 
     def test_a_lead_in_a_live_pane_off_reason_gets_its_wake_in_its_inbox_and_the_human_one_pop_up(self):
         os.environ["LEDGER_AS"] = "a-chief"
         task = {"id": "a", "lead": "lead-a", "state": "review", "fields": {"owner": OWNER, "lead_conversation": CONV}}
         self.world({"panes": {PANE: AGENT}, "boards": self.ledgers(L1=[task]), "who": self.WHO})
-        reply, calls = self.deliver()
+        reply, calls = self.deliver(same=self.SAME)
         self.assertEqual(reply, {"result": "failed",
                                  "why": f"{self.OFF}; inbox item #5 for lead-a, human popped up"})
         asks, pops = self.off_reason(calls)
@@ -210,24 +213,24 @@ class Deliver(unittest.TestCase):
             str(self.state / "L1"), None)])
         self.assertEqual([c["argv"] for c in pops], [[
             "send", "--notify", "laptop-person",
-            f"cos: {CONV} (L1/a) runs in pane {PANE} here but has no Reason session, so its WAKE went to its ledger "
-            "inbox as #5; in that pane run /mcp and reconnect reason-network"]])
+            f"cos: {CONV} (L1/a) has no Reason session, though its pane {PANE} here runs a program, so its WAKE went "
+            f"to its ledger inbox as #5; {self.ADVICE}"]])
         self.assertEqual([c for c in self.acts(calls) if c not in pops], [], "nothing is sent to the session")
         # The pass's next offer of the same WAKE: the same item's key, and no second pop-up.
-        reply, calls = self.deliver()
+        reply, calls = self.deliver(same=self.SAME)
         asks, pops = self.off_reason(calls)
         self.assertEqual(([c["argv"][-1] for c in asks], pops), ([f"wake:{CONV}:{self.PACKET_KEY}"], []))
         self.assertEqual(reply["why"], f"{self.OFF}; inbox item #5 for lead-a, human already popped up")
         # A `cos set` note changed between two offers is the same WAKE.
         for note in ("note: one", "note: two"):
-            _, calls = self.deliver(packet=f"WAKE ci-failed · PR #7\n{note}", same="WAKE ci-failed · PR #7")
+            _, calls = self.deliver(packet=f"WAKE ci-failed · PR #7\n{note}", same=self.SAME)
             [ask], _ = self.off_reason(calls)
             self.assertIn(note, ask["argv"][2])
             self.assertEqual(ask["argv"][-1], f"wake:{CONV}:{self.PACKET_KEY}")
         # A week on, still off Reason: the human is popped up again.
         log = self.state / "deliveries.json"
         log.write_text(json.dumps({k: dict(v, at=v["at"] - 8 * 86400) for k, v in json.loads(log.read_text()).items()}))
-        reply, calls = self.deliver()
+        reply, calls = self.deliver(same=self.SAME)
         self.assertEqual((reply["why"], len(self.off_reason(calls)[1])), (f"{self.OFF}; inbox item #5 for lead-a, "
                                                                           "human popped up", 1))
 
@@ -237,12 +240,34 @@ class Deliver(unittest.TestCase):
             (self.state / "deliveries.json").unlink(missing_ok=True)
             boards = self.ledgers(L1=[ended]) if i else {}
             self.world({"panes": {PANE: AGENT}, "boards": boards, "who": self.WHO})
-            reply, calls = self.deliver()
+            reply, calls = self.deliver(same=self.SAME)
             asks, pops = self.off_reason(calls)
             self.assertEqual((reply["result"], reply["why"], asks), ("failed", f"{self.OFF}; human popped up", []))
             self.assertEqual([c["argv"][2:] for c in pops], [[
-                "laptop-person", f"cos: {CONV} runs in pane {PANE} here but has no Reason session, so its WAKE was "
-                "not delivered; in that pane run /mcp and reconnect reason-network"]])
+                "laptop-person", f"cos: {CONV} has no Reason session, though its pane {PANE} here runs a program, so "
+                f"its WAKE was not delivered; {self.ADVICE}"]])
+
+    def test_the_pop_up_names_cos_watch_only_with_the_pr_url_cos_reads_from_the_wakes_same(self):
+        notice = f"cos: {PR} merged; nothing more comes."
+        cases = (("a WAKE on another PR, its URL as cos keeps it",
+                  {"same": "HTTPS://GitHub.com/O/R/pull/0042/files key"}, "WAKE", "https://github.com/o/r/pull/42"),
+                 ("a URL holding control and format characters, shown as cos keeps it",
+                  {"same": "https://github.com/o/r/pull/9/x\x1b[2J\u061c?\u202e key"}, "WAKE",
+                  "https://github.com/o/r/pull/9"),
+                 ("a same with no URL", {"same": "WAKE ci-failed · PR #7"}, "WAKE", None),
+                 ("no same", {}, "WAKE", None),
+                 ("a branch's compare key, which cos watch refuses",
+                  {"same": "https://github.com/o/r/compare/main...b#L1/a key"}, "WAKE", None),
+                 ("an end notice, its fyi a PR URL", {"packet": notice, "resume": False, "fyi": PR}, "end notice",
+                  None))
+        for case, more, what, url in cases:
+            (self.state / "deliveries.json").unlink(missing_ok=True)
+            self.world({"panes": {PANE: AGENT}, "boards": {}, "who": self.WHO})
+            _, calls = self.deliver(**more)
+            self.assertEqual([c["argv"][3] for c in self.off_reason(calls)[1]], [
+                f"cos: {CONV} has no Reason session, though its pane {PANE} here runs a program, so its {what} was not "
+                "delivered; if that pane still runs it, run /mcp there and reconnect reason-network"
+                + (f"; if it runs another conversation, run cos watch {url} in it" if url else "")], case)
 
     def test_a_failed_pop_up_is_tried_again_and_an_unread_ledger_takes_no_item(self):
         self.ledgers(L1=[])

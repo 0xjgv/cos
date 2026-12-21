@@ -3,7 +3,7 @@ delivers a packet to it, or closes the task it leads on an ended PR.
 
 Request: {"conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or None>,
           "cwd": <the session's directory, or "">, "packet": <text>, "resume": <bool>,
-          "same": <what names the wake, whatever its packet says: its PR and key>,
+          "same": <what names the wake, whatever its packet says: "<its PR's URL> <key>">,
           "fyi": <an ended PR's change_key, on its end notice only>}
 Reply:   (result, why[, {"gone": True}]): result "delivered" | "resumed" | "failed" | "unknown" | "busy", why a text
 
@@ -18,9 +18,9 @@ Where the session is, read here: Reason resolves a conversation's address only o
 A live session that leads an open task on the PR fyi names (as a close request finds it) is sent the packet with
 `reason-network send --fyi`, which starts no turn; any other, or one whose task's ledger cannot be read within
 FYI_S of the request, a plain send.
-A gone session not resumed replies with {"gone": True} too. A live pane with no Reason session (its reason-network
-MCP disconnected) fails, its packet put as a ledger item to the lead of the open task it leads and the human popped up
-once a week per conversation to reconnect it.
+A gone session not resumed replies with {"gone": True} too. A live pane with no Reason session for conv fails, its
+packet put as a ledger item to the lead of the open task conv leads and the human popped up once a week per
+conversation: /mcp in the pane if it still runs conv, else cos watch <the PR in same> in the conversation it runs.
 
 Close request: {"conv", "close": <the ended PR's change_key>, "notice": "delivered" | "gone" | "missed",
 "pane", "end": <when the session was told>}, the same reply. The open lead task (active, review or
@@ -60,7 +60,7 @@ import identities
 import leadpane
 import machine
 from claim import end_mark, state_root
-from keys import change_key
+from keys import change_key, is_pr
 
 SESSIONS = "cos-sessions"
 KEEP_S = 7 * 86400
@@ -311,9 +311,9 @@ def popup(text):
 
 
 def off_reason(r):
-    """Why a session in a live pane but off Reason (its reason-network MCP disconnected) missed r's packet, after
-    the fallback: the packet as an item to the lead of the open task it leads, read when it starts or resumes, and
-    one pop-up per conversation (kept a week) telling the human how to reconnect it."""
+    """Why a session in a live pane but off Reason missed r's packet, after the fallback: the packet as an item to the
+    lead of the open task it leads, read when it starts or resumes, and one pop-up per conversation (kept a week)
+    telling the human what to run for each cause."""
     conv, pane = r["conv"], r["pane"]
     found, item, task, done = lead_of(conv), None, "", []
     if found is effects.READ_FAILED:
@@ -332,8 +332,11 @@ def off_reason(r):
         done.append("human already popped up")
     else:
         went = f"went to its ledger inbox as #{item}" if item else "was not delivered"
-        sent = popup(f"cos: {conv}{task} runs in pane {pane} here but has no Reason session, so its WAKE {went}; "
-                     "in that pane run /mcp and reconnect reason-network")
+        url = r.get("same", "").split(" ")[0]
+        watch = f"; if it runs another conversation, run cos watch {change_key(url)} in it" if is_pr(url) else ""
+        sent = popup(f"cos: {conv}{task} has no Reason session, though its pane {pane} here runs a program, so its "
+                     f"{'end notice' if 'fyi' in r else 'WAKE'} {went}; if that pane still runs it, run /mcp there and "
+                     f"reconnect reason-network{watch}")
         if sent:
             keep(replies(), key, {"pane": pane}, time.time())
         done.append("human popped up" if sent else "the pop-up failed")
