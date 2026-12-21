@@ -776,6 +776,27 @@ The asker decides whether a question continues an earlier answer's thread; any o
   and nothing runs or is logged.
   Reason Network itself connects only a team's machines and lets each speak for its own person alone, so this is a second check of the name Reason printed: every member of the team may ask, and it proves nothing Reason does not.
   A teammate without `machine:` answers wherever it is asked.
+- Sync between machines: `cos teammate sync --remote <url>` (`--global` for the global root) makes the teammates root `new` writes to a git repo whose origin is that remote, or repoints it, and syncs it; cos never creates the remote, which the human makes, private, on their git host.
+  After that, `cos teammate sync` with no `--remote` syncs it, and so does each teammate's run: before it copies `memory/`, and after its merge when the run changed `memory/` (a run that changed nothing makes no network call after it);
+  `new` syncs after it writes `PROFILE.md`, and `tidy` through its run.
+  The repo sits at the root, never in a teammate's folder, so the secret scan, which refuses a `.git` there, still passes, and a codex or agy teammate's snapshot of its repo never holds the root's `.git`, which git never tracks.
+  It syncs as `cos memory sync` syncs a chief's folder (see Harnesses),
+  and needs git 2.38 or later too,
+  with the same code: each teammate's `PROFILE.md` and `memory/` and nothing else in the root (its `.claude/` and `.mcp.json` grant access, so they stay on each machine for the human to grant there),
+  committed as the machine's name,
+  fetched,
+  then fast-forwarded,
+  pushed or merged,
+  a merge pushed before the folder changes.
+  A note or `PROFILE.md` both machines changed keeps ours, and theirs beside it as `<stem>.<machine>.md`, said on stdout (on stderr in a run); a copy of a `PROFILE.md` is never read as a profile, since `ask` and `cos teammates` read `<name>/PROFILE.md` alone.
+  Each `memory/MEMORY.md` merges by line as a chief's does, and cos's line for a copy goes in the nearest `MEMORY.md` above it; a copy with none above it gets no line, and no index is written at the root.
+  A teammate whose `account:` the other machine lacks is listed there and refused at its `ask` (see Define); one with `machine:` answers on its machine, as above.
+  Each sync holds the root's `.sync.lock`, then each teammate's `run.lock` there, by name, for at most 15 s, so it never commits a note half merged; a run's merge holds its `run.lock` alone and the run syncs outside it.
+  A sync refuses, naming it and pushing nothing, an entry in a teammate's `PROFILE.md` or `memory/` that is no regular file, and a credential or `.git` in its `memory/`, before git runs.
+  A sync that fails exits 1 with git's cause, the files as they were; in a run, `new` or `tidy` it is one warning line on stderr and the answer is printed as before.
+  A root with no origin does not sync: no git runs, nothing is printed, and `cos teammate sync` exits 1 saying so.
+  `--remote` refuses a root in which a repo's own git tracks a file, naming it: that repo's git already carries the teammates, and a `.git` inside it would give each file two histories (the outer repo goes on tracking the files and adds new ones beside the inner repo).
+  So the verb is for the global root and for a repo's `teammates/` that the repo ignores or does not track.
 - Tell: the skill `cos/skills/teammates/` tells an agent to do that before it guesses.
   The install links it into Claude Code's skills and into `~/.agents/skills/`, which Codex and agy read (see [Install](#install)).
 
