@@ -741,7 +741,7 @@ HELP = (
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
-            "a Claude Code PostToolUse hook on Bash, which writes the push to its branch's row in wakes.db, not a "
+            "a Claude Code PostToolUse and PostToolUseFailure hook on Bash, which writes the push to its branch's row in wakes.db, not a "
             "command to type: the README has the "
             "settings; "
             "`--harness` names the harness whose payload it reads, as the hooks `cos chief` and `cos start` pass do",
@@ -959,7 +959,7 @@ HELP = (
             "its chief that `--auto` would send, and each inbox item whose ring is pending; it writes and sends "
             "nothing (README's PR tasks)",
             "a task whose PR's doc in this machine's wakes.db does not list its lead (an unseen push) subscribes its "
-            "lead; a wakes.db that cannot be read prints `<ledger>: PR checks failed: <cause>` and checks none of "
+            "lead, unless its push still waits on its branch's doc; a wakes.db that cannot be read prints `<ledger>: PR checks failed: <cause>` and checks none of "
             "that ledger's PRs this pass; "
             "a PR read open whose flagged wake no live session takes (missed, or a flagged head with its lead's "
             "pane gone and no other active owner; not while the PR reads ready to merge with no flags, which cos "

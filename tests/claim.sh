@@ -60,10 +60,10 @@ snap() { docs >"$tmp/docs"; }
 unchanged() { [[ $(docs) == "$(cat "$tmp/docs")" ]] || fail "$1: wakes.db changed: $(docs)"; }
 snap
 hook() {
-  local label=$1 sid=$2 cwd=$3 command=$4 out
+  local label=$1 sid=$2 cwd=$3 command=$4 event=${5:-PostToolUse} out
   (cd "$cwd" && bash -c "$command") >/dev/null 2>&1 || true
-  out=$(jq -nc --arg s "$sid" --arg c "$cwd" --arg cmd "$command" \
-    '{hook_event_name: "PostToolUse", tool_name: "Bash", cwd: $c, tool_input: {command: $cmd}}
+  out=$(jq -nc --arg s "$sid" --arg c "$cwd" --arg cmd "$command" --arg e "$event" \
+    '{hook_event_name: $e, tool_name: "Bash", cwd: $c, tool_input: {command: $cmd}}
      + if $s == "" then {} else {session_id: $s} end' | python3 "$root/bin/claim.py" 2>&1) ||
     fail "$label: hook exited $?"
   [[ -z $out ]] || fail "$label: hook printed '$out'"
@@ -187,6 +187,14 @@ DOC
 )\"
 git push -q origin $branch"
 subscribed "a push after a commit whose heredoc message says cd" s-14 "$branch"
+# Claude Code sends PostToolUseFailure, in place of PostToolUse, for a command that exits nonzero.
+git -C "$tmp/wt" commit -q --allow-empty -m then-fails
+hook "a push in a command that then fails" s-15 "$tmp/wt" "git push -q origin $branch; false" PostToolUseFailure
+subscribed "a push in a command that then fails" s-15 "$branch"
+git -C "$tmp/wt" commit -q --allow-empty --amend -m rejected
+hook "a rejected push in a failed command" s-16 "$tmp/wt" "git push -q origin $branch" PostToolUseFailure
+unchanged "a rejected push in a failed command"
+git -C "$tmp/wt" reset -q --hard "origin/$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m six
 mkdir -p "$tmp/broken/wakes.db"
 COS_STATE=$tmp/broken hook "wakes.db cannot be opened" s-9 "$tmp/wt" "git push origin $branch"

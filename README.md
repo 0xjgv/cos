@@ -1400,15 +1400,17 @@ and `cos queue` lists it as `watch:ready:` while no open task of any ledger clai
 a PR only pushed, a lead's included, gets neither, and `cos queue` lists a ledger task's ready PR, verified at its head when the task has a `check`, a brief, `needs_review` or `done_items`, as `<ledger>:ready:<task>`.
 A deliver that cannot read Rex or Reason wakes no session: the wake waits for the next read.
 
-The hooks go in the `settings.json` of each Claude Code config a session runs on: `~/.claude` (or `$CLAUDE_CONFIG_DIR`), `$COS_LEAD_CONFIG` and each `~/.claude-<account>` (Claude Code skips the `PostToolUse` one for a command with no `git` part):
+The hooks go in the `settings.json` of each Claude Code config a session runs on: `~/.claude` (or `$CLAUDE_CONFIG_DIR`), `$COS_LEAD_CONFIG` and each `~/.claude-<account>`:
 
 ```json
 {"hooks": {
-  "PostToolUse": [{"matcher": "Bash", "hooks": [
-    {"type": "command", "if": "Bash(git *)", "command": "cos claim-hook"}]}],
+  "PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cos claim-hook"}]}],
+  "PostToolUseFailure": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cos claim-hook"}]}],
   "SessionStart": [{"matcher": "resume", "hooks": [{"type": "command", "command": "cos claim-hook"}]}],
   "SessionEnd": [{"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}
 ```
+
+`PostToolUse` takes no `if`, since a filter on `git` skips a push inside a script the command writes and runs, and `PostToolUseFailure` is there for a command that pushes and then exits nonzero, which fires it in place of `PostToolUse`.
 
 It reads the hook's `hook_event_name`,
 `session_id`,
@@ -1715,6 +1717,8 @@ It covers each open task whose PR its doc has not read merged or closed; one nev
 When that doc lists no entry for the task's lead conversation, in any status, it subscribes the lead (`wakes.subscribe`, `via: ledger`, after any session there), as `cos watch` would: its Reason address, worktree, its pane and its real cwd.
 `wakes.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included.
 That covers a push `cos claim-hook` never saw: a `git push` the lead ran in the background fires its `PostToolUse` hook when it starts, before the push lands, so the hook finds no fresh push and subscribes nothing.
+A push the hook did see waits on its branch's doc until a read finds the PR, so a lead listed there, under the branch the PR was last read on or else the task's `branch`, is not subscribed or printed: the wakes pass puts it on the PR with `via: push`.
+After two of the loop's slower reads (`COS_POLL_S`, 11 minutes in all by default) with the lead still off the PR, the pass subscribes it all the same, since no read of the branch finds a PR that merged before the first one or whose branch is not the task's.
 A lead that declined the PR stays declined.
 A PR read open whose flagged wake no live session takes is `missed` (no subscriber could take it) and on offer to none, or flagged while the lead has no live pane (a wake the lead acked with `cos ack` before it died stays delivered and never sets `missed`);
 a PR only ready to merge files nothing, since `cos queue` holds it for you;

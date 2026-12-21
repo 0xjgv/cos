@@ -14,7 +14,9 @@ after a comment with an apostrophe,
 continued with a backslash-newline and piped to `tail`,
 and one after a commit whose `$(cat <<'DOC' ...)` message says `cd`,
 from the session's folder;
+a push in a command that then exits nonzero, whose event is `PostToolUseFailure`, writes as one on `PostToolUse` does;
 and `git stash push`,
+a rejected push on `PostToolUseFailure`,
 a failed push after another session's push,
 a failed push of a new branch,
 a push whose reflog entry is older than 10 minutes,

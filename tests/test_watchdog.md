@@ -14,6 +14,8 @@ worktree,
 its pane and its real cwd,
 and `due` 0 so the loop reads it at its next pass,
 and none once it is listed;
+a lead whose push is on the doc of the PR's branch (the one last read, else the task's) gets none, no line and no `orphan:` item, and the next wakes pass puts it on the PR with `via: push`;
+one still there after `WAIT_S` (two reads) is subscribed with `via: ledger`, and so at once is one whose branch's doc holds another conversation's push, or whose own push is on another branch;
 a lead listed declined or offline, a PR last read merged or closed, an ended task and a task whose `pr` is a change's compare key (nothing reads one yet) get none, each doc left as it was and no row written for the last.
 A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` item to the driver and rings the chief, naming the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <url> --take`;
 the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included.
