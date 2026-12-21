@@ -430,11 +430,16 @@ def merged(git, head, theirs, base, me):
         work.mkdir()
         env = {"GIT_INDEX_FILE": str(Path(tmp, "index")), "GIT_WORK_TREE": str(work)}
         git("read-tree", "--reset", "-u", tree.decode(), env=env)
+
+        def put(path, data):  # a link read-tree made is replaced, never written through
+            if (work / path).is_symlink():
+                (work / path).unlink()
+            (work / path).write_bytes(data)
         renamed = {}
         for path, st in stages.items():
             if path == "MEMORY.md":
                 continue
-            (work / path).write_bytes(blob(st[2] if 2 in st else st[3]))
+            put(path, blob(st[2] if 2 in st else st[3]))
             if 2 in st and 3 in st:
                 side = Path(tmp, "theirs", path)
                 side.parent.mkdir(parents=True, exist_ok=True)
@@ -445,10 +450,9 @@ def merged(git, head, theirs, base, me):
                 renamed[path] = copy.relative_to(work).as_posix()
         texts = [blob(f"{c}:MEMORY.md") if c and "MEMORY.md" in names[c] else b"" for c in (base, head, theirs)]
         facts = (names.get(base, set()), names[head], names[theirs], names[tree.decode()])
-        text = joined(index(*texts, facts, set(renamed)).decode(errors="surrogateescape"),
-                      [copy_line(path, copy, other) for path, copy in renamed.items()])
+        text = with_copies(index(*texts, facts, set(renamed)), renamed, other)
         if text or (work / "MEMORY.md").exists():
-            (work / "MEMORY.md").write_bytes(text)
+            put("MEMORY.md", text)
         git("add", "-A", env=env)
         tree = git("write-tree", env=env).stdout.decode().strip()
     sha = git("commit-tree", tree, "-p", head, "-p", theirs, "-m", f"memory merge on {me}").stdout.decode().strip()
@@ -487,6 +491,13 @@ def joined(text, new):
     """text, then each of new on a line of its own, as bytes."""
     return (text + ("\n" if text and new and not text.endswith("\n") else "") +
             "".join(line + "\n" for line in new)).encode(errors="surrogateescape")
+
+
+def with_copies(text, renamed, other):
+    """text, MEMORY.md merged, then cos's line (copy_line) for each copy in renamed {path: copy} no line indexes."""
+    text = text.decode(errors="surrogateescape")
+    indexed = {entry(line) for line in text.split("\n")}
+    return joined(text, [copy_line(path, copy, other) for path, copy in renamed.items() if copy not in indexed])
 
 
 def copy_line(path, copy, other):

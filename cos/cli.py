@@ -229,8 +229,9 @@ HELP = (
             "changing nothing, a name that is no plain file in the folder, and while another chief of the repo is "
             "live, since a chief appends to MEMORY.md with its own file tools, which take no lock",
             "sync, once per machine with `--remote <url>` (a private repo the human made), then bare, commits the "
-            "folder, fetches, and pushes, fast-forwards or merges branch main, under prune's lock, within 15 s, its local "
-            "git reading none of the human's git setup and its fetch and push all of it; a merge is pushed before the folder "
+            "folder, fetches, and pushes, fast-forwards or merges branch main (git 2.38+), its lock wait and git "
+            "calls bounded at 15 s, its local git reading none of the human's git setup and its fetch and push all of "
+            "it; a merge is pushed before the folder "
             "changes, so a failure exits 1 with git's cause and the files as they were",
             "a note both machines changed keeps ours and theirs as <stem>.<their machine><ext>, said on stdout; "
             "MEMORY.md merges by line, a line living as long as its file; `--if-changed` (the chief's Stop "

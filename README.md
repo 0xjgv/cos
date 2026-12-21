@@ -264,8 +264,8 @@ so a reason the ledger refuses changes nothing;
 it refuses, changing nothing, a name that is no plain file in the folder, and while another chief of the repo is live, since a chief appends to `MEMORY.md` with its own file tools, which take no lock.
 
 The folder syncs between the human's machines through a git remote, a private repo per folder that the human makes; cos never makes one.
-`cos memory sync --remote <url>`, run once per machine in the repo, makes the folder a git repo whose `origin` is `<url>` and joins its notes to the remote's, histories unrelated or not; then `cos memory sync` alone syncs it.
-A sync, under the lock prune takes and within 15 s, commits the folder's changes, fetches, and pushes, fast-forwards or merges on branch `main`;
+`cos memory sync --remote <url>`, run once per machine in the repo (it needs git 2.38 or later, for `git merge-tree --write-tree`), makes the folder a git repo whose `origin` is `<url>` and joins its notes to the remote's, histories unrelated or not; then `cos memory sync` alone syncs it.
+A sync, under the lock prune takes, commits the folder's changes, fetches, and pushes, fast-forwards or merges on branch `main`, the wait for the lock and its git calls bounded together at 15 s;
 a merge is made outside the folder and pushed before the folder changes, so a failure leaves the files as they were (a local commit may stay), and it exits 1 with git's cause.
 git merges a file one side changed;
 a file both sides changed keeps this machine's version under its name and the other's beside it as `<stem>.<their machine><ext>` (`memory.place`'s rule, the machine the name of the remote commit's author, reduced to letters, digits, `_` and `-`), said on stdout;
@@ -273,7 +273,9 @@ a file one side edited and the other deleted stays.
 `MEMORY.md` merges by line, and a line lives as long as its file: this machine's lines stay where they were, bytes and copies, less those whose file the merge removed and those the other side removed while another line indexes their file;
 then come the other side's new lines once, then, for each file no line indexes, the other side's line for it;
 sync rewrites no line of either side.
-A copy gets one line cos writes, `- [<copy>](<<copy>>) — <their machine>'s version of <name>, kept beside it by cos memory sync`, and the other side's lines for that file are not added, so its own description of its version is not carried over.
+A copy no line indexes gets one line cos writes, `- [<copy>](<<copy>>) — <their machine>'s version of <name>, kept beside it by cos memory sync`, and the other side's lines for that file are not added, so its own description of its version is not carried over;
+a copy that reuses a file already holding those bytes keeps the line it had.
+A note or `MEMORY.md` that is a link is replaced in the merge, never written through.
 Its local git calls read the folder's own `.git` and nothing of the human's setup: no system or global config, no `~/.config/git/ignore` or `attributes`, no system attributes and no git variable, so signing, an ignore rule or a missing `user.name` cannot touch them;
 `fetch` and `push` keep the human's config and environment, less the variables that point git at another repo, for their credentials and transport rules, with hooks off and no prompt.
 Each sync adds cos's lines to the folder's `.git/info/exclude` and `attributes` when they are missing, keeping what is there.

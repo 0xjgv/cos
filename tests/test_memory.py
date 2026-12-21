@@ -563,6 +563,22 @@ class SyncTests(RepoTest):
                                                    "- [a.mini.md](<a.mini.md>) — mini's version of a.md, kept beside it by cos memory sync"], machine)
             self.clean(machine)
 
+    def test_a_merge_writes_through_no_link_a_note_or_the_index_became(self):
+        # Each machine makes l.md and MEMORY.md links to a file of its own outside the folder; the merge, which checks
+        # both out in a temp tree, replaces the links it writes and leaves every target as it was.
+        self.join()
+        targets = {}
+        for machine in ("mini", "air"):
+            for name in ("l.md", "MEMORY.md"):
+                target = self.tmp / f"{machine}-{name}"
+                target.write_text(f"{machine}'s own {name}\n")
+                (self.at(machine) / name).unlink(missing_ok=True)
+                (self.at(machine) / name).symlink_to(target)
+                targets[target] = target.read_text()
+        self.sync("mini")
+        self.sync("air")
+        self.assertEqual({t: t.read_text() for t in targets}, targets)
+
     def test_a_label_from_the_remote_is_reduced_before_it_names_a_file(self):
         self.join()
         # A commit on the remote that no cos made, by an author whose name is no file name.
@@ -718,14 +734,19 @@ def draw(rnd):
     as {name: version}. The index holds a heading, a URL, an absolute link and a line that mentions a second note after
     its own; each side prunes, edits (sometimes alike), re-lines, drops or doubles lines and adds notes. Some draws
     are a first join (no base, the same lines on both), hold a retired copy n0.mini.md that one side prunes while both
-    edit n0.md, or have ours unindex a note both edit."""
+    edit n0.md, hold a copy n0.mini.md whose bytes theirs' new n0.md matches, so the merge reuses it, or have ours
+    unindex a note both edit."""
     files = {f"n{i}.md": 0 for i in range(rnd.randint(1, 8))}
     lines = ["# Memory", "- [S](https://example.com/search?q=n0.md) — search", "- [Abs](/etc/n1.md) — abs"]
     for name in files:
         lines += [f"- [{name}]({name}) — {name}"] * rnd.choice((1, 1, 1, 2))
         if rnd.random() < 0.2:
             lines.append(f"- [{name}]({name}) — {name}, again, unlike [x](n0.md)")
-    case, pruner = rnd.choice(("plain", "plain", "join", "retired", "unindexed")), rnd.choice(("ours", "theirs"))
+    case, pruner = rnd.choice(("plain", "plain", "join", "retired", "reused", "unindexed")), rnd.choice(("ours", "theirs"))
+    if case == "reused":
+        files["n0.mini.md"] = "kept"
+        if rnd.random() < 0.7:
+            lines.append("- [n0.mini.md](n0.mini.md) — n0, as mini had it")
     if case == "retired":
         files["n0.mini.md"] = 0
         lines.append("- [n0.mini.md](n0.mini.md) — retired")
@@ -739,6 +760,8 @@ def draw(rnd):
             if label == pruner:
                 del have["n0.mini.md"]
                 text = [line for line in text if "](n0.mini.md)" not in line]
+        if case == "reused":
+            have["n0.md"] = "kept" if label == "theirs" else label
         if case == "unindexed":
             have["n0.md"] = label
             if label == "ours":
@@ -771,19 +794,20 @@ def draw(rnd):
 
 def merge_files(base, ours, theirs):
     """git's merge tree of the fact paths, with cos's rule for a path both changed: (the tree, {path: its copy, named
-    as place names it, free in the tree})."""
-    tree, both = set(), []
+    as place names it, the first name free in the tree or holding theirs' version})."""
+    tree, both = {}, []
     for name in set(base) | set(ours) | set(theirs):
         b, o, t = base.get(name), ours.get(name), theirs.get(name)
         if o is not None and t is not None and b not in (o, t) and o != t:
             both.append(name)
-        if (t if b == o else o if b == t or o == t else o if o is not None else t) is not None:
-            tree.add(name)
+        kept = t if b == o else o if b == t or o == t else o if o is not None else t
+        if kept is not None:
+            tree[name] = kept
     copies = {}
     for name in sorted(both):
         copies[name] = next(c for c in (name.replace(".md", f".mini{n}.md") for n in ("", "-2", "-3"))
-                            if c not in tree | set(copies.values()))
-    return tree, copies
+                            if tree.get(c, theirs[name]) == theirs[name] and c not in copies.values())
+    return set(tree), copies
 
 
 def check_draws(seed, count):
@@ -791,25 +815,28 @@ def check_draws(seed, count):
     returns the count checked."""
     import random
     from unittest import mock
-    from cos.memory import copy_line, entry, index, joined
+    from cos.memory import copy_line, entry, index, with_copies
     rnd = random.Random(seed)
     for n in range(count):
         (files, lines), ((ours, o), (theirs, t)) = draw(rnd)
         tree, copies = merge_files(files, ours, theirs)
         facts = (set(files), set(ours), set(theirs), tree)
         text = ["\n".join(side) + "\n" if side else "" for side in (lines, o, t)]
-        cos = {copy: copy_line(name, copy, "mini") for name, copy in copies.items()}
         with mock.patch("os.stat", side_effect=AssertionError("stat")), \
                 mock.patch("os.lstat", side_effect=AssertionError("lstat")):
-            merged = index(*(x.encode() for x in text), facts, set(copies)).decode()
-        out = joined(merged, list(cos.values())).decode().splitlines()
+            merged = index(*(x.encode() for x in text), facts, set(copies))
+        out = with_copies(merged, copies, "mini").decode().splitlines()
+        cos = {copy: copy_line(name, copy, "mini") for name, copy in copies.items()}
         where = f"draw {n} of seed {seed}: base {files} {lines}, ours {ours} {o}, theirs {theirs} {t} -> {out}"
         known = set().union(*facts)
         for line in out:
             assert line in o or line in t or line in cos.values(), f"a line was rewritten: {line!r}; {where}"
-            assert entry(line) not in known - tree - set(cos), f"a line names a file the result lacks: {line!r}; {where}"
-        for copy, line in cos.items():
-            assert [x for x in out if entry(x) == copy] == [line], f"{copy} has not cos's one line; {where}"
+            assert entry(line) not in known - tree - set(copies.values()), \
+                f"a line names a file the result lacks: {line!r}; {where}"
+        for copy in copies.values():
+            mine = [x for x in out if entry(x) == copy]
+            assert mine == [cos[copy]] if cos[copy] in out else mine and all(x in o or x in t for x in mine), \
+                f"{copy} has not exactly one line of cos's, nor only the lines a side held; {where}"
         for name in tree:
             told = any(entry(line) == name for line in o) or name not in copies and any(
                 entry(line) == name for line in t)

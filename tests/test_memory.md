@@ -46,6 +46,7 @@ a clean merge gives `a.md`, whose line `mini` dropped while `air` edited it, its
 an index line one machine edited replaces the old one on both.
 A note both machines edited keeps both versions with no conflict marker, no merge in progress and nothing left to commit, the other's version with cos's line for the copy;
 a rule after cos's in `info/attributes` that lets git merge text (`*.md merge`) still leaves both versions and no conflict marker;
+when both machines make a note and `MEMORY.md` links to files outside the folder, a merge leaves every link's target as it was;
 a note whose name holds a newline, an escape, a bidirectional mark and a non-ASCII letter keeps its bytes and is printed escaped;
 a commit pushed from a plain clone by an author named `a/b<ESC>[2J` names the copy `a.ab2J.md`.
 A remote that is gone exits 1 with git's fetch error, and a remote that refuses the push (`receive.maxInputSize`) exits 1 with git's push error, the files as they were and no merge in progress; once the remote takes it, the next sync merges.
@@ -64,7 +65,7 @@ a `GIT_CONFIG_SYSTEM` file,
 both versions of `scratch.md` are kept and every note keeps its LF bytes.
 A folder cloned from the remote by hand gains cos's `info/exclude` lines after its own rule and `info/attributes`, so neither its rule's file nor the lock nor a `.partial` copy is pushed, and a second sync adds nothing.
 Switching a synced folder to a new empty remote with `--remote` pushes its notes there.
-`IndexDrawTests` runs the line merge alone (`memory.index`, a pure function) and the copy lines `merged` adds (`copy_line`, `joined`) on 2,000 merges drawn from a fixed seed (`check_draws`): a base index with a heading,
+`IndexDrawTests` runs the line merge alone (`memory.index`, a pure function) and the copy lines `merged` adds (`with_copies`) on 2,000 merges drawn from a fixed seed (`check_draws`): a base index with a heading,
 a URL,
 an absolute link,
 doubled lines and two lines for one note,
@@ -72,11 +73,12 @@ and two sides that prune,
 edit (sometimes alike),
 re-line,
 drop or double lines and add notes;
-some draws are a first join with the same lines on both, hold a retired copy `n0.mini.md` that one side prunes while both edit `n0.md`, or have ours unindex a note both edit;
+some draws are a first join with the same lines on both, hold a retired copy `n0.mini.md` that one side prunes while both edit `n0.md`, hold a copy `n0.mini.md`, indexed or not, whose bytes theirs' new `n0.md` matches, so the merge reuses it, or have ours unindex a note both edit;
 the tree's files follow git's rule, and a note both changed gets a copy named as `place` names it.
 It checks that no line is rewritten,
 that no line names a file the result lacks,
-that each copy has exactly one line and it is cos's,
+that each new copy has exactly one line and it is cos's,
+and a reused copy only the lines a side held,
 that a both-changed note keeps ours' lines alone,
 that every file of the tree either side indexed has a line,
 that ours' surviving lines lead in their order with every copy,
