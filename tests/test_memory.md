@@ -46,7 +46,8 @@ a clean merge gives `a.md`, whose line `mini` dropped while `air` edited it, its
 an index line one machine edited replaces the old one on both.
 A note both machines edited keeps both versions with no conflict marker, no merge in progress and nothing left to commit, the other's version with cos's line for the copy;
 a rule after cos's in `info/attributes` that lets git merge text (`*.md merge`) still leaves both versions and no conflict marker;
-when both machines make a note and `MEMORY.md` links to files outside the folder, a merge leaves every link's target as it was;
+a note this machine made a link exits 1 naming it with the remote and the link's target as they were, and syncs once the link is gone;
+a `MEMORY.md` link a clone pushed to the remote exits 1 naming it in origin, the folder as it was;
 a note whose name holds a newline, an escape, a bidirectional mark and a non-ASCII letter keeps its bytes and is printed escaped;
 a commit pushed from a plain clone by an author named `a/b<ESC>[2J` names the copy `a.ab2J.md`.
 A remote that is gone exits 1 with git's fetch error, and a remote that refuses the push (`receive.maxInputSize`) exits 1 with git's push error, the files as they were and no merge in progress; once the remote takes it, the next sync merges.

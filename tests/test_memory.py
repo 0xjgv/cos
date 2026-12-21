@@ -563,21 +563,41 @@ class SyncTests(RepoTest):
                                                    "- [a.mini.md](<a.mini.md>) — mini's version of a.md, kept beside it by cos memory sync"], machine)
             self.clean(machine)
 
-    def test_a_merge_writes_through_no_link_a_note_or_the_index_became(self):
-        # Each machine makes l.md and MEMORY.md links to a file of its own outside the folder; the merge, which checks
-        # both out in a temp tree, replaces the links it writes and leaves every target as it was.
+    def test_a_folder_holding_a_linked_note_does_not_sync_until_the_link_is_gone(self):
         self.join()
-        targets = {}
-        for machine in ("mini", "air"):
-            for name in ("l.md", "MEMORY.md"):
-                target = self.tmp / f"{machine}-{name}"
-                target.write_text(f"{machine}'s own {name}\n")
-                (self.at(machine) / name).unlink(missing_ok=True)
-                (self.at(machine) / name).symlink_to(target)
-                targets[target] = target.read_text()
+        outside = self.tmp / "outside.md"
+        outside.write_text("outside\n")
+        (self.at("mini") / "l.md").symlink_to(outside)
+        self.append("mini", "- [L](l.md) — l")
+        before = self.remote_notes()
+        refused = self.cos("mini", "sync")
+        self.assertEqual((refused.returncode, refused.stdout, refused.stderr),
+                         (1, "", f"cos memory sync: l.md in {self.at('mini').resolve()} is no regular file, and a "
+                                 "folder syncs regular files alone: it syncs once that is gone\n"))
+        self.assertEqual(self.remote_notes(), before)
+        self.assertEqual(outside.read_text(), "outside\n")
+        (self.at("mini") / "l.md").unlink()
         self.sync("mini")
-        self.sync("air")
-        self.assertEqual({t: t.read_text() for t in targets}, targets)
+        self.assertIn("- [L](l.md) — l\n", self.remote_notes()["MEMORY.md"])
+
+    def test_a_linked_index_on_the_remote_stops_a_sync_before_it_changes_anything(self):
+        # A clone no cos made pushes MEMORY.md as a link.
+        self.join()
+        clone = self.tmp / "clone"
+        subprocess.run(["git", "clone", "-q", self.remote, clone], check=True, env=self.env)
+        (clone / "MEMORY.md").unlink()
+        (clone / "MEMORY.md").symlink_to("../index.md")
+        for args in (["add", "-A"], ["-c", "user.name=x", "-c", "user.email=x@y", "-c", "commit.gpgsign=false",
+                                     "commit", "-qm", "link"], ["push", "-q", "origin", "HEAD:main"]):
+            subprocess.run(["git", "-C", clone, *args], check=True, env=self.env)
+        self.put("mini", {"c.md": "c"})
+        before = self.notes("mini")
+        refused = self.cos("mini", "sync")
+        self.assertEqual((refused.returncode, refused.stderr),
+                         (1, "cos memory sync: MEMORY.md in origin is no regular file, and a folder syncs regular "
+                             "files alone: it syncs once that is gone\n"))
+        self.assertEqual(self.notes("mini"), before)
+        self.assertFalse((self.at("mini") / "MEMORY.md").is_symlink())
 
     def test_a_label_from_the_remote_is_reduced_before_it_names_a_file(self):
         self.join()

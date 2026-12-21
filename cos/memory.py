@@ -384,6 +384,12 @@ def synced(to, remote, if_changed, deadline):
         return ""
     git("fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*", net=True)
     theirs = rev("refs/remotes/origin/main")
+    for where, c in ((to, head), ("origin", theirs)):
+        for item in git("ls-tree", "-r", "-z", c).stdout.split(b"\0") if c else ():
+            if item and not item.startswith((b"100644 ", b"100755 ")):  # a link or a gitlink, MEMORY.md included
+                name = shown(os.fsdecode(item.partition(b"\t")[2]))
+                raise Failed(f"{name} in {where} is no regular file, and a folder syncs regular files alone: it syncs "
+                             "once that is gone")
     if head == theirs:
         return ""
     if head is None or theirs is not None and under(head, theirs):
@@ -430,16 +436,11 @@ def merged(git, head, theirs, base, me):
         work.mkdir()
         env = {"GIT_INDEX_FILE": str(Path(tmp, "index")), "GIT_WORK_TREE": str(work)}
         git("read-tree", "--reset", "-u", tree.decode(), env=env)
-
-        def put(path, data):  # a link read-tree made is replaced, never written through
-            if (work / path).is_symlink():
-                (work / path).unlink()
-            (work / path).write_bytes(data)
         renamed = {}
         for path, st in stages.items():
             if path == "MEMORY.md":
                 continue
-            put(path, blob(st[2] if 2 in st else st[3]))
+            (work / path).write_bytes(blob(st[2] if 2 in st else st[3]))
             if 2 in st and 3 in st:
                 side = Path(tmp, "theirs", path)
                 side.parent.mkdir(parents=True, exist_ok=True)
@@ -452,7 +453,7 @@ def merged(git, head, theirs, base, me):
         facts = (names.get(base, set()), names[head], names[theirs], names[tree.decode()])
         text = with_copies(index(*texts, facts, set(renamed)), renamed, other)
         if text or (work / "MEMORY.md").exists():
-            put("MEMORY.md", text)
+            (work / "MEMORY.md").write_bytes(text)
         git("add", "-A", env=env)
         tree = git("write-tree", env=env).stdout.decode().strip()
     sha = git("commit-tree", tree, "-p", head, "-p", theirs, "-m", f"memory merge on {me}").stdout.decode().strip()

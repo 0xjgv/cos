@@ -275,7 +275,7 @@ then come the other side's new lines once, then, for each file no line indexes, 
 sync rewrites no line of either side.
 A copy no line indexes gets one line cos writes, `- [<copy>](<<copy>>) — <their machine>'s version of <name>, kept beside it by cos memory sync`, and the other side's lines for that file are not added, so its own description of its version is not carried over;
 a copy that reuses a file already holding those bytes keeps the line it had.
-A note or `MEMORY.md` that is a link is replaced in the merge, never written through.
+A folder syncs regular files alone: when this machine's commit or the remote's holds a link or a nested repo, `MEMORY.md` included, a sync exits 1 naming it before it pushes or merges, and the folder syncs once it is gone.
 Its local git calls read the folder's own `.git` and nothing of the human's setup: no system or global config, no `~/.config/git/ignore` or `attributes`, no system attributes and no git variable, so signing, an ignore rule or a missing `user.name` cannot touch them;
 `fetch` and `push` keep the human's config and environment, less the variables that point git at another repo, for their credentials and transport rules, with hooks off and no prompt.
 Each sync adds cos's lines to the folder's `.git/info/exclude` and `attributes` when they are missing, keeping what is there.

@@ -236,6 +236,7 @@ HELP = (
             "a note both machines changed keeps ours and theirs as <stem>.<their machine><ext>, said on stdout; "
             "MEMORY.md merges by line, a line living as long as its file; `--if-changed` (the chief's Stop "
             "hook) makes no network call with nothing to commit or push",
+            "a folder holding a link or a nested repo, MEMORY.md included, here or on origin, exits 1 naming it",
             "migrate and prune sync at their end and only warn when that fails; a folder with no origin never syncs")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
