@@ -1,4 +1,4 @@
-`tests/test_memory.py`: `cos memory migrate` and `cos memory prune`, run in a temp repo whose `origin` is `git@github.com:o/r.git`, with `HOME`, `COS_STATE` and `CLAUDE_CONFIG_DIR` in a temp dir.
+`tests/test_memory.py`: `cos memory migrate` and `cos memory sync`, run in a temp repo whose `origin` is `git@github.com:o/r.git`, with `HOME`, `COS_STATE` and `CLAUDE_CONFIG_DIR` in a temp dir.
 Two accounts' memory folders for the repo (`~/.claude-work`, the `CLAUDE_CONFIG_DIR`, then `~/.claude`) fold into `<COS_STATE>/memory/o-r`, and a `~/.claude-<name>` with no `projects/`, or a `~/.claude-work.bak` with one, is no account;
 a file both hold the same is copied once, a file that differs keeps both, the later account's copy named `<stem>.<config dir><ext>` and said in the output, and `MEMORY.md` takes the later account's lines it lacks, its pointer to the differing file rewritten to that copy.
 Each old folder is kept whole as `memory.pre-cos` (`memory.pre-cos-2` when an earlier one holds that name, which stays as it was), and its path becomes a link to the shared folder.
@@ -11,23 +11,9 @@ not renamed or linked;
 once the file reads, a rerun copies it, with nothing else in the shared folder, and links the old path.
 Run in a worktree of the repo, it finds the old folder under the main checkout's path, as Claude Code keys every worktree's memory by it.
 Anything but `migrate` with `--config <dir>` pairs exits 2 with the usage.
+`prune x.md --why y` exits 2 with a usage that names `migrate` and `sync` alone, the folder as it was.
 A lock migrate cannot take (`.MEMORY.md.lock` a folder) exits 1 with one stderr line naming the cause.
-`cos memory prune` removes each named fact file,
-by its bare name or a path to it through a link to the folder,
-a name given twice once,
-and each `MEMORY.md` line whose first link names it (`a.md`, `./c.md`, `<e.md> "title"`, `<f g.md>`),
-keeping a line that only mentions it after its own entry,
-a file whose name holds another's (`ab.md`),
-a last line with no newline,
-a CRLF ending and a U+2028 inside a line it keeps as they were,
-and posts `memory pruned <files>: <reason>` through a stub `ledger` before it removes anything.
-It refuses, exiting 1 with nothing removed or posted, a path outside the folder, `MEMORY.md`, a directory, a link, a missing file, `.` and `..`.
-It refuses while another chief of the repo is live by its `chief.json` (a ledger under the state root whose chief's `cwd` is in the repo and whose process runs, or that registered with no event yet), not for a dead one;
-a caller whose `LEDGER_DIR` names that ledger is refused unless it is a chief (`COS_ROLE=chief`), which is one of the ledger's processes, and a second live process (a `sleep` of its own) that joined its record is refused;
-when `ps` cannot be read, every chief counts as live, the caller's own too.
-A `ledger post` that fails exits 1 with its stderr and removes nothing.
-A prune with no file, no `--why`, an empty reason or two `--why` exits 2 with the usage.
-Migrate runs whole under the same lock, `.MEMORY.md.lock`, which the folder comparisons leave out.
+Migrate runs whole under the lock sync takes, `.MEMORY.md.lock`, which the folder comparisons leave out.
 `cos memory sync` runs on two machines,
 `mini` and `air`: two state roots,
 each naming itself in `machine.json`,
@@ -39,9 +25,9 @@ A first join, after a bare sync refused for want of a remote, keeps every note o
 A bare sync of a folder whose history shares none with its origin exits 1 naming `--remote`, the folder as it was.
 A round trip carries a note and its line from `mini` to `air`, and lines both machines appended between syncs are all kept on both.
 A merge keeps `air`'s duplicate line, its CRLF, U+2028 and last line with no newline as they were, and `mini`'s new line holding a U+2028 whole.
-A prune on `mini` travels to `air`, which appended the next line meanwhile, and no line on either points at the pruned file;
-a line `air` edited for a file `mini` pruned goes with the file;
-in one merge, a file pruned on one machine and edited on the other (either way round), a file both edited, and a file both edited whose line one machine changed end with ours' lines in place and cos's one line for each copy;
+A note removed by hand on `mini`, the file and its line, travels to `air`, which appended the next line meanwhile, and no line on either points at the removed file;
+a line `air` edited for a file `mini` removed goes with the file;
+in one merge, a file removed on one machine and edited on the other (either way round), a file both edited, and a file both edited whose line one machine changed end with ours' lines in place and cos's one line for each copy;
 a clean merge gives `a.md`, whose line `mini` dropped while `air` edited it, its line back, and `c.md`, edited on `air` while `mini` edited its line, `mini`'s line alone;
 an index line one machine edited replaces the old one on both.
 A note both machines edited keeps both versions with no conflict marker, no merge in progress and nothing left to commit, the other's version with cos's line for the copy;
@@ -54,8 +40,8 @@ A remote that is gone exits 1 with git's fetch error, and a remote that refuses 
 With no `git` on PATH a sync exits 1 naming git's `OSError`.
 A sync waits for another process holding the folder's lock.
 `--if-changed` pushes an unsynced note, and with nothing changed and the remote gone exits 0 with no output, so it made no fetch.
-A folder with no `.git`, then one with no `origin`, gets no `.git` and no commit from prune, which prints only its own lines, and migrate prints only `nothing to migrate`.
-A prune whose sync fails exits 0 with a stderr warning naming git's cause and that the next sync pushes it; the next sync does.
+A folder with no `.git`, then one with no `origin`, gets no `.git` and no commit from migrate, which prints only `nothing to migrate`, or from `sync --if-changed`, which prints nothing.
+A migrate whose sync fails exits 0 with a stderr warning naming git's cause and that the next sync pushes it; the next sync does.
 `sync` with any other arguments exits 2 with the usage.
 A local git call reads none of the human's setup: with `~/.config/git/config` signing,
 `~/.config/git/ignore` naming `scratch.md`,
@@ -64,7 +50,7 @@ a `GIT_CONFIG_SYSTEM` file,
 `GIT_CONFIG_PARAMETERS` (`core.autocrlf`),
 `GIT_CONFIG_COUNT` (`commit.gpgsign`) and `GIT_INDEX_FILE` set,
 both versions of `scratch.md` are kept and every note keeps its LF bytes.
-A folder cloned from the remote by hand gains cos's `info/exclude` lines after its own rule and `info/attributes`, so neither its rule's file nor the lock nor a `.partial` copy is pushed, and a second sync adds nothing.
+A folder cloned from the remote by hand gains cos's `info/exclude` lines after the lines it held (one of them `.MEMORY.md.tmp`, which an older cos wrote) and `info/attributes`, so neither its rule's file nor the lock nor a `.partial` copy is pushed, and a second sync adds nothing.
 Switching a synced folder to a new empty remote with `--remote` pushes its notes there.
 `IndexDrawTests` runs the index merge `merged` calls,
 `memory.indexes` (a pure function: `memory.index` once per `MEMORY.md` dir, then the copy lines, `with_copies`),

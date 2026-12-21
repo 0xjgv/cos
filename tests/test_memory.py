@@ -12,7 +12,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CLI = [sys.executable, "-m", "cos.cli"]
 sys.path.insert(0, str(ROOT))
-from cos.bin.identities import lstart  # noqa: E402
 
 
 class RepoTest(unittest.TestCase):
@@ -151,125 +150,15 @@ class MigrateTests(RepoTest):
             self.assertEqual(done.returncode, 2, args)
             self.assertIn("usage: cos memory migrate", done.stderr)
 
-
-class PruneTests(RepoTest):
-    INDEX = ("# Memory\n- [A](a.md) — a\n- [B](b.md) — b, unlike [A](a.md)\n- [C](./c.md) — c\n"
-             '- [E](<e.md> "old") — e\n- [F](<f g.md>) — f\n- [D](d.md) — torn')
-
-    def setUp(self):
-        super().setUp()
-        self.folder.mkdir(parents=True)
-        for name in ("a.md", "b.md", "c.md", "d.md", "e.md", "f g.md", "ab.md"):
-            (self.folder / name).write_text(name)
-        (self.folder / "MEMORY.md").write_text(self.INDEX)
-        stubs = self.tmp / "stubs"
-        stubs.mkdir()
-        (stubs / "ledger").write_text(f'#!/bin/sh\ncd "{self.tmp}"\nprintf "%s|" "$@" >>ledger.log\necho >>ledger.log\n'
-                                      '[ -e ledger.fail ] && { echo "no ledger here" >&2; exit 3; }\nexit 0\n')
-        (stubs / "ledger").chmod(0o755)
-        self.env.update(PATH=f"{stubs}:{self.env['PATH']}")
-
-    def prune(self, *args, **env):
-        return subprocess.run([*CLI, "memory", "prune", *args], cwd=self.repo, env={**self.env, **env},
+    def test_prune_is_no_verb_and_changes_nothing(self):
+        self.write(self.folder, {"x.md": "x", "MEMORY.md": "- [X](x.md) — x\n"})
+        before = self.tree()
+        done = subprocess.run([*CLI, "memory", "prune", "x.md", "--why", "y"], cwd=self.repo, env=self.env,
                               capture_output=True, text=True, timeout=30)
-
-    def posts(self):
-        log = self.tmp / "ledger.log"
-        return log.read_text().splitlines() if log.exists() else []
-
-    def files(self):
-        return {p.name: p.read_text() for p in self.folder.iterdir() if p.is_file() and p.name != ".MEMORY.md.lock"}
-
-    def chief(self, name, procs):
-        """A ledger under the state root whose chief, in the repo, has procs ([] for none live)."""
-        ledger = self.state / name
-        ledger.mkdir()
-        (ledger / "events.jsonl").write_text("")
-        (ledger / "chief.json").write_text(json.dumps({"procs": procs or [{"pid": 1, "start": "gone"}],
-                                                       "cwd": str(self.repo)}))
-        return ledger
-
-    def test_prune_removes_each_file_and_the_index_line_of_each_and_posts_why(self):
-        done = self.prune("a.md", str(self.folder / "c.md"), "e.md", "a.md", "f g.md", "--why", "main changed")
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertEqual(done.stdout, f"removed 4 lines of {self.folder / 'MEMORY.md'}\nremoved {self.folder / 'a.md'}\n"
-                                      f"removed {self.folder / 'c.md'}\nremoved {self.folder / 'e.md'}\n"
-                                      f"removed {self.folder / 'f g.md'}\n")
-        self.assertEqual(self.files(), {"b.md": "b.md", "d.md": "d.md", "ab.md": "ab.md",
-                                        "MEMORY.md": "# Memory\n- [B](b.md) — b, unlike [A](a.md)\n- [D](d.md) — torn"},
-                         "b.md's line, which only mentions a.md, ab.md and the torn last line stay; a name given "
-                         "twice is pruned once")
-        self.assertEqual(self.posts(), ["post|memory pruned a.md, c.md, e.md, f g.md: main changed|"])
-
-    def test_prune_finds_the_folder_by_any_spelling_of_its_path_and_keeps_other_bytes(self):
-        (self.folder / "MEMORY.md").write_bytes("- [A](a.md) — a\n- [B](b.md) — b\u2028more\r\n".encode())
-        link = self.tmp / "link"
-        link.symlink_to(self.folder)
-        self.assertEqual(self.prune(str(link / "a.md"), "--why", "w").returncode, 0)
-        self.assertNotIn("a.md", self.files())
-        self.assertEqual((self.folder / "MEMORY.md").read_bytes(), "- [B](b.md) — b\u2028more\r\n".encode())
-
-    def test_prune_refuses_a_name_that_is_no_plain_fact_file_and_changes_nothing(self):
-        (self.tmp / "a.md").write_text("outside")
-        (self.folder / "dir").mkdir()
-        (self.folder / "link.md").symlink_to(self.folder / "b.md")
-        before = self.files()
-        for name in ("../a.md", str(self.tmp / "a.md"), "MEMORY.md", "dir", "link.md", "gone.md", ".", ".."):
-            done = self.prune("b.md", name, "--why", "w")
-            self.assertEqual(done.returncode, 1, name)
-            self.assertTrue(done.stderr.startswith("cos memory prune: "), done.stderr)
-        self.assertEqual(self.files(), before)
-        self.assertEqual(self.posts(), [])
-
-    def test_prune_refuses_while_another_chief_of_the_repo_is_live(self):
-        me = {"pid": os.getpid(), "start": lstart(os.getpid())}
-        self.chief("cos-dead", [])
-        other = self.chief("cos-other", [me])
-        before = self.files()
-        refused = (1, f"cos memory prune: another chief of this repo is live (cos-other pid {os.getpid()}); prune "
-                      f"once it exits\n")
-        done = self.prune("a.md", "--why", "w")
-        self.assertEqual((done.returncode, done.stderr), refused)
-        done = self.prune("a.md", "--why", "w", LEDGER_DIR=str(other))
-        self.assertEqual((done.returncode, done.stderr), refused, "a caller of the ledger that is no chief")
-        # A chief that only registered, with no event yet, counts too.
-        (other / "events.jsonl").unlink()
-        self.assertEqual(self.prune("a.md", "--why", "w").returncode, 1)
-        # ps cannot be read: the chief counts as live, even the caller's own.
-        stubs = self.tmp / "noread"
-        stubs.mkdir()
-        (stubs / "ps").write_text("#!/bin/sh\nexit 2\n")
-        (stubs / "ps").chmod(0o755)
-        done = self.prune("a.md", "--why", "w", COS_ROLE="chief", LEDGER_DIR=str(other),
-                          PATH=f"{stubs}:{self.env['PATH']}")
-        self.assertEqual((done.returncode, done.stderr), (1, "cos memory prune: another chief of this repo is live "
-                                                             "(cos-dead pid unknown, cos-other pid unknown); prune once it exits\n"))
-        self.assertEqual((self.files(), self.posts()), (before, []))
-        # The caller's own chief is no other, but a second chief that joined its record is.
-        self.assertEqual(self.prune("a.md", "--why", "w", COS_ROLE="chief", LEDGER_DIR=str(other)).returncode, 0)
-        second = subprocess.Popen(["sleep", "60"])
-        self.addCleanup(second.wait)
-        self.addCleanup(second.kill)
-        joined = {"pid": second.pid, "start": lstart(second.pid)}
-        (other / "chief.json").write_text(json.dumps({"procs": [me, joined], "cwd": str(self.repo)}))
-        self.assertEqual(self.prune("b.md", "--why", "w", COS_ROLE="chief", LEDGER_DIR=str(other)).returncode, 1)
-        self.assertIn("b.md", self.files())
-
-    def test_a_post_the_ledger_refuses_changes_nothing(self):
-        (self.tmp / "ledger.fail").write_text("")
-        done = self.prune("a.md", "--why", "w")
-        self.assertEqual((done.returncode, done.stderr),
-                         (1, "cos memory prune: ledger post failed, so nothing was removed: no ledger here\n"))
-        self.assertEqual(self.files()["MEMORY.md"], self.INDEX)
-        self.assertIn("a.md", self.files())
-
-    def test_prune_without_a_file_or_a_reason_prints_the_usage(self):
-        for args in ([], ["a.md"], ["a.md", "--why"], ["a.md", "--why", " "], ["--why", "w"],
-                     ["a.md", "--why", "w", "--why", "x"]):
-            done = self.prune(*args)
-            self.assertEqual(done.returncode, 2, args)
-            self.assertIn("cos memory prune <file>... --why <reason>", done.stderr)
-        self.assertIn("a.md", self.files())
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertEqual(done.stderr, "usage: cos memory migrate [--config <dir>]...\n"
+                                      "       cos memory sync [--remote <url> | --if-changed]\n")
+        self.assertEqual(self.tree(), before)
 
 
 class SyncTests(RepoTest):
@@ -290,11 +179,6 @@ class SyncTests(RepoTest):
             self.states["air"] = Path(str(self.states["air"])[len("/private"):])
         (self.home / ".gitconfig").write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n"
                                               "[user]\n\tuseConfigOnly = true\n")
-        stubs = self.tmp / "stubs"
-        stubs.mkdir()
-        (stubs / "ledger").write_text("#!/bin/sh\nexit 0\n")
-        (stubs / "ledger").chmod(0o755)
-        self.env.update(PATH=f"{stubs}:{self.env['PATH']}")
         self.env.pop("GIT_CONFIG_GLOBAL", None)
 
     def at(self, machine):
@@ -309,6 +193,15 @@ class SyncTests(RepoTest):
     def append(self, machine, line):
         with open(self.at(machine) / "MEMORY.md", "a") as out:
             out.write(line + "\n")
+
+    def remove(self, machine, name):
+        """Remove a note as a chief does by hand: its file and its line of MEMORY.md."""
+        (self.at(machine) / name).unlink()
+        index = self.at(machine) / "MEMORY.md"
+        lines = index.read_text().splitlines(keepends=True)
+        kept = [line for line in lines if f"]({name})" not in line]
+        self.assertEqual(len(lines) - len(kept), 1, name)
+        index.write_text("".join(kept))
 
     def cos(self, machine, *args, cwd=None, **env):
         return subprocess.run([*CLI, "memory", *args], cwd=cwd or self.repo, capture_output=True, text=True,
@@ -414,14 +307,14 @@ class SyncTests(RepoTest):
     def test_cos_adds_its_info_lines_to_a_clone_made_by_hand_and_keeps_the_rules_there(self):
         self.join()
         subprocess.run(["git", "clone", "-q", self.remote, self.tmp / "clone"], check=True)
-        (self.tmp / "clone" / ".git" / "info" / "exclude").write_text("secret.md")
+        (self.tmp / "clone" / ".git" / "info" / "exclude").write_text("secret.md\n.MEMORY.md.tmp")
         shutil.rmtree(self.at("air"))
         (self.tmp / "clone").rename(self.at("air"))
         self.put("air", {"secret.md": "never pushed", ".MEMORY.md.lock": "", ".x.md.partial": "in flight",
                          "c.md": "c"})
         self.sync("air")
         self.assertEqual((self.at("air") / ".git" / "info" / "exclude").read_text(),
-                         "secret.md\n.MEMORY.md.lock\n.MEMORY.md.tmp\n.*.partial\n")
+                         "secret.md\n.MEMORY.md.tmp\n.MEMORY.md.lock\n.*.partial\n")
         self.assertEqual((self.at("air") / ".git" / "info" / "attributes").read_text(), "* -merge\n")
         self.assertEqual(sorted(self.remote_notes()), ["MEMORY.md", "a.md", "b.md", "c.md"])
         self.sync("air")
@@ -477,11 +370,10 @@ class SyncTests(RepoTest):
                          "- [B](b.md) — b\n- [A](a.md) — a\n- [A](a.md) — a\n- [X](x.md) — x\u2028more\r\n"
                          "- [Y](y.md) — torn\n- [M](m.md) — m\u2028more\n".encode(), "a U+2028 in mini's new line too")
 
-    def test_a_prune_travels_even_when_the_other_machine_appended_the_next_line(self):
+    def test_a_removed_note_travels_even_when_the_other_machine_appended_the_next_line(self):
         self.join()
-        done = self.cos("mini", "prune", "a.md", "--why", "gone")
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertTrue(done.stdout.endswith(f"pushed {self.at('mini')} to origin\n"), done.stdout)
+        self.remove("mini", "a.md")
+        self.assertEqual(self.sync("mini", "--if-changed"), f"pushed {self.at('mini')} to origin\n")
         self.put("air", {"c.md": "c from air"})
         self.append("air", "- [C](c.md) — c")
         self.sync("air")
@@ -491,9 +383,10 @@ class SyncTests(RepoTest):
             self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [C](c.md) — c"], machine)
             self.clean(machine)
 
-    def test_a_line_one_side_edits_for_a_file_the_other_prunes_goes_with_the_file(self):
+    def test_a_line_one_side_edits_for_a_file_the_other_removes_goes_with_the_file(self):
         self.join()
-        self.assertEqual(self.cos("mini", "prune", "a.md", "--why", "gone").returncode, 0)
+        self.remove("mini", "a.md")
+        self.sync("mini")
         lines = (self.at("air") / "MEMORY.md").read_text().replace("— a", "— a, said better")
         (self.at("air") / "MEMORY.md").write_text(lines)
         self.sync("air")
@@ -508,15 +401,16 @@ class SyncTests(RepoTest):
             self.append("mini", f"- [{name.upper()}]({name}.md) — {name}")
         self.sync("mini")
         self.sync("air")
-        # mini prunes x and edits y, z and w, and z's line; air edits x, y and z, and its prune of w merges them.
-        self.assertEqual(self.cos("mini", "prune", "x.md", "--why", "gone").returncode, 0)
+        # mini removes x and edits y, z and w, and z's line; air edits x, y and z and removes w, and its sync merges them.
+        self.remove("mini", "x.md")
+        self.sync("mini")
         self.put("mini", {"y.md": "y on mini", "z.md": "z on mini", "w.md": "w on mini"})
         index = (self.at("mini") / "MEMORY.md").read_text().replace("— z", "— z, said better")
         (self.at("mini") / "MEMORY.md").write_text(index)
         self.sync("mini")
         self.put("air", {"x.md": "x on air", "y.md": "y on air", "z.md": "z on air"})
-        done = self.cos("air", "prune", "w.md", "--why", "gone")
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.remove("air", "w.md")
+        self.sync("air")
         self.sync("mini")
         for machine in ("mini", "air"):
             self.assertEqual({k: v for k, v in self.notes(machine).items() if k[0] in "xyzw"},
@@ -714,28 +608,29 @@ class SyncTests(RepoTest):
 
     def test_a_folder_with_no_origin_runs_no_git_that_writes_and_prints_nothing_new(self):
         self.put("mini", {"a.md": "a", "b.md": "b", "MEMORY.md": "- [A](a.md) — a\n- [B](b.md) — b\n"})
-        done = self.cos("mini", "prune", "a.md", "--why", "w")
-        self.assertEqual((done.returncode, done.stdout, done.stderr),
-                         (0, f"removed 1 lines of {self.at('mini') / 'MEMORY.md'}\nremoved {self.at('mini') / 'a.md'}\n",
-                          ""))
+        self.remove("mini", "a.md")
+        migrate = ("migrate", "--config", str(self.home / ".claude-none"))
+        done = self.cos("mini", *migrate)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "nothing to migrate\n", ""))
+        self.assertEqual(self.sync("mini", "--if-changed"), "")
         self.assertFalse((self.at("mini") / ".git").exists())
         # A git repo with no origin: still nothing committed.
         subprocess.run(["git", "init", "-q", self.at("mini")], check=True)
-        done = self.cos("mini", "prune", "b.md", "--why", "w")
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertEqual(done.stdout.count("\n"), 2)
+        self.remove("mini", "b.md")
+        done = self.cos("mini", *migrate)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "nothing to migrate\n", ""))
+        self.assertEqual(self.sync("mini", "--if-changed"), "")
         head = subprocess.run(["git", "-C", self.at("mini"), "rev-parse", "-q", "--verify", "HEAD"],
                               capture_output=True, text=True)
         self.assertEqual(head.returncode, 1, "no commit")
-        done = self.cos("mini", "migrate", "--config", str(self.home / ".claude-none"))
-        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "nothing to migrate\n", ""))
 
-    def test_a_prune_whose_sync_fails_warns_and_exits_0(self):
+    def test_a_migrate_whose_sync_fails_warns_and_exits_0(self):
         self.join()
         self.remote.rename(self.tmp / "away.git")
-        done = self.cos("mini", "prune", "a.md", "--why", "w")
-        self.assertEqual(done.returncode, 0)
-        self.assertRegex(done.stderr, r"^cos memory prune: warning: not synced: git fetch failed: .*; the next sync "
+        self.remove("mini", "a.md")
+        done = self.cos("mini", "migrate", "--config", str(self.home / ".claude-none"))
+        self.assertEqual((done.returncode, done.stdout), (0, "nothing to migrate\n"))
+        self.assertRegex(done.stderr, r"^cos memory migrate: warning: not synced: git fetch failed: .*; the next sync "
                                       r"pushes it\n$")
         self.assertNotIn("a.md", self.notes("mini"))
         (self.tmp / "away.git").rename(self.remote)
