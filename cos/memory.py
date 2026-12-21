@@ -423,7 +423,7 @@ def merged(git, head, theirs, base, me):
         return git("cat-file", "blob", spec).stdout
 
     names = {c: set(map(os.fsdecode, git("ls-tree", "-r", "-z", "--name-only", c).stdout.split(b"\0"))) - {""}
-             for c in (base, head, theirs) if c}
+             for c in (base, head, theirs, tree.decode()) if c}
 
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp, "tree")
@@ -444,7 +444,8 @@ def merged(git, head, theirs, base, me):
                     os.replace(side, copy)
                 renamed[path] = copy.relative_to(work).as_posix()
         texts = [blob(f"{c}:MEMORY.md") if c and "MEMORY.md" in names[c] else b"" for c in (base, head, theirs)]
-        text = index(*texts, renamed, names[head] | names[theirs], work)
+        facts = (names.get(base, set()), names[head], names[theirs], names[tree.decode()] | set(renamed.values()))
+        text = index(*texts, facts, renamed)
         if text or (work / "MEMORY.md").exists():
             (work / "MEMORY.md").write_bytes(text)
         git("add", "-A", env=env)
@@ -453,25 +454,30 @@ def merged(git, head, theirs, base, me):
     return sha, {path: (copy, other) for path, copy in renamed.items()}
 
 
-def index(base, ours, theirs, renamed, known, work):
-    """MEMORY.md merged by line: ours' lines, their bytes as they were, less each line theirs removed, then each line
-    theirs added that ours lacks, pointing at a copy merged kept under another name (repoint), once (missing). A line
-    whose file was in a side (known) and is not in work is dropped. Then a file in work that no line indexes gets back
-    the line that indexed it, ours' if ours had one, else theirs'."""
+def index(base, ours, theirs, facts, renamed):
+    """MEMORY.md merged by line from the texts, facts (the fact paths of base, ours, theirs and the result) and renamed
+    alone. A line lives as long as its file: ours' lines stay where they were, bytes and copies, less those whose file
+    is gone and those theirs removed while another line indexes their file; then theirs' new lines (judged before
+    repoint) once, then for each file no line indexes a line of theirs that did."""
     def lines(data):
         return re.findall(r"[^\n]*\n|[^\n]+$", data.decode(errors="surrogateescape"))
 
     def key(line):
         return line.rstrip("\n")
-    was = {key(line) for line in lines(base)}
-    gone = was - {key(line) for line in lines(theirs)}
-    told = [repoint(key(line), renamed) for line in lines(theirs)]
-    out = [line for line in lines(ours) if key(line) not in gone]
-    new = missing({key(line) for line in out}, [line for line in told if line not in was])
-    out, new = ([line for line in got if not (entry(line) in known and not (work / entry(line)).exists())]
-                for got in (out, new))
-    for line in [key(line) for line in lines(ours)] + told:
-        if entry(line) and (work / entry(line)).is_file() and entry(line) not in {entry(x) for x in out + new}:
+    was, result = {key(line) for line in lines(base)}, facts[3]
+    gone = set().union(*facts[:3]) - result
+    cut = was - {key(line) for line in lines(theirs)}
+    mine = [line for line in lines(ours) if entry(line) not in gone]
+    new = missing({key(line) for line in mine}, [repoint(line, renamed) for line in missing(
+        {key(line) for line in mine} | was, [key(line) for line in lines(theirs)])])
+    new = [line for line in new if entry(line) not in gone]
+    held = {entry(line) for line in mine if key(line) not in cut} | {entry(line) for line in new}
+    orphans = result - held
+    out = [line for line in mine if key(line) not in cut or entry(line) in orphans]
+    indexed = held | {entry(line) for line in out}
+    for line in [repoint(key(line), renamed) for line in lines(theirs)] + [key(line) for line in lines(theirs)]:
+        if entry(line) in result and entry(line) not in indexed:
+            indexed.add(entry(line))
             new.append(line)
     text = "".join(out)
     return (text + ("\n" if text and new and not text.endswith("\n") else "") +

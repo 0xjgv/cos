@@ -521,9 +521,10 @@ class SyncTests(RepoTest):
             self.assertEqual({k: v for k, v in self.notes(machine).items() if k[0] in "xyzw"},
                              {"x.md": "x on air", "w.md": "w on mini", "y.md": "y on air", "y.mini.md": "y on mini",
                               "z.md": "z on air", "z.mini.md": "z on mini"}, machine)
-            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [A](a.md) — a", "- [Y](y.md) — y",
-                                                   "- [Y](y.mini.md) — y", "- [Z](z.mini.md) — z, said better",
-                                                   "- [X](x.md) — x", "- [Z](z.md) — z", "- [W](w.md) — w"],
+            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [A](a.md) — a", "- [X](x.md) — x",
+                                                   "- [Y](y.md) — y", "- [Z](z.md) — z",
+                                                   "- [Z](z.mini.md) — z, said better", "- [Y](y.mini.md) — y",
+                                                   "- [W](w.md) — w"],
                              machine)
             self.clean(machine)
 
@@ -541,7 +542,7 @@ class SyncTests(RepoTest):
         self.sync("air")
         self.sync("mini")
         for machine in ("mini", "air"):
-            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [C](c.md) — c2", "- [A](a.md) — a"], machine)
+            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [A](a.md) — a", "- [C](c.md) — c2"], machine)
             self.assertEqual((self.notes(machine)["a.md"], self.notes(machine)["c.md"]), ("a on air", "c on air"))
             self.clean(machine)
 
@@ -709,6 +710,113 @@ class SyncTests(RepoTest):
             done = self.cos("mini", "sync", *args)
             self.assertEqual(done.returncode, 2, args)
             self.assertIn("cos memory sync [--remote <url> | --if-changed]", done.stderr)
+
+
+def draw(rnd):
+    """One generated merge of MEMORY.md: (base, ours, theirs) as {file: version} and index lines, each side pruning,
+    editing, re-lining, dropping or doubling lines and adding notes; the index also holds a heading, a URL, an absolute
+    link and a line that mentions a second note after its own."""
+    files = {f"n{i}.md": 0 for i in range(rnd.randint(1, 8))}
+    lines = ["# Memory", "- [S](https://example.com/search?q=n0.md) — search", "- [Abs](/etc/n1.md) — abs"]
+    for name in files:
+        lines += [f"- [{name}]({name}) — {name}"] * rnd.choice((1, 1, 1, 2))
+        if rnd.random() < 0.2:
+            lines.append(f"- [{name}]({name}) — {name}, again, unlike [x](n0.md)")
+    sides = []
+    for label in ("ours", "theirs"):
+        have, text = dict(files), list(lines)
+        for step in range(rnd.randint(0, 5)):
+            op, name = rnd.choice(("prune", "edit", "reline", "drop", "double", "add", "same")), rnd.choice(
+                sorted(have) or ["n0.md"])
+            mine = [i for i, line in enumerate(text) if f"]({name})" in line]
+            if op == "prune" and name in have:
+                del have[name]
+                text = [line for line in text if f"]({name})" not in line]
+            elif op == "edit" and name in have:
+                have[name] = f"{label}{step}"
+            elif op == "same" and name in have:
+                have[name] = "same"
+            elif op == "reline" and mine:
+                text[rnd.choice(mine)] = f"- [{name}]({name}) — {name} as {label} says"
+            elif op == "drop" and mine:
+                del text[rnd.choice(mine)]
+            elif op == "double" and mine:
+                i = rnd.choice(mine)
+                text.insert(i, text[i])
+            elif op == "add":
+                new = f"{label}{step}.md"
+                have[new] = 0
+                text.append(f"- [{new}]({new}) — new on {label}")
+        sides.append((have, text))
+    return files, lines, sides
+
+
+def merge_files(base, ours, theirs):
+    """The merge's fact paths, git's file rule with cos's for a path both changed: (the result, {path: its copy})."""
+    result, renamed = set(), {}
+    for name in set(base) | set(ours) | set(theirs):
+        b, o, t = base.get(name), ours.get(name), theirs.get(name)
+        if o is not None and t is not None and b not in (o, t) and o != t:
+            renamed[name] = name.replace(".md", ".mini.md")
+        if (t if b == o else o if b == t or o == t else o if o is not None else t) is not None:
+            result.add(name)
+    return result | set(renamed.values()), renamed
+
+
+def check_draws(seed, count):
+    """Draw count merges from seed and check each against index()'s promises; returns the count checked."""
+    import random
+    from unittest import mock
+    from cos.memory import entry, index
+    rnd = random.Random(seed)
+    for n in range(count):
+        files, lines, ((ours, o), (theirs, t)) = draw(rnd)
+        result, renamed = merge_files(files, ours, theirs)
+        facts = (set(files), set(ours), set(theirs), result)
+        text = ["\n".join(side) + "\n" if side else "" for side in (lines, o, t)]
+        with mock.patch("os.stat", side_effect=AssertionError("stat")), \
+                mock.patch("os.lstat", side_effect=AssertionError("lstat")):
+            out = index(*(x.encode() for x in text), facts, renamed).decode().splitlines()
+        where = f"draw {n} of seed {seed}: base {files} {lines}, ours {ours} {o}, theirs {theirs} {t} -> {out}"
+        known = set().union(*facts)
+        for line in out:
+            assert entry(line) not in known - result, f"a line names a file the result lacks: {line!r}; {where}"
+            if entry(line) and entry(line).startswith(("/", "https:")):
+                assert line in o or line in t, f"a link that is no fact path changed: {line!r}; {where}"
+        for name in result:
+            told = any(entry(line) == name for line in o + t) or any(
+                renamed.get(entry(line)) == name for line in t)
+            assert not told or any(entry(line) == name for line in out), f"{name} lost its line; {where}"
+        kept = [line for line in o if line in out]
+        assert out[:len(kept)] == kept, f"ours' lines moved; {where}"
+        for line in set(o):
+            assert out.count(line) in (0, o.count(line)), f"{line!r} lost a copy; {where}"
+        back = [line for line in out if entry(line) not in renamed.values()]
+        for copy, name in ((c, p) for p, c in renamed.items()):
+            back = [line.replace(f"({copy})", f"({name})") for line in back]
+        for line in set(lines) & set(back):
+            assert back.count(line) <= max(o.count(line), 1), f"{line!r} doubled; {where}"
+    return count
+
+
+class IndexDrawTests(unittest.TestCase):
+    """index(), MEMORY.md's line merge, on generated merges (check_draws), and its speed on 5,000 notes. A larger
+    draw by hand: python3.13 -c 'import tests.test_memory as t; print(t.check_draws(<seed>, <count>))'."""
+    def test_generated_merges_keep_every_promise(self):
+        self.assertEqual(check_draws(8921, 2000), 2000)
+
+    def test_5000_notes_merge_in_under_2_s(self):
+        from cos.memory import index
+        names = [f"n{i}.md" for i in range(5000)]
+        base = "".join(f"- [{n}]({n}) — {n}\n" for n in names)
+        ours = base.replace("— n7.md\n", "— n7, said again\n") + "- [m](m.md) — m\n"
+        # theirs drops every line, so each of ours' is weighed against the files no other line indexes
+        theirs = "- [t](t.md) — t\n"
+        facts = (set(names), set(names) | {"m.md"}, set(names) | {"t.md"}, set(names) | {"m.md", "t.md", "n3.mini.md"})
+        started = time.monotonic()
+        out = index(base.encode(), ours.encode(), theirs.encode(), facts, {"n3.md": "n3.mini.md"}).decode()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(out, ours + "- [t](t.md) — t\n", "every note stays, so its line does")
 
 
 if __name__ == "__main__":

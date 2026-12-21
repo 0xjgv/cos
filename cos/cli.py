@@ -233,7 +233,7 @@ HELP = (
             "git reading none of the human's git setup and its fetch and push all of it; a merge is pushed before the folder "
             "changes, so a failure exits 1 with git's cause and the files as they were",
             "a note both machines changed keeps ours and theirs as <stem>.<their machine><ext>, said on stdout; "
-            "MEMORY.md merges by line, and a kept file no line indexes gets its line back; `--if-changed` (the chief's Stop "
+            "MEMORY.md merges by line, a line living as long as its file; `--if-changed` (the chief's Stop "
             "hook) makes no network call with nothing to commit or push",
             "migrate and prune sync at their end and only warn when that fails; a folder with no origin never syncs")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (

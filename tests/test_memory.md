@@ -64,3 +64,20 @@ a `GIT_CONFIG_SYSTEM` file,
 both versions of `scratch.md` are kept and every note keeps its LF bytes.
 A folder cloned from the remote by hand gains cos's `info/exclude` lines after its own rule and `info/attributes`, so neither its rule's file nor the lock nor a `.partial` copy is pushed, and a second sync adds nothing.
 Switching a synced folder to a new empty remote with `--remote` pushes its notes there.
+`IndexDrawTests` runs the line merge alone (`memory.index`, a pure function) on 2,000 merges drawn from a fixed seed (`check_draws`): a base index with a heading,
+a URL,
+an absolute link,
+doubled lines and two lines for one note,
+and two sides that prune,
+edit (sometimes alike),
+re-line,
+drop or double lines and add notes,
+the result's files by git's rule and cos's copy for a note both changed.
+It checks that no line names a file the result lacks,
+that every file of the result either side indexed has a line,
+that ours' surviving lines lead in their order with every copy,
+that a line unchanged from the base is in the result no more often than in ours (at most once when only theirs kept it),
+that a URL or absolute link is never changed,
+and that no `os.stat` or `os.lstat` runs;
+and that 5,000 notes merge in under 2 s.
+A larger draw runs by hand: `python3.13 -c 'import tests.test_memory as t; print(t.check_draws(<seed>, <count>))'`.
