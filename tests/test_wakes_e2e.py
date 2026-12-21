@@ -181,8 +181,8 @@ class CutoverTests(unittest.TestCase):
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
     def sends(self):
-        """The arguments of each reason-network send, in order: [to, text] for a message, [--notify, to, text] for a
-        pop-up."""
+        """The arguments of each reason-network send, in order: [to, text] for a message, [--fyi, to, text] for an end
+        notice, [--notify, to, text] for a pop-up."""
         try:
             return [json.loads(line) for line in (self.stubs / "sends.jsonl").read_text().splitlines()]
         except OSError:
@@ -339,8 +339,8 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(self.sends(), [["me/o1", wake(key, "r1")]])
         self.fixture("pr-ro-r-1", node("ro", state="CLOSED", sha="r1"))
         self.tick_due("PR", key)
-        self.assertEqual(self.sends()[1:], [["me/o1", f"cos: {key} closed; nothing more comes. Carry on "
-                                                      "with what waited on it, if anything."]])
+        self.assertEqual(self.sends()[1:], [["--fyi", "me/o1", f"cos: {key} closed; nothing more comes. Carry on "
+                                                               "with what waited on it, if anything."]])
         st = self.doc("PR", key)
         self.assertEqual(("ended" in st, "due" in st), (True, False), "its owner told, it leaves the reads")
         self.fixture("pr-ro-r-1", failing("ro", sha="r1"))

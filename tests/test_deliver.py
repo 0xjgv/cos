@@ -485,7 +485,7 @@ class Deliver(unittest.TestCase):
         self.assertEqual([(c["argv"][:2], c.get("ledger", c.get("dir")), c["as"]) for c in calls],
                          [(["a"], str(self.state / "L2"), None), (["ask", "-"], str(self.state / "L2"), None)])
 
-    def test_an_end_notice_goes_as_an_fyi_only_to_the_lead_of_its_prs_open_task_and_its_close_follows(self):
+    def test_an_end_notice_goes_as_an_fyi_to_any_live_session_reading_no_ledger_and_its_close_follows(self):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         notice = f"cos: {PR} merged; nothing more comes."
@@ -493,17 +493,18 @@ class Deliver(unittest.TestCase):
         self.ledgers(L1=[])
         cases = (("the lead of its open task", [lead], {"fyi": PR}, fyi),
                  ("that lead, sent a packet with no fyi, as a WAKE is", [lead], {}, plain),
-                 ("a watcher", [dict(lead, fields=dict(lead["fields"], lead_conversation=OWNER))], {"fyi": PR}, plain),
-                 ("the lead of a done task", [dict(lead, state="done")], {"fyi": PR}, plain),
+                 ("a watcher", [dict(lead, fields=dict(lead["fields"], lead_conversation=OWNER))], {"fyi": PR}, fyi),
+                 ("the lead of a done task", [dict(lead, state="done")], {"fyi": PR}, fyi),
                  ("the lead of another PR", [dict(lead, fields=dict(lead["fields"], pr=PR.replace("/7", "/8")))],
-                  {"fyi": PR}, plain),
-                 ("a lead whose ledger cannot be read", None, {"fyi": PR}, plain))
-        for i, (case, tasks, more, want) in enumerate(cases):
+                  {"fyi": PR}, fyi),
+                 ("a lead whose ledger cannot be read", None, {"fyi": PR}, fyi))
+        for case, tasks, more, want in cases:
             boards = {} if tasks is None else {"L1": {"tasks": tasks}}
             self.world({"panes": {PANE: AGENT}, "live": [NATIVE], "boards": boards})
             reply, calls = self.deliver(packet=notice, resume=False, **more)
             self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]), ("delivered", [want]), case)
             self.assertEqual(reply["why"], f"sent to lp/s-{NATIVE}" + (" as an FYI" if want == fyi else ""), case)
+            self.assertEqual([c["argv"] for c in calls if c["cmd"] == "ledger"], [], case)
         # The FYI is a delivered notice, so the close that follows it runs cos close as after any other.
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE], "boards": {"L1": {"tasks": [lead]}}})
         reply, calls = self.deliver(packet=notice, resume=False, fyi=PR)
@@ -512,28 +513,6 @@ class Deliver(unittest.TestCase):
         self.assertEqual((reply, [(c["cmd"], c["argv"][:2]) for c in calls]),
                          ({"result": "delivered", "why": "closed a: done"},
                           [("cos-close", ["a"]), ("ledger", ["ask", "-"])]))
-
-    def test_an_end_notices_lead_lookup_ends_at_its_deadline_and_sends_plain(self):
-        lead ={"id": "a", "lead": "lead-a", "state": "review",
-                "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
-        notice = f"cos: {PR} merged; nothing more comes."
-        self.ledgers(L1=[], L2=[], L3=[], L4=[])
-        clock, reads = [0.0], []
-
-        def slow(env, timeout=20):
-            """A board read that takes 8 s, or times out sooner; the lead's task is in the last ledger."""
-            name, took = Path(env["LEDGER_DIR"]).name, min(8, timeout)
-            reads.append((name, timeout))
-            clock[0] += took
-            return {"tasks": [lead] if name == "L4" else []} if took == 8 else None
-        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        with mock.patch.object(effects, "read_board", slow), \
-                mock.patch.object(deliver, "time", mock.Mock(monotonic=lambda: clock[0], time=time.time)):
-            reply, calls = self.deliver(packet=notice, resume=False, fyi=PR)
-        self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]),
-                         ("delivered", [["send", f"lp/s-{NATIVE}", notice]]))
-        self.assertEqual(reads, [("L1", 20), ("L2", 12), ("L3", 4)], "L4 is never read")
-        self.assertEqual(clock[0], deliver.FYI_S, "the send starts at the deadline")
 
     def test_a_task_its_lead_set_done_with_its_worktree_still_there_goes_to_the_driver(self):
         lead = {"id": "a", "lead": "lead-a", "state": "done",
