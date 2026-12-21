@@ -195,7 +195,8 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(profiles.LEAD_HARNESS, "claude:opus:low")
 
     def test_harness_override(self):
-        self.assertEqual(profiles.resolve(harness="claude:haiku:medium")["harness"], "claude:haiku:medium")
+        got = profiles.resolve(harness="claude:haiku:medium")
+        self.assertEqual((got["model"], got["effort"]), ("claude-haiku-5-5", "medium"))
 
     def test_a_lead_with_no_harness_runs_on_its_repos_entry_in_leads_json(self):
         def repo(name, remote):
