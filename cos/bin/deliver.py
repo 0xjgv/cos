@@ -15,9 +15,8 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
-A live session that leads an open task on the PR fyi names (as a close request finds it) is sent the packet with
-`reason-network send --fyi`, which starts no turn; any other, or one whose task's ledger cannot be read within
-FYI_S of the request, a plain send.
+A live session is sent an end notice (a request with fyi) with `reason-network send --fyi`, which starts no turn,
+and any other packet with a plain send.
 A gone session not resumed replies with {"gone": True} too. A live pane with no Reason session for conv fails, its
 packet put as a ledger item to the lead of the open task conv leads and the human popped up once a week per
 conversation: /mcp in the pane if it still runs conv, else cos watch <the PR in same> in the conversation it runs.
@@ -83,9 +82,6 @@ def pane_runs(pane):
 
 # rex-agents resume's bound: deliveries run one at a time, so a hung resume must not stall the next.
 RESUME_S = 120
-# The pass runs its effects one at a time: an end notice's lead lookup ends FYI_S after act starts, and the notice goes
-# as a plain send when it has not found the lead by then, so a slow ledger holds the pass FYI_S and the send's 60 s.
-FYI_S = 20
 
 
 def where(conv, pane):
@@ -132,14 +128,12 @@ def lead_of(conv):
     return effects.READ_FAILED if unread else (found[0] if found else None)
 
 
-def lead_task(url, conv, until=None):
+def lead_task(url, conv):
     """(ledger, task) of the open task whose pr is url and whose lead is conv, else of such a task that reads done or
-    dropped; None when no task's is; effects.READ_FAILED when none is open and a ledger's board cannot be read. With
-    until, a time.monotonic() deadline, a board not read by then counts as one that cannot be read."""
+    dropped; None when no task's is; effects.READ_FAILED when none is open and a ledger's board cannot be read."""
     unread, ended = False, None
     for ledger in effects.ledgers()[1]:
-        left = effects.BOARD_S if until is None else min(effects.BOARD_S, until - time.monotonic())
-        board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger), left) if left > 0 else None
+        board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         if board is None:
             unread = True
             continue
@@ -347,7 +341,7 @@ def act(r):
     """(result, why) of delivering the request r, and {"gone": True} for a gone session it does not resume."""
     if "close" in r or "close_idle" in r:
         return close(r)
-    conv, pane, until = r["conv"], r.get("pane"), time.monotonic() + FYI_S
+    conv, pane = r["conv"], r.get("pane")
     at, address = where(conv, pane)
     if at == "unknown":
         return "unknown", "Rex or Reason could not be read here"
@@ -356,9 +350,7 @@ def act(r):
     if at == "live":
         if not address:
             return "failed", off_reason(r)
-        found = r.get("fyi") and lead_task(r["fyi"], conv, until)
-        fyi = ["--fyi"] if found and found is not effects.READ_FAILED \
-            and found[1]["state"] not in ("done", "dropped") else []
+        fyi = ["--fyi"] if "fyi" in r else []
         ok, _, err = effects.run(effects.REASON, "send", *fyi, address, r["packet"], timeout=60)
         return ("delivered", f"sent to {address}" + (" as an FYI" if fyi else "")) if ok else \
             ("failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}")

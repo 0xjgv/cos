@@ -1304,8 +1304,8 @@ however long that takes,
 and a `cos decide` that waited for the lock sends none the pass sent.
 `cos ack --ask` and the pass hold an ack question's lock the same way.
 That move goes on every way the decision ends after the merge, its exit status unchanged: after the decision is recorded, or its record failed, and after any delivery of its reason to the lead was attempted; when `wakes.db` cannot be written, the merge stands and the next poll finds it.
-The pass puts `fyi: <the PR>` on that line's deliver request, and deliver sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
-Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read within 20 seconds of the request (the send takes up to 60 more, while the pass waits).
+The pass puts `fyi: <the PR>` on that line's deliver request, and deliver sends it to every live subscriber with `reason-network send --fyi`, which starts no model turn.
+No session starts a turn on a merge by itself, since Claude Code shows no FYI: prompt a session that waited on the merge.
 
 **Auto-close.** Right after a subscriber is told its PR ended (its end notice delivered, or its session gone),
 the pass has this machine's deliver close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
