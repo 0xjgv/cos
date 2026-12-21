@@ -14,7 +14,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 from .bin.identities import same as samefile
 from .bin.profiles import main_checkout, repo_memory
@@ -260,6 +261,17 @@ REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT
             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
 
 
+class Kind(NamedTuple):
+    """What a synced folder is: the verb that syncs it, named in its refusals and in cos's index lines; its .git/info
+    lines (INFO's shape); and whether a copy with no MEMORY.md above it gets a line in a top-level one."""
+    verb: str
+    info: dict
+    top: bool
+
+
+CHIEF = Kind("cos memory sync", INFO, True)
+
+
 class Failed(Exception):
     """A sync that did not finish, with its cause."""
 
@@ -341,12 +353,12 @@ def trail(to, what):
             print(done)
 
 
-def synced(to, remote, if_changed, deadline):
-    """sync's work, under its lock. The folder syncs when it is a git repo with an origin; remote makes it one, its
-    origin remote, and lets its history join one it does not share. Commits what changed, fetches, and pushes,
-    fast-forwards or merges (merged); a merge reaches the remote before the folder changes, so a failure leaves the
-    files as they were. With if_changed, a folder with nothing to commit or push stops before the network. Returns
-    None for a folder that does not sync, "" when nothing moved, else a line saying what moved."""
+def synced(to, remote, if_changed, deadline, kind=CHIEF):
+    """sync's work, under its lock, for a folder of kind. The folder syncs when it is a git repo with an origin;
+    remote makes it one, its origin remote, and lets its history join one it does not share. Commits what changed,
+    fetches, and pushes, fast-forwards or merges (merged); a merge reaches the remote before the folder changes, so a
+    failure leaves the files as they were. With if_changed, a folder with nothing to commit or push stops before the
+    network. Returns None for a folder that does not sync, "" when nothing moved, else a line saying what moved."""
     me = label()
     git = runner(to, me, deadline)
     dot = to / ".git"
@@ -370,7 +382,7 @@ def synced(to, remote, if_changed, deadline):
     elif not dot.is_dir() or not origin():
         return None
     (dot / "info").mkdir(exist_ok=True)
-    for name, lines in INFO.items():
+    for name, lines in kind.info.items():
         have = (dot / "info" / name).read_text() if (dot / "info" / name).exists() else ""
         add = missing(set(have.splitlines()), lines)
         if add:
@@ -400,20 +412,20 @@ def synced(to, remote, if_changed, deadline):
         return f"pushed {to} to origin"
     base = git("merge-base", head, theirs, ok=(0, 1)).stdout.decode().strip() or None
     if base is None and not remote:
-        raise Failed(f"{to} and origin share no history: `cos memory sync --remote <url>` joins them")
-    sha, kept = merged(git, head, theirs, base, me)
+        raise Failed(f"{to} and origin share no history: `{kind.verb} --remote <url>` joins them")
+    sha, kept = merged(git, head, theirs, base, me, kind)
     push(sha)
     git("merge", "-q", "--ff-only", sha)
     return "".join(f"kept both: {shown(path)} differs on {other}; its version is {shown(copy)}\n"
                    for path, (copy, other) in kept.items()) + f"merged origin into {to} and pushed it"
 
 
-def merged(git, head, theirs, base, me):
+def merged(git, head, theirs, base, me, kind):
     """(The merge commit of head and theirs (base their merge base, None for none), made outside the folder, and
     {each path both changed: (where theirs is kept, the label)}). git
     merges a path one side changed; for one both changed, ours stays and theirs is kept beside it at the name place
-    gives, labelled with the machine that pushed theirs, a modified file outlives a delete, and MEMORY.md is merged
-    by line (index)."""
+    gives, labelled with the machine that pushed theirs, a modified file outlives a delete, and each MEMORY.md is
+    merged by line (indexes)."""
     tree = git("-c", "merge.renames=false", "merge-tree", "--write-tree", "-z", "--no-messages",
                *(() if base else ("--allow-unrelated-histories",)), head, theirs, ok=(0, 1)).stdout
     tree, _, rest = tree.partition(b"\0")
@@ -438,7 +450,7 @@ def merged(git, head, theirs, base, me):
         git("read-tree", "--reset", "-u", tree.decode(), env=env)
         renamed = {}
         for path, st in stages.items():
-            if path == "MEMORY.md":
+            if PurePosixPath(path).name == "MEMORY.md":
                 continue
             (work / path).write_bytes(blob(st[2] if 2 in st else st[3]))
             if 2 in st and 3 in st:
@@ -449,15 +461,39 @@ def merged(git, head, theirs, base, me):
                 if not there:
                     os.replace(side, copy)
                 renamed[path] = copy.relative_to(work).as_posix()
-        texts = [blob(f"{c}:MEMORY.md") if c and "MEMORY.md" in names[c] else b"" for c in (base, head, theirs)]
+        sides = (base, head, theirs)
         facts = (names.get(base, set()), names[head], names[theirs], names[tree.decode()])
-        text = with_copies(index(*texts, facts, set(renamed)), renamed, other)
-        if text or (work / "MEMORY.md").exists():
-            (work / "MEMORY.md").write_bytes(text)
+        for where, text in indexes(facts, lambda i, path: blob(f"{sides[i]}:{path}"), renamed, other, kind).items():
+            if text or (work / where / "MEMORY.md").exists():
+                (work / where).mkdir(parents=True, exist_ok=True)
+                (work / where / "MEMORY.md").write_bytes(text)
         git("add", "-A", env=env)
         tree = git("write-tree", env=env).stdout.decode().strip()
     sha = git("commit-tree", tree, "-p", head, "-p", theirs, "-m", f"memory merge on {me}").stdout.decode().strip()
     return sha, {path: (copy, other) for path, copy in renamed.items()}
+
+
+def indexes(facts, read, renamed, other, kind):
+    """{dir: its MEMORY.md merged} for each dir where base, ours or theirs holds a MEMORY.md, the top one ("") too when
+    kind.top, as a prefix ("", "alice/memory/"): facts holds the paths of base, ours, theirs and git's merge tree,
+    read(i, path) gives side i's bytes of a path facts[i] holds, and renamed {each path both changed: where theirs is
+    kept}. Each dir's index merges by index over the paths under it, relative to it, and a copy's cos line
+    (with_copies) goes into the nearest of those dirs at or above it, none when there is none."""
+    dirs = {p[:-len("MEMORY.md")] for side in facts[:3] for p in side if PurePosixPath(p).name == "MEMORY.md"}
+    dirs |= {""} if kind.top else set()
+
+    def under(paths, where):
+        return {p[len(where):] for p in paths if p.startswith(where)}
+
+    def nearest(path):
+        return max((d for d in dirs if path.startswith(d)), key=len, default=None)
+    merged = {}
+    for where in dirs:
+        texts = [read(i, where + "MEMORY.md") if where + "MEMORY.md" in facts[i] else b"" for i in range(3)]
+        copies = {p[len(where):]: c[len(where):] for p, c in renamed.items() if nearest(c) == where}
+        merged[where] = with_copies(index(*texts, tuple(under(f, where) for f in facts), under(renamed, where)),
+                                    copies, other, kind.verb)
+    return merged
 
 
 def index(base, ours, theirs, facts, copied):
@@ -494,13 +530,13 @@ def joined(text, new):
             "".join(line + "\n" for line in new)).encode(errors="surrogateescape")
 
 
-def with_copies(text, renamed, other):
+def with_copies(text, renamed, other, verb):
     """text, MEMORY.md merged, then cos's line (copy_line) for each copy in renamed {path: copy} no line indexes."""
     text = text.decode(errors="surrogateescape")
     indexed = {entry(line) for line in text.split("\n")}
-    return joined(text, [copy_line(path, copy, other) for path, copy in renamed.items() if copy not in indexed])
+    return joined(text, [copy_line(path, copy, other, verb) for path, copy in renamed.items() if copy not in indexed])
 
 
-def copy_line(path, copy, other):
-    """The MEMORY.md line cos writes for copy, other's version of path, which a merge kept beside it."""
-    return f"- [{copy}](<{copy}>) — {other}'s version of {path}, kept beside it by cos memory sync"
+def copy_line(path, copy, other, verb):
+    """The MEMORY.md line verb writes for copy, other's version of path, which a merge kept beside it."""
+    return f"- [{copy}](<{copy}>) — {other}'s version of {path}, kept beside it by {verb}"

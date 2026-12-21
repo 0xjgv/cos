@@ -150,3 +150,51 @@ Each lesson takes the role of its thread's latest answer before it, even one bef
 It covers a teammate with no log, all entries without `--since`, and bad usage (exit 2).
 An ask logs a claude reply's token `usage` (`input`, `cache_creation`, `cache_read`, `output`) and no `usage` for a reply that holds no integer count (none, `{}`, only other keys, a string);
 a run that hits the answer timeout logs `outcome` `error` with `timed_out: true`, and a run that fails fast logs no `timed_out`.
+`SyncTest` runs `cos teammate sync --global` and in-process asks on two machines,
+`mini` and `air`: two state roots,
+each naming itself in `machine.json`,
+`air`'s spelled through `/var` where macOS links it to `/private/var`,
+two config dirs and so two global teammates roots,
+both syncing to one bare remote in the temp dir,
+with `HOME`'s git config signing each commit with a program that fails and naming no user,
+and claude stubbed.
+A first push with `--remote` puts each teammate's `PROFILE.md` and every file under its `memory/` (one in a subfolder) on the remote, and no `.mcp.json`, `.claude/settings.json`, other file in a teammate's folder (`notes.txt`, `PROFILE.md.bak`) or file at the root, authored as `mini`, unsigned;
+a second sync prints `up to date`.
+After `mini` and `air` join (`alice` from `mini`, `bob` from `air`),
+a teammate `cos teammate new --global` made on `mini` is pushed by `new` (its line on stderr),
+a note a run on `mini` saved and indexed is on the remote with no sync by the asker,
+and after one sync on `air` the note and its line are in `air`'s `alice/memory/` and `locate` finds the new teammate in `air`'s root with `mini`'s description.
+A run pulls the other machine's new note before it copies `memory/`, so the harness sees it.
+A note,
+a `MEMORY.md` and a `PROFILE.md` both machines changed: ours stays and theirs is kept as `n.mini.md` and `PROFILE.mini.md`,
+both named on stdout,
+the index keeps the lines both appended and gets cos's line for the note's copy,
+naming `cos teammate sync`,
+no index is written at the root,
+and `cos teammates` and `locate` read `PROFILE.md` alone,
+the same on both machines.
+A sync waits for a process holding a teammate's `run.lock`, and pushes the note it saved under it; a run that copied `memory/` before a sync merges after it, its note in the folder and not on the remote until the next sync pushes it.
+A remote that is gone exits 1 with git's fetch error, and one that refuses the push with git's push error, the files as they were.
+An ask prints the same answer and exactly one warning line on stderr when the sync before its run fails (the remote gone),
+when the sync after it fails (the remote gone during a run that saved a note, which is still saved and pushed by the next sync),
+and when the sync after it passes its bound (the root's `.sync.lock` held, `memory.SYNC_S` set to 1 s).
+A run that changed nothing, with nothing else left to commit or push, makes no network call after it: the remote gone during it, the ask prints no warning.
+A sync that raises what is no sync failure (a byte that is not UTF-8 in the root's `info/exclude`) costs no answer: the ask prints the same answer, its note saved, and one warning line for each of its two syncs naming the decode error, and `new` one.
+A root with no `.git`,
+then one with a `.git`,
+no origin and a credential in another teammate's `memory/` that a sync would refuse: `new --global`,
+`ask`,
+a `lesson:`,
+`tidy` and `listing` print what they print with no sync,
+and no git call adds,
+commits,
+inits,
+sets a remote,
+fetches or pushes,
+and the root gets no commit,
+no `.sync.lock` and none of cos's info lines.
+A teammate's folder, then its `memory/`, moved away and linked back exits 1 naming the link, the remote as it was, and once the folder is back both machines are up to date with every note.
+A link in `memory/` exits 1 naming it in the root, and a credential (`.env`, `keys/id_rsa`) or a `.git` in a teammate's `memory/` exits 1 naming its path, with nothing pushed and nothing committed.
+`--remote` in a repo whose git tracks `teammates/alice/PROFILE.md` exits 1 naming that path and the repo, with no `.git` made in `teammates/`; in a repo that ignores `teammates/`, it pushes the root.
+It is refused the same, naming the tracked path and pushing nothing, when `teammates` is a link to `shared/`, which the repo tracks, and, on a disk that ignores case, when the repo tracks `Teammates/`.
+A root with no remote exits 1 naming `--remote <url> --global`, and any other arguments exit 2 with the usage.

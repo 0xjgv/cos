@@ -48,6 +48,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
+from . import memory
 from .bin import profiles, waiting
 from .bin.prstate import one_line
 from .bin.waiting import entries
@@ -110,6 +111,11 @@ tools: [read_file, grep_search, find_by_name, list_dir, edit_file, write_file, r
 
 """
 THREAD_DAYS = 1
+# What a teammates root syncs (memory.synced): each teammate's PROFILE.md, the copies of it a merge keeps
+# (PROFILE.<label>.md) and its memory/, and nothing else in it, so a grant (.claude/, .mcp.json) stays on its
+# machine; a put's temp file (.cos-*) never leaves; a path both machines changed is cos's to merge.
+SYNC = memory.Kind("cos teammate sync", {"exclude": ["/*", "!/*/", "/*/*", "!/*/PROFILE.md", "!/*/PROFILE.*.md",
+                                                     "!/*/memory/", ".cos-*"], "attributes": ["* -merge"]}, False)
 # Teammates over Reason Network: the envelope tag on questions and replies between machines, the Reason session
 # each machine's host listens as, and how long one `reason-network listen` waits before it is run again.
 WIRE = "cos-teammate/1"
@@ -359,7 +365,8 @@ def new(name, description, harness, globally=False):
     except (profiles.Error, OSError) as e:
         print(f"cos teammate: {e}", file=sys.stderr)
         return 1
-    print(f"cos teammate: wrote {path}\nnext: cos teammate ask {name} \"<question>\"")
+    print(f"cos teammate: wrote {path}\nnext: cos teammate ask {name} \"<question>\"", flush=True)
+    trail(home.parent, True)
     return 0
 
 
@@ -920,14 +927,104 @@ def scratch(name, memory):
             clear(own)
 
 
+def waited(path, deadline):
+    """path locked as locked locks it, waiting until deadline (time.monotonic()); memory.Failed once that passes."""
+    while True:
+        try:
+            return locked(path, fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise memory.Failed(f"{path} is still held, past the sync's bound of {memory.SYNC_S} s") from None
+            time.sleep(0.1)
+
+
+def sync(root, remote=None, if_changed=False):
+    """Sync the teammates root with its origin as memory.synced syncs a folder of kind SYNC, within memory.SYNC_S.
+    Holds the root's .sync.lock, then the run.lock of each teammate there, by name, the lock a run takes while it
+    copies or merges memory/ (scratch), which holds no other: no one takes these locks in another order. Under them,
+    a link in the root or as a <dir>/memory, which git would read as its teammate's files deleted, and a file
+    secret_files names in any <dir>/memory/ there are refused before git runs, so nothing is committed or pushed.
+    None, with nothing written and no git run but a read of its config, for a root that does not sync (no remote
+    given, and no .git or no origin); memory.Failed with the cause."""
+    deadline = time.monotonic() + memory.SYNC_S
+    if not remote and not (root / ".git").is_dir():
+        return None
+    try:
+        if not remote and memory.runner(root, "cos", deadline)("config", "--get", "remote.origin.url",
+                                                                ok=(0, 1)).returncode:
+            return None
+        root.mkdir(parents=True, exist_ok=True)
+        with waited(root / ".sync.lock", deadline), contextlib.ExitStack() as held:
+            links = [p for p in sorted(root.iterdir()) for p in (p, p / "memory") if p.is_symlink()]
+            if links:
+                raise memory.Failed(f"{shown(links[0])} is a link, which git would push as its teammate's files "
+                                    "deleted: a teammates root syncs once it holds each teammate's folder and "
+                                    "memory/ themselves")
+            homes = sorted(p for p in root.iterdir() if p.is_dir())
+            for home in homes:
+                if profiles.NAME.fullmatch(home.name):
+                    state(home.name).mkdir(parents=True, exist_ok=True)
+                    held.enter_context(waited(state(home.name) / "run.lock", deadline))
+            found = [path for home in homes for path in secret_files(home / "memory")]
+            if found:
+                raise memory.Failed(shown(found[0]) + (f" and {len(found) - 1} more" if found[1:] else "") +
+                                    " in a teammate's memory/ is a secret or a git checkout, which a teammates root "
+                                    "never syncs: it syncs once that is gone")
+            return memory.synced(root, remote, if_changed, deadline, SYNC)
+    except (profiles.Error, OSError) as exc:
+        raise memory.Failed(str(exc)) from None
+
+
+def trail(root, if_changed):
+    """The sync of root a run or `new` makes (sync), never its failure: what moved, or one warning line, on stderr,
+    so stdout stays the answer."""
+    try:
+        done = sync(root, if_changed=if_changed)
+    except Exception as exc:  # an answer is never lost to its sync, as cos chief's sync
+        print(f"cos teammate: warning: {shown(root)} not synced: {memory.shown(str(exc))}; the next sync pushes it",
+              file=sys.stderr, flush=True)
+    else:
+        if done:
+            print(done, file=sys.stderr, flush=True)
+
+
+def sync_here(remote=None, globally=False):
+    """cos teammate sync: the root `new` writes to (the global one, else teammates/ in this repo's main checkout or
+    this dir) synced, remote joining it to one; prints what moved, or `up to date`. rc 1 with the cause, for a root
+    with no remote, and, with remote, for a root a repo's own git tracks a file in, which that git already carries."""
+    root = global_root() if globally else (main_checkout() or Path.cwd().resolve()) / "teammates"
+    try:
+        # The root as the disk names it, through any link and in its case, which is how git's index names it.
+        top = root.resolve()
+        outer = worktree(top.parent) if remote and top.parent.is_dir() else None
+        listed = next((e.name for e in os.scandir(top.parent) if not e.is_symlink() and same(e.path, top)),
+                      top.name) if outer else None
+        held = names(top.parent, "ls-files", "-z", "--", listed) if outer else []
+        if held:
+            raise memory.Failed(f"{shown(top.parent / held[0])} is tracked by the repo at {shown(outer)}, whose git "
+                                f"already carries {listed}/; cos teammate sync is for a root no repo tracks")
+        done = sync(root, remote)
+    except (memory.Failed, RuntimeError, OSError) as exc:
+        print(f"cos teammate sync: {memory.shown(str(exc))}", file=sys.stderr)
+        return 1
+    if done is None:
+        print(f"cos teammate sync: {shown(root)} has no remote: `cos teammate sync --remote <url>"
+              f"{' --global' if globally else ''}` gives it one", file=sys.stderr)
+        return 1
+    print(done or "up to date")
+    return 0
+
+
 def run(home, terms, harness, prompt, resume=None, asker_dirs=(), clock=False):
     """One run of the teammate's harness in its directory, on its own copy of memory/ (scratch), so runs of one
     teammate overlap, reading its repo; a global teammate, which has none, reads asker_dirs. A harness that reads a
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
     teammate's fence denies (git would exit 126), on the account PROFILE.md names (on_account), which is resolved
-    before the run takes a slot and checked again once it holds one. A resumed thread runs at thread_effort, if any;
-    with clock, the run is told when cos stops it, at agy's --print-timeout, the earliest cut of any harness."""
+    before the run takes a slot and checked again once it holds one. In a teammates root that syncs, the run syncs it
+    before its copy of memory/ is made and, if_changed, once its merge is done (trail). A resumed thread runs at
+    thread_effort, if any; with clock, the run is told when cos stops it, at agy's --print-timeout, the earliest cut
+    of any harness."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     if resume and "thread_effort" in harness:
         harness = {**harness, "effort": harness["thread_effort"], "effort_given": True}
@@ -937,28 +1034,33 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=(), clock=False):
     # edit to.
     env = {**on_account(home / "PROFILE.md", harness.get("account"),
                         without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV})), **env}
-    with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
-        told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
-                       f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
-                       f"and name them by their path in {repo}. {repo} itself is closed to you: a read there "
-                       f"fails, or ends your run with no answer."
-                       for copy, repo in copies.items() if copy != repo)
-        # Each run's copy of memory/ is its own: without this line a resumed agy run tried a write its settings
-        # refuse, and failed (measured on agy 1.5.24).
-        told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
-                 f"thread named before." if resume else "")
-        if clock:
-            stop = datetime.now(timezone.utc) + timedelta(seconds=ANSWER_TIMEOUT_S - 60)
-            told += (f"\n\ncos stops this run {(ANSWER_TIMEOUT_S - 60) // 60} minutes after it starts, at {stop:%H:%M} "
-                     f"UTC, and a stopped run returns nothing: give your final answer by then with what you have found.")
-        # Again once the slot is held: an account signed out while the run waited is refused, and the merge finds
-        # memory/'s copy as it was made.
-        on_account(home / "PROFILE.md", harness.get("account"), env)
-        # The harness holds its slot's lock too (an flock belongs to the open file, which it shares), so a killed cos
-        # leaves the slot and its dir to the harness until that ends.
-        done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
-                              stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S, pass_fds=(lock,),
-                              env=env)
+    trail(home.parent, False)
+    try:
+        with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
+            told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
+                           f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
+                           f"and name them by their path in {repo}. {repo} itself is closed to you: a read there "
+                           f"fails, or ends your run with no answer."
+                           for copy, repo in copies.items() if copy != repo)
+            # Each run's copy of memory/ is its own: without this line a resumed agy run tried a write its settings
+            # refuse, and failed (measured on agy 1.5.24).
+            told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
+                     f"thread named before." if resume else "")
+            if clock:
+                stop = datetime.now(timezone.utc) + timedelta(seconds=ANSWER_TIMEOUT_S - 60)
+                told += (f"\n\ncos stops this run {(ANSWER_TIMEOUT_S - 60) // 60} minutes after it starts, at "
+                         f"{stop:%H:%M} UTC, and a stopped run returns nothing: give your final answer by then with "
+                         f"what you have found.")
+            # Again once the slot is held: an account signed out while the run waited is refused, and the merge finds
+            # memory/'s copy as it was made.
+            on_account(home / "PROFILE.md", harness.get("account"), env)
+            # The harness holds its slot's lock too (an flock belongs to the open file, which it shares), so a killed
+            # cos leaves the slot and its dir to the harness until that ends.
+            done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
+                                  stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S,
+                                  pass_fds=(lock,), env=env)
+    finally:
+        trail(home.parent, True)
     answer, cost, session, why, usage = reply(done)
     if done.returncode != 0 or not answer:
         raise RuntimeError(f"{label} exit {done.returncode}: {str(why)[-300:]}")  # agy's error may be an object

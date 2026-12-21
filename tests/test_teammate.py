@@ -6,9 +6,10 @@ Claude Code config dir a claude run gets, and its refusals), the `claude -p`, `c
 and `agy -p` runs fenced to the teammate's directory, runs of one teammate at once each on its own copy of `memory/`
 merged back after it, `cos teammate tidy`, `locate` (refusals, the human's limits, Claude Code grants on codex or agy,
 a worktree resolving to the main checkout, the nearest teammate at or above the repo or dir winning, else the global
-one), `cos teammate new` (`--global` and the packaged roles included), and `cos teammates`' listing from a cwd, `--all`
-and report."""
+one), `cos teammate new` (`--global` and the packaged roles included), `cos teammates`' listing from a cwd, `--all`
+and report, and `cos teammate sync` of a teammates root between two machines, alone and around a run."""
 
+import contextlib
 from datetime import datetime, timedelta, timezone
 import fcntl
 import hashlib
@@ -2877,6 +2878,408 @@ class ReportTest(StateTest):
             got = cos("teammates", *bad)
             self.assertEqual((got.returncode, got.stdout), (2, ""), bad)
             self.assertIn("usage: cos teammates", got.stderr)
+
+
+
+class SyncTest(StateTest):
+    """Two machines, mini and air, each a state root naming itself in machine.json, a config dir and so a global
+    teammates root of its own, and one bare remote; air's state root is spelled through /var where macOS links it to
+    /private/var. HOME's git config signs every commit with a program that fails and names no user, which no sync may
+    depend on. Harnesses are stubbed (harnesses), git runs for real."""
+
+    def setUp(self):
+        super().setUp()
+        self.remote = self.tmp / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", self.remote], check=True)
+        (self.tmp / "home").mkdir()
+        (self.tmp / "home/.gitconfig").write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n"
+                                                  "[user]\n\tuseConfigOnly = true\n")
+        self.machines = {}
+        for name in ("mini", "air"):
+            state = self.tmp / name / "state"
+            state.mkdir(parents=True)
+            (state / "machine.json").write_text(json.dumps({"reason": name}))
+            if name == "air" and str(state).startswith("/private/var/") and Path("/var").is_symlink():
+                state = Path(str(state)[len("/private"):])
+            self.machines[name] = {"COS_STATE": str(state), "XDG_CONFIG_HOME": str(self.tmp / name / "config")}
+        (self.tmp / "out").mkdir()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp / "out")
+        patch = mock.patch.dict(os.environ, HOME=str(self.tmp / "home"))
+        patch.start()
+        self.addCleanup(patch.stop)
+        # LEDGER_DIR's parent would be the state root machine.json is read from.
+        for name in ("GIT_CONFIG_GLOBAL", "LEDGER_DIR"):
+            os.environ.pop(name, None)
+
+    def at(self, machine):
+        return mock.patch.dict(os.environ, self.machines[machine])
+
+    def root(self, machine):
+        return self.tmp / machine / "config/cos/teammates"
+
+    def put(self, machine, files):
+        for name, text in files.items():
+            (self.root(machine) / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root(machine) / name).write_text(text)
+
+    def files(self, machine):
+        """Each file under the machine's root and its text, outside .git and less the root's lock."""
+        top = self.root(machine)
+        return {p.relative_to(top).as_posix(): p.read_text() for p in sorted(top.rglob("*"))
+                if p.is_file() and ".git" not in p.relative_to(top).parts and p.name != ".sync.lock"}
+
+    def remote_files(self):
+        git = ["git", "--git-dir", str(self.remote)]
+        listed = subprocess.run([*git, "ls-tree", "-r", "-z", "--name-only", "main"], capture_output=True)
+        return {n: subprocess.run([*git, "show", f"main:{n}"], capture_output=True, text=True, check=True).stdout
+                for n in listed.stdout.decode().split("\0") if n}
+
+    def sync(self, machine, *args, rc=0):
+        """cos teammate sync --global on machine: (stdout, stderr), its exit code checked."""
+        with self.at(machine):
+            done = cos("teammate", "sync", "--global", *args, cwd=self.tmp / "out")
+        self.assertEqual(done.returncode, rc, done.stderr)
+        return done.stdout, done.stderr
+
+    def ask(self, machine, name, during=lambda memory: None):
+        """teammate.ask on machine with claude stubbed, during(its run's copy of memory/) inside the run: (rc,
+        stdout, stderr)."""
+        with self.at(machine), mock.patch.object(teammate.subprocess, "run",
+                                                 side_effect=harnesses([], during=lambda a: during(memory_of(a)))), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            rc = teammate.ask(name, "q?")
+        return rc, out.getvalue(), err.getvalue()
+
+    def note(self, name, text, line):
+        """A during that saves note name with text and appends line to the run's MEMORY.md."""
+        def save(memory):
+            (memory / name).write_text(text)
+            with open(memory / "MEMORY.md", "a") as index:
+                index.write(line + "\n")
+        return save
+
+    def join(self):
+        """mini pushes alice, air joins with bob; mini pulls bob."""
+        self.put("mini", {"alice/PROFILE.md": "---\ndescription: alice on mini\n---\n## Role\n",
+                          "alice/memory/MEMORY.md": "- [N](n.md) — n\n", "alice/memory/n.md": "n from mini"})
+        self.sync("mini", "--remote", str(self.remote))
+        self.put("air", {"bob/PROFILE.md": "---\ndescription: bob on air\n---\n## Role\n",
+                         "bob/memory/MEMORY.md": "- [M](m.md) — m\n", "bob/memory/m.md": "m from air"})
+        self.sync("air", "--remote", str(self.remote))
+        self.sync("mini")
+
+    def test_a_first_push_leaves_each_profile_and_memory_file_on_the_remote_and_nothing_else_in_the_root(self):
+        self.put("mini", {"alice/PROFILE.md": "p", "alice/memory/MEMORY.md": "- [N](n.md) — n\n",
+                          "alice/memory/n.md": "n", "alice/memory/sub/deep.md": "deep", "alice/.mcp.json": "{}",
+                          "alice/.claude/settings.json": "{}", "alice/notes.txt": "x", "alice/PROFILE.md.bak": "b",
+                          "README.md": "r", "bob/PROFILE.md": "q"})
+        out, err = self.sync("mini", "--remote", str(self.remote))
+        self.assertEqual((out, err), (f"pushed {self.root('mini')} to origin\n", ""))
+        self.assertEqual(self.remote_files(), {"alice/PROFILE.md": "p", "alice/memory/MEMORY.md": "- [N](n.md) — n\n",
+                                               "alice/memory/n.md": "n", "alice/memory/sub/deep.md": "deep",
+                                               "bob/PROFILE.md": "q"})
+        log = subprocess.run(["git", "--git-dir", str(self.remote), "log", "--format=%an %G?", "main"],
+                             capture_output=True, text=True, check=True).stdout
+        self.assertEqual(log, "mini N\n", "authored by the machine's name, unsigned")
+        self.assertEqual(self.sync("mini"), ("up to date\n", ""))
+
+    def test_a_note_a_run_saves_and_a_new_teammate_reach_the_other_machine(self):
+        self.join()
+        with self.at("mini"):
+            made = cos("teammate", "new", "carol", "--global", "--description", "carol on mini", cwd=self.tmp / "out")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(made.stderr, f"pushed {self.root('mini')} to origin\n")
+        self.assertEqual(self.ask("mini", "alice", self.note("p.md", "p from a run", "- [P](p.md) — p"))[:2],
+                         (0, "ANSWER: 7\n\nthread: s-1\n"))
+        self.assertEqual(self.remote_files()["alice/memory/p.md"], "p from a run", "pushed after the run's merge")
+        self.sync("air")
+        self.assertEqual(self.files("air")["alice/memory/p.md"], "p from a run")
+        self.assertEqual(self.files("air")["alice/memory/MEMORY.md"], "- [N](n.md) — n\n- [P](p.md) — p\n")
+        with self.at("air"):
+            self.assertTrue(teammate.same(teammate.locate("carol"), self.root("air") / "carol/PROFILE.md"))
+            self.assertEqual(teammate.role(teammate.locate("carol"))[0], "carol on mini")
+        self.assertEqual(self.files("air")["bob/memory/m.md"], "m from air")
+
+    def test_a_run_pulls_the_other_machines_notes_before_it_copies_memory(self):
+        self.join()
+        self.put("air", {"alice/memory/q.md": "q from air"})
+        self.sync("air")
+        seen = []
+        self.assertEqual(self.ask("mini", "alice", lambda memory: seen.append((memory / "q.md").read_text()))[0], 0)
+        self.assertEqual(seen, ["q from air"])
+
+    def test_a_note_an_index_and_a_profile_both_machines_changed_keep_ours_and_theirs_beside_it(self):
+        self.join()
+        self.sync("air")
+        self.put("mini", {"alice/memory/n.md": "n, as mini has it", "alice/memory/p.md": "p from mini",
+                          "alice/PROFILE.md": "---\ndescription: alice, as mini has it\n---\n## Role\n"})
+        with open(self.root("mini") / "alice/memory/MEMORY.md", "a") as index:
+            index.write("- [P](p.md) — p\n")
+        self.sync("mini")
+        self.put("air", {"alice/memory/n.md": "n, as air has it", "alice/memory/q.md": "q from air",
+                         "alice/PROFILE.md": "---\ndescription: alice, as air has it\n---\n## Role\n"})
+        with open(self.root("air") / "alice/memory/MEMORY.md", "a") as index:
+            index.write("- [Q](q.md) — q\n")
+        out, _ = self.sync("air")
+        self.assertEqual(out, "kept both: alice/PROFILE.md differs on mini; its version is alice/PROFILE.mini.md\n"
+                              "kept both: alice/memory/n.md differs on mini; its version is alice/memory/n.mini.md\n"
+                              f"merged origin into {self.root('air')} and pushed it\n")
+        self.sync("mini")
+        for machine in ("mini", "air"):
+            got = self.files(machine)
+            self.assertEqual({k: got[k] for k in got if k.startswith("alice/")}, {
+                "alice/PROFILE.md": "---\ndescription: alice, as air has it\n---\n## Role\n",
+                "alice/PROFILE.mini.md": "---\ndescription: alice, as mini has it\n---\n## Role\n",
+                "alice/memory/MEMORY.md": "- [N](n.md) — n\n- [Q](q.md) — q\n- [P](p.md) — p\n"
+                                          "- [n.mini.md](<n.mini.md>) — mini's version of n.md, kept beside it by "
+                                          "cos teammate sync\n",
+                "alice/memory/n.md": "n, as air has it", "alice/memory/n.mini.md": "n, as mini has it",
+                "alice/memory/p.md": "p from mini", "alice/memory/q.md": "q from air"}, machine)
+            self.assertNotIn("MEMORY.md", got, "no index at the root")
+            with self.at(machine):
+                self.assertEqual([(t["name"], t["description"]) for t in teammate.listing()[0]],
+                                 [("alice", "alice, as air has it"), ("bob", "bob on air")], machine)
+                self.assertEqual(teammate.locate("alice").name, "PROFILE.md")
+
+    def test_a_sync_waits_for_a_runs_merge_and_a_merge_during_a_sync_reaches_the_remote_by_the_next(self):
+        self.join()
+        lock = Path(self.machines["mini"]["COS_STATE"]) / "teammates/alice/run.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        note = self.root("mini") / "alice/memory/held.md"
+        holder = subprocess.Popen([sys.executable, "-c", "import fcntl, sys, time\n"
+                                   f"f = open({str(lock)!r}, 'a')\nfcntl.flock(f, fcntl.LOCK_EX)\n"
+                                   "print('held', flush=True)\ntime.sleep(2)\n"
+                                   f"open({str(note)!r}, 'w').write('saved under run.lock')\n"],
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.wait)
+        self.assertEqual(holder.stdout.readline(), "held\n")
+        started = time.monotonic()
+        self.sync("mini")
+        self.assertGreater(time.monotonic() - started, 1.5, "it waited for the run.lock")
+        holder.stdout.close()
+        self.assertEqual(self.remote_files()["alice/memory/held.md"], "saved under run.lock")
+        # A run that copied memory/ before a sync merges after it: its note is in the folder, then on the remote.
+        with self.at("mini"):
+            with teammate.scratch("alice", self.root("mini") / "alice/memory") as (run_dir, _):
+                (run_dir / "memory/during.md").write_text("saved by a run that spanned a sync")
+                self.assertEqual(teammate.sync(self.root("mini")), "")
+            self.assertNotIn("alice/memory/during.md", self.remote_files())
+            self.assertEqual(self.files("mini")["alice/memory/during.md"], "saved by a run that spanned a sync")
+        self.sync("mini")
+        self.assertEqual(self.remote_files()["alice/memory/during.md"], "saved by a run that spanned a sync")
+
+    def test_a_failed_sync_exits_1_with_gits_cause_and_leaves_the_files_as_they_were(self):
+        self.join()
+        self.put("air", {"alice/memory/w.md": "w"})
+        self.sync("air")
+        self.put("mini", {"alice/memory/m2.md": "m2"})
+        before = self.files("mini")
+        self.remote.rename(self.tmp / "away.git")
+        _, err = self.sync("mini", rc=1)
+        self.assertRegex(err, r"^cos teammate sync: git fetch failed: fatal: '[^']*remote\.git' does not appear "
+                              r"to be a git repository; .*\n$")
+        self.assertEqual(self.files("mini"), before)
+        (self.tmp / "away.git").rename(self.remote)
+        subprocess.run(["git", "--git-dir", self.remote, "config", "receive.maxInputSize", "1"], check=True)
+        _, err = self.sync("mini", rc=1)
+        self.assertTrue(err.startswith("cos teammate sync: git push failed: "), err)
+        self.assertEqual(self.files("mini"), before)
+
+    def test_an_answer_is_printed_as_before_with_one_warning_line_for_a_sync_that_fails_or_passes_its_bound(self):
+        self.join()
+        answer = "ANSWER: 7\n\nthread: s-1\n"
+        warning = (rf"^cos teammate: warning: {re.escape(str(self.root('mini')))} not synced: %s; the next sync "
+                   r"pushes it\n$")
+        # Before the run: the remote is gone, and the run changes nothing, so no sync goes after it.
+        self.remote.rename(self.tmp / "away.git")
+        rc, out, err = self.ask("mini", "alice")
+        self.assertEqual((rc, out), (0, answer))
+        self.assertRegex(err, warning % r"git fetch failed: fatal: .*")
+        (self.tmp / "away.git").rename(self.remote)
+        # After the run: it saved a note, and the remote went during it.
+        save = self.note("a.md", "a", "- [A](a.md) — a")
+        rc, out, err = self.ask("mini", "alice", lambda m: (save(m), self.remote.rename(self.tmp / "away.git")))
+        self.assertEqual((rc, out), (0, answer))
+        self.assertRegex(err, warning % r"git fetch failed: fatal: .*")
+        self.assertEqual(self.files("mini")["alice/memory/a.md"], "a", "the note is saved")
+        (self.tmp / "away.git").rename(self.remote)
+        self.assertEqual(self.sync("mini")[0], f"pushed {self.root('mini')} to origin\n", "the next sync pushed it")
+        # Past the bound: the root's lock is held from inside the run until well after it.
+        lock = self.root("mini") / ".sync.lock"
+        holders = []
+
+        def hold(memory):
+            save(memory)
+            holders.append(subprocess.Popen([sys.executable, "-c", "import fcntl, time\n"
+                                             f"f = open({str(lock)!r}, 'a')\nfcntl.flock(f, fcntl.LOCK_EX)\n"
+                                             "print('held', flush=True)\ntime.sleep(4)\n"],
+                                            stdout=subprocess.PIPE, text=True))
+            self.assertEqual(holders[0].stdout.readline(), "held\n")
+        with mock.patch.object(teammate.memory, "SYNC_S", 1):
+            rc, out, err = self.ask("mini", "alice", hold)
+        holders[0].stdout.close()
+        holders[0].wait()
+        self.assertEqual((rc, out), (0, answer))
+        self.assertRegex(err, warning % re.escape(f"{lock} is still held, past the sync's bound of 1 s"))
+        self.assertEqual(self.sync("mini")[0], f"pushed {self.root('mini')} to origin\n")
+
+    def test_a_run_that_changed_nothing_makes_no_network_call_after_it(self):
+        self.join()
+        rc, out, err = self.ask("mini", "alice", lambda memory: self.remote.rename(self.tmp / "away.git"))
+        self.assertEqual((rc, out, err), (0, "ANSWER: 7\n\nthread: s-1\n", ""), "no fetch after it: none failed")
+
+    def test_a_root_with_no_origin_runs_no_git_that_writes_and_prints_nothing_new(self):
+        calls = []
+
+        def run(command, **kwargs):
+            if command[0] == "git":
+                calls.append(command)
+            return harnesses([], during=lambda a: self.note("n.md", "n", "- [N](n.md) — n")(memory_of(a)))(
+                command, **kwargs)
+        for repo in (False, True):
+            if repo:
+                subprocess.run(["git", "init", "-q", self.root("mini")], check=True)
+                # A sync would refuse this; a root that does not sync never looks.
+                self.put("mini", {"other/memory/auth.json": "{}"})
+            with self.at("mini"), mock.patch.object(teammate.subprocess, "run", side_effect=run), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                name = f"t{int(repo)}"
+                self.assertEqual(teammate.new(name, "d", None, globally=True), 0)
+                self.assertEqual(teammate.ask(name, "q?"), 0)
+                teammate.answer_here(name, self.root("mini") / name / "PROFILE.md", "lesson: x -> y", None, "me")
+                self.assertEqual(teammate.tidy(name), 0)
+                self.assertEqual([t["name"] for t in teammate.listing()[0]], ["t0", "t1"][:repo + 1])
+            self.assertEqual(err.getvalue(), "")
+            self.assertEqual(out.getvalue(), f"cos teammate: wrote {self.root('mini') / name / 'PROFILE.md'}\nnext: "
+                                             f"cos teammate ask {name} \"<question>\"\nANSWER: 7\n\nthread: s-1\n"
+                                             f"cos teammate: lesson logged for {name}; cos teammate tidy {name} checks "
+                                             "it\nANSWER: 7\n")
+        written = [c for c in calls if any(s in c for s in ("add", "commit", "init", "remote", "fetch", "push"))]
+        self.assertEqual(written, [])
+        self.assertFalse((self.root("mini") / ".sync.lock").exists())
+        self.assertFalse((self.root("mini") / ".git" / "info" / "exclude").exists() and
+                         "/*/*" in (self.root("mini") / ".git/info/exclude").read_text())
+        head = subprocess.run(["git", "-C", self.root("mini"), "rev-parse", "-q", "--verify", "HEAD"],
+                              capture_output=True)
+        self.assertEqual(head.returncode, 1, "no commit")
+
+    def test_an_entry_that_is_no_regular_file_or_a_secret_in_memory_is_refused_by_name_with_nothing_pushed(self):
+        self.join()
+        before = self.remote_files()
+        outside = self.tmp / "outside.md"
+        outside.write_text("outside\n")
+        (self.root("mini") / "alice/memory/l.md").symlink_to(outside)
+        _, err = self.sync("mini", rc=1)
+        self.assertEqual(err, f"cos teammate sync: alice/memory/l.md in {self.root('mini')} is no regular file, and a "
+                              "folder syncs regular files alone: it syncs once that is gone\n")
+        (self.root("mini") / "alice/memory/l.md").unlink()
+        commits = subprocess.run(["git", "-C", self.root("mini"), "rev-list", "--all"], capture_output=True,
+                                 text=True).stdout
+        for secret in ("alice/memory/.env", "bob/memory/keys/id_rsa", "alice/memory/repo/.git"):
+            (self.root("mini") / secret).parent.mkdir(parents=True, exist_ok=True)
+            (self.root("mini") / secret).write_text("TOKEN=x\n")
+            _, err = self.sync("mini", rc=1)
+            self.assertEqual(err, f"cos teammate sync: {self.root('mini') / secret} in a teammate's memory/ is a "
+                                  "secret or a git checkout, which a teammates root never syncs: it syncs once that "
+                                  "is gone\n")
+            (self.root("mini") / secret).unlink()
+        self.assertEqual(self.remote_files(), before)
+        self.assertEqual(subprocess.run(["git", "-C", self.root("mini"), "rev-list", "--all"], capture_output=True,
+                                        text=True).stdout, commits, "nothing committed either")
+
+    def test_a_teammates_folder_or_memory_moved_and_linked_back_is_refused_with_nothing_deleted(self):
+        self.join()
+        self.sync("air")
+        before = self.remote_files()
+        for moved in ("alice", "alice/memory"):
+            away = self.tmp / "moved" / moved
+            away.parent.mkdir(parents=True, exist_ok=True)
+            (self.root("mini") / moved).rename(away)
+            (self.root("mini") / moved).symlink_to(away)
+            _, err = self.sync("mini", rc=1)
+            self.assertEqual(err, f"cos teammate sync: {self.root('mini') / moved} is a link, which git would push as "
+                                  "its teammate's files deleted: a teammates root syncs once it holds each "
+                                  "teammate's folder and memory/ themselves\n")
+            self.assertEqual(self.remote_files(), before)
+            (self.root("mini") / moved).unlink()
+            away.rename(self.root("mini") / moved)
+        self.assertEqual(self.sync("mini"), ("up to date\n", ""))
+        self.assertEqual(self.sync("air"), ("up to date\n", ""))
+        self.assertEqual(self.files("air")["alice/memory/n.md"], "n from mini")
+
+    def test_an_answer_and_new_print_as_before_when_a_sync_raises_what_is_no_sync_failure(self):
+        self.join()
+        with open(self.root("mini") / ".git/info/exclude", "ab") as exclude:
+            exclude.write(b"\xff\n")  # read as text, it raises UnicodeDecodeError
+        rc, out, err = self.ask("mini", "alice", self.note("a.md", "a", "- [A](a.md) — a"))
+        self.assertEqual((rc, out), (0, "ANSWER: 7\n\nthread: s-1\n"))
+        lines = err.splitlines()
+        self.assertEqual(len(lines), 2, err)
+        for line in lines:
+            self.assertRegex(line, rf"^cos teammate: warning: {re.escape(str(self.root('mini')))} not synced: "
+                                   r"'utf-8' codec can't decode byte 0xff .*; the next sync pushes it$")
+        self.assertEqual(self.files("mini")["alice/memory/a.md"], "a")
+        with self.at("mini"), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(teammate.new("dora", "d", None, globally=True), 0)
+        self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+        self.assertIn("not synced: 'utf-8' codec can't decode", err.getvalue())
+
+    def test_a_root_a_repos_git_tracks_through_a_link_or_in_another_case_is_refused(self):
+        repo = self.tmp / "linked"
+        write_profile(repo / "shared/alice/PROFILE.md", "description: d\n")
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
+        (repo / "teammates").symlink_to("shared")
+        cases = [(repo, "shared")]
+        upper = self.tmp / "upper"
+        write_profile(upper / "Teammates/alice/PROFILE.md", "description: d\n")
+        if (upper / "teammates").exists():  # a disk that ignores case
+            subprocess.run(["git", "init", "-q", upper], check=True)
+            subprocess.run(["git", "-C", upper, "add", "-A"], check=True)
+            cases.append((upper, "Teammates"))
+        for where, tracked in cases:
+            with self.at("mini"):
+                done = cos("teammate", "sync", "--remote", str(self.remote), cwd=where)
+            self.assertEqual((done.returncode, done.stdout, done.stderr),
+                             (1, "", f"cos teammate sync: {where / tracked / 'alice/PROFILE.md'} is tracked by the "
+                                     f"repo at {where}, whose git already carries {tracked}/; cos teammate sync is "
+                                     "for a root no repo tracks\n"), where)
+            self.assertFalse((where / tracked / ".git").exists())
+        self.assertEqual(self.remote_files(), {})
+
+    def test_a_root_a_repos_own_git_tracks_is_refused_and_one_it_ignores_syncs(self):
+        for ignored in (False, True):
+            repo = self.tmp / f"repo{int(ignored)}"
+            write_profile(repo / "teammates/alice/PROFILE.md", "description: d\n")
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            if ignored:
+                (repo / ".gitignore").write_text("teammates/\n")
+            subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
+            with self.at("mini"):
+                done = cos("teammate", "sync", "--remote", str(self.remote), cwd=repo)
+            if ignored:
+                self.assertEqual((done.returncode, done.stdout, done.stderr),
+                                 (0, f"pushed {repo / 'teammates'} to origin\n", ""))
+                self.assertEqual(sorted(self.remote_files()), ["alice/PROFILE.md"])
+            else:
+                self.assertEqual((done.returncode, done.stdout, done.stderr),
+                                 (1, "", f"cos teammate sync: {repo / 'teammates/alice/PROFILE.md'} is tracked by the "
+                                         f"repo at {repo}, whose git already carries teammates/; cos teammate sync is "
+                                         "for a root no repo tracks\n"))
+                self.assertFalse((repo / "teammates/.git").exists())
+
+    def test_a_root_with_no_remote_says_so_and_sync_takes_no_other_arguments(self):
+        self.put("mini", {"alice/PROFILE.md": "p"})
+        self.assertEqual(self.sync("mini", rc=1), ("", f"cos teammate sync: {self.root('mini')} has no remote: "
+                                                       "`cos teammate sync --remote <url> --global` gives it one\n"))
+        for args in (["--remote"], ["--remote", ""], ["--global", "--global"], ["x"],
+                     ["--remote", "a", "--remote", "b"]):
+            with self.at("mini"):
+                done = cos("teammate", "sync", *args)
+            self.assertEqual(done.returncode, 2, args)
+            self.assertIn("cos teammate sync [--remote <url>] [--global]", done.stderr)
 
 
 if __name__ == "__main__":

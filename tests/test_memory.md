@@ -66,14 +66,17 @@ a `GIT_CONFIG_SYSTEM` file,
 both versions of `scratch.md` are kept and every note keeps its LF bytes.
 A folder cloned from the remote by hand gains cos's `info/exclude` lines after its own rule and `info/attributes`, so neither its rule's file nor the lock nor a `.partial` copy is pushed, and a second sync adds nothing.
 Switching a synced folder to a new empty remote with `--remote` pushes its notes there.
-`IndexDrawTests` runs the line merge alone (`memory.index`, a pure function) and the copy lines `merged` adds (`with_copies`) on 2,000 merges drawn from a fixed seed (`check_draws`): a base index with a heading,
-a URL,
-an absolute link,
-doubled lines and two lines for one note,
-and two sides that prune,
-edit (sometimes alike),
-re-line,
-drop or double lines and add notes;
+`IndexDrawTests` runs the index merge `merged` calls,
+`memory.indexes` (a pure function: `memory.index` once per `MEMORY.md` dir, then the copy lines, `with_copies`),
+on 2,000 merges drawn from a fixed seed (`check_draws`) at the top of a chief's folder,
+and on 2,000 more that each draw two indexes at once,
+`alice/memory/` and `bob/memory/` of one teammates root,
+with the same file names and their own lines and versions,
+merged together through the teammates root's kind,
+each checked against its own draw,
+so a fact,
+a line or a copy that crosses dirs fails;
+each draw has a base index with a heading, a URL, an absolute link, doubled lines and two lines for one note, and two sides that prune, edit (sometimes alike), re-line, drop or double lines and add notes;
 some draws are a first join with the same lines on both, hold a retired copy `n0.mini.md` that one side prunes while both edit `n0.md`, hold a copy `n0.mini.md`, indexed or not, whose bytes theirs' new `n0.md` matches, so the merge reuses it, or have ours unindex a note both edit;
 the tree's files follow git's rule, and a note both changed gets a copy named as `place` names it.
 It checks that no line is rewritten,
@@ -84,6 +87,8 @@ that a both-changed note keeps ours' lines alone,
 that every file of the tree either side indexed has a line,
 that ours' surviving lines lead in their order with every copy,
 that a line unchanged from the base is in the result no more often than in ours (at most once when only theirs kept it, and then as its file's only line),
-and that no `os.stat` or `os.lstat` runs;
+that no `os.stat` or `os.lstat` runs,
+and that the dirs merged are the drawn ones,
+none at the top of a teammates root;
 and that 5,000 notes, every line cut by the other side, merge in under 2 s.
-A larger draw runs by hand: `python3.13 -c 'import tests.test_memory as t; print(t.check_draws(<seed>, <count>))'`.
+A larger draw runs by hand: `python3.13 -c 'import tests.test_memory as t; print(t.check_draws(<seed>, <count>))'`, with a third argument `("alice/memory/", "bob/memory/")` for a teammates root's.

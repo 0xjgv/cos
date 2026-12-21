@@ -830,55 +830,79 @@ def merge_files(base, ours, theirs):
     return set(tree), copies
 
 
-def check_draws(seed, count):
-    """Draw count merges from seed and check each against the promises of index() and the copy lines merged adds;
-    returns the count checked."""
+def check_draws(seed, count, dirs=("",)):
+    """Draw count merges from seed, one index in each of dirs (prefixes of one tree: "" is a chief's folder, else
+    each a teammate's memory/ in a teammates root), merge them together through memory.indexes, and check each
+    dir's against the promises of index() and the copy lines merged adds; returns the count checked."""
     import random
     from unittest import mock
-    from cos.memory import copy_line, entry, index, with_copies
+    from cos.memory import CHIEF, copy_line, indexes
+    from cos.teammate import SYNC
+    kind = CHIEF if dirs == ("",) else SYNC
     rnd = random.Random(seed)
     for n in range(count):
-        (files, lines), ((ours, o), (theirs, t)) = draw(rnd)
-        tree, copies = merge_files(files, ours, theirs)
-        facts = (set(files), set(ours), set(theirs), tree)
-        text = ["\n".join(side) + "\n" if side else "" for side in (lines, o, t)]
+        drawn, facts, texts, renamed = {}, (set(), set(), set(), set()), {}, {}
+        for d in dirs:
+            (files, lines), ((ours, o), (theirs, t)) = draw(rnd)
+            tree, copies = merge_files(files, ours, theirs)
+            drawn[d] = (files, lines, ours, o, theirs, t, tree, copies)
+            for i, (side, text) in enumerate(((files, lines), (ours, o), (theirs, t), (tree, None))):
+                facts[i].update({d + name for name in side} | ({d + "MEMORY.md"} if i or lines else set()))
+                if text is not None:
+                    texts[i, d + "MEMORY.md"] = ("\n".join(text) + "\n" if text else "").encode()
+            renamed.update({d + name: d + copy for name, copy in copies.items()})
         with mock.patch("os.stat", side_effect=AssertionError("stat")), \
                 mock.patch("os.lstat", side_effect=AssertionError("lstat")):
-            merged = index(*(x.encode() for x in text), facts, set(copies))
-        out = with_copies(merged, copies, "mini").decode().splitlines()
-        cos = {copy: copy_line(name, copy, "mini") for name, copy in copies.items()}
-        where = f"draw {n} of seed {seed}: base {files} {lines}, ours {ours} {o}, theirs {theirs} {t} -> {out}"
-        known = set().union(*facts)
-        for line in out:
-            assert line in o or line in t or line in cos.values(), f"a line was rewritten: {line!r}; {where}"
-            assert entry(line) not in known - tree - set(copies.values()), \
-                f"a line names a file the result lacks: {line!r}; {where}"
-        for copy in copies.values():
-            mine = [x for x in out if entry(x) == copy]
-            assert mine == [cos[copy]] if cos[copy] in out else mine and all(x in o or x in t for x in mine), \
-                f"{copy} has not exactly one line of cos's, nor only the lines a side held; {where}"
-        for name in tree:
-            told = any(entry(line) == name for line in o) or name not in copies and any(
-                entry(line) == name for line in t)
-            assert not told or any(entry(line) == name for line in out), f"{name} lost its line; {where}"
-        kept = [line for line in o if line in out]
-        assert out[:len(kept)] == kept, f"ours' lines moved; {where}"
-        for line in set(o):
-            assert out.count(line) in (0, o.count(line)), f"{line!r} lost a copy; {where}"
-        for line in set(lines) & set(out):
-            assert out.count(line) <= max(o.count(line), 1), f"{line!r} doubled; {where}"
-            assert line in o or entry(line) in tree and [entry(x) for x in out].count(entry(line)) == 1, \
-                f"{line!r}, which ours removed, came back beside another line of its file; {where}"
-        for name in copies:
-            assert all(line in o for line in out if entry(line) == name), f"{name} got theirs' line; {where}"
+            merged = indexes(facts, lambda i, path: texts[i, path], renamed, "mini", kind)
+        assert sorted(merged) == sorted(dirs), f"indexes merged {sorted(merged)}, not {sorted(dirs)}"
+        for d, (files, lines, ours, o, theirs, t, tree, copies) in drawn.items():
+            check_draw(f"draw {n} of seed {seed} in {d or 'the top'}", files, lines, ours, o, theirs, t, tree,
+                       copies, merged[d].decode().splitlines(), {copy: copy_line(name, copy, "mini", kind.verb)
+                                                                 for name, copy in copies.items()})
     return count
+
+
+def check_draw(at, files, lines, ours, o, theirs, t, tree, copies, out, cos):
+    """One drawn index merged (out) against the promises of index() and the copy lines (cos) merged adds."""
+    from cos.memory import entry
+    facts = (set(files), set(ours), set(theirs), tree)
+    where = f"{at}: base {files} {lines}, ours {ours} {o}, theirs {theirs} {t} -> {out}"
+    known = set().union(*facts)
+    for line in out:
+        assert line in o or line in t or line in cos.values(), f"a line was rewritten: {line!r}; {where}"
+        assert entry(line) not in known - tree - set(copies.values()), \
+            f"a line names a file the result lacks: {line!r}; {where}"
+    for copy in copies.values():
+        mine = [x for x in out if entry(x) == copy]
+        assert mine == [cos[copy]] if cos[copy] in out else mine and all(x in o or x in t for x in mine), \
+            f"{copy} has not exactly one line of cos's, nor only the lines a side held; {where}"
+    for name in tree:
+        told = any(entry(line) == name for line in o) or name not in copies and any(
+            entry(line) == name for line in t)
+        assert not told or any(entry(line) == name for line in out), f"{name} lost its line; {where}"
+    kept = [line for line in o if line in out]
+    assert out[:len(kept)] == kept, f"ours' lines moved; {where}"
+    for line in set(o):
+        assert out.count(line) in (0, o.count(line)), f"{line!r} lost a copy; {where}"
+    for line in set(lines) & set(out):
+        assert out.count(line) <= max(o.count(line), 1), f"{line!r} doubled; {where}"
+        assert line in o or entry(line) in tree and [entry(x) for x in out].count(entry(line)) == 1, \
+            f"{line!r}, which ours removed, came back beside another line of its file; {where}"
+    for name in copies:
+        assert all(line in o for line in out if entry(line) == name), f"{name} got theirs' line; {where}"
 
 
 class IndexDrawTests(unittest.TestCase):
     """index(), MEMORY.md's line merge, on generated merges (check_draws), and its speed on 5,000 notes. A larger
-    draw by hand: python3.13 -c 'import tests.test_memory as t; print(t.check_draws(<seed>, <count>))'."""
+    draw by hand: python3.13 -c 'import tests.test_memory as t; print(t.check_draws(<seed>, <count>))', with a third
+    argument ("alice/memory/", "bob/memory/") for a teammates root's."""
     def test_generated_merges_keep_every_promise(self):
         self.assertEqual(check_draws(8921, 2000), 2000)
+
+    def test_generated_merges_of_two_teammates_indexes_in_one_tree_keep_every_promise_in_each(self):
+        # Two draws at once, each a teammate's memory/ with the same file names and its own lines and versions, so
+        # a fact, a line or a copy that crosses from one dir to the other breaks a promise of one of them.
+        self.assertEqual(check_draws(4417, 2000, ("alice/memory/", "bob/memory/")), 2000)
 
     def test_5000_notes_merge_in_under_2_s(self):
         from cos.memory import index

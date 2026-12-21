@@ -351,9 +351,11 @@ HELP = (
             "folders, the bundled and claude.ai ones by on-claude.md's skills_off names",
             "on Codex it uses the installed and enabled pstack@pstack-claude plugin, inlines its Codex adapter after "
             "the skill, and delegates to its own model at medium effort, or high for the hardest work")),
-        ("teammate", "new|ask|tidy <name> | host", "create a teammate, or ask it one question now", "w",
+        ("teammate", "new|ask|tidy <name> | host | sync",
+         "create a teammate, ask it one question now, or sync teammates with your other machines", "w",
          ("teammate new <name> [--description <text>] [--harness <spec>] [--global]",
-          "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>", "teammate host"), (
+          "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>", "teammate host",
+          "teammate sync [--remote <url>] [--global]"), (
             "`new`, in the repo: writes teammates/<name>/PROFILE.md in the main checkout, from a worktree too "
             "(outside a repo, in this dir), from the packaged template (cos/agents/teammate-profile.md) and nothing "
             "else; a commit keeps it",
@@ -395,6 +397,21 @@ HELP = (
             "gets the reason as the reply's error and nothing runs",
             "`host` also listens as cos-actions in its own thread, where the human's pop-ups from a machine whose "
             "machine.json's notify names this machine's person land, and logs each message, acting on none",
+            "`sync` syncs the teammates root `new` writes to (`--global`: the global one) with its git origin, as "
+            "`cos memory sync` syncs a chief's folder: each teammate's PROFILE.md and memory/, and no other file "
+            "there (its .claude/ and .mcp.json stay on this machine); a note or PROFILE.md both machines changed "
+            "keeps ours, theirs beside it as <name>.<machine>.md, named on stdout, and each memory/MEMORY.md merges "
+            "by line; prints what moved, or `up to date`",
+            "`sync --remote <url>` makes the root a git repo with that origin, or repoints it, joining its history to "
+            "the remote's; cos never creates the remote. It refuses a root that a repo's own git tracks a file in, "
+            "naming it: that git already carries it. A root with no origin does not sync, and `sync` exits 1 saying so",
+            "in a root that syncs, `ask`, `tidy` and `host` sync before a run copies memory/ and after its merge, "
+            "with no network call when nothing is left to commit or push, and `new` after it writes PROFILE.md, each "
+            "within 15 s; a sync that fails, passes that bound or raises is one warning line on stderr, and the "
+            "answer is printed as before",
+            "`sync` refuses, pushing nothing, an entry in a teammate's PROFILE.md or memory/ that is no regular file, "
+            "a link in the root or as a teammate's memory/ (git would push its files as deleted), and a secret or "
+            "git checkout in its memory/, naming it; it fails with git's cause and leaves the files as they were",
             "deliver, which the wakes loop (`cos help wakes`) runs here for each wake, end notice and close, finds "
             "the session on this machine and answers delivered, resumed, failed or unknown",
             "deliver: a session whose Rex pane runs a program gets it over Reason (`delivered`); one with no pane "
@@ -1150,6 +1167,17 @@ def teammate(args):
             return teammate_loop.ask(args[1], question, thread)
     if args == ["host"]:
         return teammate_loop.host()
+    if args[:1] == ["sync"]:
+        opts, rest = {}, args[1:]
+        while rest:
+            if rest[0] == "--global" and "--global" not in opts:
+                opts["--global"], rest = True, rest[1:]
+            elif rest[0] == "--remote" and len(rest) > 1 and rest[1] and "--remote" not in opts:
+                opts["--remote"], rest = rest[1], rest[2:]
+            else:
+                break
+        if not rest:
+            return teammate_loop.sync_here(opts.get("--remote"), "--global" in opts)
     if len(args) != 2 or args[0] != "tidy" or not profile_config.NAME.fullmatch(args[1]):
         print(usage("teammate"), file=sys.stderr)
         return 2
