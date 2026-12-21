@@ -335,7 +335,7 @@ HELP = (
         ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
          ("profile [--harness <spec>]",), (
             "`cos profile` opens claude or codex in this directory, as the poteto lead on its default harness "
-            "(leads.json's for this repo, else claude:opus:high): its terms for that harness, the files they inline and, on Claude Code, its "
+            "(leads.json's for this repo, else claude:opus:low): its terms for that harness, the files they inline and, on Claude Code, its "
             "settings, but no chief, no ledger and none of the lead-only terms (lead.md, LEAD.md)",
             "`--harness <spec>` runs it on another harness: `cos profile --harness codex:gpt-6.2-sol:high` for "
             "GPT-6.2 Sol at high effort, within the model limits (README's Model limits)",

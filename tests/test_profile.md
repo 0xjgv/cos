@@ -1,5 +1,5 @@
 `tests/test_profile.py`: `cos/bin/profiles.py`: the harness grammar (short Claude names, efforts `low` to `ultra` for Claude and `none` to `ultra` for Codex, dx-go's errors, `agy` and `antigravity` refused with why), and the poteto lead's launch.
-With no harness (`profiles.py resolve` with none too) the lead runs on `claude:opus:high` with its Claude overlay (`cos/agents/poteto/on-claude.md`): `bypassPermissions`,
+With no harness (`profiles.py resolve` with none too) the lead runs on `claude:opus:low` with its Claude overlay (`cos/agents/poteto/on-claude.md`): `bypassPermissions`,
 the pstack plugin's install path as `PLUGIN`,
 poteto-mode's skill and Claude Code adapter inlined in order,
 terms under `## Poteto lead` that set no subagent model,
@@ -34,6 +34,6 @@ an unknown or lower effort,
 an approve with a reason (the asker's AskUserQuestion records typed text as one) and an approved ask with options (`cos queue` records picking one as an approve) allow nothing;
 `--task -` reads the task from stdin, and empty stdin, a new task's `{"error": ...}` and a non-object are no task.
 A retired model (`claude-3-*`, `claude-2*`, `claude-instant-*`) raises `Unavailable` with the ask naming the task's `cos start --recover`, `profiles.py resolve` exiting 4.
-A lead with no harness runs on its repo's entry in `leads.json`: the first pattern that matches its `origin` remote's `<owner>/<repo>` in either case, `*` only for a repo no other pattern matches or one with no remote, `claude:opus:high` with no file or no match;
+A lead with no harness runs on its repo's entry in `leads.json`: the first pattern that matches its `origin` remote's `<owner>/<repo>` in either case, `*` only for a repo no other pattern matches or one with no remote, `claude:opus:low` with no file or no match;
 `--harness` wins over the file, the limits still apply, and a file that does not parse, has another version, or holds a value that is no harness spec refuses the launch.
 An origin on no host (a path) matches only `*`, and a directory git cannot read the origin of refuses the launch, naming git's error.
