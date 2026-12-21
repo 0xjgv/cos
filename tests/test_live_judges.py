@@ -745,7 +745,7 @@ class Caps(unittest.TestCase):
         for model in ("haiku", "claude-haiku-5-5"):
             with self.subTest(model=model):
                 self.assertEqual(live.caps(model), (2.0, 0.5, 300))
-        for model in ("opus", "claude-opus-5-5"):
+        for model in ("opus", "claude-opus-5-6"):
             with self.subTest(model=model):
                 self.assertEqual(live.caps(model), (6.0, 2.0, 600))
 

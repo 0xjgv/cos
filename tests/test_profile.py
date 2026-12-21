@@ -26,7 +26,7 @@ class HarnessTests(unittest.TestCase):
         for spec, want in (("claude:fable:high", ("claude-fable-5-2", "high")),
                            ("claude:sonnet", ("claude-sonnet-5-5", "medium")),
                            ("Claude:claude-opus-5-5:max", ("claude-opus-5-5", "max")),
-                           ("claude:opus:ultra", ("claude-opus-5-5", "ultra")),
+                           ("claude:opus:ultra", ("claude-opus-5-6", "ultra")),
                            ("codex:gpt-6.1-sol:none", ("gpt-6.1-sol", "none")),
                            ("codex:gpt-6.1-sol:minimal", ("gpt-6.1-sol", "minimal")),
                            ("codex:gpt-6.1-sol:xhigh", ("gpt-6.1-sol", "xhigh"))):
@@ -108,7 +108,7 @@ class ResolveTests(unittest.TestCase):
                           overrides["anthropic-skills:docs"], "notes" in overrides, "code-review" in overrides,
                           "simplify" in overrides), ("off", "on", "off", "off", "off", False, False, False))
         self.assertEqual((got["harness"], got["model"], got["effort"], got["permission_mode"], got["path"]),
-                         ("claude:opus:high", "claude-opus-5-5", "high", "bypassPermissions",
+                         ("claude:opus:high", "claude-opus-5-6", "high", "bypassPermissions",
                           str(ROOT / "cos/agents/poteto/on-claude.md")))
         self.assertEqual(got["plugin_dir"], str(self.plugin))
         self.assertEqual(got["inline"], [str(self.plugin / "skills/poteto-mode/SKILL.md"),
@@ -254,8 +254,8 @@ class ResolveTests(unittest.TestCase):
     def test_the_default_limits_cap_fable_at_high_astra_at_max_and_every_other_model_at_xhigh(self):
         path = self.config / "cos/limits.json"
         self.assertEqual(self.refused("claude:opus:max"),
-                         f"claude-opus-5-5 at effort max is over the limits in {path}: *:xhigh; only the human allows "
-                         f'more, for one task: ledger ask <task> "limit_override=claude-opus-5-5:max claude-opus-5-5 '
+                         f"claude-opus-5-6 at effort max is over the limits in {path}: *:xhigh; only the human allows "
+                         f'more, for one task: ledger ask <task> "limit_override=claude-opus-5-6:max claude-opus-5-6 '
                          f'at max: <why>" --to human')
         self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("claude:opus:ultra"))
         self.assertIn(f"over the limits in {path}: *:xhigh;", self.refused("codex:gpt-6.1-sol:max"))

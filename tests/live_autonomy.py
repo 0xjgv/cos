@@ -1493,8 +1493,8 @@ class Live:
         stated = subprocess.run([sys.executable, str(ROOT / "cos/bin/spec.py"), str(brief)], capture_output=True,
                                 text=True, check=True).stdout.splitlines()
         self.ledger(rig, "set", LEAD_TASK, *stated, "state=active", f"brief={brief}", f"worktree={wt}", f"branch={LEAD_BRANCH}",
-                    f"parent={PARENT}", f"check={CHECK}", "harness=claude:opus:high", "model=claude-opus-5-5",
-                    "evidence_shape=2", "evidence=.cos/evidence.json")
+                    f"parent={PARENT}", f"check={CHECK}", "harness=claude:opus:high",
+                    f"model={terms.profiles.CLAUDE_MODELS['opus']}", "evidence_shape=2", "evidence=.cos/evidence.json")
         about = {"answer": reply, "head": head[:8], "thread": THREAD}
         if spec["pick"]:
             n = json.loads(self.ledger(rig, "ask", "-", f"{LEAD_TASK}: {SENT.format(**about)}", "--as", LEAD_TASK, "--to",

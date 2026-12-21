@@ -45,7 +45,7 @@ or resumes a session and adds no record to its transcript failed,
 a turn its budget cut short did not fail and is marked cut,
 a timeout costs the budget a whole call,
 and a call with a result and an assistant record in its transcript did not fail.
-`caps` gives `haiku` and `claude-haiku-5-5` haiku's caps and `opus` and `claude-opus-5-5` the larger ones.
+`caps` gives `haiku` and `claude-haiku-5-5` haiku's caps and `opus` and `claude-opus-5-6` the larger ones.
 `background` finds each Bash call of a turn that went to the background, its id and output file, and none for another tool's output;
 `notice` gives a status and exit code only when the output names one;
 `exit_status` reads the output's last line;

@@ -388,7 +388,7 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertEqual(run["role"], ["profile", "lead"])
         self.assertNotIn(str(ROOT / "cos/shims"), run["path"].split(os.pathsep))
         args = run["args"]
-        self.assertEqual(args[:7], ["--model", "claude-opus-5-5", "--effort", "high",
+        self.assertEqual(args[:7], ["--model", "claude-opus-5-6", "--effort", "high",
                                     "--permission-mode", "bypassPermissions", "--settings"])
         # Only chiefs write memory: Claude Code's own is off, and nothing is made under the state root.
         state = (self.tmp / "state").resolve()
