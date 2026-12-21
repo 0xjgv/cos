@@ -416,6 +416,15 @@ print(json.dumps([sys.argv[1:], Path({str(folder / "o.md")!r}).read_text()]))
         self.assertTrue(15 <= took < 25, took)
         self.assertFalse((folder / "o.md").exists())
 
+    def test_a_sync_that_raises_no_oserror_still_starts_the_chief(self):
+        repo, folder, _ = self.synced_repo()
+        (folder / ".git" / "info" / "exclude").write_bytes(b"\xff\n")  # sync reads it as text: UnicodeDecodeError
+        done = subprocess.run([*CLI, "chief", "--report"], env=self.env, cwd=repo, capture_output=True, text=True,
+                              timeout=30)
+        self.launched(done)
+        self.assertRegex(done.stderr, r"^cos chief: warning: memory not synced: 'utf-8' codec can't decode byte 0xff"
+                                      r"[^\n]*\n$")
+
     def test_the_stop_hook_pushes_a_chiefs_unsynced_note_and_with_none_makes_no_network_call(self):
         repo, folder, remote = self.synced_repo()
         self.script("cos", f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -m cos.cli \"$@\"\n")

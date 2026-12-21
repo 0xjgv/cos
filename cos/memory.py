@@ -256,8 +256,8 @@ SYNC_S = 15
 # cos's lines in the repo's own info files: the lock, prune's temp file and migrate's copies in flight never tracked,
 # and a path both sides changed left to cos to merge.
 INFO = {"exclude": [".MEMORY.md.lock", ".MEMORY.md.tmp", ".*.partial"], "attributes": ["* -merge"]}
-TRANSPORT = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_SSH", "GIT_ASKPASS", "GIT_PROXY",
-             "GIT_SSL", "GIT_HTTP", "GIT_TRACE")
+REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
 
 
 class Failed(Exception):
@@ -285,13 +285,13 @@ def runner(to, name, deadline):
     """git in to, bytes out, each call bounded by deadline (time.monotonic()); Failed with git's cause on a status
     not in ok. A local call reads the repo's own .git and nothing of the human's: no system or global config, no
     default ignore or attributes file (~/.config/git/), no system attributes, and no variable but PATH, HOME, TMPDIR
-    and the locale. A network call (net) keeps the human's config and environment for its credentials, of git's
-    variables only those of its config files and transport (TRANSPORT), with hooks and push signing off and no
+    and the locale. A network call (net) keeps the human's config and environment, for its credentials and transport
+    rules, less the variables that point git at another repo (REPO_ENV), with hooks and push signing off and no
     prompt."""
     local = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "TMPDIR", "LANG") or k.startswith("LC_")}
     local.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ATTR_NOSYSTEM="1", GIT_AUTHOR_NAME=name,
                  GIT_AUTHOR_EMAIL=f"{name}@cos", GIT_COMMITTER_NAME=name, GIT_COMMITTER_EMAIL=f"{name}@cos")
-    remote = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith(TRANSPORT)}
+    remote = {k: v for k, v in os.environ.items() if k not in REPO_ENV}
     remote["GIT_TERMINAL_PROMPT"] = "0"
 
     def git(*args, net=False, ok=(0,), env=None):
@@ -430,10 +430,11 @@ def merged(git, head, theirs, base, me):
         work.mkdir()
         env = {"GIT_INDEX_FILE": str(Path(tmp, "index")), "GIT_WORK_TREE": str(work)}
         git("read-tree", "--reset", "-u", tree.decode(), env=env)
-        kept, renamed = {}, {}
+        renamed = {}
         for path, st in stages.items():
             if path == "MEMORY.md":
                 continue
+            (work / path).write_bytes(blob(st[2] if 2 in st else st[3]))
             if 2 in st and 3 in st:
                 side = Path(tmp, "theirs", path)
                 side.parent.mkdir(parents=True, exist_ok=True)
@@ -442,11 +443,8 @@ def merged(git, head, theirs, base, me):
                 if not there:
                     os.replace(side, copy)
                 renamed[path] = copy.relative_to(work).as_posix()
-            else:
-                kept[path] = 2 if 2 in st else 3
         texts = [blob(f"{c}:MEMORY.md") if c and "MEMORY.md" in names[c] else b"" for c in (base, head, theirs)]
-        ours, mine = ({p for p, side in kept.items() if side == n} | set(renamed) for n in (2, 3))
-        text = index(*texts, ours, mine, renamed, names[head] | names[theirs], work)
+        text = index(*texts, renamed, names[head] | names[theirs], work)
         if text or (work / "MEMORY.md").exists():
             (work / "MEMORY.md").write_bytes(text)
         git("add", "-A", env=env)
@@ -455,12 +453,11 @@ def merged(git, head, theirs, base, me):
     return sha, {path: (copy, other) for path, copy in renamed.items()}
 
 
-def index(base, ours, theirs, from_ours, from_theirs, renamed, known, work):
+def index(base, ours, theirs, renamed, known, work):
     """MEMORY.md merged by line: ours' lines, their bytes as they were, less each line theirs removed, then each line
-    theirs added that ours lacks, pointing at a copy merged kept under another name (repoint), once (missing). A file
-    whose version stays keeps the lines of the side it came from: ours' lines of from_ours are never removed, and
-    theirs' lines of from_theirs always come (a copy's repointed to it). A line whose file was in a side (known) and
-    is not in work is dropped."""
+    theirs added that ours lacks, pointing at a copy merged kept under another name (repoint), once (missing). A line
+    whose file was in a side (known) and is not in work is dropped. Then a file in work that no line indexes gets back
+    the line that indexed it, ours' if ours had one, else theirs'."""
     def lines(data):
         return re.findall(r"[^\n]*\n|[^\n]+$", data.decode(errors="surrogateescape"))
 
@@ -468,11 +465,14 @@ def index(base, ours, theirs, from_ours, from_theirs, renamed, known, work):
         return line.rstrip("\n")
     was = {key(line) for line in lines(base)}
     gone = was - {key(line) for line in lines(theirs)}
-    out = [line for line in lines(ours) if key(line) not in gone or entry(line) in from_ours]
-    new = missing({key(line) for line in out}, [repoint(key(line), renamed) for line in lines(theirs)
-                                                if key(line) not in was or entry(line) in from_theirs])
+    told = [repoint(key(line), renamed) for line in lines(theirs)]
+    out = [line for line in lines(ours) if key(line) not in gone]
+    new = missing({key(line) for line in out}, [line for line in told if line not in was])
     out, new = ([line for line in got if not (entry(line) in known and not (work / entry(line)).exists())]
                 for got in (out, new))
+    for line in [key(line) for line in lines(ours)] + told:
+        if entry(line) and (work / entry(line)).is_file() and entry(line) not in {entry(x) for x in out + new}:
+            new.append(line)
     text = "".join(out)
     return (text + ("\n" if text and new and not text.endswith("\n") else "") +
             "".join(line + "\n" for line in new)).encode(errors="surrogateescape")

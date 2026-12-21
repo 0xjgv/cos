@@ -41,9 +41,11 @@ A round trip carries a note and its line from `mini` to `air`, and lines both ma
 A merge keeps `air`'s duplicate line, its CRLF, U+2028 and last line with no newline as they were, and `mini`'s new line holding a U+2028 whole.
 A prune on `mini` travels to `air`, which appended the next line meanwhile, and no line on either points at the pruned file;
 a line `air` edited for a file `mini` pruned goes with the file;
-in one merge, a file pruned on one machine and edited on the other (either way round), a file both edited, and a file both edited whose line one machine changed each keep the index line of the side their version came from;
+in one merge, a file pruned on one machine and edited on the other (either way round), a file both edited, and a file both edited whose line one machine changed each end with one line per version, a copy's pointed at it;
+a clean merge gives `a.md`, whose line `mini` dropped while `air` edited it, its line back, and `c.md`, edited on `air` while `mini` edited its line, `mini`'s line alone;
 an index line one machine edited replaces the old one on both.
 A note both machines edited keeps both versions with no conflict marker, no merge in progress and nothing left to commit, the other's version with its own line pointed at it;
+a rule after cos's in `info/attributes` that lets git merge text (`*.md merge`) still leaves both versions and no conflict marker;
 a note whose name holds a newline, an escape, a bidirectional mark and a non-ASCII letter keeps its bytes and is printed escaped;
 a commit pushed from a plain clone by an author named `a/b<ESC>[2J` names the copy `a.ab2J.md`.
 A remote that is gone exits 1 with git's fetch error, and a remote that refuses the push (`receive.maxInputSize`) exits 1 with git's push error, the files as they were and no merge in progress; once the remote takes it, the next sync merges.
@@ -56,9 +58,9 @@ A prune whose sync fails exits 0 with a stderr warning naming git's cause and th
 A local git call reads none of the human's setup: with `~/.config/git/config` signing,
 `~/.config/git/ignore` naming `scratch.md`,
 `~/.config/git/attributes` setting `eol=crlf`,
-a `GIT_CONFIG_SYSTEM` file and `GIT_CONFIG_PARAMETERS`,
-`GIT_CONFIG_COUNT`,
-`GIT_INDEX_FILE` and `GIT_ATTR_SOURCE` set,
+a `GIT_CONFIG_SYSTEM` file,
+`GIT_CONFIG_PARAMETERS` (`core.autocrlf`),
+`GIT_CONFIG_COUNT` (`commit.gpgsign`) and `GIT_INDEX_FILE` set,
 both versions of `scratch.md` are kept and every note keeps its LF bytes.
 A folder cloned from the remote by hand gains cos's `info/exclude` lines after its own rule and `info/attributes`, so neither its rule's file nor the lock nor a `.partial` copy is pushed, and a second sync adds nothing.
 Switching a synced folder to a new empty remote with `--remote` pushes its notes there.

@@ -341,7 +341,7 @@ def launch(args):
                 synced = memory_dir and memory.sync(root)
                 if synced:
                     print(f"cos chief: {synced}", flush=True)  # before the exec drops Python's buffer
-            except memory.Failed as exc:
+            except Exception as exc:  # nothing about memory sync may stop a chief
                 print(f"cos chief: warning: memory not synced: {memory.shown(str(exc))}", file=sys.stderr)
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.
             lock = open(ledger / "chief.json.lock", "w")

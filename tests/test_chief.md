@@ -21,6 +21,7 @@ Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME
 A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-r` for a repo whose `origin` is `git@github.com:o/r.git`, `https://github.com/o/r` or `ssh://git@github.com:22/o/r.git/`, and `<COS_STATE>/memory/cos-<repo dir>` for a repo with no remote, and the folder exists;
 a chief in a linked worktree of a repo with no `origin` names `<COS_STATE>/memory/cos-<main checkout dir>`, the folder its leads read, not one named for its worktree.
 With the folder joined to a bare remote (`cos memory sync --remote`) that another state root pushed a note to, `cos chief` pulls the note in before the stub claude runs, which reads it, and prints `cos chief: pulled origin into <folder>`;
+a sync that raises an error that is no `OSError` (a `.git/info/exclude` that is not UTF-8) warns `cos chief: warning: memory not synced: <cause>` and starts the chief;
 with the folder's lock held by another process, it warns `cos chief: warning: memory not synced: another cos memory command holds <lock>` and starts within 15 to 25 s, the note not pulled.
 The `Stop` hook's command, run by `bash` with a `cos` on PATH that runs this tree, pushes a note the chief wrote; run again with the remote gone and nothing changed, it exits 0 with no output, so it made no fetch; with a new note and the remote gone, it exits 1 with git's cause.
 A chief whose folder has no `.git` prints one line, claude's, and leaves the folder empty, not even a lock file.

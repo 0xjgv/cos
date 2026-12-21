@@ -389,17 +389,17 @@ class SyncTests(RepoTest):
 
     def test_no_source_of_the_humans_git_setup_reaches_a_local_git_call(self):
         # Beside setUp's ~/.gitconfig: the XDG config, ignore and attributes files, a system config file, and git's
-        # variables that carry -c, name another index, or point attributes at a tree. GIT_DIR is left out: it moves
-        # cos's discovery of the folder itself (profiles.repo_memory), before any sync.
+        # variables that carry -c or name another index, each of which alone changes a note's bytes or fails a
+        # commit. GIT_DIR is left out: it moves cos's discovery of the folder itself (profiles.repo_memory).
         xdg = self.home / ".config" / "git"
         xdg.mkdir(parents=True)
         (xdg / "config").write_text("[commit]\n\tgpgsign = true\n")
         (xdg / "ignore").write_text("scratch.md\n")
         (xdg / "attributes").write_text("* text eol=crlf\n")
         (self.tmp / "system.gitconfig").write_text("[core]\n\thooksPath = /nonexistent\n[commit]\n\tgpgsign = true\n")
-        env = {"GIT_CONFIG_SYSTEM": str(self.tmp / "system.gitconfig"), "GIT_INDEX_FILE": "/nonexistent/index", "GIT_CONFIG_PARAMETERS": "'commit.gpgsign'='true'",
-               "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.useConfigOnly", "GIT_CONFIG_VALUE_0": "true",
-               "GIT_ATTR_SOURCE": "nonexistent"}
+        env = {"GIT_CONFIG_SYSTEM": str(self.tmp / "system.gitconfig"), "GIT_INDEX_FILE": "/nonexistent/index",
+               "GIT_CONFIG_PARAMETERS": "'core.autocrlf'='true'",
+               "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "true"}
         self.put("mini", {"scratch.md": "scratch on mini\n", "a.md": "a\n"})
         self.sync("mini", "--remote", str(self.remote), **env)
         self.put("air", {"scratch.md": "scratch on air\n"})
@@ -521,9 +521,28 @@ class SyncTests(RepoTest):
             self.assertEqual({k: v for k, v in self.notes(machine).items() if k[0] in "xyzw"},
                              {"x.md": "x on air", "w.md": "w on mini", "y.md": "y on air", "y.mini.md": "y on mini",
                               "z.md": "z on air", "z.mini.md": "z on mini"}, machine)
-            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [A](a.md) — a", "- [X](x.md) — x",
-                                                   "- [Y](y.md) — y", "- [Z](z.md) — z", "- [Y](y.mini.md) — y",
-                                                   "- [Z](z.mini.md) — z, said better", "- [W](w.md) — w"], machine)
+            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [A](a.md) — a", "- [Y](y.md) — y",
+                                                   "- [Y](y.mini.md) — y", "- [Z](z.mini.md) — z, said better",
+                                                   "- [X](x.md) — x", "- [Z](z.md) — z", "- [W](w.md) — w"],
+                             machine)
+            self.clean(machine)
+
+    def test_a_clean_merge_gives_a_kept_file_no_line_indexes_its_line_back_and_never_a_second_one(self):
+        self.join()
+        self.put("mini", {"c.md": "c"})
+        self.append("mini", "- [C](c.md) — c")
+        self.sync("mini")
+        self.sync("air")
+        # mini drops a's line and keeps a.md, and edits c's line; air edits a.md and c.md. No path conflicts.
+        index = (self.at("mini") / "MEMORY.md").read_text().replace("- [A](a.md) — a\n", "").replace("— c", "— c2")
+        (self.at("mini") / "MEMORY.md").write_text(index)
+        self.sync("mini")
+        self.put("air", {"a.md": "a on air", "c.md": "c on air"})
+        self.sync("air")
+        self.sync("mini")
+        for machine in ("mini", "air"):
+            self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [C](c.md) — c2", "- [A](a.md) — a"], machine)
+            self.assertEqual((self.notes(machine)["a.md"], self.notes(machine)["c.md"]), ("a on air", "c on air"))
             self.clean(machine)
 
     def test_a_note_edited_on_both_keeps_both_versions_and_names_them(self):
@@ -567,6 +586,18 @@ class SyncTests(RepoTest):
         for machine in ("mini", "air"):
             self.assertEqual(self.lines(machine), ["- [B](b.md) — b", "- [C](c.md) — c",
                                                    "- [A](a.md) — a, said better"], machine)
+
+    def test_a_rule_after_cos_that_lets_git_merge_text_leaves_no_conflict_marker(self):
+        self.join()
+        with open(self.at("air") / ".git" / "info" / "attributes", "a") as out:
+            out.write("*.md merge\n")
+        self.put("mini", {"a.md": "a, as mini has it"})
+        self.sync("mini")
+        self.put("air", {"a.md": "a, as air has it"})
+        self.sync("air")
+        self.assertEqual({k: v for k, v in self.notes("air").items() if k.startswith("a.")},
+                         {"a.md": "a, as air has it", "a.mini.md": "a, as mini has it"})
+        self.clean("air")
 
     def test_a_name_git_quotes_keeps_its_bytes_and_prints_escaped(self):
         self.join()
