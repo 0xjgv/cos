@@ -159,7 +159,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | Command | What it does |
 |---|---|
 | `cos chief` | Opens a chief of staff session on this repo's ledger |
-| `cos memory migrate`, `cos memory prune` | Folds each Claude Code account's memory of this repo into the chiefs' shared folder, or removes notes from it |
+| `cos memory migrate`, `cos memory prune`, `cos memory sync` | Folds each Claude Code account's memory of this repo into the chiefs' shared folder, removes notes from it, or syncs it with the human's other machines |
 | `cos watch <PR url> [--take]` | Has the wakes loop wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
@@ -239,7 +239,8 @@ the terms in `--append-system-prompt`,
 `--dangerously-skip-permissions`,
 a `--session-id` it names at launch,
 the repo's shared memory folder as its `autoMemoryDirectory`,
-and cos's hook on each event it reads (`SessionStart`, `PreToolUse` and `PostToolUse` on Bash, `SessionEnd` and `PreCompact`),
+cos's hook on each event it reads (`SessionStart`, `PreToolUse` and `PostToolUse` on Bash, `SessionEnd` and `PreCompact`),
+and a `Stop` hook that runs `cos memory sync --if-changed` in the repo,
 in `--settings` (run twice where the user's settings run them too, which the hook takes).
 `cos chief <claude args>` passes the arguments before a `--` you give after cos's default model, effort and name and before its `--settings`, terms and other options; the `--` and what follows it come after cos's options, followed only by a restart's prompt, since claude reads no option after it.
 A reopen that names the recorded chief's conversation (plain `cos chief`, `cos chief --resume <its id>`, `cos restart-stale`'s line, or another process of the live chief) launches with the `--model` and `--effort` `chief.json` recorded, after cos's, so a recorded one beats Fable high;
@@ -261,6 +262,26 @@ under a lock `cos memory migrate` and every prune take,
 posting the reason with `ledger post` first,
 so a reason the ledger refuses changes nothing;
 it refuses, changing nothing, a name that is no plain file in the folder, and while another chief of the repo is live, since a chief appends to `MEMORY.md` with its own file tools, which take no lock.
+
+The folder syncs between the human's machines through a git remote, a private repo per folder that the human makes; cos never makes one.
+`cos memory sync --remote <url>`, run once per machine in the repo (it needs git 2.38 or later, for `git merge-tree --write-tree`), makes the folder a git repo whose `origin` is `<url>` and joins its notes to the remote's, histories unrelated or not; then `cos memory sync` alone syncs it.
+A sync, under the lock prune takes, commits the folder's changes, fetches, and pushes, fast-forwards or merges on branch `main`, the wait for the lock and its git calls bounded together at 15 s;
+a merge is made outside the folder and pushed before the folder changes, so a failure leaves the files as they were (a local commit may stay), and it exits 1 with git's cause.
+git merges a file one side changed;
+a file both sides changed keeps this machine's version under its name and the other's beside it as `<stem>.<their machine><ext>` (`memory.place`'s rule, the machine the name of the remote commit's author, reduced to letters, digits, `_` and `-`), said on stdout;
+a file one side edited and the other deleted stays.
+`MEMORY.md` merges by line, and a line lives as long as its file: this machine's lines stay where they were, bytes and copies, less those whose file the merge removed and those the other side removed while another line indexes their file;
+then come the other side's new lines once, then, for each file no line indexes, the other side's line for it;
+sync rewrites no line of either side.
+A copy no line indexes gets one line cos writes, `- [<copy>](<<copy>>) — <their machine>'s version of <name>, kept beside it by cos memory sync`, and the other side's lines for that file are not added, so its own description of its version is not carried over;
+a copy that reuses a file already holding those bytes keeps the line it had.
+A folder syncs regular files alone: when this machine's commit or the remote's holds a link or a nested repo, `MEMORY.md` included, a sync exits 1 naming it before it pushes or merges, and the folder syncs once it is gone.
+Its local git calls read the folder's own `.git` and nothing of the human's setup: no system or global config, no `~/.config/git/ignore` or `attributes`, no system attributes and no git variable, so signing, an ignore rule or a missing `user.name` cannot touch them;
+`fetch` and `push` keep the human's config and environment, less the variables that point git at another repo, for their credentials and transport rules, with hooks off and no prompt.
+Each sync adds cos's lines to the folder's `.git/info/exclude` and `attributes` when they are missing, keeping what is there.
+`cos chief` syncs before Claude Code reads the folder and starts anyway, with a warning, when the sync fails or runs past 15 s; its `Stop` hook, `cos memory sync --if-changed`, pushes each turn's writes, and makes no network call when nothing is left to commit or push.
+`cos memory migrate` and `cos memory prune` sync at their end and, since their own work is done, warn with the cause and exit 0 when that fails.
+A folder with no `.git` or no `origin` does not sync: chief, migrate and prune run no git that writes there and print nothing more.
 On `SessionStart`, a Claude Code chief or lead also runs `cos terms --hook || true` (see Terms reload), and the chief and supported leads run `ledger _hook session-start --channel-only || true` for channel context.
 A bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).

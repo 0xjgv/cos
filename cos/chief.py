@@ -336,6 +336,13 @@ def launch(args):
                 memory_dir = memory.folder(root)
             except OSError as exc:
                 print(f"cos chief: warning: no shared memory folder: {exc}", file=sys.stderr)
+            # The other machines' notes, before Claude Code reads the folder: a sync that fails costs a warning.
+            try:
+                synced = memory_dir and memory.sync(root)
+                if synced:
+                    print(f"cos chief: {synced}", flush=True)  # before the exec drops Python's buffer
+            except Exception as exc:  # nothing about memory sync may stop a chief
+                print(f"cos chief: warning: memory not synced: {memory.shown(str(exc))}", file=sys.stderr)
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.
             lock = open(ledger / "chief.json.lock", "w")
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -403,6 +410,10 @@ def launch(args):
             {"hooks": [{"type": "command", "command": "ledger _hook session-start --channel-only || true"}]})
         # Claude Code takes a PreCompact hook's stdout as instructions for the summary: cos's keeps ids, drops payloads.
         settings["hooks"]["PreCompact"] = [{"hooks": [hook]}]
+        # Each turn's memory writes reach the other machines; exit 1 is a hook error the human sees, where a 2 from
+        # an older cos would block the turn's end.
+        settings["hooks"]["Stop"] = [{"hooks": [{"type": "command", "timeout": 30, "command":
+                                                 f"cd {shell_word(root)} && cos memory sync --if-changed || exit 1"}]}]
         env["COS_TERMS"] = digest(prompt)
         # No dialog of its own: one would hold its turn, and every lead waiting on it, until the human answers. The
         # = form, since the flag takes a list that would swallow the words after it. cos's options go before the

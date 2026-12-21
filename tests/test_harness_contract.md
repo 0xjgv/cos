@@ -4,7 +4,7 @@ The terms reach the chief as `--append-system-prompt` after Claude Code's prefac
 the chief runs on Fable at high effort with low verbosity, set per session (`--model fable --effort high` and the `Concise` output style), and nothing appears under the fake HOME;
 `--dangerously-skip-permissions` is passed;
 every hook cos passes runs `cos claim-hook --harness claude-code || true`, and the chief's `SessionStart` runs `cos terms --hook || true` after it, on exactly the events cos owns (`SessionStart`, `PreToolUse`, `PostToolUse`, `SessionEnd` and `PreCompact`);
-the chief also registers the ledger session-start hook.
+the chief also registers the ledger session-start hook, and a `Stop` hook, no claim hook, that runs `cos memory sync --if-changed || exit 1` in its repo.
 the inherited conversation ids and Reason variables are gone, and `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=chief` are set; `chief.json` records the conversation and no harness.
 Hooks,
 fed the payloads each harness sent (`tests/fixtures/hooks/<kind>/<Event>.json`, trimmed from the probes) to `cos claim-hook --harness <kind>` against a temp state root's `wakes.db`: `gh pr merge` and a `pkill` are each denied with their reason in that harness's reply shape and `git status` is not;

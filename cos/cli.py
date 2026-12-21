@@ -206,10 +206,14 @@ HELP = (
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
             "every chief of the repo on any Claude Code account, as its autoMemoryDirectory",
             "chiefs alone write it: a lead reads it at the end of its terms and sends a lesson as a `lesson:` line, "
-            "which its chief promotes into it")),
-        ("memory", "migrate [--config <dir>]... | prune <file>... --why <reason>", "fold each Claude Code account's "
-         "memory of this repo into the chiefs' shared folder, or remove notes from it", "w",
-         ("memory migrate [--config <dir>]...", "memory prune <file>... --why <reason>"), (
+            "which its chief promotes into it",
+            "a folder joined to a remote (`cos memory sync`) syncs before claude starts, warning when it cannot in "
+            "15 s, and after each turn from a Stop hook")),
+        ("memory", "migrate [--config <dir>]... | prune <file>... --why <reason> | sync [--remote <url> | --if-changed]",
+         "fold each Claude Code account's memory of this repo into the chiefs' shared folder, remove notes from it, or "
+         "sync it with the human's other machines", "w",
+         ("memory migrate [--config <dir>]...", "memory prune <file>... --why <reason>",
+          "memory sync [--remote <url> | --if-changed]"), (
             "every chief of a repo shares ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>); run this once in the repo, by hand: nothing migrates on its own",
             "it copies each config dir's projects/<main checkout's path, each character but a letter or digit a "
@@ -223,7 +227,17 @@ HELP = (
             "names it), under a lock migrate and every prune take, posting the reason with `ledger post` first, so a "
             "reason the ledger refuses changes nothing; it refuses, "
             "changing nothing, a name that is no plain file in the folder, and while another chief of the repo is "
-            "live, since a chief appends to MEMORY.md with its own file tools, which take no lock")),
+            "live, since a chief appends to MEMORY.md with its own file tools, which take no lock",
+            "sync, once per machine with `--remote <url>` (a private repo the human made), then bare, commits the "
+            "folder, fetches, and pushes, fast-forwards or merges branch main (git 2.38+), its lock wait and git "
+            "calls bounded at 15 s, its local git reading none of the human's git setup and its fetch and push all of "
+            "it; a merge is pushed before the folder "
+            "changes, so a failure exits 1 with git's cause and the files as they were",
+            "a note both machines changed keeps ours and theirs as <stem>.<their machine><ext>, said on stdout; "
+            "MEMORY.md merges by line, a line living as long as its file; `--if-changed` (the chief's Stop "
+            "hook) makes no network call with nothing to commit or push",
+            "a folder holding a link or a nested repo, MEMORY.md included, here or on origin, exits 1 naming it",
+            "migrate and prune sync at their end and only warn when that fails; a folder with no origin never syncs")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
@@ -1062,6 +1076,21 @@ def memory(args):
     if args[:1] == ["prune"] and len(args) >= 4 and args[-2] == "--why" and args[-1].strip() \
             and "--why" not in args[1:-2]:
         return chief_memory.prune(repo()[0], args[1:-2], args[-1])
+    if args[:1] == ["sync"] and (args[1:] in ([], ["--if-changed"]) or len(args) == 3 and args[1] == "--remote"
+                                 and args[2]):
+        root = repo()[0]
+        try:
+            done = chief_memory.sync(root, args[2] if len(args) == 3 else None, args[1:] == ["--if-changed"])
+        except chief_memory.Failed as exc:
+            print(f"cos memory sync: {chief_memory.shown(str(exc))}", file=sys.stderr)
+            return 1
+        if done is None and args[1:] != ["--if-changed"]:
+            print(f"cos memory sync: {chief_memory.folder(root)} has no remote: `cos memory sync --remote <url>` "
+                  "gives it one", file=sys.stderr)
+            return 1
+        if done or args[1:] != ["--if-changed"]:
+            print(done or "up to date")
+        return 0
     print(usage("memory"), file=sys.stderr)
     return 2
 
