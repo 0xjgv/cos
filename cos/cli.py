@@ -405,12 +405,13 @@ HELP = (
             "`sync --remote <url>` makes the root a git repo with that origin, or repoints it, joining its history to "
             "the remote's; cos never creates the remote. It refuses a root that a repo's own git tracks a file in, "
             "naming it: that git already carries it. A root with no origin does not sync, and `sync` exits 1 saying so",
-            "in a root that syncs, `ask`, `tidy` and `host` sync before a run copies memory/ and, when the run "
-            "changed it, after its merge, and `new` after it writes PROFILE.md, each within 15 s; a sync that fails "
-            "or passes that bound is one warning line on stderr, and the answer is printed as before",
-            "`sync` refuses, pushing nothing, an entry in a teammate's PROFILE.md or memory/ that is no regular file "
-            "and a secret or git checkout in its memory/, naming it; it fails with git's cause and leaves the files "
-            "as they were",
+            "in a root that syncs, `ask`, `tidy` and `host` sync before a run copies memory/ and after its merge, "
+            "with no network call when nothing is left to commit or push, and `new` after it writes PROFILE.md, each "
+            "within 15 s; a sync that fails, passes that bound or raises is one warning line on stderr, and the "
+            "answer is printed as before",
+            "`sync` refuses, pushing nothing, an entry in a teammate's PROFILE.md or memory/ that is no regular file, "
+            "a link in the root or as a teammate's memory/ (git would push its files as deleted), and a secret or "
+            "git checkout in its memory/, naming it; it fails with git's cause and leaves the files as they were",
             "deliver, which the wakes loop (`cos help wakes`) runs here for each wake, end notice and close, finds "
             "the session on this machine and answers delivered, resumed, failed or unknown",
             "deliver: a session whose Rex pane runs a program gets it over Reason (`delivered`); one with no pane "

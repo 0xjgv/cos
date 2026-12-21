@@ -178,8 +178,23 @@ A remote that is gone exits 1 with git's fetch error, and one that refuses the p
 An ask prints the same answer and exactly one warning line on stderr when the sync before its run fails (the remote gone),
 when the sync after it fails (the remote gone during a run that saved a note, which is still saved and pushed by the next sync),
 and when the sync after it passes its bound (the root's `.sync.lock` held, `memory.SYNC_S` set to 1 s).
-A run that changed nothing makes no network call after it: the remote gone during it, the ask prints no warning.
-A root with no `.git`, then one with a `.git` and no origin: `new --global`, `ask`, a `lesson:`, `tidy` and `listing` print what they print with no sync, and no git call adds, commits, inits, sets a remote, fetches or pushes, and the root gets no commit and none of cos's info lines.
+A run that changed nothing, with nothing else left to commit or push, makes no network call after it: the remote gone during it, the ask prints no warning.
+A sync that raises what is no sync failure (a byte that is not UTF-8 in the root's `info/exclude`) costs no answer: the ask prints the same answer, its note saved, and one warning line for each of its two syncs naming the decode error, and `new` one.
+A root with no `.git`,
+then one with a `.git`,
+no origin and a credential in another teammate's `memory/` that a sync would refuse: `new --global`,
+`ask`,
+a `lesson:`,
+`tidy` and `listing` print what they print with no sync,
+and no git call adds,
+commits,
+inits,
+sets a remote,
+fetches or pushes,
+and the root gets no commit,
+no `.sync.lock` and none of cos's info lines.
+A teammate's folder, then its `memory/`, moved away and linked back exits 1 naming the link, the remote as it was, and once the folder is back both machines are up to date with every note.
 A link in `memory/` exits 1 naming it in the root, and a credential (`.env`, `keys/id_rsa`) or a `.git` in a teammate's `memory/` exits 1 naming its path, with nothing pushed and nothing committed.
 `--remote` in a repo whose git tracks `teammates/alice/PROFILE.md` exits 1 naming that path and the repo, with no `.git` made in `teammates/`; in a repo that ignores `teammates/`, it pushes the root.
+It is refused the same, naming the tracked path and pushing nothing, when `teammates` is a link to `shared/`, which the repo tracks, and, on a disk that ignores case, when the repo tracks `Teammates/`.
 A root with no remote exits 1 naming `--remote <url> --global`, and any other arguments exit 2 with the usage.

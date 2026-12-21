@@ -3140,6 +3140,8 @@ class SyncTest(StateTest):
         for repo in (False, True):
             if repo:
                 subprocess.run(["git", "init", "-q", self.root("mini")], check=True)
+                # A sync would refuse this; a root that does not sync never looks.
+                self.put("mini", {"other/memory/auth.json": "{}"})
             with self.at("mini"), mock.patch.object(teammate.subprocess, "run", side_effect=run), \
                     contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
                 name = f"t{int(repo)}"
@@ -3155,6 +3157,7 @@ class SyncTest(StateTest):
                                              "it\nANSWER: 7\n")
         written = [c for c in calls if any(s in c for s in ("add", "commit", "init", "remote", "fetch", "push"))]
         self.assertEqual(written, [])
+        self.assertFalse((self.root("mini") / ".sync.lock").exists())
         self.assertFalse((self.root("mini") / ".git" / "info" / "exclude").exists() and
                          "/*/*" in (self.root("mini") / ".git/info/exclude").read_text())
         head = subprocess.run(["git", "-C", self.root("mini"), "rev-parse", "-q", "--verify", "HEAD"],
@@ -3184,6 +3187,67 @@ class SyncTest(StateTest):
         self.assertEqual(self.remote_files(), before)
         self.assertEqual(subprocess.run(["git", "-C", self.root("mini"), "rev-list", "--all"], capture_output=True,
                                         text=True).stdout, commits, "nothing committed either")
+
+    def test_a_teammates_folder_or_memory_moved_and_linked_back_is_refused_with_nothing_deleted(self):
+        self.join()
+        self.sync("air")
+        before = self.remote_files()
+        for moved in ("alice", "alice/memory"):
+            away = self.tmp / "moved" / moved
+            away.parent.mkdir(parents=True, exist_ok=True)
+            (self.root("mini") / moved).rename(away)
+            (self.root("mini") / moved).symlink_to(away)
+            _, err = self.sync("mini", rc=1)
+            self.assertEqual(err, f"cos teammate sync: {self.root('mini') / moved} is a link, which git would push as "
+                                  "its teammate's files deleted: a teammates root syncs once it holds each "
+                                  "teammate's folder and memory/ themselves\n")
+            self.assertEqual(self.remote_files(), before)
+            (self.root("mini") / moved).unlink()
+            away.rename(self.root("mini") / moved)
+        self.assertEqual(self.sync("mini"), ("up to date\n", ""))
+        self.assertEqual(self.sync("air"), ("up to date\n", ""))
+        self.assertEqual(self.files("air")["alice/memory/n.md"], "n from mini")
+
+    def test_an_answer_and_new_print_as_before_when_a_sync_raises_what_is_no_sync_failure(self):
+        self.join()
+        with open(self.root("mini") / ".git/info/exclude", "ab") as exclude:
+            exclude.write(b"\xff\n")  # read as text, it raises UnicodeDecodeError
+        rc, out, err = self.ask("mini", "alice", self.note("a.md", "a", "- [A](a.md) — a"))
+        self.assertEqual((rc, out), (0, "ANSWER: 7\n\nthread: s-1\n"))
+        lines = err.splitlines()
+        self.assertEqual(len(lines), 2, err)
+        for line in lines:
+            self.assertRegex(line, rf"^cos teammate: warning: {re.escape(str(self.root('mini')))} not synced: "
+                                   r"'utf-8' codec can't decode byte 0xff .*; the next sync pushes it$")
+        self.assertEqual(self.files("mini")["alice/memory/a.md"], "a")
+        with self.at("mini"), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(teammate.new("dora", "d", None, globally=True), 0)
+        self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+        self.assertIn("not synced: 'utf-8' codec can't decode", err.getvalue())
+
+    def test_a_root_a_repos_git_tracks_through_a_link_or_in_another_case_is_refused(self):
+        repo = self.tmp / "linked"
+        write_profile(repo / "shared/alice/PROFILE.md", "description: d\n")
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
+        (repo / "teammates").symlink_to("shared")
+        cases = [(repo, "shared")]
+        upper = self.tmp / "upper"
+        write_profile(upper / "Teammates/alice/PROFILE.md", "description: d\n")
+        if (upper / "teammates").exists():  # a disk that ignores case
+            subprocess.run(["git", "init", "-q", upper], check=True)
+            subprocess.run(["git", "-C", upper, "add", "-A"], check=True)
+            cases.append((upper, "Teammates"))
+        for where, tracked in cases:
+            with self.at("mini"):
+                done = cos("teammate", "sync", "--remote", str(self.remote), cwd=where)
+            self.assertEqual((done.returncode, done.stdout, done.stderr),
+                             (1, "", f"cos teammate sync: {where / tracked / 'alice/PROFILE.md'} is tracked by the "
+                                     f"repo at {where}, whose git already carries {tracked}/; cos teammate sync is "
+                                     "for a root no repo tracks\n"), where)
+            self.assertFalse((where / tracked / ".git").exists())
+        self.assertEqual(self.remote_files(), {})
 
     def test_a_root_a_repos_own_git_tracks_is_refused_and_one_it_ignores_syncs(self):
         for ignored in (False, True):

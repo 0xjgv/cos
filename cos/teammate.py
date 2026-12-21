@@ -942,16 +942,25 @@ def sync(root, remote=None, if_changed=False):
     """Sync the teammates root with its origin as memory.synced syncs a folder of kind SYNC, within memory.SYNC_S.
     Holds the root's .sync.lock, then the run.lock of each teammate there, by name, the lock a run takes while it
     copies or merges memory/ (scratch), which holds no other: no one takes these locks in another order. Under them,
-    a file secret_files names in any <dir>/memory/ there is refused before git runs, so nothing is committed or pushed.
-    None, with no git run and nothing written, for a root that does not sync (no .git and no remote); memory.Failed
-    with the cause."""
+    a link in the root or as a <dir>/memory, which git would read as its teammate's files deleted, and a file
+    secret_files names in any <dir>/memory/ there are refused before git runs, so nothing is committed or pushed.
+    None, with nothing written and no git run but a read of its config, for a root that does not sync (no remote
+    given, and no .git or no origin); memory.Failed with the cause."""
     deadline = time.monotonic() + memory.SYNC_S
     if not remote and not (root / ".git").is_dir():
         return None
     try:
+        if not remote and memory.runner(root, "cos", deadline)("config", "--get", "remote.origin.url",
+                                                                ok=(0, 1)).returncode:
+            return None
         root.mkdir(parents=True, exist_ok=True)
         with waited(root / ".sync.lock", deadline), contextlib.ExitStack() as held:
-            homes = sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink())
+            links = [p for p in sorted(root.iterdir()) for p in (p, p / "memory") if p.is_symlink()]
+            if links:
+                raise memory.Failed(f"{shown(links[0])} is a link, which git would push as its teammate's files "
+                                    "deleted: a teammates root syncs once it holds each teammate's folder and "
+                                    "memory/ themselves")
+            homes = sorted(p for p in root.iterdir() if p.is_dir())
             for home in homes:
                 if profiles.NAME.fullmatch(home.name):
                     state(home.name).mkdir(parents=True, exist_ok=True)
@@ -971,7 +980,7 @@ def trail(root, if_changed):
     so stdout stays the answer."""
     try:
         done = sync(root, if_changed=if_changed)
-    except memory.Failed as exc:
+    except Exception as exc:  # an answer is never lost to its sync, as cos chief's sync
         print(f"cos teammate: warning: {shown(root)} not synced: {memory.shown(str(exc))}; the next sync pushes it",
               file=sys.stderr, flush=True)
     else:
@@ -985,11 +994,15 @@ def sync_here(remote=None, globally=False):
     with no remote, and, with remote, for a root a repo's own git tracks a file in, which that git already carries."""
     root = global_root() if globally else (main_checkout() or Path.cwd().resolve()) / "teammates"
     try:
-        outer = worktree(root.parent) if remote and root.parent.is_dir() else None
-        held = names(root.parent, "ls-files", "-z", "--", root.name) if outer else []
+        # The root as the disk names it, through any link and in its case, which is how git's index names it.
+        top = root.resolve()
+        outer = worktree(top.parent) if remote and top.parent.is_dir() else None
+        listed = next((e.name for e in os.scandir(top.parent) if not e.is_symlink() and same(e.path, top)),
+                      top.name) if outer else None
+        held = names(top.parent, "ls-files", "-z", "--", listed) if outer else []
         if held:
-            raise memory.Failed(f"{shown(root.parent / held[0])} is tracked by the repo at {shown(outer)}, whose git "
-                                f"already carries {root.name}/; cos teammate sync is for a root no repo tracks")
+            raise memory.Failed(f"{shown(top.parent / held[0])} is tracked by the repo at {shown(outer)}, whose git "
+                                f"already carries {listed}/; cos teammate sync is for a root no repo tracks")
         done = sync(root, remote)
     except (memory.Failed, RuntimeError, OSError) as exc:
         print(f"cos teammate sync: {memory.shown(str(exc))}", file=sys.stderr)
