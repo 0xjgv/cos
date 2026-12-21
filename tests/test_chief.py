@@ -16,7 +16,7 @@ from test_asker import FAKE_REX  # noqa: E402  (the stateful fake Rex the asker'
 ROOT = Path(__file__).resolve().parents[1]
 CLI = [sys.executable, "-m", "cos.cli"]
 sys.path.insert(0, str(ROOT))
-from cos.bin import terms  # noqa: E402
+from cos.bin import profiles, terms  # noqa: E402
 
 
 class ChiefTests(unittest.TestCase):
@@ -313,8 +313,8 @@ sys.stdin.readline()
                                 env=env, cwd=repo / "child", capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         args, ledger, actor, role, profile, launched = json.loads(result.stdout.splitlines()[-1])
-        self.assertEqual(args[:9], ["--model", "fable", "--effort", "high", "--name", "cos-myrepo", "--report",
-                                 "--resume", "a b"])
+        self.assertEqual(args[:9], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "xhigh", "--name",
+                                    "cos-myrepo", "--report", "--resume", "a b"])
         prompt = args[args.index("--append-system-prompt") + 1]
         self.assertIn("# Chief of staff", prompt)
         # The asker asks the human: the chief cannot open a dialog that would hold its turn.
@@ -743,28 +743,28 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_reopen_prompt_from_the_environment_goes_last_to_claude_and_never_into_the_record(self):
         self.record(live=False)
         env = dict(self.env, COS_CHIEF_PROMPT="cos: read the inbox")
-        args = self.launched(self.cli("chief", "--report", "--model", "opus", "--effort", "medium", "--resume",
+        args = self.launched(self.cli("chief", "--report", "--model", "fable", "--effort", "high", "--resume",
                                       "old-chief", env=env))
         self.assertEqual(args[-1], "cos: read the inbox")
         # claude takes the last --model and --effort: the caller's own follow cos's defaults and win.
-        self.assertEqual(args[:4], ["--model", "fable", "--effort", "high"])
-        self.assertEqual(args[6:11], ["--report", "--model", "opus", "--effort", "medium"])
-        self.assertEqual(self.recorded()["args"], ["--report", "--model", "opus", "--effort", "medium", "--resume",
+        self.assertEqual(args[:4], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "xhigh"])
+        self.assertEqual(args[6:11], ["--report", "--model", "fable", "--effort", "high"])
+        self.assertEqual(self.recorded()["args"], ["--report", "--model", "fable", "--effort", "high", "--resume",
                                                    "old-chief"])
         self.assertIsNone(self.reported()["COS_CHIEF_PROMPT"])
 
     def test_a_reopen_by_hand_keeps_the_recorded_model_and_effort_and_the_callers_win(self):
-        self.record(live=False, args=["--session-id", "old-chief", "--model", "opus", "--effort=medium", "--chrome",
+        self.record(live=False, args=["--session-id", "old-chief", "--model", "fable", "--effort=high", "--chrome",
                                       "summarize last week"])
         args = self.launched(self.cli("chief", "--report"))
         # cos's defaults, then the chief's model and effort; no other recorded flag nor its first prompt.
-        self.assertEqual(args[:4], ["--model", "fable", "--effort", "high"])
-        self.assertEqual(args[6:13], ["--model", "opus", "--effort", "medium", "--resume", "old-chief", "--report"])
+        self.assertEqual(args[:4], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "xhigh"])
+        self.assertEqual(args[6:13], ["--model", "fable", "--effort", "high", "--resume", "old-chief", "--report"])
         self.assertNotIn("summarize last week", args)
         first = self.recorded()["args"]
-        self.assertEqual(first, ["--model", "opus", "--effort", "medium", "--resume", "old-chief", "--report"])
+        self.assertEqual(first, ["--model", "fable", "--effort", "high", "--resume", "old-chief", "--report"])
         # A plain reopen, then cos restart-stale's line, which passes the recorded flags itself.
-        restart = ["--report", "--model", "opus", "--effort", "medium", "--resume", "old-chief"]
+        restart = ["--report", "--model", "fable", "--effort", "high", "--resume", "old-chief"]
         for reopen, want in ((["--report"], first), (restart, restart)):
             with self.subTest(reopen=reopen):
                 self.record(live=False, args=first)
@@ -773,39 +773,39 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                 self.assertEqual(self.recorded()["args"], want)
         self.record(live=False, args=first)
         args = self.launched(self.cli("chief", "--report", "--effort", "low", "--resume", "old-chief"))
-        self.assertEqual(args[6:11], ["--model", "opus", "--report", "--effort", "low"])
-        self.assertEqual(self.recorded()["args"][:5], ["--model", "opus", "--report", "--effort", "low"])
+        self.assertEqual(args[6:11], ["--model", "fable", "--report", "--effort", "low"])
+        self.assertEqual(self.recorded()["args"][:5], ["--model", "fable", "--report", "--effort", "low"])
 
     def test_resuming_another_conversation_keeps_no_recorded_model(self):
-        self.record(live=False, args=["--model", "opus"])
-        self.assertNotIn("opus", self.launched(self.cli("chief", "--report", "--resume", "other")))
+        self.record(live=False, args=["--model", "fable"])
+        self.assertNotIn("fable", self.launched(self.cli("chief", "--report", "--resume", "other")))
         for fresh in (("--fresh",), ("--fresh", "--resume", "old-chief")):
-            self.record(live=False, args=["--model", "opus"])
-            self.assertNotIn("opus", self.launched(self.cli("chief", "--report", *fresh)))
+            self.record(live=False, args=["--model", "fable"])
+            self.assertNotIn("fable", self.launched(self.cli("chief", "--report", *fresh)))
 
     def test_a_malformed_record_is_ignored_and_a_callers_flags_reach_claude_as_given(self):
-        self.record(live=False, args=["--model", "opus", None])
-        self.assertNotIn("opus", self.launched(self.cli("chief", "--report")))
-        self.record(live=False, args=["--model", "opus", "--effort", "medium"])
+        self.record(live=False, args=["--model", "fable", None])
+        self.assertNotIn("fable", self.launched(self.cli("chief", "--report")))
+        self.record(live=False, args=["--model", "fable", "--effort", "high"])
         given = ["--report", "--model=", "--model", "sonnet", "--effort=", "--resume", "old-chief"]
         args = self.launched(self.cli("chief", *given))
         self.assertEqual(args[6:13], given)
-        self.assertNotIn("medium", args)
+        self.assertNotIn("high", args)
         self.assertEqual(self.recorded()["args"], given)
         # A word after `--`, --session-id even, names no new conversation.
-        self.record(live=False, args=["--model", "opus"])
+        self.record(live=False, args=["--model", "fable"])
         args = self.launched(self.cli("chief", "--report", "--resume", "old-chief", "--", "--session-id"))
-        self.assertEqual(args[6:8], ["--model", "opus"])
+        self.assertEqual(args[6:8], ["--model", "fable"])
 
     def test_a_fresh_reopen_records_its_new_conversation_and_gives_its_prompt_last(self):
         # The line `cos restart-me --fresh` has typed: the chief's flags, then --fresh, its first prompt in the env.
         self.record(live=False)
         env = dict(self.env, COS_CHIEF_PROMPT="cos: fresh start; the conversation before this one is old-chief.")
-        args = self.launched(self.cli("chief", "--report", "--model", "opus", "--fresh", env=env))
+        args = self.launched(self.cli("chief", "--report", "--model", "fable", "--fresh", env=env))
         self.assertEqual(args[-1], "cos: fresh start; the conversation before this one is old-chief.")
         rec = self.recorded()
         self.assertEqual((rec["conv"], rec["previous"]), (args[args.index("--session-id") + 1], "old-chief"))
-        self.assertEqual(rec["args"], ["--session-id", rec["conv"], "--report", "--model", "opus"])
+        self.assertEqual(rec["args"], ["--session-id", rec["conv"], "--report", "--model", "fable"])
 
     def test_anything_else_is_refused_while_the_chief_runs(self):
         self.record()
