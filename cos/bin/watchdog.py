@@ -8,7 +8,8 @@ inbox item whose ring reached no chief is rung again.
 For each open task with a PR, its PR doc in this machine's wakes.db (one read a ledger; one line for a ledger whose
 read fails), unless it is read merged or closed: when it lists no entry for the lead's conversation (its push went
 unseen, as a backgrounded `git push` does), it is subscribed with via `ledger`, after any session there, as its push
-would have; wakes.subscribe changes no entry already there, so a declined one stays declined.
+would have; wakes.subscribe changes no entry already there, so a declined one stays declined. A lead whose push the
+hook did see, listed on the doc of the PR's branch, is left for the wakes pass to put on the PR, for up to WAIT_S.
 When the PR, read open, holds a flagged wake no live session takes (missed and on offer to none, or a flagged head while
 its lead has no live pane; a kind a `cos set` rule drops counts in neither, and a paused PR has none; a task with no
 lead, the chief's own, has no pane to lose; a PR only ready to merge waits in cos queue instead), no other active
@@ -39,6 +40,9 @@ from revive import now
 
 USAGE = "usage: cos watchdog [--auto]"
 RECORD = "watchdog.json"
+# How long a push on its branch's doc may wait for a read to find its PR: two reads. None finds a PR that merged before
+# the first, or one whose branch is not the task's.
+WAIT_S = 2 * wakes.POLL
 SAID = {"delivered": "told its {}", "unreachable": "its {} not reached",
         "unknown": "its {} unknown, tried again next pass"}
 
@@ -63,9 +67,17 @@ def subscribe(t, url, conv, live):
     wakes.subscribe(url, sub)
 
 
+def awaited(docs, url, branch, conv, rec):
+    """Whether conv's push is on the doc of branch in url's repo and the wakes pass may yet put it on url: WAIT_S from
+    the first pass that found it so, whose time rec, the task's record, keeps."""
+    doc = docs.get(("Branch", f"{prstate.repo_of(url).lower()} {branch}")) or {}
+    return any(x["conv"] == conv for x in wakes.subscribers(doc)) and \
+        now() - rec.setdefault("waits", {}).setdefault(url, now()) < WAIT_S
+
+
 def follow(ledger, tasks, live, recs, save, items, auto):
     """One pass over the ledger's open tasks with a PR not read merged or closed: a lead the PR doc does not list is
-    subscribed, and a PR read open whose wake no live session takes is filed for the chief and rung, unless its lead
+    subscribed, unless its push is awaited there, and a PR read open whose wake no live session takes is filed for the chief and rung, unless its lead
     waits on a teammate's answer (waiting.live, read when that wake is found). items are the ledger's open inbox items:
     an orphan item on the task's history but not among them was answered."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
@@ -90,6 +102,8 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             led = prstate.has_lead(t)
             conv, subs = (effects.lead_conversation(t) if led else None), wakes.subscribers(state)
             if conv and all(x["conv"] != conv for x in subs):
+                if awaited(docs, url, s.get("branch") or t["fields"].get("branch"), conv, recs.setdefault(key, {})):
+                    continue
                 if auto:
                     subscribe(t, url, conv, live)
                 print(f"{key}: {url} lists no entry for its lead: " + ("subscribed it" if auto else "would subscribe it"))

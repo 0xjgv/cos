@@ -224,6 +224,51 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.docs()[("PR", self.PR)], {"subscribers": listed}, "listed now: nothing more")
         self.assertEqual((self.sent(), self.items()), ([], []))
 
+    def pushed(self, conv=LEAD, branch="feat", **state):
+        """Task a on branch feat, whose PR 7's doc holds state, and conv's push of branch on that branch's doc."""
+        self.ledger(("a", {"pr": self.PR, "branch": "feat", "worktree": str(self.tmp / "wt")}))
+        self.put(**state)
+        wakes.push("o/r", branch, {"conv": conv, "via": "push", "push": {"sha": "a" * 40, "at": int(self.t)}}, now=self.t)
+
+    def vias(self):
+        return {s["conv"]: s["via"] for s in wakes.subscribers(self.docs().get(("PR", self.PR), {}))}
+
+    def test_a_lead_whose_push_is_on_its_branchs_doc_is_left_to_the_wakes_pass(self):
+        other = dict(wakes.DEFAULTS, conv="claude-code:other", status="offline")
+        missed = {"key": "b" * 40 + "/conflict/", "packet": "WAKE conflict"}
+        flagged = dict(self.read(flags=("conflict",), sha="b" * 40), branch="read")
+        # The PR never read (the task names its branch), then read on another branch than the task's and flagged, its
+        # wake missed.
+        for branch, state in (("feat", {}), ("read", {"last": flagged, "missed": missed, "subscribers": [other]})):
+            with self.subTest(branch):
+                self.pushed(branch=branch, **state)
+                before = self.docs()
+                self.assertEqual((self.tick(argv=()), self.tick()), ("", ""))
+                self.assertEqual((self.docs(), self.items(), self.sent()), (before, [], []))
+        self.pushed()
+        facts = {"state": "OPEN", "number": 7, "url": self.PR, "branch": "feat", "sha": "a" * 40, "head_repo": "o/r"}
+        self.assertTrue(wakes.tick(lambda: self.t, github=lambda keys: ({wakes.tree("o/r feat"): facts}, {})))
+        self.assertEqual(self.vias(), {LEAD: "push"})
+        self.assertEqual(self.tick(MIN), "")
+
+    def test_a_lead_no_read_moves_off_its_branchs_doc_is_subscribed_after_two_reads(self):
+        self.pushed()  # its PR merged before any read, say: a branch's read finds open PRs alone
+        self.tick()
+        self.tick(watchdog.WAIT_S - 1)
+        self.assertEqual(self.vias(), {})
+        self.assertIn(f"{self.PR} lists no entry for its lead: subscribed it", self.tick(1))
+        self.assertEqual(self.vias(), {LEAD: "ledger"})
+
+    def test_a_push_of_another_conversation_or_another_branch_leaves_the_lead_to_be_subscribed(self):
+        for push in ({"conv": "claude-code:other"}, {"branch": "other"}):
+            with self.subTest(push):
+                self.pushed(**push)
+                self.assertIn(f"{self.PR} lists no entry for its lead: subscribed it", self.tick())
+                self.assertEqual(self.vias(), {LEAD: "ledger"})
+                with wakes.write() as tx:
+                    tx.put("Branch", "o/r feat", {})
+                    tx.put("Branch", "o/r other", {})
+
     def test_a_task_whose_pr_is_a_compare_key_gets_no_subscribe(self):
         # Nothing reads a compare key yet: its Poller would keep it, and tick, with no read to end it.
         (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "person": "me"}))
