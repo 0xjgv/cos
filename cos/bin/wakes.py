@@ -391,16 +391,21 @@ def rearm(doc, s, dropped):
 
 
 def settled(doc, s, now):
-    """Whether s's wake is due (prstate.wake_due), kept due until delivered; one held hurries the next read."""
+    """Whether s's wake is due (prstate.wake_due), kept due until delivered."""
     settle = doc.get("settle")
     sticky = bool(settle and settle.get("due"))
     if sticky and settle["key"] == s["wake_key"]:
         return True
     due, record = prstate.wake_due(s, None if sticky else settle, now)
     doc["settle"] = dict(record, due=True) if due else record
-    if not due:
-        hurry(doc, now + HOT)
     return due
+
+
+def confirming(doc, dropped):
+    """Whether the wake doc's last read shows, less the dropped kinds, is held for a later read (settled)."""
+    last, settle = doc.get("last") or {}, doc.get("settle") or {}
+    return last.get("state") == "OPEN" and bool(settle) and not settle.get("due") \
+        and settle["key"] == prstate.only(last, dropped).get("wake_key")
 
 
 def untold(doc):
@@ -828,9 +833,10 @@ def decide(url, sha, verdict, reason, fx=None, now=None):
     return {"recorded": True, "told": told or None}
 
 
-def tick(clock=time.time, fx=None, github=prstate.read):
-    """One pass of cos serve's loop on every due key, read with one github call (prstate.read's facts and causes). False
-    when another pass runs: one pass at a time holds <state root>/wakes.lock."""
+def tick(clock=time.time, fx=None, github=prstate.read, probe=prstate.marks):
+    """One pass of cos serve's loop on every key that is due and each PR probe (prstate.marks) finds changed, read with one
+    github call (prstate.read's facts and causes). False when another pass runs: one pass at a time holds
+    <state root>/wakes.lock."""
     root = db_path().parent
     root.mkdir(parents=True, exist_ok=True)
     with open(root / "wakes.lock", "a") as fh:
@@ -839,7 +845,7 @@ def tick(clock=time.time, fx=None, github=prstate.read):
         except BlockingIOError:
             return False
         start = clock()
-        got, why, seen = due_reads(start, github)
+        got, why, seen = due_reads(start, github, probe)
         apply(got, why, clock, fx or Effects(), seen, start)
     return True
 
@@ -849,24 +855,47 @@ def tree(key):
     return "https://github.com/{}/tree/{}".format(*key.split(" ", 1))
 
 
-def due_reads(now, github):
+def changed(docs, due, probe):
+    """The keys of the PRs in docs, last read open and not in due, whose mark probe finds other than the one their last
+    read stored, so what came after that read's answer counts however many probes missed it. A PR that
+    probe could not read counts as unchanged; one stderr line counts them and names their most frequent cause."""
+    quiet = {key: doc["last"].get("mark") for (kind, key), doc in docs.items()
+             if kind == "PR" and "due" in doc and key not in due and (doc.get("last") or {}).get("state") == "OPEN"}
+    got, why = probe(list(quiet)) if quiet else ({}, {})
+    if why:
+        print(f"cos wakes: the probe could not read {len(why)} of {len(quiet)} PRs ({common(why.values())}); each is "
+              "read at its delay", file=sys.stderr, flush=True)
+    return [key for key, was in quiet.items() if got.get(key) and got[key] != was]
+
+
+def common(causes):
+    """The most frequent of causes, on one line."""
+    causes = list(causes)
+    return prstate.one_line(max(sorted(set(causes)), key=causes.count))
+
+
+def within(now):
+    """The latest due a pass begun at now reads."""
+    return now + min(DRIFT_S, HOT / 2)
+
+
+def due_reads(now, github, probe):
     """({key: facts or None}, {key: why its read failed}, {PR key: its hurried count as read}) for each PR and pushed
-    branch due a read by now (DRIFT_S on), and each pushed branch of a repo with a PR due (so a push at its head is
-    promoted before its read can end it), from github; when no key of a read that holds a PR was read, a line on stderr
-    naming the cause most of its PRs share."""
-    docs, soon = read(), now + min(DRIFT_S, HOT / 2)
+    branch due a read by now (DRIFT_S on), each PR changed since its last read (changed), and each pushed branch of a
+    repo with one of those PRs (so a push at its head is promoted before its read can end it), from github; when no key
+    of a read that holds a PR was read, a line on stderr naming the cause most of its PRs share."""
+    docs, soon = read(), within(now)
     seen = {key: doc.get("hurried", 0) for (kind, key), doc in docs.items()
             if kind == "PR" and doc.get("due", soon + 1) <= soon}
+    seen.update((key, docs["PR", key].get("hurried", 0)) for key in changed(docs, seen, probe))
     repos = {prstate.repo_of(key).lower() for key in seen}
     keys = [*seen, *(tree(key) for (kind, key), doc in docs.items() if kind == "Branch" and doc.get("subscribers")
                      and (doc.get("due", soon + 1) <= soon or key.split(" ", 1)[0] in repos))]
     got, why = github(keys) if keys else ({}, {})
     prs = [k for k in keys if is_pr(k)]
     if prs and all(k in why for k in keys):
-        causes = [why[k] for k in prs]
-        print(f"cos wakes: GitHub answered none of {len(causes)} PR reads "
-              f"({prstate.one_line(max(sorted(set(causes)), key=causes.count))}); nothing observed, each is read again "
-              "at its delay", file=sys.stderr, flush=True)
+        print(f"cos wakes: GitHub answered none of {len(prs)} PR reads ({common(why[k] for k in prs)}); nothing "
+              "observed, each is read again at its delay", file=sys.stderr, flush=True)
     return got, why, seen
 
 
@@ -914,8 +943,9 @@ def apply(reads, why, clock, fx, seen, start):
 def observed(key, facts, seen, start, clock, fx, held=False):
     """Applies a read of PR key begun at start (observe), the logs of its failed checks (logs) and, each time it reads
     ready, whether its base moved over its files (fx.moved) read first, outside the transaction; its next read is due
-    HOT or POLL after start (hot), facts None (a failed read) too. A due asked for since the read began (hurry: a
-    hurried count other than seen, the one it was read at) stands. held is whether a pause held it in the pass's first
+    HOT after start while it is busy (hot) or its wake is held (confirming), else POLL, facts None (a failed read) too.
+    An earlier due stands when it was asked for since the read began (hurry: a hurried count other than seen, the one it
+    was read at), or when the read failed ahead of it. held is whether a pause held it in the pass's first
     drain, though it may be over by now. True when it stored a read."""
     def derived(doc, now):
         return facts and prstate.derive(prstate.check_facts(facts), dict(prstate.object_prior(doc), moved=moved), now)
@@ -941,14 +971,15 @@ def observed(key, facts, seen, start, clock, fx, held=False):
             if tails:
                 s["logs"] = tails
             asked, hurried = doc.get("due"), doc.get("hurried", 0)
-            if "due" in doc:
-                last = s or doc.get("last") or {}
-                doc["due"] = start + (HOT if last.get("state") and hot(last, now) else POLL)
             if s:
                 rearm(doc, s, dropped)
                 observe(doc, s, now, dropped, held or rules.paused(table, key, now))
-            if "due" in doc and asked is not None and seen is not None and hurried != seen:
-                doc["due"] = min(doc["due"], asked)
+            if "due" in doc:
+                last = s or doc.get("last") or {}
+                busy = last.get("state") and hot(last, now) or confirming(doc, dropped)
+                doc["due"] = start + (HOT if busy else POLL)
+                if asked is not None and (seen is not None and hurried != seen or not s and asked > within(start)):
+                    doc["due"] = min(doc["due"], asked)
             tx.put("PR", key, doc)
             return bool(s)
 

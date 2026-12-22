@@ -37,6 +37,18 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   an ended PR whose repo turns unreadable after a push at its merged head pruned a week after its end,
   and one a `cos watch` put back in the reads pruned then too,
   though each read fails.
+- `ProbeTests`: a quiet PR with a new comment, review, thread reply or `updatedAt`, read in full in the next pass and one beside it, unchanged, not;
+  a new comment, or a thread reply, waking its session two passes on;
+  both queries asking for the fields the probe compares, and the full one for each check's app;
+  a held wake confirmed at the next pass after a probe that took 6 s, and 60 s after a confirming read that failed;
+  a failed read of a changed PR leaving its own next read where it was;
+  a probe that stalls on two owners ended at its one limit, the third's answer used;
+  a PR whose full read is due not probed, nor an ended one;
+  feedback that lands after a full read's answer found by a later probe, though a probe and a full read failed in between;
+  a failed probe's one stderr line, its cause with no control character, and no doc changed;
+  a PR GitHub names in an error left as it was while the changed one beside it is read;
+  a `last` stored with no `mark` read once and waking nobody again;
+  and a pushed branch of a changed PR's repo read in the same call, so a merge at its push takes its pusher on.
 - `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest, each read by a pass within `DRIFT_S` of its due and not before;
   a hot PR whose read takes 10 s read at each of three passes starting 0.3, 60.1 and 120.2 s in, its next read due from when its read began;
   a branch with a pending push 33 minutes old read in the same call as its repo's PR, which a later `cos watch` made due and which reads merged at that push, so the watcher gets the end notice in that pass, the pusher at the PR's next read, and the PR then ends and leaves the reads;

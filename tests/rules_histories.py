@@ -37,6 +37,7 @@ STEPS = {
     "text": (2, lambda r, kinds: (r.choice(("one", "two")),)),
     "thread": (1, lambda r, kinds: (r.choice(("T1", "T2")),)),
     "sha": (1, lambda r, kinds: (r.choice(("1aaaaaa", "2aaaaaa")),)),
+    "running": (2, lambda r, kinds: (r.choice(("", "ci", "bot")),)),
     "read": (7, lambda r, kinds: ()),
     "blip": (2, lambda r, kinds: (some(r, kinds, .5),)),
     "settle": (2, lambda r, kinds: ()),
@@ -123,7 +124,7 @@ class History(h.Wakes, unittest.TestCase):
         self.t = START
         self.fx.moved = lambda s: {"sha": s["sha"], "base": "a" * 40, "branch": s["base"], "tip": s["base_sha"],
                                    "paths": ["a.py"], "change": "c" * 12, "why": ""} if "base-moved" in self.pr["flags"] else None
-        self.pr = {"flags": "", "text": "one", "thread": "T1", "sha": "1aaaaaa", "state": "OPEN",
+        self.pr = {"flags": "", "text": "one", "thread": "T1", "sha": "1aaaaaa", "state": "OPEN", "running": "",
                    "review": "REVIEW_REQUIRED", "reviewer": ""}  # what GitHub shows
         self.last = dict(self.pr)                           # what the last read found
         self.periods, self.now, self.seen = 1, (0, frozenset()), (0, frozenset())  # (period, the open kinds dropped)
@@ -271,6 +272,10 @@ class History(h.Wakes, unittest.TestCase):
     def sha(self, value):
         self.pr["sha"] = value
 
+    def running(self, value):
+        """The PR shows one check pending, a job of GitHub Actions (ci) or a review bot's (bot), or none."""
+        self.pr["running"] = value
+
     def lifecycle(self, value):
         self.pr["state"] = "MERGED" if self.pr["state"] == "MERGED" else value  # a merged PR never reopens
 
@@ -306,6 +311,12 @@ class History(h.Wakes, unittest.TestCase):
         if self.last["sha"] in self.commented:
             self.last["flags"] = re.sub(r"\+?pr-comments", "", self.last["flags"])
         self.last["flags"] = re.sub(r"(?<=.)\+base-moved$", "", self.last["flags"]).lstrip("+")  # it comes alone
+        check = self.pr["running"]
+        running = {"pending": [check], "pending_ci_only": check == "ci"} if check else {}
+        if running and self.last["flags"] == "base-moved":  # it shows only on a PR ready but for it
+            self.last["flags"] = ""
+        if running and "ci-failed" not in self.last["flags"]:
+            running["rollup"] = "PENDING"
         flags, shown = tuple(f for f in self.pr["flags"].split("+") if f), self.last["flags"].split("+")
         turned = turned.intersection(shown)  # a kind that closed as its rule ended changes nothing the PR shows
         period = self.now[0] if turned else self.read_at[0]
@@ -319,7 +330,7 @@ class History(h.Wakes, unittest.TestCase):
         missed = self.state(N).get("missed")
         self.observe(N, sha=self.last["sha"], flags=flags, threads=threads if "review-threads" in flags else [],
                      review="APPROVED" if "base-moved" in flags else self.last["review"], state=self.last["state"],
-                     rerequest=[self.last["reviewer"]] if self.last["reviewer"] else [])
+                     rerequest=[self.last["reviewer"]] if self.last["reviewer"] else [], checks=running)
         pending = self.state(N).get("pending")
         self.outdated.update({about(w) for w in (missed, self.state(N).get("missed")) if w} - {self.event()})
         ends = None if missed else self.state(N).get("missed")  # the last session in line ended during the read
@@ -335,7 +346,8 @@ class History(h.Wakes, unittest.TestCase):
         self.pr["flags"] = was
 
     def settle(self):
-        """Every session can be reached, and reads go on until the PR's event is settled."""
+        """Every session can be reached, every check ends, and reads go on until the PR's event is settled."""
+        self.pr["running"] = ""
         self.fx.replies.clear()
         for k in SESSIONS:
             self.live(N, k)
@@ -571,6 +583,7 @@ class History(h.Wakes, unittest.TestCase):
         """The wake the last read shows reaches a session by the history's end, whatever the PR showed or a session took
         before: reads go on until it does, past every miss's hour, with each session as the history left it. It may wait
         only for the next one in line, when it was tried on that one and nothing says it read it (blocked)."""
+        self.pr["running"] = ""
         self.fx.during = None  # a step that still waits for a send is not taken
         if self.rule_steps:
             for scope in ("*", "o/r#1"):

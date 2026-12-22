@@ -16,9 +16,9 @@ env -i PATH="$PATH" HOME="$(mktemp -d)" LANG=en_US.UTF-8 python3.13 -B tests/rul
 
 It exits 1 when a history breaks a promise, and prints for each promise how many did, the first seed, and that history cut to the steps it needs, ready to write out as a test.
 
-A history holds two kinds of event, up to three sessions and these steps: what GitHub shows changes (`flags`, `text`, `thread`, `sha`);
+A history holds two kinds of event, up to three sessions and these steps: what GitHub shows changes (`flags`, `text`, `thread`, `sha`, and `running`, one check pending or none: a job of GitHub Actions or a review bot's);
 `base-moved` shows only with no other kind open, on a PR ready but for it, and a stub answers the base check;
-a pass reads it (`read`, `blip`, a read that finds other kinds than the ones before and after it, or `settle`, which reads until the state is settled with every session reachable);
+a pass reads it (`read`, `blip`, a read that finds other kinds than the ones before and after it, or `settle`, which reads until the state is settled with every session reachable and no check pending);
 the clock moves (`wait`);
 a session acks, pushes (forwarded by its branch, or carried by a subscribe), watches, watches with the next step before any pass (`join`), ends, dies with no hook, resumes, or gets sends that nothing says it read (`unread`);
 a session acks, ends, resumes or watches while the next wake is on its way to another, or resumes elsewhere while it is on its way to where that session ran before, a send that then fails (`meanwhile`);

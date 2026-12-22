@@ -239,6 +239,20 @@ class Facts(unittest.TestCase):
         s = derive(rollup("FAILURE", cos, unit))
         self.assertEqual((s["flags"], s["ready"]), ([], True))
 
+    def test_ci_only_is_whether_every_pending_check_is_a_job_of_github_actions(self):
+        def run(app, status="IN_PROGRESS"):
+            return {"name": "x", "status": status, "conclusion": "SUCCESS" if status == "COMPLETED" else None,
+                    "checkSuite": app and {"app": {"slug": app}}}
+        ci, bot = run("github-actions"), run("cubic-dev-ai")
+        for want, contexts, total in ((True, [ci, ci], 2), (True, [ci, run("cubic-dev-ai", "COMPLETED")], 2),
+                                      (False, [ci, bot], 2), (False, [bot], 1), (False, [run(None)], 1),
+                                      (False, [ci, {"context": "ci/legacy", "state": "PENDING"}], 2),
+                                      (False, [ci], 101), (False, [run("github-actions", "COMPLETED")], 1)):
+            with self.subTest(contexts=contexts, total=total):
+                rollup = {"state": "PENDING", "contexts": {"totalCount": total, "nodes": contexts}}
+                facts = prstate.github_facts(node(commits={"nodes": [{"commit": {"statusCheckRollup": rollup}}]}))
+                self.assertIs(facts["checks"]["pending_ci_only"], want)
+
     def test_changes_on_head_is_one_boolean_from_the_latest_opinions_else_the_decision(self):
         def opinions(*oids):
             return {"nodes": [{"author": {"login": f"r{i}"}, "state": "CHANGES_REQUESTED", "commit": {"oid": oid}}

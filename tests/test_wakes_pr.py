@@ -2044,6 +2044,26 @@ class SettleRuleTests(unittest.TestCase):
         _, record = prstate.wake_due(s, None, 1000)
         self.assertEqual(prstate.wake_due(s, record, 1060)[0], False)
 
+    def test_feedback_waits_for_every_pending_check_but_github_actions_own(self):
+        for flags in (("review-threads",), ("pr-comments",), ("changes-requested",), ("conflict", "review-threads")):
+            for ci_only in (True, False, None):  # None: a state stored without the field
+                with self.subTest(flags=flags, ci_only=ci_only):
+                    s = pr_state(1, flags=flags, checks={"rollup": "PENDING", "pending": ["e2e"],
+                                                         "pending_ci_only": ci_only})
+                    if ci_only is None:
+                        del s["checks"]["pending_ci_only"]
+                    due, record = prstate.wake_due(s, None, 1000)
+                    self.assertEqual(due, False)
+                    self.assertEqual(prstate.wake_due(s, record, 1060)[0], ci_only is True)
+                    self.assertEqual(prstate.wake_due(s, record, 1600)[0], True)
+
+    def test_a_failed_check_alone_or_beside_feedback_waits_for_github_actions_too(self):
+        for flags in (("ci-failed",), ("ci-failed", "review-threads")):
+            with self.subTest(flags):
+                s = pr_state(1, flags=flags, checks={"pending": ["e2e"], "pending_ci_only": True})
+                _, record = prstate.wake_due(s, None, 1000)
+                self.assertEqual([prstate.wake_due(s, record, t)[0] for t in (1060, 1599, 1600)], [False, False, True])
+
     def test_a_conflict_alone_is_due_at_once(self):
         self.assertEqual(self.due(None, 1000, flags=("conflict",), pending=["e2e"])[0], True)
         self.assertEqual(self.due(None, 1000, flags=("conflict", "ci-failed"))[0], False)
@@ -2078,6 +2098,64 @@ class SettleTests(Wakes, unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("\nfailed: unit\n", got[0])
         self.assertIn("\nfailed: e2e\n", got[0])
+
+    def test_feedback_goes_while_ci_runs_and_only_a_failure_of_it_sends_another_wake(self):
+        for n, ended, sent in ((208, {"rollup": "SUCCESS"}, 1),
+                               (209, {"rollup": "FAILURE", "failed": [UNIT, E2E]}, 2)):
+            with self.subTest(ended):
+                feedback = ("review-threads",)
+                running = {"rollup": "PENDING", "pending": ["unit", "e2e"], "pending_ci_only": True}
+                self.subscribe(n, 1)
+                self.observe(n, "c1", flags=feedback, checks=running)
+                self.assertEqual(self.sends(n), [])
+                self.observe(n, "c2", flags=feedback, checks=running)
+                self.assertEqual([e.split(" · ")[0] for e in self.sends(n)], [f"send a{n}/s1 WAKE review-threads"])
+                self.observe(n, "c3", flags=feedback, checks=running)
+                flags = ("ci-failed", *feedback) if "failed" in ended else feedback
+                if "failed" in ended:
+                    one = {"rollup": "FAILURE", "failed": [UNIT], "pending": ["e2e"], "pending_ci_only": True}
+                    for cycle in ("c4", "c5"):
+                        self.observe(n, cycle, flags=flags, checks=one)
+                    self.assertEqual(len(self.sends(n)), 1, "it waits for e2e")
+                for cycle in ("c6", "c7", "c8"):
+                    self.observe(n, cycle, flags=flags, checks=ended)
+                got = self.sends(n)
+                self.assertEqual(len(got), sent)
+                self.assertEqual([line for line in got[-1].split("\n") if line.startswith("failed: ")],
+                                 [f"failed: {c['name']}" for c in ended.get("failed", ())])
+
+    def test_a_round_whose_comments_come_in_two_parts_while_a_bots_check_runs_is_one_wake(self):
+        self.subscribe(210, 1)
+        both = {"flags": ("review-threads", "pr-comments"), "threads": [THREAD], "comments": [COMMENT]}
+        running = {"rollup": "PENDING", "pending": ["unit", "cubic"], "pending_ci_only": False}
+        for cycle in ("c1", "c2"):
+            self.observe(210, cycle, flags=("review-threads",), checks=running)
+        for cycle in ("c3", "c4"):
+            self.observe(210, cycle, checks=running, **both)
+        self.assertEqual(self.sends(210), [])
+        for cycle in ("c5", "c6"):
+            self.observe(210, cycle, checks={"rollup": "PENDING", "pending": ["unit"], "pending_ci_only": True}, **both)
+        [wake] = self.sends(210)
+        self.assertIn("rename this", wake)
+        self.assertIn("and add a test", wake)
+
+    def test_a_pr_an_earlier_build_stored_holds_while_its_checks_run_and_wakes_nobody_again(self):
+        def older(st):
+            st["last"].pop("mark")
+            st["last"]["checks"].pop("pending_ci_only")
+        running = {"rollup": "PENDING", "pending": ["e2e"], "pending_ci_only": False}
+        self.subscribe(211, 1)
+        self.observe(211, "c1", flags=("review-threads",), checks=running)
+        self.put(211, older)
+        self.observe(211, "c2", flags=("review-threads",), checks=running)
+        self.assertEqual(self.sends(211), [])
+        for cycle in ("c3", "c4"):
+            self.observe(211, cycle, flags=("review-threads",))
+            self.put(211, older)
+        self.assertEqual(len(self.sends(211)), 1)
+        for cycle in ("c5", "c6"):
+            self.observe(211, cycle, flags=("review-threads",), checks=dict(running, pending_ci_only=True))
+        self.assertEqual(len(self.sends(211)), 1, "the upgrade's reads: the same state, no wake again")
 
     def test_a_hung_check_holds_the_wake_only_until_the_cap(self):
         self.subscribe(203, 1)

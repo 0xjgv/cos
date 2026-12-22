@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,22 +16,32 @@ import prstate  # noqa: E402
 import review_queue  # noqa: E402
 import wakes  # noqa: E402
 
-# gh as prstate.read calls it through cos-gh: each `api graphql` call's variables go to gh.log, and its batched reply
-# comes from the fixtures in $STUB, pr-<owner>-<repo>-<n>.json a PR's node and branch-<owner>-<repo>-<branch>.json the
-# open PR nodes of a branch; gh-down-<owner> fails every call that reads that owner, its text, if any, gh's stderr;
-# gh-errors-<owner>.json holds GitHub's errors for that owner's batch, an error's path starting #<n> for PR n's alias,
-# printed with the reply before gh exits 1, as gh does; any other call fails.
+# gh as prstate.read calls it through cos-gh: each `api graphql` call's variables go to gh.log, or to probe.log for a
+# probe, whose fragment asks for no title, and its batched reply comes from the fixtures in $STUB,
+# pr-<owner>-<repo>-<n>.json a PR's node and branch-<owner>-<repo>-<branch>.json the open PR nodes of a branch;
+# gh-down-<owner> fails every call that reads that owner, probe-down-<owner> each probe of it, their text, if any, gh's
+# stderr, and probe-slow-<owner> stalls each; queries.log keeps each query; gh-errors-<owner>.json holds GitHub's errors for that owner's batch, an error's path starting #<n> for PR n's
+# alias (left out of a batch without PR n), printed with the reply before gh exits 1, as gh does; any other call fails.
 GH = r'''
-import json, os, sys
+import json, os, sys, time
 stub, args = os.environ["STUB"], sys.argv[1:]
 if args[:2] != ["api", "graphql"]:
     sys.exit(1)
 vals = dict(a.split("=", 1) for a in args[2:] if "=" in a and not a.startswith("query="))
-with open(f"{stub}/gh.log", "a") as f:
+query = next(a for a in args if a.startswith("query="))
+light = "fragment" in query and "title" not in query
+with open(f"{stub}/queries.log", "a") as f:
+    f.write(json.dumps(["probe" if light else "gh", query]) + "\n")
+if light and os.path.exists(f"{stub}/probe-slow-{vals['o0']}"):
+    time.sleep(20)
+with open(f"{stub}/{'probe' if light else 'gh'}.log", "a") as f:
     f.write(" ".join(f"{k}={v}" for k, v in sorted(vals.items())) + "\n")
 if os.path.exists(f"{stub}/gh-down-{vals['o0']}"):
     with open(f"{stub}/gh-down-{vals['o0']}") as f:
         sys.exit(f.read() or 1)
+if light and os.path.exists(f"{stub}/probe-down-{vals['o0']}"):
+    with open(f"{stub}/probe-down-{vals['o0']}") as f:
+        sys.exit(f.read())
 
 def load(name):
     try:
@@ -47,6 +58,7 @@ while f"o{i}" in vals:
     i += 1
 errors = load(f"gh-errors-{vals['o0']}") or []
 aliases = {f"#{vals[f'n{j}']}": f"p{j}" for j in range(i) if f"n{j}" in vals}
+errors = [e for e in errors if not str((e.get("path") or [""])[0]).startswith("#") or e["path"][0] in aliases]
 for e in errors:
     e["path"] = [aliases.get(e["path"][0], e["path"][0]), *e["path"][1:]] if e.get("path") else e.get("path")
 print(json.dumps({"data": data, **({"errors": errors} if errors else {})}))
@@ -97,10 +109,10 @@ class Polled(Wakes):
             self.assertTrue(wakes.tick(self.clock, self.fx))
         return err.getvalue()
 
-    def reads(self):
-        """The PR numbers and branches of each gh call, in order."""
+    def reads(self, log="gh"):
+        """The PR numbers and branches of each gh call that reads in full, in order; of each probe with log "probe"."""
         try:
-            lines = (self.stubs / "gh.log").read_text().splitlines()
+            lines = (self.stubs / f"{log}.log").read_text().splitlines()
         except OSError:
             return []
         return [sorted(v for k, v in (kv.split("=", 1) for kv in line.split()) if k[0] in "nh") for line in lines]
@@ -488,6 +500,204 @@ class PollerTests(Polled, unittest.TestCase):
         self.t = prstate.epoch(ended["at"]) + wakes.PRUNE_S
         self.tick()
         self.assertEqual(self.state(5), {})
+
+
+class ProbeTests(Polled, unittest.TestCase):
+    """Each pass probes the PRs whose full read is not due, and reads in full each one that changed since its last."""
+    POLL_S, SETTLE_MIN = "330", "10"
+
+    def node(self, n, updated="2026-01-01T00:00:00Z", comment="C0", review="R0", reply=False, **more):
+        """PR n's fixture: a green PR, old enough to read at the cold delay, with one open thread, its newest comment and
+        review as named; with reply, one in that thread, which GitHub also lists as a review with no body, R1."""
+        at = {"author": {"login": "rev"}, "body": "look", "createdAt": "2026-01-02T00:00:00Z",
+              "submittedAt": "2026-01-02T00:00:00Z", "state": "COMMENTED"}
+        reviews = [dict(at, id=review), *([dict(at, id="R1", body="")] if reply else [])]
+        said = [{"id": f"RC{i}", "author": {"login": "rev"}, "body": body, "url": f"u{i}"}
+                for i, body in enumerate(["rename this", "still there"][:2 if reply else 1])]
+        self.fixture(f"pr-o-r-{n}", node(n, updatedAt=updated, comments={"nodes": [dict(at, id=comment)]},
+                                         reviews={"nodes": reviews}, reviewThreads={"nodes": [
+                                             {"id": "T1", "isResolved": False, "path": "a.py", "line": 3,
+                                              "comments": {"nodes": said[:1]}, "replies": {"nodes": said}}]},
+                                         **checks({"name": "unit", "conclusion": "SUCCESS"}), **more))
+
+    def quiet(self, *ns):
+        """PRs ns after their first full read and the one that confirms its wake, none due until the cold delay ends."""
+        for n in ns:
+            self.node(n)
+            self.subscribe(n, 1)
+        self.tick()
+        self.t += 60
+        self.tick()
+        for n in ns:
+            self.assertEqual(self.state(n)["due"], self.t + 330)
+        for log in ("gh", "probe"):
+            (self.stubs / f"{log}.log").unlink(missing_ok=True)
+
+    def test_a_quiet_pr_with_a_new_comment_review_or_reply_is_read_in_the_next_pass_and_an_unchanged_one_is_not(self):
+        for i, new in enumerate(({"comment": "C1", "updated": "2026-01-02T00:00:09Z"},
+                                 {"review": "R1", "updated": "2026-01-02T00:00:09Z"},
+                                 {"reply": True},
+                                 {"review": "R1"},
+                                 {"comment": "C1"}, {"updated": "2026-01-02T00:00:09Z"})):
+            with self.subTest(new):
+                a, b = 2 * i + 1, 2 * i + 2
+                self.quiet(a, b)
+                self.t += 60
+                self.tick()
+                self.assertEqual(self.reads(), [])
+                self.node(a, **new)
+                self.t += 60
+                self.tick()
+                self.assertEqual(self.reads(), [[str(a)]])
+                self.assertEqual(self.reads("probe")[-1], sorted([str(a), str(b)]))
+                self.put(a, lambda doc: doc.pop("due"))  # out of the next case's reads
+                self.put(b, lambda doc: doc.pop("due"))
+
+    def test_a_new_comment_or_a_reply_wakes_its_session_two_passes_on(self):
+        for n, new in ((1, {"comment": "C1"}), (2, {"reply": True})):
+            with self.subTest(new):
+                self.quiet(n)
+                before = len(self.sends(n))
+                self.node(n, **new)
+                for sent in (0, 1, 1):
+                    self.t += 60
+                    self.tick()
+                    self.assertEqual(len(self.sends(n)) - before, sent)
+
+    def test_the_queries_ask_for_what_the_probe_compares_and_for_each_checks_app(self):
+        self.quiet(1)
+        self.t += 60
+        self.tick()
+        asked = dict(json.loads(line) for line in (self.stubs / "queries.log").read_text().splitlines())
+        for kind, fields in (("probe", ("updatedAt", "comments(last:1){nodes{id}}", "reviews(last:1){nodes{id}}")),
+                             ("gh", (" updatedAt ", " comments(last:5){nodes{id author{__typename login} body url createdAt}}",
+                                     " reviews(last:5){nodes{id author{__typename login} state body url submittedAt}}",
+                                     "... on CheckRun{name status conclusion detailsUrl checkSuite{app{slug}} "))):
+            for field in fields:
+                self.assertIn(field, asked[kind])
+
+    def failing(self, keys):
+        return dict.fromkeys(keys), dict.fromkeys(keys, "HTTP 502")
+
+    def test_a_held_wake_is_confirmed_at_the_next_pass_after_a_slow_probe_and_a_failed_read(self):
+        self.quiet(1)
+        start, before = self.t, len(self.sends(1))
+        self.node(1, comment="C1")
+
+        def slow(keys):
+            self.t += 6
+            return prstate.marks(keys)
+        self.t = start + 60
+        self.assertTrue(wakes.tick(self.clock, self.fx, probe=slow))
+        self.t = start + 120
+        with contextlib.redirect_stderr(io.StringIO()):
+            wakes.tick(self.clock, self.fx, self.failing)
+        self.assertEqual((self.state(1)["due"], len(self.sends(1))), (start + 180, before))
+        self.t = start + 180
+        self.tick()
+        self.assertEqual(len(self.sends(1)), before + 1)
+
+    def test_a_failed_read_of_a_changed_pr_leaves_its_own_next_read_where_it_was(self):
+        self.quiet(1)
+        due = self.state(1)["due"]
+        self.node(1, comment="C1")
+        self.t = due - 30
+        tried = []
+        with contextlib.redirect_stderr(io.StringIO()):
+            wakes.tick(self.clock, self.fx, lambda keys: tried.append(keys) or self.failing(keys))
+        self.assertEqual((tried, self.state(1)["due"]), ([[URL.format(1)]], due))
+        self.t = due
+        with contextlib.redirect_stderr(io.StringIO()):
+            wakes.tick(self.clock, self.fx, self.failing)
+        self.assertEqual(self.state(1)["due"], due + 330, "a due its own read used is spent")
+
+    def test_a_stalled_probe_ends_within_its_one_limit_and_what_came_in_counts(self):
+        urls = ["https://github.com/{}/r/pull/1".format(o) for o in ("o", "slow1", "slow2")]
+        self.node(1)
+        for owner in ("slow1", "slow2"):
+            (self.stubs / f"probe-slow-{owner}").touch()
+        began = time.monotonic()
+        with mock.patch.object(prstate, "PROBE_S", 3):
+            got, why = prstate.marks(urls)
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual(got, {urls[0]: ["2026-01-01T00:00:00Z", "C0", "R0"], urls[1]: None, urls[2]: None})
+        self.assertRegex(why[urls[1]], r"^gh timed out after [0-9.]+ s$")
+        self.assertEqual(why[urls[2]], "the probe's 3 s ran out")
+
+    def test_a_pr_whose_full_read_is_due_is_not_probed_nor_is_an_ended_one(self):
+        self.quiet(1)
+        self.fixture("pr-o-r-2", node(2, state="CLOSED"))
+        self.subscribe(2, 1)
+        self.t += 330
+        self.tick()
+        self.assertEqual((self.reads(), self.reads("probe")), ([["1", "2"]], []))
+        self.t += 60
+        self.tick()
+        self.assertEqual((self.reads(), self.reads("probe")), ([["1", "2"]], [["1"]]))
+
+    def test_feedback_that_lands_after_the_full_reads_answer_is_found_though_probes_and_reads_fail_between(self):
+        self.quiet(1)
+
+        def landing(keys):
+            got = prstate.read(keys)
+            self.node(1, review="R1")
+            return got
+        self.t += 330
+        self.assertTrue(wakes.tick(self.clock, self.fx, landing))
+        self.assertEqual((self.reads(), self.reads("probe")), ([["1"]], []))
+        down = self.stubs / "probe-down-o"
+        down.write_text("HTTP 502\n")
+        self.t += 60
+        self.tick()
+        self.assertEqual(self.reads(), [["1"]])
+        down.unlink()
+        self.t += 60
+        with contextlib.redirect_stderr(io.StringIO()):
+            wakes.tick(self.clock, self.fx, lambda keys: (dict.fromkeys(keys), dict.fromkeys(keys, "HTTP 502")))
+        self.t += 60
+        self.tick()
+        self.assertEqual((self.reads(), len(self.reads("probe"))), ([["1"], ["1"]], 3))
+        self.assertEqual(self.state(1)["last"]["mark"], ["2026-01-01T00:00:00Z", "C0", "R1"])
+
+    def test_a_probe_that_fails_says_why_in_one_line_and_changes_no_doc(self):
+        self.quiet(1, 2)
+        self.node(1, comment="C1")
+        (self.stubs / "probe-down-o").write_text("warning: slow\ngh: Bad\x1b[2J credentials (HTTP 401)\n")
+        before = self.docs()
+        self.t += 60
+        self.assertEqual(self.tick(), "cos wakes: the probe could not read 2 of 2 PRs (gh exited 1: gh: Bad credentials "
+                                      "(HTTP 401)); each is read at its delay\n")
+        self.assertEqual((self.docs(), self.reads(), self.reads("probe")), (before, [], [["1", "2"]]))
+
+    def test_a_pr_the_probe_cannot_read_costs_the_others_nothing(self):
+        self.quiet(1, 2)
+        before = self.state(2)
+        self.node(1, comment="C1")
+        self.fixture("gh-errors-o", [{"type": "NOT_FOUND", "path": ["#2", "pullRequest"], "message": "no PR 2"}])
+        self.t += 60
+        self.assertEqual(self.tick(), "cos wakes: the probe could not read 1 of 2 PRs (NOT_FOUND: no PR 2); each is read "
+                                      "at its delay\n")
+        self.assertEqual((self.reads(), self.state(2)), ([["1"]], before))
+
+    def test_a_pr_an_earlier_build_stored_with_no_mark_is_read_once_and_wakes_nobody_again(self):
+        self.quiet(1)
+        sent = len(self.sends(1))
+        self.put(1, lambda doc: doc["last"].pop("mark"))
+        for _ in range(3):
+            self.t += 60
+            self.tick()
+        self.assertEqual((self.reads(), len(self.sends(1))), ([["1"]], sent))
+
+    def test_a_branch_of_a_changed_prs_repo_is_read_with_it_so_a_merge_at_its_push_reaches_its_pusher(self):
+        self.quiet(1)
+        self.fixture("branch-o-r-feat", [])
+        self.push(1, 2, "a1", int(self.t) - 33 * 60)
+        self.tick()
+        self.node(1, updated="2026-01-02T00:00:09Z", state="MERGED")
+        self.t += 60
+        self.tick()
+        self.assertEqual(self.reads(), [["feat"], ["1", "feat"]])
+        self.assertEqual([s["conv"] for s in self.state(1)["subscribers"]], [conv(1, 1), conv(1, 2)])
 
 
 class CadenceTests(Polled, unittest.TestCase):
