@@ -570,7 +570,8 @@ class ProbeTests(Polled, unittest.TestCase):
         self.tick()
         asked = dict(json.loads(line) for line in (self.stubs / "queries.log").read_text().splitlines())
         for kind, fields in (("probe", ("updatedAt", "comments(last:1){nodes{id}}", "reviews(last:1){nodes{id}}")),
-                             ("gh", (" updatedAt ", " comments(last:5){nodes{id ", " reviews(last:5){nodes{id ",
+                             ("gh", (" updatedAt ", " comments(last:5){nodes{id author{__typename login} body url createdAt}}",
+                                     " reviews(last:5){nodes{id author{__typename login} state body url submittedAt}}",
                                      "... on CheckRun{name status conclusion detailsUrl checkSuite{app{slug}} "))):
             for field in fields:
                 self.assertIn(field, asked[kind])
@@ -601,9 +602,10 @@ class ProbeTests(Polled, unittest.TestCase):
         due = self.state(1)["due"]
         self.node(1, comment="C1")
         self.t = due - 30
+        tried = []
         with contextlib.redirect_stderr(io.StringIO()):
-            wakes.tick(self.clock, self.fx, self.failing)
-        self.assertEqual(self.state(1)["due"], due)
+            wakes.tick(self.clock, self.fx, lambda keys: tried.append(keys) or self.failing(keys))
+        self.assertEqual((tried, self.state(1)["due"]), ([[URL.format(1)]], due))
         self.t = due
         with contextlib.redirect_stderr(io.StringIO()):
             wakes.tick(self.clock, self.fx, self.failing)
