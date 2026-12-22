@@ -37,8 +37,12 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   an ended PR whose repo turns unreadable after a push at its merged head pruned a week after its end,
   and one a `cos watch` put back in the reads pruned then too,
   though each read fails.
-- `ProbeTests`: a quiet PR with a new comment, review or `updatedAt`, or a new review alone, read in full in the next pass and one beside it, unchanged, not;
-  a new comment waking its session two passes on;
+- `ProbeTests`: a quiet PR with a new comment, review, thread reply or `updatedAt`, read in full in the next pass and one beside it, unchanged, not;
+  a new comment, or a thread reply, waking its session two passes on;
+  both queries asking for the fields the probe compares, and the full one for each check's app;
+  a held wake confirmed at the next pass after a probe that took 6 s, and 60 s after a confirming read that failed;
+  a failed read of a changed PR leaving its own next read where it was;
+  a probe that stalls on two owners ended at its one limit, the third's answer used;
   a PR whose full read is due not probed, nor an ended one;
   feedback that lands after a full read's answer found by a later probe, though a probe and a full read failed in between;
   a failed probe's one stderr line, its cause with no control character, and no doc changed;

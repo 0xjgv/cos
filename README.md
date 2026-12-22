@@ -995,7 +995,8 @@ when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason 
 Each PR is read every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while it has checks running, a fresh head or a wake to confirm, by its own state alone; a pushed branch with no PR yet is read every `COS_POLL_HOT_S` for 30 minutes after its newest push, then every `COS_POLL_S`.
 Each pass also asks GitHub one light question (1 point of the hourly 5,000 for 20 PRs, where the full read costs 62) about the open PRs whose read is not due: when each was updated and the ids of its newest comment and newest review, a thread reply being a review too.
 It reads in full at once each PR whose answer differs from what its last full read saw, so feedback on a quiet PR is found within a minute; a thread resolved or a check run again changes none of the three and waits for the PR's own read.
-A changed PR whose full read then fails is read again at the next pass.
+A changed PR whose full read then fails is read again at the next pass whose probe answers, and at its own time at the latest.
+The probe takes 10 seconds at most, and a PR it did not get to counts as one it could not read.
 A probe that fails prints one line on stderr with its cause and changes no PR's next read.
 Each delay counts from when the read began, and a pass reads each PR or branch due within 5 seconds of its start (half `COS_POLL_HOT_S` at most), so one read every `COS_POLL_HOT_S` (60) is read at each pass, however long a read takes or late a pass starts.
 A pushed branch with no PR yet is also read in the same call as each PR of its repo, so a PR that reads merged at the branch's push takes that pusher on, and the PR's next read tells it the end unless the end was recorded first (every subscriber the PR had told or declined).
@@ -1195,7 +1196,7 @@ The header holds the PR's URL once, and an item under it prints its `#<fragment>
 The `next if you don't answer:` line names the next candidate's Reason address, or its conversation id when it has none, and is left out when there is none.
 A log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`.
 Which pending checks hold a wake depends on its flags: any check with `ci-failed`, so one wake names every failure, and with feedback alone (`review-threads`, `pr-comments`, `changes-requested`) any but a job of GitHub Actions (the app `github-actions`).
-A review bot's own check ends once its comments are in, so the wake goes 1 to 2 minutes after a round, whatever CI still runs; a commit status, which names no app, holds it too.
+A review bot's own check ends once its comments are in, so the wake goes 1 to 2 minutes after a round though GitHub Actions still runs; another app's check, or a commit status, which names no app, holds it until it ends.
 A review posted by a GitHub Actions job is held by nothing but the confirming read, so one that posts for longer than a minute can wake twice.
 Each wake key (`wake_key`, below) wakes once: a push,
 a new flag,

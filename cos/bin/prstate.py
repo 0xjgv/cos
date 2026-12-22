@@ -62,6 +62,7 @@ SINCE_S = 24 * 3600
 NO_CHECKS_S = int(os.environ.get("COS_NO_CHECKS_S") or 120)
 SETTLE_MAX_S = float(os.environ.get("COS_SETTLE_MAX_MIN") or 10) * 60
 POLL_S = max(1, int(os.environ.get("COS_POLL_S") or 330))  # seconds between the wakes loop's reads of a PR
+PROBE_S = 10  # seconds the wakes loop's probe may take in all, since the reads that are due wait behind it
 PR_STATES = ("OPEN", "CLOSED", "MERGED")
 CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
 OSC = r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)"
@@ -87,7 +88,7 @@ def gh(url, *args, timeout=60, check=False):
         last = (done.stderr.strip().splitlines() or ["no output"])[-1][:200]
         failed = Failed(f"gh exited {done.returncode}: {last}", done.stdout) if done.returncode else None
     except subprocess.TimeoutExpired:
-        failed = Failed(f"gh timed out after {timeout} s")
+        failed = Failed(f"gh timed out after {round(timeout, 1):g} s")
     except OSError as exc:
         failed = Failed(f"gh could not start: {exc}")
     if failed and check:
@@ -365,17 +366,19 @@ def said(error):
     return (text.strip().splitlines() or [text])[0][:200]
 
 
-def marks(urls, timeout=60):
-    """read's ({url: mark or None}, {url: why its read failed}) for PR urls."""
-    return read(urls, timeout, light=True)
+def marks(urls):
+    """read's ({url: mark or None}, {url: why its read failed}) for PR urls, within PROBE_S in all: a url it did not
+    get to in that time is unread."""
+    return read(urls, light_by=time.monotonic() + PROBE_S)
 
 
-def read(urls, timeout=60, light=False):
+def read(urls, timeout=60, light_by=None):
     """({url: facts or None}, {url: why its read failed}). The facts are the FACTS (github_facts) of a url
     keys.change_ref reads whole as a PR's, the head (head) of the first of its branch's PRs that reads open at a head
     for a url TREE matches whole, from one GraphQL read per CHUNK URLs of an owner; None for a branch with no such PR,
     for a url that is neither (a compare key: nothing reads one yet), and for each url a failure left unread, which the
-    second names with its cause. With light, a PR's mark stands in for its facts.
+    second names with its cause. With light_by, a time.monotonic() no call here outlasts, a PR's
+    mark stands in for its facts.
     A failure is never read as facts. GitHub answers a query it could run in part with data and errors, each error's
     path starting at the alias it belongs to: a repository it cannot find is a null alias, a PR it cannot find a null
     pullRequest, and a field it cannot read is null alone in a PR node that reads whole beside it, where a null rollup
@@ -413,11 +416,14 @@ def read(urls, timeout=60, light=False):
                     aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
             query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}"
             if any(kind == "pr" for _, kind, _ in batch):
-                query += f"\n{MARK if light else FRAGMENT}"
+                query += f"\n{FRAGMENT if light_by is None else MARK}"
             # cos-gh picks the owner's account from the URL it is given, so a PR's goes as its key, in lowercase.
+            left = timeout if light_by is None else min(timeout, light_by - time.monotonic())
             try:
+                if left <= 0:
+                    raise Failed(f"the probe's {PROBE_S} s ran out")
                 out, failure = gh(keys.change_key(batch[0][0]) or batch[0][0], "api", "graphql", *args, "-f",
-                                  f"query={query}", timeout=timeout, check=True), None
+                                  f"query={query}", timeout=left, check=True), None
             except Failed as exc:  # gh exits 1 on a reply that holds errors, and prints it whole
                 out, failure = exc.out, str(exc)
             try:
@@ -440,7 +446,7 @@ def read(urls, timeout=60, light=False):
                               for e in errors)
                 if len(batch) > 1 and errors and "data" not in reply and not limited:
                     for url, _, _ in batch:
-                        one, one_why = read([url], timeout, light)
+                        one, one_why = read([url], timeout, light_by)
                         found[url] = one[url]
                         why.update(one_why)
                 else:
@@ -469,7 +475,7 @@ def read(urls, timeout=60, light=False):
                     if not isinstance(pr, dict) or not pr.get("headRefOid"):
                         why[url] = "GitHub's reply holds no PR with a head for it"
                         continue
-                    if light:
+                    if light_by is not None:
                         found[url] = mark(pr)
                         continue
                     try:

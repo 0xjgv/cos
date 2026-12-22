@@ -676,7 +676,8 @@ HELP = (
             "with no value it removes the rule; `--for <number>m|h|d` (1 to 99999) ends it by itself; every other word after the key "
             "is the value",
             "once a `kinds` rule ends, a PR that still has the kind open gets its wake at its next read and the one "
-            "that confirms it, about 6.5 minutes at most, or up to 10 more while its checks run",
+            "that confirms it, about 6.5 minutes at most, or up to 10 more while a check that holds "
+            "it runs (`cos help wakes`)",
             "any shell or session may run it; a bad argument exits 2, a wakes.db that cannot be written exits 1 with "
             "the cause, and neither writes anything")),
         ("rules", "[<PR url>]", "the rules `cos set` wrote, or those that hold for a PR", "r", ("rules [<PR url>]",), (
