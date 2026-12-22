@@ -26,7 +26,9 @@ FRAGMENT = """fragment pr on PullRequest{
   reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:1){nodes{author{login} body url}}
     replies: comments(last:5){nodes{id author{login} body}}}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount nodes{
-    ... on CheckRun{name status conclusion detailsUrl annotations(first:2){nodes{message}}} ... on StatusContext{context state targetUrl}}}}}}}}"""
+    ... on CheckRun{name status conclusion detailsUrl checkSuite{app{slug}} annotations(first:2){nodes{message}}}
+    ... on StatusContext{context state targetUrl}}}}}}}}"""
+MARK = """fragment pr on PullRequest{headRefOid updatedAt comments(last:1){nodes{id}} reviews(last:1){nodes{id}}}"""
 # A branch's open PRs are read only far enough to match one to a push (find_pr): at the full fragment
 # ten of them cost 21 points a read.
 HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
@@ -45,7 +47,7 @@ FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-com
 # a subset of the state it derives, so a reader of either reads one name.
 FACTS = ("state", "number", "url", "branch", "sha", "head_repo", "title", "base", "base_sha", "base_oid", "mergeable",
          "merge_state", "review", "requested", "threads", "rerequest", "changes_on_head", "checks", "updated_at",
-         "committed_at", "merged_at", "merged_by", "diff", "comments")
+         "mark", "committed_at", "merged_at", "merged_by", "diff", "comments")
 STUCK = {"idle": "lead idle", "hung": "lead hung", "error": "lead error"}  # the board's next for a no-PR lead's pane
 # shortcut: the query reads 50 reviews and review requests, 100 threads, the last 5
 # comments of each and 100 checks; raise the counts if a PR outgrows them.
@@ -98,15 +100,25 @@ def head(pr):
             "head_repo": (pr.get("headRepository") or {}).get("nameWithOwner") or ""}
 
 
+def mark(pr):
+    """What a PR's GraphQL node, read with FRAGMENT or MARK, shows of its newest activity: [updatedAt, its newest
+    comment's id, its newest review's], None for each it lacks. A thread reply is a review of its own. updatedAt alone
+    can stay older than the newest review."""
+    return [pr.get("updatedAt"), *((((pr.get(field) or {}).get("nodes") or [{}])[-1] or {}).get("id")
+                                   for field in ("comments", "reviews"))]
+
+
 def github_facts(pr):
     """The FACTS of a PR's GraphQL node, parsed and judged nowhere: derive makes its state from them. number may be
     None; changes_on_head is whether a review requested changes on the head (each reviewer's latest opinion, else
-    the PR's review decision); base_oid is GitHub's baseRefOid, the base verify.judge reads a review's patch id on.
+    the PR's review decision); base_oid is GitHub's baseRefOid, the base verify.judge reads a review's patch id on;
+    checks.ci_only is whether every pending check is a job of GitHub Actions (the app github-actions), False when none is
+    pending or a check went unread; mark is mark's.
     ValueError for a node check_facts refuses (no lifecycle, say)."""
     author = (pr.get("author") or {}).get("login")
     commit = (((pr.get("commits") or {}).get("nodes") or [{}])[0] or {}).get("commit") or {}
     rollup = commit.get("statusCheckRollup") or {}
-    passed, failed, pending, blocked, ours = 0, [], [], [], []
+    passed, failed, pending, blocked, ours, apps = 0, [], [], [], [], set()
     for c in ((rollup.get("contexts") or {}).get("nodes") or []):
         if c.get("context") == "cos":  # cos's own verdict (verify.post), which judge already gates the queue on
             ours.append(c.get("state"))
@@ -120,6 +132,7 @@ def github_facts(pr):
             failed.append({"name": name, "url": c.get("detailsUrl") or c.get("targetUrl") or ""})
         elif result in PENDING or ("status" in c and c.get("status") != "COMPLETED") or not result:
             pending.append(name)
+            apps.add(((c.get("checkSuite") or {}).get("app") or {}).get("slug"))
         else:
             passed += 1
     counted = passed + len(failed) + len(pending) + len(blocked)
@@ -171,8 +184,9 @@ def github_facts(pr):
             "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
             "rerequest": rerequest if pr.get("state") == "OPEN" else [],
             "changes_on_head": any(changes_on_head) if changes_on_head else review == "CHANGES_REQUESTED",
-            "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending, "blocked": blocked},
-            "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate"),
+            "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending, "blocked": blocked,
+                       "ci_only": apps == {"github-actions"} and not unread},
+            "updated_at": pr.get("updatedAt"), "mark": mark(pr), "committed_at": commit.get("committedDate"),
             "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or "",
             "diff": diff(pr), "comments": unanswered(pr, author, commit.get("committedDate"))})
 
@@ -350,12 +364,17 @@ def said(error):
     return (text.strip().splitlines() or [text])[0][:200]
 
 
-def read(urls, timeout=60):
+def marks(urls, timeout=60):
+    """read's ({url: mark or None}, {url: why its read failed}) for PR urls, at 1 point for 20 PRs, where facts cost 62."""
+    return read(urls, timeout, light=True)
+
+
+def read(urls, timeout=60, light=False):
     """({url: facts or None}, {url: why its read failed}). The facts are the FACTS (github_facts) of a url
     keys.change_ref reads whole as a PR's, the head (head) of the first of its branch's PRs that reads open at a head
     for a url TREE matches whole, from one GraphQL read per CHUNK URLs of an owner; None for a branch with no such PR,
     for a url that is neither (a compare key: nothing reads one yet), and for each url a failure left unread, which the
-    second names with its cause.
+    second names with its cause. With light, a PR's mark stands in for its facts.
     A failure is never read as facts. GitHub answers a query it could run in part with data and errors, each error's
     path starting at the alias it belongs to: a repository it cannot find is a null alias, a PR it cannot find a null
     pullRequest, and a field it cannot read is null alone in a PR node that reads whole beside it, where a null rollup
@@ -393,7 +412,7 @@ def read(urls, timeout=60):
                     aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
             query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}"
             if any(kind == "pr" for _, kind, _ in batch):
-                query += f"\n{FRAGMENT}"
+                query += f"\n{MARK if light else FRAGMENT}"
             # cos-gh picks the owner's account from the URL it is given, so a PR's goes as its key, in lowercase.
             try:
                 out, failure = gh(keys.change_key(batch[0][0]) or batch[0][0], "api", "graphql", *args, "-f",
@@ -420,7 +439,7 @@ def read(urls, timeout=60):
                               for e in errors)
                 if len(batch) > 1 and errors and "data" not in reply and not limited:
                     for url, _, _ in batch:
-                        one, one_why = read([url], timeout)
+                        one, one_why = read([url], timeout, light)
                         found[url] = one[url]
                         why.update(one_why)
                 else:
@@ -448,6 +467,9 @@ def read(urls, timeout=60):
                 if kind == "pr":
                     if not isinstance(pr, dict) or not pr.get("headRefOid"):
                         why[url] = "GitHub's reply holds no PR with a head for it"
+                        continue
+                    if light:
+                        found[url] = mark(pr)
                         continue
                     try:
                         s = github_facts(pr)
@@ -615,17 +637,24 @@ def pending(s):
     return bool(checks.get("pending")) or checks.get("rollup") in ("PENDING", "EXPECTED")
 
 
+def holds(s):
+    """Whether a pending check of s holds its wake: any for a failed check, so one wake names every failure; for
+    review feedback any but GitHub Actions' (checks.ci_only), since a review bot's own check ends once its comments are
+    in, and CI says nothing of them. A state stored without ci_only is held by any."""
+    return pending(s) and ("ci-failed" in s["flags"] or not s["checks"].get("ci_only"))
+
+
 def wake_due(s, seen, now):
     """Whether s's wake_key is due at now (epoch seconds), and the settle record {"key", "first_seen"} to keep for
     the next read; seen is the record the last read kept while holding a wake, cleared once one goes out. One burst
-    of activity can span two reads, so a key is due once a later read finds it again with no checks pending, or
-    SETTLE_MAX_S after the hold began, however often the key changed since; a conflict alone is due at once. Which
-    checks failed does not count here (CI_PART): one that fails as the others finish belongs to the burst, so the
-    wake that follows names every failure."""
+    of activity can span two reads, so a key is due once a later read finds it again with no pending check that holds
+    it (holds), or SETTLE_MAX_S after the hold began, however often the key changed since; a conflict alone is due at
+    once. Which checks failed does not count here (CI_PART): one that fails as the others finish belongs to the burst,
+    so the wake that follows names every failure."""
     key = s["wake_key"]
     again = bool(seen) and CI_PART.sub("", seen["key"]) == CI_PART.sub("", key)
     record = {"key": key, "first_seen": seen["first_seen"] if seen else now}
-    due = s["flags"] == ["conflict"] or again and not pending(s) or now - record["first_seen"] >= SETTLE_MAX_S
+    due = s["flags"] == ["conflict"] or again and not holds(s) or now - record["first_seen"] >= SETTLE_MAX_S
     return due, record
 
 

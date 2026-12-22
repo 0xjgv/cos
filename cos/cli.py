@@ -108,16 +108,20 @@ HELP = (
             "call: every COS_POLL_S seconds (330), or COS_POLL_HOT_S (60) while a PR has checks running, a head "
             "committed in the last 30 minutes or a wake waiting for its confirming read, or while a branch was "
             "pushed in the last 30 minutes with no PR yet; a failed read moves that key's next read on",
+            "a pass also probes the open PRs whose read is not due, 20 to a call that costs 1 point, for when each was "
+            "updated and its newest comment and review, and reads in full at once each one that changed since its last "
+            "full read; a probe that fails says so on stderr and moves no read",
             "a read that fails is never stored: a PR or branch GitHub's reply names in an error, or whose batch "
             "printed no reply, is left unread for that read with what its doc last read standing; a branch left "
             "unread moves to no PR "
             "that pass; a batch that failed whole is read again one key per call only when GitHub refused the query "
             "before running it, not for a rate limit; a pass that reads no key of a read holding a PR says so on "
             "stderr",
-            "a read holds a new wake key until a later read finds it again with no checks pending, so one burst "
-            "split across two reads sends one WAKE naming all of it and a failed check waits for the checks still "
-            "running; a conflict alone goes at once, and a held wake goes COS_SETTLE_MAX_MIN minutes (10) after the "
-            "hold began however often its key changed, so a hung check or a stream of comments cannot hold it",
+            "a read holds a new wake key until a later read finds it again with no check pending that holds it, so "
+            "one burst split across two reads sends one WAKE naming all of it: a failed check, alone or beside review "
+            "feedback, waits for every check still running, and feedback alone for any but GitHub Actions' (a review "
+            "bot's, a commit status); a conflict alone goes at once, and a held wake goes COS_SETTLE_MAX_MIN minutes "
+            "(10) after the hold began however often its key changed, so a hung check or a stream of comments cannot hold it",
             "a wake goes to one subscriber at a time: the owner while active, then the rest in order, an offline one "
             "included unless it declined; the pass delivers the packet (`round <k>` from the second CI round on the "
             "same checks), naming the next subscriber, through this machine's deliver (`cos help teammate`), and "
@@ -1008,9 +1012,9 @@ ENV = """the environment cos reads
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
   COS_SOURCE              the git repo `cos update main` clones (https://github.com/0xjgv/cos)
-  COS_POLL_S              seconds between the wakes loop's GitHub reads of a PR (330)
+  COS_POLL_S              seconds between the wakes loop's full GitHub reads of a PR nothing changed on (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
-  COS_SETTLE_MAX_MIN      minutes a wake waits for its confirming read at most (10)
+  COS_SETTLE_MAX_MIN      minutes a wake waits for its confirming read and for checks at most (10)
   COS_ACK_MIN, COS_ACK_S  minutes (15), or seconds, a delivered wake waits for its owner's push or ack
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_LEADS_MAX           `cos start` refuses a new lead while this many tasks with a lead (5) are open in its ledger

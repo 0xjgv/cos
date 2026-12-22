@@ -993,6 +993,10 @@ for `cos pr` (from its doc's `last`, `no_checks` and `acks`),
 `python3 cos/bin/change.py read <key> [--timeout N]` prints one state as JSON;
 when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason (`change: no read of <PR>`).
 Each PR is read every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while it has checks running, a fresh head or a wake to confirm, by its own state alone; a pushed branch with no PR yet is read every `COS_POLL_HOT_S` for 30 minutes after its newest push, then every `COS_POLL_S`.
+Each pass also asks GitHub one light question (1 point of the hourly 5,000 for 20 PRs, where the full read costs 62) about the open PRs whose read is not due: when each was updated and the ids of its newest comment and newest review, a thread reply being a review too.
+It reads in full at once each PR whose answer differs from what its last full read saw, so feedback on a quiet PR is found within a minute; a thread resolved or a check run again changes none of the three and waits for the PR's own read.
+A changed PR whose full read then fails is read again at the next pass.
+A probe that fails prints one line on stderr with its cause and changes no PR's next read.
 Each delay counts from when the read began, and a pass reads each PR or branch due within 5 seconds of its start (half `COS_POLL_HOT_S` at most), so one read every `COS_POLL_HOT_S` (60) is read at each pass, however long a read takes or late a pass starts.
 A pushed branch with no PR yet is also read in the same call as each PR of its repo, so a PR that reads merged at the branch's push takes that pusher on, and the PR's next read tells it the end unless the end was recorded first (every subscriber the PR had told or declined).
 A read that fails is never stored as a PR's facts: the PR or branch is left unread for that read, and what its doc last read stands.
@@ -1169,7 +1173,7 @@ nor does one a `cos ack` answered: see Answering without a push).
 `base-moved` (the base branch changed a file the PR changes since the tip `cos verify` recorded for the head: see Local check, under [Leads](#leads)) is set only on a PR that would otherwise read ready, so it comes alone.
 When they are non-empty and differ from the last wake for that head SHA,
 flags and set of open threads,
-and a later read finds the same key with no checks pending (a conflict alone at once; at most `COS_SETTLE_MAX_MIN` minutes, 10, after the hold began),
+and a later read finds the same key with no check pending that holds it (a conflict alone goes at once; at most `COS_SETTLE_MAX_MIN` minutes, 10, after the hold began),
 one session,
 picked as Who gets a WAKE says,
 gets one Reason message,
@@ -1190,6 +1194,9 @@ no push: cos ack <url> "<why>" (--ask asks your human) · stop: cos unwatch <url
 The header holds the PR's URL once, and an item under it prints its `#<fragment>` alone; any other URL prints whole.
 The `next if you don't answer:` line names the next candidate's Reason address, or its conversation id when it has none, and is left out when there is none.
 A log `gh` could not read is the one line `(log not read: <why>; run gh run view …)`.
+Which pending checks hold a wake depends on its flags: any check with `ci-failed`, so one wake names every failure, and with feedback alone (`review-threads`, `pr-comments`, `changes-requested`) any but a job of GitHub Actions (the app `github-actions`).
+A review bot's own check ends once its comments are in, so the wake goes 1 to 2 minutes after a round, whatever CI still runs; a commit status, which names no app, holds it too.
+A review posted by a GitHub Actions job is held by nothing but the confirming read, so one that posts for longer than a minute can wake twice.
 Each wake key (`wake_key`, below) wakes once: a push,
 a new flag,
 a new thread or a reviewer's answer in an open thread,
@@ -1269,7 +1276,8 @@ A close waiting on a busy lead keeps its bound: one that passed in the pause clo
 
 When a `kinds` rule starts or ends, by removal or once its `--for <number>m|h|d` passes, and drops or gives back a kind that the PR's last read found open, the PR's next read decides what goes out.
 Until that read no wake of the PR is sent, timed, replayed or popped up, not even one that names no dropped kind.
-If the kind is still open, the read then sends one wake for the kinds that show, if any, even when they woke their session before and it answered: at that read and the one that confirms it, about 6.5 minutes at most, or up to `COS_SETTLE_MAX_MIN`, 10, more while the PR's checks run.
+If the kind is still open, the read then sends one wake for the kinds that show, if any, even when they woke their session before and it answered.
+It goes at that read and the one that confirms it, about 6.5 minutes at most, or up to `COS_SETTLE_MAX_MIN`, 10, more while a check that holds it runs (see Wake rule).
 If the kind has closed and the rest shows as before, a wake already sent for that rest goes on as it was, with its ack timer; a read that finds the PR needing nothing clears the wake.
 A wake that names a kind a rule drops waits for as long as the rule holds.
 A session resumed while its wake waits is shown nothing, and no ack timer runs on it.

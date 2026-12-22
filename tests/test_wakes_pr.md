@@ -93,9 +93,13 @@ A wait is a pass at a later clock (`later`).
   a re-request whose last subscriber declines while it fails pops up nothing and is asked again once a new subscriber's read is stored;
   and a missed wake answered while another PR's pop-up goes pops up nothing.
 - `SettleRuleTests`, `AckRuleTests`: `prstate`'s settle and ack rules.
+  Feedback waits for a pending check but for GitHub Actions' own, a failed check beside it or alone waits for those too, and a state that names no app is held by any, each until the cap.
   A check that fails as the others finish counts as the same burst, though which checks failed is in the key.
   An ack row answers a `ci-failed` key with its `ci:` part, after a conflict's base too, or one an earlier build wrote without it, but not a `ci:` part with no `ci-failed` flag, in capitals or before a conflict's base.
-- `SettleTests`, `SettleAckTests`: the settle across reads, the settle kept after a failed send even while a check reruns, the hot delay for a held wake or a running check and the cold one for an idle PR, and a settling key retiring the pending wake.
+- `SettleTests`, `SettleAckTests`: the settle across reads, the settle kept after a failed send even while a check reruns, the hot delay for a held wake or a running check and the cold one for an idle PR, and a settling key retiring the pending wake;
+  feedback sent while CI runs, after which checks that pass send nothing and two that fail one after the other send one wake naming both;
+  a round whose comments come in two parts while a review bot's check runs sent as one wake naming both;
+  and a `last` an earlier build stored, with no app named, held as its checks run, its delivered wake not sent again.
 - `BranchPushTests`: a branch's pushes kept per conversation until a tree read promotes them to the PR, later pushes forwarded to it until it ends, and the branch pruned a week after its last push.
 - `AckAnswersCommentsTests`: an ack answers the comments its key named at its head, so the PR reads ready and is a `cos queue` item; an ack that lands while a read's logs are read, outside the transaction, is read with that read.
 - `StoreTests`: a write that raises writes nothing,

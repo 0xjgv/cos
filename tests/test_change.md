@@ -32,6 +32,7 @@ or with an empty head;
 facts carrying derived fields and other keys (`ready`, `flags`, an old `no_checks_since` on a head with checks, a `flags_since` with no flags, `read_at`, `viewer`) pass as the facts alone, and `derive` makes none of those fields from them;
 the state holds each fact by its name;
 `base_oid` is GitHub's `baseRefOid` and `base_sha` the base branch's head;
+`checks.ci_only` is true only when every pending check is a job of the app `github-actions`: not beside another app's, a run with no app, a commit status or a check left unread, nor with none pending;
 `changes_on_head` is one boolean, from each reviewer's latest opinion on the head, else the review decision, and drives `changes-requested`;
 the status cos posts (a context named `cos`) counts toward no check nor `totalCount`: failing beside a passing check it leaves the rollup `SUCCESS`,
 no failed check,
