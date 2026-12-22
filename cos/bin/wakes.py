@@ -947,23 +947,24 @@ def observed(key, facts, seen, start, clock, fx, held=False):
     An earlier due stands when it was asked for since the read began (hurry: a hurried count other than seen, the one it
     was read at), or when the read failed ahead of it. held is whether a pause held it in the pass's first
     drain, though it may be over by now. True when it stored a read."""
-    def derived(doc, now):
-        return facts and prstate.derive(prstate.check_facts(facts), dict(prstate.object_prior(doc), moved=moved), now)
+    def derived(doc, now, table):
+        prior = dict(prstate.object_prior(doc, rules.named(table, key, now)), moved=moved)
+        return facts and prstate.derive(prstate.check_facts(facts), prior, now)
 
     def unasked(s):
         return moved is None and s and s["state"] == "OPEN" and s["ready"]
     moved = None  # fx.moved's answer, {} for none, once asked
     while True:
-        doc, now = read_pr(key), clock()
-        s = derived(doc, now)
+        doc, table, now = read_pr(key), read_rules(), clock()
+        s = derived(doc, now, table)
         if unasked(s):
             moved = fx.moved(s) or {}
-            s = derived(doc, now)
-        tails = s and logs(doc, prstate.only(s, rules.dropped(read_rules(), key, now)), fx)
+            s = derived(doc, now, table)
+        tails = s and logs(doc, prstate.only(s, rules.dropped(table, key, now)), fx)
         with write() as tx:
             doc, now = tx.get("PR", key), clock()
             table = tx.get(*rules.ROW)
-            s, dropped = derived(doc, now), rules.dropped(table, key, now)
+            s, dropped = derived(doc, now, table), rules.dropped(table, key, now)
             if unasked(s):  # an ack since the first derive left it ready
                 continue
             if s and "viewer" in facts:

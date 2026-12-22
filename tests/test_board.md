@@ -35,6 +35,7 @@ before the one line (with Rex down, under `rex-agents`' exit status and stderr) 
 and with `wakes.db` unreadable no Rex call;
 `--live` (one GraphQL call, Rex's panes, an ended task still from `wakes.db`, nothing written; with `--delta` a second read with nothing changed only its header lines, needs the human and the count; with `wakes.db` unreadable the board, one line and exit 1);
 `--live` deriving each PR from its doc's `last` and `no_checks` wait, as `cos serve`'s loop does (`wakes.observed`) (a PR an hour into its wait at its head, last read closed at another head, open at that head again: `human merges`);
+`--live` counting the accounts a `bots` rule names as review bots (four rounds of one: `next: 4 bot review rounds, lead not woken`), on the PR the rule is for alone;
 `--live` keeping a PR's merged `last` over an open read of it, as `wakes.observe` does (`next: close`), an earlier build's lifecycle-only merged `last` too (`(merged)`, for a gone lead `next: close`, not `resume`), and showing a PR open again after a closed `last`;
 `--delta` from a conversation's shell (`CLAUDE_CODE_SESSION_ID`): its first read the whole board, as plain `cos board` prints it;
 a read with nothing changed the header lines, needs the human in full and `<n> tasks and <m> requests unchanged since <HH:MM>Z`, the time its cursor (`<ledger>/board-cursor/<hash>.json`) recorded;

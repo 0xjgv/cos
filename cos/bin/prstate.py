@@ -236,11 +236,12 @@ def prior(last=None, no_checks=None, acks=None):
             "acks": acks if isinstance(acks, list) else []}
 
 
-def object_prior(o):
-    """derive's prior from o, a PR doc as wakes.read reads it ({} for none): what the loop derives with, so a fresh
-    read of the PR (cos board --live, cos pr) reads its flags, ready and next as the loop does."""
+def object_prior(o, bots=()):
+    """derive's prior from o, a PR doc as wakes.read reads it ({} for none), and bots, the logins rules.named gives for
+    the PR: what the loop derives with, so a fresh read of the PR (cos board --live, cos pr) reads its flags, ready and
+    next as the loop does."""
     o = o if isinstance(o, dict) else {}
-    return prior(o.get("last"), o.get("no_checks"), o.get("acks"))
+    return dict(prior(o.get("last"), o.get("no_checks"), o.get("acks")), bots=set(bots))
 
 
 def derive(facts, prior, now):
@@ -262,7 +263,7 @@ def derive(facts, prior, now):
           "changes-requested": s["changes_on_head"], "review-threads": bool(s["threads"]),
           "pr-comments": bool(unacked(s))}
     s["flags"] = [f for f in FLAGS if on.get(f)]
-    held = s["state"] == "OPEN" and capped(s)
+    held = s["state"] == "OPEN" and capped(s, prior.get("bots") or set())
     if held:
         s["capped"] = held
     settle(s, ci == "SUCCESS")
@@ -312,16 +313,19 @@ def feedback(pr, author):
     return list(found.values())
 
 
-def capped(s):
+def capped(s, bots):
     """{"rounds", "ids"} for a PR whose lead is woken for no more bot review, else None: bots opened threads on rounds
     heads, more than BOT_ROUNDS, since a person last wrote on it (feedback), and one no person wrote in is open. ids are
-    those open threads and the bots' comments beside them, which no wake shows (only)."""
-    spoke = max((f["at"] for f in s["feedback"] if not f["bot"]), default="")
-    heads = {f["head"] for f in s["feedback"] if f["bot"] and f["head"] and f["at"] > spoke}
-    threads = [t["id"] for t in s["threads"] if not t["people"]]
+    those open threads and the bots' comments beside them, which no wake shows (only). bots are the logins, in lower
+    case, a rule counts as bots beside those GitHub types so."""
+    by_bots = [f for f in s["feedback"] if f["bot"] or f["who"].lower() in bots]
+    spoke = max((f["at"] for f in s["feedback"] if f not in by_bots), default="")
+    heads = {f["head"] for f in by_bots if f["head"] and f["at"] > spoke}
+    threads = [t["id"] for t in s["threads"] if bots.issuperset(p.lower() for p in t["people"])]
     if len(heads) <= BOT_ROUNDS or not threads:
         return None
-    return {"rounds": len(heads), "ids": threads + [c["id"] for c in s["comments"] if c["bot"]]}
+    return {"rounds": len(heads), "ids": threads + [c["id"] for c in s["comments"]
+                                                     if c["bot"] or c["author"].lower() in bots]}
 
 
 def cap_line(s):

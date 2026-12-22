@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_rules import Ruled  # noqa: E402
 from wake_harness import URL, Wakes, conv  # noqa: E402
 
 import prstate  # noqa: E402
@@ -211,6 +212,50 @@ class WakeTests(Wakes, unittest.TestCase):
         self.session(34, 1, False)
         self.live(34, 1)
         self.assertEqual(self.session(34, 1, True), [])
+
+
+class NamedTests(Ruled, unittest.TestCase):
+    """An account GitHub types as a user, counted as a bot by a bots rule."""
+
+    def loop(self, n, last, **more):
+        opened = [thread("Scan-Bot", h, h * 10 + 5, "User", resolved=h < last) for h in range(1, last + 1)]
+        reviews = [said("Scan-Bot", h * 10 + 6, "1 issue found", "User") for h in range(1, last + 1)]
+        return node(n, last, [*opened, *more.pop("threads", ())], reviews=[*reviews, *more.pop("reviews", ())], **more)
+
+    def rounds(self, n, last, **more):
+        for h in range(1, last + 1):
+            for _ in range(2):
+                self.run_pass({URL.format(n): prstate.github_facts(self.loop(n, h, **more))})
+        return len(self.sends(n))
+
+    def test_its_rounds_wake_the_lead_without_a_rule_and_stop_after_three_with_one(self):
+        self.set("o/r#2", "bots", "other-bot,scan-bot")
+        for n, sent in ((1, 5), (2, 3)):
+            self.subscribe(n, 1)
+            self.assertEqual(self.rounds(n, 5), sent)
+        self.assertEqual((self.state(1)["last"].get("capped"), self.state(2)["last"]["capped"]["rounds"]), (None, 5))
+
+    def test_a_rule_holds_from_the_next_read_and_its_removal_sends_what_it_held(self):
+        self.subscribe(3, 1)
+        self.assertEqual(self.rounds(3, 4), 4)
+        self.set("*", "bots", "SCAN-BOT")
+        for h, sent in ((5, 4), (6, 4)):
+            for _ in range(2):
+                self.run_pass({URL.format(3): prstate.github_facts(self.loop(3, h))})
+            self.assertEqual(len(self.sends(3)), sent)
+        self.set("*", "bots")
+        for _ in range(2):
+            self.run_pass({URL.format(3): prstate.github_facts(self.loop(3, 6))})
+        self.assertEqual(len(self.sends(3)), 5)
+
+    def test_a_person_still_starts_the_count_over_and_wakes_the_lead(self):
+        self.set("o/*", "bots", "scan-bot")
+        self.subscribe(4, 1)
+        self.assertEqual(self.rounds(4, 4), 3)
+        for _ in range(2):
+            self.run_pass({URL.format(4): prstate.github_facts(self.loop(4, 4, reviews=[said("ann", 47, "go on", "User")]))})
+        self.assertIn("review: ann: go on", self.sends(4)[-1])
+        self.assertEqual(len(self.sends(4)), 4)
 
 
 class ShownTests(unittest.TestCase):

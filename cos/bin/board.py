@@ -34,6 +34,7 @@ import flag
 import identities
 import keys
 import prstate
+import rules
 import wakes
 import waiting as teammate_waits  # board's waiting() is the human's
 
@@ -228,7 +229,8 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
         return 1
     if live:
         urls = [(t, (t.get("fields") or {}).get("pr")) for t, *_ in rows if (t.get("fields") or {}).get("pr")]
-        priors = {u: prstate.object_prior(pr_object(objects or {}, u)) for _, u in urls}
+        table = (objects or {}).get(rules.ROW) or {}
+        priors = {u: prstate.object_prior(pr_object(objects or {}, u), rules.named(table, u, time.time())) for _, u in urls}
         read, now = change.read([u for _, u in urls], priors) if urls else {}, prstate.now_iso()
         for t, url in urls:
             s = read.get(url)

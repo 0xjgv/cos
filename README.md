@@ -163,7 +163,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos watch <PR url> [--take]` | Has the wakes loop wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
-| `cos set <scope> <key> [<value>] [--for <duration>]` | Sets a rule for the wakes of one PR, a repo, an owner or every PR: a `note` they carry, `kinds` that wake nobody, or a `pause` ([Rules](#rules-on-the-fly)) |
+| `cos set <scope> <key> [<value>] [--for <duration>]` | Sets a rule for the wakes of one PR, a repo, an owner or every PR: a `note` they carry, `kinds` that wake nobody, a `pause`, or `bots`, logins that count as review bots ([Rules](#rules-on-the-fly)) |
 | `cos rules [<PR url>]` | The rules `cos set` wrote, or those that hold for a PR |
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
 | `cos handoff <brief> \| --where <name>` | Hands a thread's brief to its repo's chief as a request and rings that chief ([Hand-offs](#leads)) |
@@ -1216,7 +1216,7 @@ A green read, another failing check or a new owner starts the count over; pendin
 
 <a id="bot-rounds"></a>
 **Bot rounds.** Review bots that answer each fix wake a PR's lead for three rounds, then no more until a person writes on the PR.
-A round is a head on which a bot opened a review thread, however many it opened there; a bot is an account GitHub types `Bot`.
+A round is a head on which a bot opened a review thread, however many it opened there; a bot is an account GitHub types `Bot`, or one a [`bots` rule](#rules-on-the-fly) names.
 A clean review, a bot's comment and a red check are no round.
 The count starts over at each comment, review or thread reply by a person other than the PR's author, and at each thread a person opens, the author too.
 The author's other comments do not count: its lead posts with that login, so cos cannot tell your comment on your own PR from your lead's.
@@ -1256,7 +1256,7 @@ A wake that a newer read replaced is not sent, shown to a resumed session or pop
 A session that resumes while a pass is sending the wake it missed to another one is shown it at once and owns it, so both sessions can have it, and no session is sent it again for that.
 
 <a id="rules-on-the-fly"></a>
-**Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, which kinds of event wake anyone, or whether cos sends anything about them, from the next pass on, with no restart.
+**Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, which kinds of event wake anyone, which accounts count as review bots, or whether cos sends anything about them, from the next pass on, with no restart.
 The scope is `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's URL, kept in lower case.
 For one PR and one key the narrowest scope's rule holds alone: a narrower rule replaces a wider one, and only `pause off` cancels one.
 
@@ -1276,6 +1276,8 @@ cos rules https://github.com/owner/repo/pull/12
   A dropped kind sends no wake, resumes no session, pops nobody up and files nothing for the chief.
   A wake for the kinds that remain names only those.
   The PR's stored read keeps every flag, so `cos queue`, `cos board`, `cos watches` and `cos pr` still show a dropped kind and the PR does not read ready.
+- `bots`: a comma-separated list of GitHub logins, in any case, that count as review bots in [Bot rounds](#bot-rounds): a bot that posts through a user account, which GitHub does not type `Bot`.
+  Name only an account no person writes with, since past three rounds what it writes wakes nobody.
 - `pause`: `on`, or `off` to exempt a narrower scope from a wider pause.
   While it is on, cos sends nothing about the PR by itself: no wake, no resume of a gone session, no replay at a session's start, no end notice, no close of its lead, no reviewer re-request, no pop-up and no item or ring for the chief.
 

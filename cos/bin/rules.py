@@ -30,7 +30,12 @@ def pause(value):
     return None if value in ("on", "off") else f"{value!r} is neither on nor off"
 
 
-KEYS = {"note": note, "kinds": kinds, "pause": pause}  # each key's check of a value: why it refuses it, or None
+def bots(value):
+    bad = [b for b in value.split(",") if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}", b)]
+    return f"{bad[0]!r} is no GitHub login" if bad else None
+
+
+KEYS = {"note": note, "kinds": kinds, "pause": pause, "bots": bots}  # each key's check of a value: why it refuses it, or None
 
 
 def scope_of(text):
@@ -106,6 +111,12 @@ def paused(doc, url, now):
     """Whether cos originates nothing about the PR url: its pause rule is on."""
     held = holds(doc, url, now).get("pause")
     return bool(held) and held[1]["value"] == "on"
+
+
+def named(doc, url, now):
+    """The logins, in lower case, that count as bots for the PR url beside the accounts GitHub types so."""
+    held = holds(doc, url, now).get("bots")
+    return set(held[1]["value"].lower().split(",")) if held else set()
 
 
 def note_line(doc, url, now):

@@ -96,6 +96,7 @@ class CommandTests(Ruled, unittest.TestCase):
         before = wakes.read()
         bad = [(), ("o/r",), ("o/r", "stop", "x"), ("o/r", "nope"),
                *(("o/r", "pause", value) for value in ("x", "ON", "on off", "")), ("o/r", "pause", "--for", "2h"),
+               *(("o/r", "bots", value) for value in ("", "a, b", "a,,b", "-a", "a[bot]", "a/b", "x" * 40, "a\n")),
                *((scope, "note", "x") for scope in ("o", "o/", "/r", "*/r", "o/*#3", "o/r#", "o/r#0", "o/r#x", "o/..",
                                                     "o/r/s", "", "https://github.com/o/r",
                                                     "https://github.com/o/r/compare/main...b#l/t")),

@@ -10,4 +10,5 @@ a wake for another kind names no thread the cap holds, and the PR's end is told;
 a person's thread left open before the rounds wakes at each head, the bots' left out from the fourth on;
 a bot's review text waits beside its threads and wakes once none is open, so the lead can ack it and the PR read ready;
 a wake the lead holds as the cap begins ends with no timer, and a session that resumes is shown nothing the cap holds.
+An account GitHub types as a user: its rounds wake the lead without a `bots` rule and stop after three with one that names it, in any case, beside another login; a rule set and removed between reads holds and sends from the next read, and a person's word starts the count over as ever.
 Where it shows: `cos board`'s needs the human and `next`, never ready; `lead fixing` while a conflict is open beside it; `cos pr`'s line; a read an earlier build stored, with neither field, unchanged.

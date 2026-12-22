@@ -661,8 +661,8 @@ HELP = (
             "outside an agent session, where it sends nothing (README's Answering without a push); with `--ask` "
             "also when the pop-up could not be tried or its outcome cannot be recorded, which cos serve's loop then "
             "pops up 10 minutes on")),
-        ("set", "<scope> <key> [<value>]", "set a rule for what wakes carry, which kinds wake nobody and which PRs "
-         "are paused", "w",
+        ("set", "<scope> <key> [<value>]", "set a rule for what wakes carry, which kinds wake nobody, which PRs "
+         "are paused and which logins are review bots", "w",
          ("set <scope> <key> [<value>] [--for <duration>]",), (
             "holds from the next pass of the wakes loop, with no restart; `cos rules` lists what is set",
             "<scope>: `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's "
@@ -672,6 +672,8 @@ HELP = (
             "`kinds -review-threads,-pr-comments`: the kinds (conflict, ci-failed, changes-requested, review-threads, "
             "pr-comments, base-moved) that wake nobody and file nothing for the chief; `cos queue`, "
             "`cos board`, `cos watches` and `cos pr` still show them",
+            "`bots <login>[,<login>...]`: accounts that count as review bots beside those GitHub types so (README's Bot "
+            "rounds): a bot that posts through a user account",
             "`pause on`: cos sends nothing about the PR by itself: no wake, resume, replay, end notice, close, review "
             "re-request, pop-up or item for the chief, but a message already on its way arrives; its reads go on, and "
             "`cos decide`, `cos ack` and `cos watch` work as ever, but a rejection or an `--ask` question whose command "
@@ -1252,11 +1254,12 @@ def pr(args):
         return 2
     wakes = _wakes()
     try:
-        o = wakes.read().get(("PR", keys.change_key(url))) if keys.is_pr(url) else None
+        docs = wakes.read()
     except wakes.Error as exc:
-        o = None
-        print(f"cos pr: no stored read, so no ack or no-checks wait applies: {exc}", file=sys.stderr)
-    s = change.read([url], {url: prstate.object_prior(o)})[url]
+        docs = {}
+        print(f"cos pr: no stored read, so no ack, no-checks wait or bots rule applies: {exc}", file=sys.stderr)
+    bots = rule_book.named(docs.get(rule_book.ROW) or {}, url, time.time())
+    s = change.read([url], {url: prstate.object_prior(docs.get(("PR", keys.change_key(url))), bots)})[url]
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1
