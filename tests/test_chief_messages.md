@@ -20,4 +20,5 @@ A call that could pass the budget never starts, one of unknown cost is charged i
 A judge call that fails or gives no verdict is made once more, and a second failure is the run's error.
 A run on the real rig, ledger and `cos chief`: the fake claude gets the terms `cos terms` renders, the chief's model, effort and output style, and a `PATH`, ledger, state root and `HOME` inside the rig, the system's own directories aside;
 a silent, a reporting and an asking case each score what their reply earns, a judge's no takes its criterion away, a task for later that was not filed reads as not handled, and a session that ended in an error is an `error` with no score.
-Without `--yes` a run prints its estimated cost and starts nothing, and a budget below the isolation probe's cap or an unknown case exits 2.
+Without `--yes` a run prints its estimated cost, starts nothing and exits 0; with it, a budget below the isolation probe's cap starts nothing and exits 2.
+An unknown case exits 2 either way.
