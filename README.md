@@ -1218,7 +1218,7 @@ A green read, another failing check or a new owner starts the count over; pendin
 **Bot rounds.** Review bots that answer each fix wake a PR's lead for three rounds, then no more until a person writes on the PR.
 A round is a head on which a bot opened a review thread, however many it opened there; a bot is an account GitHub types `Bot`, or one a [`bots` rule](#rules-on-the-fly) names.
 A clean review, a bot's comment and a red check are no round.
-The count starts over at each comment, review or thread reply by a person other than the PR's author, and at each thread a person opens, the author too.
+The count starts over at each comment, review or thread reply (GitHub keeps a reply as a review of its own) by a person other than the PR's author, and at each thread a person opens, the author too.
 The author's other comments do not count: its lead posts with that login, so cos cannot tell your comment on your own PR from your lead's.
 From the fourth round on, a wake leaves out each open thread no person wrote in and, beside one, the bots' review texts, as a `kinds` rule leaves out a kind: nothing is sent, resumed, popped up or filed for them.
 A conflict, a failed check, requested changes, a moved base, a person's comment or thread and the PR's end wake the lead as ever.
