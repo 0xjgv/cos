@@ -106,7 +106,7 @@ def pr_facts(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", checks=None,
              "review": "REVIEW_REQUIRED", "requested": [], "rerequest": [],
              "threads": [THREAD] if "review-threads" in flags else [], "changes_on_head": "changes-requested" in flags,
              "checks": dict({"rollup": "FAILURE" if failed else "SUCCESS", "pass": 0, "failed": [UNIT] if failed else [],
-                             "pending": [], "blocked": [], "ci_only": False}, **(checks or {})),
+                             "pending": [], "blocked": [], "pending_ci_only": False}, **(checks or {})),
              "updated_at": None, "mark": None, "committed_at": None, "merged_at": None, "merged_by": "", "diff": None,
              "comments": [COMMENT] if "pr-comments" in flags else []}
     return dict(facts, **more)

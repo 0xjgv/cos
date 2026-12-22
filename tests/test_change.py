@@ -251,7 +251,7 @@ class Facts(unittest.TestCase):
             with self.subTest(contexts=contexts, total=total):
                 rollup = {"state": "PENDING", "contexts": {"totalCount": total, "nodes": contexts}}
                 facts = prstate.github_facts(node(commits={"nodes": [{"commit": {"statusCheckRollup": rollup}}]}))
-                self.assertIs(facts["checks"]["ci_only"], want)
+                self.assertIs(facts["checks"]["pending_ci_only"], want)
 
     def test_changes_on_head_is_one_boolean_from_the_latest_opinions_else_the_decision(self):
         def opinions(*oids):

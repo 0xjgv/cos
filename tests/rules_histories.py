@@ -311,8 +311,9 @@ class History(h.Wakes, unittest.TestCase):
         if self.last["sha"] in self.commented:
             self.last["flags"] = re.sub(r"\+?pr-comments", "", self.last["flags"])
         self.last["flags"] = re.sub(r"(?<=.)\+base-moved$", "", self.last["flags"]).lstrip("+")  # it comes alone
-        running = {"pending": [self.pr["running"]], "ci_only": self.pr["running"] == "ci"} if self.pr["running"] else {}
-        if running and self.last["flags"] == "base-moved":  # it shows on a green head alone
+        check = self.pr["running"]
+        running = {"pending": [check], "pending_ci_only": check == "ci"} if check else {}
+        if running and self.last["flags"] == "base-moved":  # it shows only on a PR ready but for it
             self.last["flags"] = ""
         if running and "ci-failed" not in self.last["flags"]:
             running["rollup"] = "PENDING"
@@ -582,7 +583,8 @@ class History(h.Wakes, unittest.TestCase):
         """The wake the last read shows reaches a session by the history's end, whatever the PR showed or a session took
         before: reads go on until it does, past every miss's hour, with each session as the history left it. It may wait
         only for the next one in line, when it was tried on that one and nothing says it read it (blocked)."""
-        self.fx.during, self.pr["running"] = None, ""  # a step that still waits for a send is not taken
+        self.pr["running"] = ""
+        self.fx.during = None  # a step that still waits for a send is not taken
         if self.rule_steps:
             for scope in ("*", "o/r#1"):
                 self.pause(scope, "", None)

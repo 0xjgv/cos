@@ -39,7 +39,7 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   though each read fails.
 - `ProbeTests`: a quiet PR with a new comment, review or `updatedAt`, or a new review alone, read in full in the next pass and one beside it, unchanged, not;
   a new comment waking its session two passes on;
-  a PR whose full read is due not probed;
+  a PR whose full read is due not probed, nor an ended one;
   feedback that lands after a full read's answer found by a later probe, though a probe and a full read failed in between;
   a failed probe's one stderr line, its cause with no control character, and no doc changed;
   a PR GitHub names in an error left as it was while the changed one beside it is read;

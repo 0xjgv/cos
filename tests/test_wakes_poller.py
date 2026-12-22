@@ -15,12 +15,12 @@ import prstate  # noqa: E402
 import review_queue  # noqa: E402
 import wakes  # noqa: E402
 
-# gh as prstate.read calls it through cos-gh: each `api graphql` call's variables go to gh.log, and its batched reply
-# comes from the fixtures in $STUB, pr-<owner>-<repo>-<n>.json a PR's node and branch-<owner>-<repo>-<branch>.json the
-# open PR nodes of a branch; gh-down-<owner> fails every call that reads that owner, its text, if any, gh's stderr;
-# gh-errors-<owner>.json holds GitHub's errors for that owner's batch, an error's path starting #<n> for PR n's alias (left out of a batch without PR n),
-# printed with the reply before gh exits 1, as gh does; any other call fails. A probe's query, whose fragment asks for no title,
-# goes to probe.log instead, and fails while probe-down-<owner> is there, whose text is gh's stderr.
+# gh as prstate.read calls it through cos-gh: each `api graphql` call's variables go to gh.log, or to probe.log for a
+# probe, whose fragment asks for no title, and its batched reply comes from the fixtures in $STUB,
+# pr-<owner>-<repo>-<n>.json a PR's node and branch-<owner>-<repo>-<branch>.json the open PR nodes of a branch;
+# gh-down-<owner> fails every call that reads that owner, probe-down-<owner> each probe of it, their text, if any, gh's
+# stderr; gh-errors-<owner>.json holds GitHub's errors for that owner's batch, an error's path starting #<n> for PR n's
+# alias (left out of a batch without PR n), printed with the reply before gh exits 1, as gh does; any other call fails.
 GH = r'''
 import json, os, sys
 stub, args = os.environ["STUB"], sys.argv[1:]
@@ -510,13 +510,13 @@ class ProbeTests(Polled, unittest.TestCase):
                                          **checks({"name": "unit", "conclusion": "SUCCESS"}), **more))
 
     def quiet(self, *ns):
-        """PRs ns as their first full read and its wake left them, none due for its cold delay."""
+        """PRs ns after their first full read and the one that confirms its wake, none due until the cold delay ends."""
         for n in ns:
             self.node(n)
             self.subscribe(n, 1)
         self.tick()
         self.t += 60
-        self.tick()  # the read that confirms its wake
+        self.tick()
         for n in ns:
             self.assertEqual(self.state(n)["due"], self.t + 330)
         for log in ("gh", "probe"):
@@ -525,7 +525,7 @@ class ProbeTests(Polled, unittest.TestCase):
     def test_a_quiet_pr_with_a_new_comment_review_or_reply_is_read_in_the_next_pass_and_an_unchanged_one_is_not(self):
         for i, new in enumerate(({"comment": "C1", "updated": "2026-01-02T00:00:09Z"},
                                  {"review": "R1", "updated": "2026-01-02T00:00:09Z"},
-                                 {"review": "R1"},  # a thread reply is a review too; updatedAt lags behind it
+                                 {"review": "R1"},  # a thread reply is a review too
                                  {"comment": "C1"}, {"updated": "2026-01-02T00:00:09Z"})):
             with self.subTest(new):
                 a, b = 2 * i + 1, 2 * i + 2
@@ -540,7 +540,6 @@ class ProbeTests(Polled, unittest.TestCase):
                 self.assertEqual(self.reads("probe")[-1], sorted([str(a), str(b)]))
                 self.put(a, lambda doc: doc.pop("due"))  # out of the next case's reads
                 self.put(b, lambda doc: doc.pop("due"))
-                self.node(a)
 
     def test_a_new_comment_wakes_its_session_two_passes_on(self):
         self.quiet(1)
@@ -551,13 +550,16 @@ class ProbeTests(Polled, unittest.TestCase):
             self.tick()
             self.assertEqual(len(self.sends(1)) - before, sent)
 
-    def test_a_pr_whose_full_read_is_due_is_not_probed_nor_is_one_never_read_or_ended(self):
+    def test_a_pr_whose_full_read_is_due_is_not_probed_nor_is_an_ended_one(self):
         self.quiet(1)
         self.fixture("pr-o-r-2", node(2, state="CLOSED"))
         self.subscribe(2, 1)
         self.t += 330
         self.tick()
         self.assertEqual((self.reads(), self.reads("probe")), ([["1", "2"]], []))
+        self.t += 60
+        self.tick()
+        self.assertEqual((self.reads(), self.reads("probe")), ([["1", "2"]], [["1"]]))
 
     def test_feedback_that_lands_after_the_full_reads_answer_is_found_though_probes_and_reads_fail_between(self):
         self.quiet(1)

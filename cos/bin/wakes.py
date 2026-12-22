@@ -829,8 +829,8 @@ def decide(url, sha, verdict, reason, fx=None, now=None):
 
 
 def tick(clock=time.time, fx=None, github=prstate.read, probe=prstate.marks):
-    """One pass of cos serve's loop on every key due or that probe (prstate.marks) finds changed, read with one github
-    call (prstate.read's facts and causes). False when another pass runs: one pass at a time holds
+    """One pass of cos serve's loop on every key that is due and each PR probe (prstate.marks) finds changed, read with one
+    github call (prstate.read's facts and causes). False when another pass runs: one pass at a time holds
     <state root>/wakes.lock."""
     root = db_path().parent
     root.mkdir(parents=True, exist_ok=True)
@@ -852,8 +852,8 @@ def tree(key):
 
 def changed(docs, due, probe):
     """The keys of the PRs in docs, last read open and not in due, whose mark probe finds other than the one their last
-    read stored, so what came after that read's answer counts however many probes missed it. A PR probe could not read
-    is not changed; one stderr line counts them and names the cause most share."""
+    read stored, so what came after that read's answer counts however many probes missed it. A PR that
+    probe could not read counts as unchanged; one stderr line counts them and names their most frequent cause."""
     quiet = {key: doc["last"].get("mark") for (kind, key), doc in docs.items()
              if kind == "PR" and "due" in doc and key not in due and (doc.get("last") or {}).get("state") == "OPEN"}
     got, why = probe(list(quiet)) if quiet else ({}, {})
@@ -864,7 +864,7 @@ def changed(docs, due, probe):
 
 
 def common(causes):
-    """The cause most of causes share, on one line."""
+    """The most frequent of causes, on one line."""
     causes = list(causes)
     return prstate.one_line(max(sorted(set(causes)), key=causes.count))
 
