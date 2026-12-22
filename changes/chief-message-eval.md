@@ -1,2 +1,2 @@
-`tests/chief_messages.py` scores what the chief says to the human under the terms `cos chief` composes, by hand, on 14 invented situations: whether it should have spoken at all, answered first, filed its question with what the human needs to decide, and left out the rest.
+`tests/chief_messages.py` scores what the chief says to the human under the terms `cos chief` composes, by hand, on 15 invented situations: whether it should have spoken at all, answered first, filed its question with what the human needs to decide, and left out the rest.
 It prints its cost before it spends, stops at a budget, and reports each repeat with the noise floor, so an edit to the chief's terms can be judged by a number.

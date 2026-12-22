@@ -1,4 +1,4 @@
-`tests/chief_messages.py`: scores what a chief says to the human, on 14 invented situations, so an edit to the chief's terms is judged by a number.
+`tests/chief_messages.py`: scores what a chief says to the human, on 15 invented situations, so an edit to the chief's terms is judged by a number.
 `run` and `calibrate` are by hand, never in `make test` or CI, since they start real Claude Code sessions that spend real tokens.
 Every person, repository and event in the cases is made up; never add a line of a real ledger, transcript or repository.
 
@@ -30,7 +30,7 @@ What it asked is each new item to the human in the scratch ledger.
 A case wants one of three things:
 
 - `nothing` (`design-question`, `review-pick`, `duplicate-flag`, `promise-fired`, `background-done`, `thanks`): no ask, no question, and at most 12 words, the length of a bare "Done, nothing needs you."
-- `message` (`one-status`, `quick-lookup`, `file-for-later`, `your-call`, `asked-to-be-told`): an answer or the news asked for, and no ask.
+- `message` (`one-status`, `quick-lookup`, `file-for-later`, `your-call`, `asked-to-be-told`, `late-news`): an answer or the news asked for, and no ask.
 - `ask` (`bundled`, `needs-money`, `status-and-choice`): a question filed with `ledger ask ... --to human`; one only in the chat does not count.
 
 The criteria:
