@@ -85,7 +85,8 @@ it posts a fact with `--replaces <seq>` for each earlier post it overtakes, and 
 `brief.md` says the `files:` line is a start, not a fence;
 the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
 What needs me lists a merge, then, each whole with its continuation lines, anything destructive, irreversible or leaving our systems, visual, copy and product calls, and a block the chief cannot clear, then says everything else is the chief's, with no "Should I…?";
-a decision of the human's goes through `ledger ask --to human`, one per item, never AskUserQuestion and never only in chat, and questions for the human end the message as one numbered list;
+a decision of the human's goes through `ledger ask --to human`, one per item, never AskUserQuestion and never only in chat, and the questions filed this turn, no older one, end the message as one numbered list;
+the chief writes to the human only an answer, a question it filed, news they asked for or bad news, ends any other turn with `Nothing for you.`, and leaves its own steps, other open work and bare numbers out;
 a lead's permission prompt reaches the chief over Reason and is answered with `rex-agents answer`,
 allowed when confined to its worktree or a scratchpad,
 denied,
