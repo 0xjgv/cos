@@ -9,7 +9,7 @@ env -i PATH="$PATH" HOME="$(mktemp -d)" LANG=en_US.UTF-8 python3.13 -B tests/rul
 
 - The first argument is the cos checkout whose code runs, so one generator compares two: make an older one with `git archive <sha> | tar -x -C <empty dir>`.
 - `rules`: every step, `cos set` rules included, `kinds` and `pause`, for the PR and for `*`, which start, end by removal and expire between any two others.
-- `none`: every step but those of `RULE`: the rules, the PR's end and reopening, its reviews, and `cos watchdog`.
+- `none`: every step but those of `RULE`: the rules, the PR's end and reopening, its reviews, `cos watchdog`, and the bot rounds.
   Two checkouts that behave alike, and store the same docs, print the same line: the count of histories and messages, and a hash of every message, replay and final doc.
 - The last argument is how many seeds run, from 0.
   On a 12-core Mac 3000 take about 7 seconds, since `wakes.db`'s docs are kept in memory; `tests/test_wakes_store.py` covers the file itself.
@@ -25,6 +25,7 @@ a session acks, ends, resumes or watches while the next wake is on its way to an
 a `kinds` rule is set or removed (`rule`), or a `pause` (`pause`), or a pause set while the next message is on its way (`pausing`);
 a session pushes another head through its branch while a read of the old one is out (`crossing`), or ends while the next read looks up its CI log, and time passes (`lookup`);
 the PR merges, closes or reopens (`lifecycle`), is approved or owes a reviewer a re-request (`review`);
+its thread is a review bot's, after so many rounds of it, or a person's (`rounds`);
 `cos watchdog --auto` runs on its task, led by session 1 (`chief`).
 While a pause rule is stored, a `wait` runs a pass a minute, as `cos serve` does.
 

@@ -208,6 +208,11 @@ class Watches(unittest.TestCase):
                          "a pushed branch with no PR wakes no one")
         self.assertIn("o/r#11  NEVER READ  wakes:watch", self.cos("watches").stdout)
 
+    def test_a_pr_whose_lead_is_woken_for_no_more_bot_review_is_flagged(self):
+        self.lasts, self.docs = lasts(dict(snap(1, "a"), capped={"rounds": 4, "ids": ["T"]})), {}
+        _, d = self.data()
+        self.assertEqual({x["label"]: x["flags"] for x in d["rows"]}["o/r#1"], ["4 bot review rounds, lead not woken"])
+
     def test_an_open_pr_any_subscriber_follows_is_held_to_two_polls_and_a_merged_read_never_is(self):
         # Task b's PR as an earlier build kept it merged: a lifecycle-only read, with no sha.
         self.docs = {("PR", URL.format(2)): {"last": {"url": URL.format(2), "state": "MERGED", "read_at": iso(60),

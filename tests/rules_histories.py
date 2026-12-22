@@ -62,6 +62,7 @@ RULE = {
     "chief": (2, lambda r, kinds: ()),
     "crossing": (1, lambda r, kinds: (r.choice(SESSIONS),)),
     "lookup": (1, lambda r, kinds: (r.choice(SESSIONS), r.choice((0, 60, 400)))),
+    "rounds": (2, lambda r, kinds: (r.choice((0, 3, 4, 4)),)),
 }
 MODES = {"none": STEPS, "rules": {**STEPS, **RULE}}
 
@@ -125,7 +126,7 @@ class History(h.Wakes, unittest.TestCase):
         self.fx.moved = lambda s: {"sha": s["sha"], "base": "a" * 40, "branch": s["base"], "tip": s["base_sha"],
                                    "paths": ["a.py"], "change": "c" * 12, "why": ""} if "base-moved" in self.pr["flags"] else None
         self.pr = {"flags": "", "text": "one", "thread": "T1", "sha": "1aaaaaa", "state": "OPEN", "running": "",
-                   "review": "REVIEW_REQUIRED", "reviewer": ""}  # what GitHub shows
+                   "review": "REVIEW_REQUIRED", "reviewer": "", "rounds": 0}  # what GitHub shows
         self.last = dict(self.pr)                           # what the last read found
         self.periods, self.now, self.seen = 1, (0, frozenset()), (0, frozenset())  # (period, the open kinds dropped)
         self.read_at = self.now                             # the period of the last read, and the kinds it dropped
@@ -282,6 +283,10 @@ class History(h.Wakes, unittest.TestCase):
     def review(self, value, reviewer):
         self.pr.update(review=value, reviewer=reviewer)
 
+    def rounds(self, value):
+        """The PR's thread is a bot's, which opened one on each of value heads since a person wrote, or for 0 a person's."""
+        self.pr["rounds"] = value
+
     def reopened(self):
         """An open read after an end forgets what was delivered: each event is due as if it had never shown."""
         self.now = self.seen = self.read_at = (self.periods, self.now[1])
@@ -317,6 +322,8 @@ class History(h.Wakes, unittest.TestCase):
             self.last["flags"] = ""
         if running and "ci-failed" not in self.last["flags"]:
             running["rollup"] = "PENDING"
+        if self.pr["rounds"] > prstate.BOT_ROUNDS:  # no wake shows the thread
+            self.last["flags"] = "+".join(f for f in self.last["flags"].split("+") if f != "review-threads")
         flags, shown = tuple(f for f in self.pr["flags"].split("+") if f), self.last["flags"].split("+")
         turned = turned.intersection(shown)  # a kind that closed as its rule ended changes nothing the PR shows
         period = self.now[0] if turned else self.read_at[0]
@@ -325,12 +332,14 @@ class History(h.Wakes, unittest.TestCase):
             self.due.add(self.event())
             self.new[self.event()] = self.checks
             self.unmarked.add(self.event())
-        threads = [dict(h.THREAD, id=self.last["thread"], url=self.last["thread"], body=self.last["text"])]
+        threads = [dict(h.THREAD, id=self.last["thread"], url=self.last["thread"], body=self.last["text"],
+                        **({"people": []} if self.pr["rounds"] else {}))]
+        feedback = [{"who": "bot", "bot": True, "at": "2026", "head": str(k)} for k in range(self.pr["rounds"])]
         waited, self.waiting, self.handed_on = self.waiting, None, None
         missed = self.state(N).get("missed")
         self.observe(N, sha=self.last["sha"], flags=flags, threads=threads if "review-threads" in flags else [],
                      review="APPROVED" if "base-moved" in flags else self.last["review"], state=self.last["state"],
-                     rerequest=[self.last["reviewer"]] if self.last["reviewer"] else [], checks=running)
+                     rerequest=[self.last["reviewer"]] if self.last["reviewer"] else [], checks=running, feedback=feedback)
         pending = self.state(N).get("pending")
         self.outdated.update({about(w) for w in (missed, self.state(N).get("missed")) if w} - {self.event()})
         ends = None if missed else self.state(N).get("missed")  # the last session in line ended during the read

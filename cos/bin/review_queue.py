@@ -27,7 +27,9 @@ No gh call and no write. Ranked:
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first; and at once a ready PR whose
               task has a check, brief, needs_review or done_items field (gated) and a head
-              verify.judge does not verify, as not verified at <sha7>: <its first problem>: <line>
+              verify.judge does not verify, as not verified at <sha7>: <its first problem>: <line>,
+              and a PR whose lead is woken for no more bot review (prstate.capped), as <n> bot review
+              rounds, lead not woken: <line>
 An open PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
 not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
 PR it names alone, keyed by its change key (keys.change_key: owner and repo in lowercase).
@@ -404,6 +406,8 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 if not any(p.startswith("base moved: ") for p in problems):  # the next pass flags it
                     add("stalled", t["id"], t, s.get("updated_at"),
                         f"not verified at {s['sha'][:7]}: {problems[0]}: {line}", sha=s["sha"])
+            elif s.get("capped") and s["next"] == prstate.cap_line(s):
+                add("stalled", t["id"], t, s.get("updated_at"), f"{prstate.cap_line(s)}: {line}", sha=s["sha"])
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:

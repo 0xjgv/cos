@@ -375,14 +375,14 @@ def waits(doc, key, dropped):
 
 
 def turned(last, dropped):
-    """The kinds open at last, a PR's last read, that a rule dropped or gave back since."""
-    return (dropped ^ set(last.get("dropped") or ())) & set(last.get("flags") or ())
+    """The kinds open at last, a PR's last read, less what the bot cap holds, that a rule dropped or gave back since."""
+    return (dropped ^ set(last.get("dropped") or ())) & set(prstate.only(last, set()).get("flags") or ())
 
 
 def rearm(doc, s, dropped):
     """When a kind that doc's last read and the read s both hold is dropped or back since that last read (turned), what
     is left of s less the dropped kinds counts as new, whatever was delivered."""
-    if turned(doc.get("last") or {}, dropped) & set(s["flags"]):
+    if turned(doc.get("last") or {}, dropped) & set(prstate.only(s, set())["flags"]):
         key = prstate.only(s, dropped)["wake_key"]
         for k in ("pending", "missed"):
             if (doc.get(k) or {}).get("key") == key:

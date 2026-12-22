@@ -316,6 +316,21 @@ class Queue(unittest.TestCase):
         self.assertIn("cos-x:ready:s", ready)
         self.assertEqual(ready["cos-x:ready:s"]["status"], {"status": "ok", "detail": "checks BLOCKED · review APPROVED"})
 
+    def test_a_pr_whose_lead_is_woken_for_no_more_bot_review_is_stalled_at_once(self):
+        feedback = [{"who": "bot", "bot": True, "at": iso(900 - h), "head": f"h{h}"} for h in range(4)]
+        line = "#3 PR 3 (review REVIEW_REQUIRED, checks SUCCESS)"
+        for flags, more, asks in (
+                (["review-threads"], {}, [f"4 bot review rounds, lead not woken: {line}"]),
+                (["review-threads"], {"feedback": feedback[:3]}, []),
+                (["review-threads", "conflict"], {}, [])):  # the lead is woken for its conflict
+            with self.subTest(flags=flags, more=list(more)):
+                facts = pr_facts(3, sha="3" * 40, flags=flags, title="PR 3", threads=[{"id": "T", "seen": "", "people": []}],
+                                 updated_at=iso(60), **dict({"feedback": feedback}, **more))
+                self.prs["s"] = dict(prstate.derive(facts, {}, time.time()), task_url=facts["url"])
+                self.sync()
+                items = [i for i in json.loads(self.cos("queue", "--json").stdout) if i["task"] == "s"]
+                self.assertEqual([(i["kind"], i["ask"], i["sha"]) for i in items], [("stalled", a, "3" * 40) for a in asks])
+
     def test_a_ready_pr_is_held_while_its_task_holds_its_head(self):
         # The chief sent r's PR back at its head: held until the lead pushes again.
         self.append(kind="set", task="r", fields={"held": "1" * 40})
