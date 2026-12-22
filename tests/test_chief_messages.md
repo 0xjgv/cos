@@ -5,6 +5,7 @@ Each code check fails alone,
 on a reply that differs from a passing one in the one thing it decides: a word over the 12 a silent chief may say,
 an ask or a question when nothing was due,
 an inbox item left open,
+one that came beside the human's own words too,
 a question or an offer in the chat (a quoted one passes),
 a message due and not sent,
 one filed as an ask,
@@ -16,7 +17,7 @@ the wrong pick first or a twin.
 The wrong moment scores 0, else each criterion counts the same.
 The noise floor matches a value worked out by hand, is none with one repeat, and reads as unknown when no case's repeats differ.
 A call that could pass the budget never starts, one of unknown cost is charged its cap, and one with no room waits for the call that holds it, and stops once none runs.
-A judge call that fails is made once more, and a second failure is the run's error.
+A judge call that fails or gives no verdict is made once more, and a second failure is the run's error.
 A run on the real rig, ledger and `cos chief`: the fake claude gets the terms `cos terms` renders, the chief's model, effort and output style, and a `PATH`, ledger, state root and `HOME` inside the rig, the system's own directories aside;
 a silent, a reporting and an asking case each score what their reply earns, a judge's no takes its criterion away, a task for later that was not filed reads as not handled, and a session that ended in an error is an `error` with no score.
-Without `--yes` a run prints its estimated cost and starts nothing, and an unknown case exits 2.
+Without `--yes` a run prints its estimated cost and starts nothing, and a budget below the isolation probe's cap or an unknown case exits 2.

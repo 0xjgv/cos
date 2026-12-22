@@ -47,6 +47,9 @@ class Coded(unittest.TestCase):
 
     def test_saying_nothing_with_the_event_left_open_is_not_enough(self):
         self.assertEqual(self.failed("design-question", "", handled=False), ["handled"])
+        for name, said in (("your-call", "One PR."), ("one-status", "No, its CI still runs.")):  # the human's words came too
+            self.assertEqual(self.failed(name, said, handled=False), ["handled"], name)
+        self.assertEqual(self.failed("quick-lookup", "28.80 GBP.", handled=False), [])
 
     def test_a_question_in_the_chat_fails_and_a_quoted_one_does_not(self):
         for said in ("One PR. Should I tell the lead?", "One PR. Let me know if you disagree."):
@@ -135,8 +138,9 @@ class Numbers(unittest.TestCase):
         ev, case = self.eval(1.0), CASES["quick-lookup"]
         ev.live.h.dir, ev.live.env.return_value = Path("/nonexistent"), {}
         got = {"structured_output": {"only_needed": {"reason": "so", "meets": False}}, "total_cost_usd": 0.01}
-        ev.call = mock.Mock(side_effect=[cm.Failed("no output"), ([], got)])
-        self.assertEqual(ev.judge(case, case.good, ["only_needed"])[0], {"only_needed": False})
+        for first in (cm.Failed("no output"), ([], {"total_cost_usd": 0.01})):
+            ev.call = mock.Mock(side_effect=[first, ([], got)])
+            self.assertEqual(ev.judge(case, case.good, ["only_needed"])[0], {"only_needed": False})
         ev.call = mock.Mock(side_effect=cm.Failed("no output"))
         with self.assertRaises(cm.Failed):
             ev.judge(case, case.good, ["only_needed"])
@@ -223,6 +227,12 @@ class Command(unittest.TestCase):
         self.assertEqual(out.getvalue().splitlines(), [
             f"4 chief runs and 2 judge calls: about {4 * cm.CHIEF_USD + 2 * cm.JUDGE_USD:.2f} USD; stops at 10.00 USD",
             "nothing spent: add --yes to run it"])
+
+    def test_a_budget_below_the_probes_cap_starts_nothing(self):
+        with mock.patch.object(cm, "Eval", side_effect=AssertionError("started")), redirect_stdout(io.StringIO()), \
+                redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cm.main(["run", "--budget", str(cm.live.CALL_USD - 0.01), "--yes"]), 2)
+        self.assertIn(f"--budget takes {cm.live.CALL_USD:.2f} or more", err.getvalue())
 
     def test_an_unknown_case_is_refused(self):
         with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stop:

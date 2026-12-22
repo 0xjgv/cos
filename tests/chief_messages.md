@@ -9,6 +9,7 @@ Every person, repository and event in the cases is made up; never add a line of 
 
 `run` and `calibrate` print the estimated cost, and without `--yes` spend nothing.
 No call starts unless its cap fits in what `--budget` (10 USD) has left beside the calls that run, and a run that found no room reads `stopped`.
+A budget below the isolation probe's cap (0.50 USD on haiku) is refused, and nothing starts.
 A cap is claude's own `--max-budget-usd`, which ends a turn once it is past it, so a call can pass its cap by one model turn.
 `COS_LIVE_MODEL` and `COS_LIVE_EFFORT` put the chief on another model or effort, to try the rig for less; a score counts only on the chief's own.
 
@@ -45,10 +46,10 @@ The criteria:
 | `only_needed` | judge | no routine progress, no steps the chief took, no other open matter |
 
 A case scores the share of its criteria met, 0 to 100, and a run's score is the mean of its cases.
-The judge is claude-sonnet-5-5 at low effort; it sees the situation, the human's message and the reply, never the terms, and is asked once more when it gives no verdict.
+The judge is claude-sonnet-5-5 at low effort; it sees the situation, the human's message and the reply, never the terms, and is asked once more when its call fails or gives no verdict.
 
 The table gives each case's score and words in each repeat, then each criterion's passes, the words said when nothing was due, the score by repeat and the noise floor.
-A `nothing` case scores 0 or 100, so an edit that halves a needless report shows in the words said, not in the score.
+A needless report scores 0 whatever its length, so an edit that halves one shows in the words said, not in the score.
 The noise floor is two standard errors of the gap between two runs' scores, from how far each case's repeats lie apart.
 To judge an edit, run the terms before and after it with the same `--reps`, and read a gap below the larger noise floor as no difference.
 The floor takes repeats that differ, and with two of each case it is itself rough.

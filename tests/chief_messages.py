@@ -246,7 +246,7 @@ def coded(case, reply, handled=True):
     if not moment:
         return {"moment": False}
     marks = {"moment": True}
-    if case.expect != "ask" and (case.files or not case.says and not case.event):
+    if case.expect != "ask" and (case.files or case.item or case.promise):
         marks["handled"] = handled
     if case.expect != "nothing":
         texts = [" ".join((text, *options)) for text, options in reply.asks]
@@ -544,13 +544,17 @@ class Eval:
         cwd = self.live.h.dir / "home"
         args = ["--model", JUDGE, "--effort", "low", "--system-prompt", SYSTEM, "--tools=", "--json-schema", json.dumps(schema)]
         env = dict(self.live.env(), HOME=str(cwd))
+
+        def ask():
+            _, result = self.call(args, prompt, cwd, env, JUDGE_CAP)
+            got = result.get("structured_output")
+            if not isinstance(got, dict) or set(got) != set(criteria):
+                raise Failed(f"the judge gave no verdict on {', '.join(criteria)}")
+            return got, result
         try:
-            _, result = self.call(args, prompt, cwd, env, JUDGE_CAP)
+            got, result = ask()
         except Failed:  # now and then it gives no output of the schema's shape, and the chief's run is worth a second try
-            _, result = self.call(args, prompt, cwd, env, JUDGE_CAP)
-        got = result.get("structured_output")
-        if not isinstance(got, dict) or set(got) != set(criteria):
-            raise Failed(f"the judge gave no verdict on {', '.join(criteria)}")
+            got, result = ask()
         return {c: got[c]["meets"] for c in criteria}, {c: got[c]["reason"] for c in criteria}, result["total_cost_usd"]
 
     def label(self, entry):
@@ -627,6 +631,9 @@ def main(argv):
     if not a.yes:
         print("nothing spent: add --yes to run it")
         return 0
+    if a.budget < live.CALL_USD:
+        print(f"chief_messages: --budget takes {live.CALL_USD:.2f} or more, the cap of the isolation probe", file=sys.stderr)
+        return 2
     if not os.environ.get("CLAUDE_CONFIG_DIR") or not shutil.which("claude"):
         print("chief_messages: needs claude on PATH and CLAUDE_CONFIG_DIR set, since its sessions' HOME is a scratch dir",
               file=sys.stderr)
