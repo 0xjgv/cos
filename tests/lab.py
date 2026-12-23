@@ -1,6 +1,7 @@
 """A scratch machine for tests/test_twice.py: a home of its own, this checkout's cos and ledger on PATH, and each outside
 tool a stub that keeps its state in <root>/ext. Lab.run can kill a run at its nth change, and Lab.snap is what the machine
 holds, for a run twice, or killed and run again, to be compared with one clean run."""
+import atexit
 import getpass
 import hashlib
 import json
@@ -15,6 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMES = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:?\d\d)?|\b1[789]\d{8}(\.\d+)?\b")
+# Bytecode every lab of this process shares, outside each home, whose files are compared: without it each run compiles cos
+# anew, about half of what a short command takes.
+PYCACHE = tempfile.mkdtemp(prefix="cos-lab-pycache-")
+atexit.register(shutil.rmtree, PYCACHE, True)
 RANDOM = re.compile(r'(?<=COS_TERMS=)\w{16}|(?<=\\"gen\\": \\")[0-9a-f]{16}')
 
 # Loaded by every Python process of a run (PYTHONPATH). It numbers each change the run makes under the lab's home and each
@@ -200,7 +205,7 @@ class Lab:
         for name, body in STUBS.items():
             self.stub(name, body)
         self.env = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.home), "USER": getpass.getuser(),
-                    "PYTHONDONTWRITEBYTECODE": "1", "LAB_ROOT": str(self.root), "LAB_TRACE": str(self.trace),
+                    "PYTHONPYCACHEPREFIX": PYCACHE, "LAB_ROOT": str(self.root), "LAB_TRACE": str(self.trace),
                     "TMPDIR": str(self.root / "tmp"), "ZDOTDIR": str(self.root / "tmp"), "LANG": "en_US.UTF-8",
                     "REASON_NETWORK": str(self.bin / "reason-network"), "REX_SERVER": "unix:///r", "COS_LOAD_MAX": "99999",
                     "COS_RESTATE_ADMIN": "http://127.0.0.1:9", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
@@ -227,6 +232,16 @@ class Lab:
 
     def __exit__(self, *exc):
         shutil.rmtree(self.root, ignore_errors=True)
+
+    def save(self):
+        """Keep the machine as it stands, for restore to put back."""
+        self.kept = Path(f"{self.root}-kept")
+        shutil.copytree(self.root, self.kept, symlinks=True)
+
+    def restore(self):
+        """The machine as save found it, at the same path, so each path it holds still names its own files."""
+        shutil.rmtree(self.root)
+        shutil.copytree(self.kept, self.root, symlinks=True)
 
     def exe(self, name, text):
         (self.bin / name).write_text(f"#!{sys.executable}\n{text}")

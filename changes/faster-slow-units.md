@@ -1,0 +1,1 @@
+`make test` takes about 3 minutes instead of 5 on a 10-core Mac, with the same tests: the kill tests prepare a machine once and restore it for each kill, a test machine keeps its compiled Python, and the `test_queue.Queue` unit is split into `Queue`, `Decide` and `Asker`.

@@ -6,6 +6,7 @@ and `Lab.run(kill=n)` SIGKILLs the run's process group at number n,
 before the change (an open that truncates first leaves its file empty),
 so a new write in a command is covered with no new test.
 A write by Bash redirection, by git or by uv is no kill point of its own.
+A case killed at each change prepares its machine once: `Lab.save` keeps it and `Lab.restore` puts it back, at the same path, before each kill.
 
 - `Converge`: `machine --write`,
   `chief --version`,

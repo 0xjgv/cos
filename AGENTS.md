@@ -40,7 +40,8 @@ One reader per format, in `cos/bin/`:
   A variable a test needs goes in `PASSED` or `JUNK`, never through the runner's environment.
   Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where every lead meets): a unit starts only while it holds one, so leads running `cos verify` at once share the cores instead of each taking all of them.
   A unit runs in a process group of its own and may run 900 s (`python3.13 scripts/test.py --timeout <seconds>` sets it): past that the runner kills the group, frees its slot and fails the unit as `timed out after 900 s`, with the output it had printed.
-  The default is three times the slowest healthy unit (`test_queue.Queue`, 301 s in a full run on a 10-core Mac while other runners shared its slots, and 203 s on Linux CI), and short enough that CI, whose run takes about 6 minutes, names a hung unit before its job's 30 minutes end.
+  The default leaves room for a slow machine: the slowest healthy unit, `test_queue.Decide`, took 95 s in a full run on a 10-core Mac, and a unit takes longer while other runners share its slots.
+  It is short enough that CI, whose run takes about 6 minutes, names a hung unit before its job's 30 minutes end.
   A unit that ends leaves no process of its group behind, and an interrupted run (Ctrl-C, SIGTERM, SIGHUP) kills each running unit's group, then prints its name and its output so far under `INTERRUPTED`.
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux for every pull request (when it opens or reopens, on each push, and when a draft is marked ready; a draft gets no run, a push cancels the run of the earlier head, and a label starts none),
   by hand (`gh workflow run test.yml --ref <branch>`),

@@ -137,6 +137,7 @@ class Twice(unittest.TestCase):
     def ready(self, before):
         lab = Lab()
         self.addCleanup(shutil.rmtree, lab.root, True)
+        self.addCleanup(shutil.rmtree, f"{lab.root}-kept", True)
         before(lab)
         return lab
 
@@ -162,12 +163,12 @@ class Twice(unittest.TestCase):
         the paths that end with one of skip; run(lab, **kw) runs it."""
         run = run or (lambda lab, **kw: self.go(lab, argv, env, **kw))
         lab = self.ready(before)
+        lab.save()
         ok(run(lab))
         events, clean = [e for e in lab.events() if at(lab, e[2])], snap(lab)
-        shutil.rmtree(lab.root)
         self.assertTrue(events, "a clean run changes something")
         for n, kind, what in events:
-            lab = self.ready(before)
+            lab.restore()
             cut = run(lab, kill=n)
             self.assertEqual((cut.returncode, lab.events()[-1][:2]), (-signal.SIGKILL, [n, kind]), "killed where it should be")
             again = run(lab)
@@ -175,7 +176,6 @@ class Twice(unittest.TestCase):
             case = f"`{' '.join(map(str, argv))}` killed at {n} of {len(events)}, {kind} {lab.norm(str(what))}, then run again"
             self.assertEqual(again.returncode, 0, f"{case}: {again.stdout}{again.stderr}")
             self.assertFalse(changed, f"{case}, differs from one clean run: {changed[:1]}")
-            shutil.rmtree(lab.root)
 
 
 class Converge(Twice):
@@ -282,12 +282,13 @@ class Once(Twice):
     def test_killed_at_each_change_and_retried_it_files_once_and_rings(self):
         for name, (before, argv, env, adds) in self.RINGS.items():
             lab = self.ready(before)
+            lab.save()
             was = self.counts(lab)
             ok(self.go(lab, argv, env))
             events = lab.events()
             for n, kind, what in events:
                 with self.subTest(name, killed=f"{n}, {kind} {lab.norm(str(what))}"):
-                    lab = self.ready(before)
+                    lab.restore()
                     self.assertEqual(self.go(lab, argv, env, kill=n).returncode, -signal.SIGKILL)
                     ok(self.go(lab, argv, env))
                     ok(lab.run("cos", "watchdog", "--auto"))
@@ -295,7 +296,6 @@ class Once(Twice):
                     self.assertEqual({k: now[k] - was[k] for k in ("new", "ask", "rung")}, {"new": 0, "rung": 1, **adds})
                     # One killed after Reason took its message and before the ledger says so sends it again.
                     self.assertIn(now["sent"], (1, 2) if kind != "call" or what[0] == "reason-network" else (1,))
-                    shutil.rmtree(lab.root)
 
     def test_tell_files_other_words_and_the_same_words_once_answered(self):
         lab = self.ready(Lab.chief)
