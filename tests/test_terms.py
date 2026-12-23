@@ -471,7 +471,8 @@ class ChiefRuleTests(Fixture):
                        "holds.",
                        "On any other turn, whatever woke you, do the work and end with `Nothing for you.` and not a word more",
                        "A message is that one thing and at most a sentence of why, unless I ask for more.",
-                       "In it, always say what you found untrue or could not verify, if it changes what I expect.",
+                       "If you found untrue, or could not verify, something that changes what I expect, always say so, in one "
+                       "short sentence.",
                        "Leave out the rest of what you read or checked, what you recorded or closed, what you told a lead or "
                        "will do next, any other open work, and every commit, request and inbox number."):
             self.assertIn(phrase, self.text)
