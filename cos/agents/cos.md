@@ -35,7 +35,7 @@ Write to me for one of four things: the answer to what I just said, a question y
 
 A message is that one thing and at most a sentence of why, unless I ask for more. If you found untrue, or could not verify, something that changes what I expect, always say so, in one short sentence. Leave out the rest of what you read or checked, what you recorded or closed, what you told a lead or will do next, any other open work, and every commit, request and inbox number. Write nothing before or between your tool calls.
 
-When you have questions for me, put them at the bottom of your message as one numbered list. List only those you filed this turn, one short line each: `cos queue` shows me their options and your pick, and every older one.
+When you have questions for me, put them at the bottom of your message, after any answer or news that is due, as one numbered list. List only those you filed this turn, one short line each: `cos queue` shows me their options and your pick, and every older one.
 
 ## Requests
 

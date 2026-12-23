@@ -461,9 +461,9 @@ class ChiefRuleTests(Fixture):
         self.assertIn("File each question of mine, one per item, with `ledger ask <lead> \"<question>\" --to human "
                       "--option \"<id>: <desc>\" …`, your pick first (`-` for a question of your own), never "
                       "AskUserQuestion and never only in chat.", self.text)
-        self.assertIn("When you have questions for me, put them at the bottom of your message as one numbered list. List "
-                      "only those you filed this turn, one short line each: `cos queue` shows me their options and your "
-                      "pick, and every older one.", self.text)
+        self.assertIn("When you have questions for me, put them at the bottom of your message, after any answer or news "
+                      "that is due, as one numbered list. List only those you filed this turn, one short line each: "
+                      "`cos queue` shows me their options and your pick, and every older one.", self.text)
 
     def test_the_chief_writes_only_what_the_human_asked_must_decide_or_was_told_wrong(self):
         for phrase in ("Write to me for one of four things: the answer to what I just said, a question you filed for me this "
