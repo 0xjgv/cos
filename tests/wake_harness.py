@@ -24,7 +24,8 @@ import wakes  # noqa: E402
 REAL_EFFECTS = wakes.Effects  # Wakes swaps wakes.Effects for a refusal; a test of the real outside builds this
 URL = "https://github.com/o/r/pull/{}"
 UNIT, E2E = {"name": "unit", "url": ""}, {"name": "e2e", "url": ""}
-THREAD = {"id": "T1", "seen": "", "path": "a.py", "line": 3, "author": "rev", "body": "rename this", "url": "u1"}
+THREAD = {"id": "T1", "seen": "", "path": "a.py", "line": 3, "author": "rev", "people": ["rev"], "body": "rename this",
+          "url": "u1"}
 COMMENT = {"kind": "comment", "id": "C1", "author": "rev", "body": "and add a test", "url": "u2", "bot": False}
 
 
@@ -108,7 +109,7 @@ def pr_facts(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", checks=None,
              "checks": dict({"rollup": "FAILURE" if failed else "SUCCESS", "pass": 0, "failed": [UNIT] if failed else [],
                              "pending": [], "blocked": [], "pending_ci_only": False}, **(checks or {})),
              "updated_at": None, "mark": None, "committed_at": None, "merged_at": None, "merged_by": "", "diff": None,
-             "comments": [COMMENT] if "pr-comments" in flags else []}
+             "comments": [COMMENT] if "pr-comments" in flags else [], "feedback": []}
     return dict(facts, **more)
 
 

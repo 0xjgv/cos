@@ -441,6 +441,20 @@ class Board(unittest.TestCase):
         self.assertIn(f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=NONE review=APPROVED threads=0 "
                       "worker=working next: human merges", got.stdout.splitlines())
 
+    def test_live_counts_the_accounts_a_bots_rule_names_as_bots(self):
+        # PR 1 is under a rule that names the account its four rounds came from, PR 2 is not.
+        self.fixture()
+        opened = [{"id": f"T{h}", "isResolved": h < 4, "comments": {"nodes": [
+            {"author": {"__typename": "User", "login": "Scan-Bot"}, "body": "x", "createdAt": iso(900 - h),
+             "originalCommit": {"oid": f"h{h}"}}]}} for h in range(1, 5)]
+        seed(self.tmp / "state", {("Rules", "rules"): {"o/r#1": {"bots": {"value": "scan-bot", "expires": None}}}})
+        (self.tmp / "graphql.json").write_text(json.dumps({"data": {
+            f"p{i}": {"pullRequest": dict(node(n), reviewThreads={"nodes": opened if n < 3 else []})}
+            for i, n in enumerate((1, 2, 5, 7))}}))
+        lines = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)}).stdout.splitlines()
+        self.assertEqual([line.split(" next: ")[1] for n in (1, 2) for line in lines if f"[#{n} " in line],
+                         ["4 bot review rounds, lead not woken", "lead fixing review-threads"])
+
     def test_live_keeps_a_merged_last_read_over_a_later_one_that_is_not_and_a_closed_one_reopens(self):
         # The loop read b's PR merged an hour ago, then GitHub reads it open: a merged PR never reopens, so that open
         # read was taken before the merge, and the board shows the merged read, as wakes.observe keeps it. a's read

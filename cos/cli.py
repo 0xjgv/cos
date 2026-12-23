@@ -122,6 +122,8 @@ HELP = (
             "feedback, waits for every check still running, and feedback alone for any but GitHub Actions' (a review "
             "bot's, a commit status); a conflict alone goes at once, and a held wake goes COS_SETTLE_MAX_MIN minutes "
             "(10) after the hold began however often its key changed, so a hung check or a stream of comments cannot hold it",
+            "once bots opened review threads on more than 3 heads since a person last wrote on the PR, a wake leaves out "
+            "each open thread no person wrote in; every other kind still wakes (README's Bot rounds)",
             "a wake goes to one subscriber at a time: the owner while active, then the rest in order, an offline one "
             "included unless it declined; the pass delivers the packet (`round <k>` from the second CI round on the "
             "same checks), naming the next subscriber, through this machine's deliver (`cos help teammate`), and "
@@ -505,6 +507,8 @@ HELP = (
             "for `human` oldest first, then PRs ready to merge, then stalled PRs",
             "a PR whose task's history cannot be read is listed as stalled, `its history could not be read: ...`, "
             "with a read of the PR or none",
+            "a PR whose lead is woken for no more bot review is listed as stalled at once, `<n> bot review rounds, lead "
+            "not woken: ...` (README's Bot rounds)",
             "ready to merge: a `cos watch` PR while its PR doc reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
@@ -555,7 +559,8 @@ HELP = (
             "pane is live with no Reason session, and `never read` or `not read <age>` when a ledger task or a "
             "subscriber that has not declined follows it and its PR doc's last read is missing or two polls "
             "(COS_POLL_S, 330 s) old (an earlier build's lifecycle-only read that found it merged or closed ends "
-            "it, as any read does); "
+            "it, as any read does), and `<n> bot review rounds, lead not woken` while its lead is woken for no more bot "
+            "review (README's Bot rounds); "
             "a pushed branch with no PR wakes no one, so its row is never flagged; a PR its doc holds ended is left "
             "out; no gh call, no write",
             "claim files, the heartbeat's old watch: marks and its old .sessions/pr-state.json and "
@@ -571,6 +576,8 @@ HELP = (
             "with what this machine's wakes.db keeps of the PR as the wakes loop derives its own: comments an ack "
             "answered show as `comments acked: <reason>` and set no flag; a wakes.db that does not read it says so "
             "on stderr and applies none",
+            "a PR whose lead is woken for no more bot review says so, with what starts its wakes again (README's Bot "
+            "rounds)",
             "a PR URL works without LEDGER_DIR; a lead or a number is looked up in the ledger")),
         ("directory", "[target]", "find a task, PR or lead from recorded ownership", "r",
          ("directory [target] [--all] [--archive] [--json]",), (
@@ -654,8 +661,8 @@ HELP = (
             "outside an agent session, where it sends nothing (README's Answering without a push); with `--ask` "
             "also when the pop-up could not be tried or its outcome cannot be recorded, which cos serve's loop then "
             "pops up 10 minutes on")),
-        ("set", "<scope> <key> [<value>]", "set a rule for what wakes carry, which kinds wake nobody and which PRs "
-         "are paused", "w",
+        ("set", "<scope> <key> [<value>]", "set a rule for what wakes carry, which kinds wake nobody, which PRs "
+         "are paused and which logins are review bots", "w",
          ("set <scope> <key> [<value>] [--for <duration>]",), (
             "holds from the next pass of the wakes loop, with no restart; `cos rules` lists what is set",
             "<scope>: `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's "
@@ -665,6 +672,8 @@ HELP = (
             "`kinds -review-threads,-pr-comments`: the kinds (conflict, ci-failed, changes-requested, review-threads, "
             "pr-comments, base-moved) that wake nobody and file nothing for the chief; `cos queue`, "
             "`cos board`, `cos watches` and `cos pr` still show them",
+            "`bots <login>[,<login>...]`: accounts that count as review bots beside those GitHub types so (README's Bot "
+            "rounds): a bot that posts through a user account",
             "`pause on`: cos sends nothing about the PR by itself: no wake, resume, replay, end notice, close, review "
             "re-request, pop-up or item for the chief, but a message already on its way arrives; its reads go on, and "
             "`cos decide`, `cos ack` and `cos watch` work as ever, but a rejection or an `--ask` question whose command "
@@ -1245,11 +1254,12 @@ def pr(args):
         return 2
     wakes = _wakes()
     try:
-        o = wakes.read().get(("PR", keys.change_key(url))) if keys.is_pr(url) else None
+        docs = wakes.read()
     except wakes.Error as exc:
-        o = None
-        print(f"cos pr: no stored read, so no ack or no-checks wait applies: {exc}", file=sys.stderr)
-    s = change.read([url], {url: prstate.object_prior(o)})[url]
+        docs = {}
+        print(f"cos pr: no stored read, so no ack, no-checks wait or bots rule applies: {exc}", file=sys.stderr)
+    bots = rule_book.named(docs.get(rule_book.ROW) or {}, url, time.time())
+    s = change.read([url], {url: prstate.object_prior(docs.get(("PR", keys.change_key(url))), bots)})[url]
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1

@@ -570,8 +570,8 @@ class ProbeTests(Polled, unittest.TestCase):
         self.tick()
         asked = dict(json.loads(line) for line in (self.stubs / "queries.log").read_text().splitlines())
         for kind, fields in (("probe", ("updatedAt", "comments(last:1){nodes{id}}", "reviews(last:1){nodes{id}}")),
-                             ("gh", (" updatedAt ", " comments(last:5){nodes{id author{__typename login} body url createdAt}}",
-                                     " reviews(last:5){nodes{id author{__typename login} state body url submittedAt}}",
+                             ("gh", (" updatedAt ", " comments(last:100){nodes{id author{__typename login} body url createdAt}}",
+                                     " reviews(last:100){nodes{id author{__typename login} state body url submittedAt}}",
                                      "... on CheckRun{name status conclusion detailsUrl checkSuite{app{slug}} "))):
             for field in fields:
                 self.assertIn(field, asked[kind])

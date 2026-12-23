@@ -163,7 +163,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos watch <PR url> [--take]` | Has the wakes loop wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
-| `cos set <scope> <key> [<value>] [--for <duration>]` | Sets a rule for the wakes of one PR, a repo, an owner or every PR: a `note` they carry, `kinds` that wake nobody, or a `pause` ([Rules](#rules-on-the-fly)) |
+| `cos set <scope> <key> [<value>] [--for <duration>]` | Sets a rule for the wakes of one PR, a repo, an owner or every PR: a `note` they carry, `kinds` that wake nobody, a `pause`, or `bots`, logins that count as review bots ([Rules](#rules-on-the-fly)) |
 | `cos rules [<PR url>]` | The rules `cos set` wrote, or those that hold for a PR |
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
 | `cos handoff <brief> \| --where <name>` | Hands a thread's brief to its repo's chief as a request and rings that chief ([Hand-offs](#leads)) |
@@ -213,6 +213,7 @@ and the close of a lead whose PR ended ([Leads](#leads)).
 Leads ring their parent over Reason; it reads `ledger inbox` on each wake and runs no wait of its own.
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
 `cos queue` lists as stalled a ledger task's open PR at a head no one decided that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120),
+at once one whose lead is woken for no more bot review ([Bot rounds](#bot-rounds)),
 and at once a ready PR of a task with a `check`,
 a brief,
 `needs_review` or `done_items` whose head `cos evidence` refuses ([Local check and Queue gate](#leads)),
@@ -1087,7 +1088,7 @@ An effect is recorded only by a later transaction that finds its doc still asks 
 
 **Board.** `LEDGER_DIR=<ledger> cos board` reads each PR as the loop last read it, in one read of this machine's `wakes.db`, and each lead's pane from Rex, with no GitHub call;
 its first line gives the oldest PR read, then each open task whose PR was never read or not in two polls (`COS_POLL_S`, 330 s): `; <task> never read`, `; <task> not read <age>`.
-It groups each open task under needs the human (ready to merge, waiting on review with the head's age, no checks yet or CI blocked, or a lead waiting on a prompt, its row ending `prompt: <text>`),
+It groups each open task under needs the human (ready to merge, waiting on review with the head's age, no checks yet or CI blocked, a PR whose lead is woken for no more bot review, or a lead waiting on a prompt, its row ending `prompt: <text>`),
 leads stuck (a lead with no PR and no dependency whose pane is idle, hung or in error: `next: lead idle`, `lead hung` or `lead error`),
 leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, a PR not read yet or whose read failed, a task the chief owns with no PR, or a PR that ended, `next: close`),
 then the PRs merged or closed in the last 24 hours.
@@ -1135,7 +1136,7 @@ Other tools read it with `wakes.read()`:
 | `mergeable`, `merge_state`, `review` | GitHub's mergeable, mergeStateStatus and reviewDecision (`NONE` when null) |
 | `requested` | Logins and team slugs with a pending review request |
 | `changes_on_head` | Whether a review requested changes on the head (each reviewer's latest opinion, else the review decision), the `changes-requested` flag |
-| `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
+| `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `people` (logins of the accounts other than bots that wrote in it, its opener and its last 5 comments, the PR's author only as opener), `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
 | `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`); the status named `cos`, cos's own verdict, counts in none of them: alone it reads as no check (`NONE`), and when it is the only red one, `rollup` reads `PENDING` while something is, else `SUCCESS` |
 | `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the loop first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the doc keeps the wait per head in its `no_checks`, which a merged or closed read leaves as it is, so a PR reopened at that head resumes it; `cos board --live` and `cos pr` read that wait from the doc, and with `wakes.db` unread `cos pr` starts it at itself |
 | `updated_at`, `committed_at` | The PR's last activity and its head commit's date |
@@ -1143,10 +1144,12 @@ Other tools read it with `wakes.read()`:
 | `diff` | `additions`, `deletions`, `files` (counts over the whole PR) and `top[]` (`path`, `additions`, `deletions`): the 5 most-changed of its first 100 files |
 | `comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment and an approving review's body are left out. Those an ack answered stay here too |
 | `acked[]` | Each of `comments` that a `cos ack` answered at this head, with the ack's `reason` beside its fields: it sets no `pr-comments` and is not in `wake_key` |
+| `feedback[]` | What the bot rounds are counted from (Bot rounds, below): the newest thread of each account at each head, open or resolved, and the newest comment or review of each person but the PR's author: `who`, `bot`, `at`, `head` (the head the thread was opened on, else empty). Of the last 100 comments, 100 reviews and first 100 threads |
+| `capped` | Only while the lead is woken for no more bot review: `rounds`, and `ids`, the threads and comments no wake shows. `flags` still names their kinds |
 | `flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, `base-moved`, in that order |
 | `moved` | On an open PR ready but for its base, once the base's head is past the tip `cos verify` recorded for this head: `sha`, `base` (that tip), `branch`, `tip` (the base's head), `paths[]` (the files both changed since, escaped), `change` (the base's newest commit to a file the PR changes) and `why` (what kept the check from running, else empty) |
 | `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no actionable flag |
-| `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
+| `next` | `close`, `lead fixing`, `<n> bot review rounds, lead not woken` (while nothing else is flagged), `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
 | `rerequest` | Logins to re-request now |
 | `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/ci:<12 hex digits>` while a check failed (of the SHA-256 of each failed check's name and URL, so a run that fails again at one head, whose jobs have new URLs, is a new key), or `/m:<moved's change>` while its base moved, then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for. A state stored under a key an earlier build wrote keeps it while it stands |
 
@@ -1211,6 +1214,19 @@ Green checks, running checks, a pending review and a base that moved without a c
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).
 A green read, another failing check or a new owner starts the count over; pending CI holds it; other flags never count.
 
+<a id="bot-rounds"></a>
+**Bot rounds.** Review bots that answer each fix wake a PR's lead for three rounds, then no more until a person writes on the PR.
+A round is a head on which a bot opened a review thread, however many it opened there; a bot is an account GitHub types `Bot`, or one a [`bots` rule](#rules-on-the-fly) names.
+A clean review, a bot's comment and a red check are no round.
+The count starts over at each comment, review or thread reply (GitHub keeps a reply as a review of its own) by a person other than the PR's author, and at each thread a person opens, the author too.
+The author's other comments do not count: its lead posts with that login, so cos cannot tell your comment on your own PR from your lead's.
+From the fourth round on, a wake leaves out each open thread no person wrote in and, beside one, the bots' review texts, as a `kinds` rule leaves out a kind: nothing is sent, resumed, popped up or filed for them.
+A conflict, a failed check, requested changes, a moved base, a person's comment or thread and the PR's end wake the lead as ever.
+Such a PR does not read ready.
+`cos board` lists it under needs the human with `next: <n> bot review rounds, lead not woken`, `cos queue` lists a task's as stalled at once, `cos watches` flags its row and `cos pr` says what starts the wakes again.
+Merge it on GitHub, or start the wakes again with a thread on a line of the PR, or tell the lead what to do: `cos decide <id> reject --reason "<text>"` sends it your words and takes the PR out of the queue until its next head.
+The count is read from GitHub each time, so no command clears it.
+
 **Who gets a WAKE.** Each PR's packet goes to one candidate at a time, in this order, with failover:
 
 1. A subscriber in the PR's doc in this machine's `wakes.db`, from `cos serve`'s loop (see `cos help wakes`): the owner, else the first active subscriber, with failover.
@@ -1240,7 +1256,7 @@ A wake that a newer read replaced is not sent, shown to a resumed session or pop
 A session that resumes while a pass is sending the wake it missed to another one is shown it at once and owns it, so both sessions can have it, and no session is sent it again for that.
 
 <a id="rules-on-the-fly"></a>
-**Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, which kinds of event wake anyone, or whether cos sends anything about them, from the next pass on, with no restart.
+**Rules on the fly.** `cos set <scope> <key> [<value>] [--for <duration>]` changes what the wakes of some PRs say, which kinds of event wake anyone, which accounts count as review bots, or whether cos sends anything about them, from the next pass on, with no restart.
 The scope is `'*'` or `'owner/*'` (quoted, or the shell expands it), `owner/repo`, `owner/repo#N` or a PR's URL, kept in lower case.
 For one PR and one key the narrowest scope's rule holds alone: a narrower rule replaces a wider one, and only `pause off` cancels one.
 
@@ -1260,6 +1276,8 @@ cos rules https://github.com/owner/repo/pull/12
   A dropped kind sends no wake, resumes no session, pops nobody up and files nothing for the chief.
   A wake for the kinds that remain names only those.
   The PR's stored read keeps every flag, so `cos queue`, `cos board`, `cos watches` and `cos pr` still show a dropped kind and the PR does not read ready.
+- `bots`: a comma-separated list of GitHub logins, in any case, that count as review bots in [Bot rounds](#bot-rounds): a bot that posts through a user account, which GitHub does not type `Bot`.
+  Name only an account no person writes with, since past three rounds what it writes wakes nobody.
 - `pause`: `on`, or `off` to exempt a narrower scope from a wider pause.
   While it is on, cos sends nothing about the PR by itself: no wake, no resume of a gone session, no replay at a session's start, no end notice, no close of its lead, no reviewer re-request, no pop-up and no item or ring for the chief.
 

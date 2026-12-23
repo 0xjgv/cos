@@ -514,6 +514,19 @@ class PrTests(unittest.TestCase):
         no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head)\n", "")
         self.assertEqual((got.returncode, got.stdout, got.stderr), (0, no_task + "\n", ""))
 
+    def test_a_bots_rule_counts_the_account_it_names_as_a_bot(self):
+        opened = [{"id": f"T{h}", "isResolved": h < 4, "path": "a.py", "line": h, "comments": {"nodes": [
+            {"author": {"__typename": "User", "login": "Scan-Bot"}, "body": "x", "url": f"u#{h}",
+             "createdAt": f"2026-11-19T0{h}:00:00Z", "originalCommit": {"oid": f"h{h}"}}]}} for h in range(1, 5)]
+        (self.tmp / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": dict(
+            self.PR, reviewThreads={"nodes": opened})}}}))
+        line = ("4 bot review rounds, lead not woken for more until someone but the PR's author reviews or comments, or a "
+                "person opens a thread")
+        for scope, said in (("o/other", 0), ("o/r", 1)):
+            seed(self.tmp, {("Rules", "rules"): {scope: {"bots": {"value": "scan-bot", "expires": None}}}})
+            got = cos(["pr", self.PR["url"]], env=self.env)
+            self.assertEqual((got.returncode, got.stderr, got.stdout.splitlines().count(line)), (0, "", said), scope)
+
     def test_its_stored_acks_answer_the_comments_they_name_and_a_wakes_db_that_does_not_read_answers_none(self):
         # The lead acked the wake that named alice's review at this head; bob's comment came after it.
         pr = dict(self.PR, reviews={"nodes": [
@@ -541,7 +554,7 @@ class PrTests(unittest.TestCase):
             broken()
             got = cos(["pr", self.PR["url"]], env=self.env)
             self.assertEqual((got.returncode, got.stderr),
-                             (0, f"cos pr: no stored read, so no ack or no-checks wait applies: {db}: {cause}\n"))
+                             (0, f"cos pr: no stored read, so no ack, no-checks wait or bots rule applies: {db}: {cause}\n"))
             self.assertTrue(got.stdout.endswith("state: conflict+ci-failed+review-threads+pr-comments\n"), got.stdout)
             subprocess.run(["rm", "-rf", str(db)], check=True)
 

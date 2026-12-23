@@ -264,6 +264,7 @@ def finish(row, wake, alerts, objects):
     followed = any(w.get("subscription") != "declined" for w in row["watch"])  # a ledger task has no subscription
     late = prstate.stale(read, time.time()) if is_open and followed and objects is not None else None
     flags += [late] if late else []
+    flags += [prstate.cap_line(s)] if s.get("capped") else []
     return {
         "key": row["key"], "url": row["url"] if m else "", "label": label, "number": m[2] if m else None,
         "title": s.get("title") or "", "branch": s.get("branch") or next(

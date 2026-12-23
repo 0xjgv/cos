@@ -21,10 +21,11 @@ FRAGMENT = """fragment pr on PullRequest{
   reviewDecision latestReviews(first:50){nodes{author{__typename login} state commit{oid}}}
   latestOpinionatedReviews(first:50){nodes{author{login} state commit{oid}}}
   reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Team{slug} ... on Bot{login} ... on Mannequin{login}}}}
-  comments(last:5){nodes{id author{__typename login} body url createdAt}}
-  reviews(last:5){nodes{id author{__typename login} state body url submittedAt}}
-  reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:1){nodes{author{login} body url}}
-    replies: comments(last:5){nodes{id author{login} body}}}}
+  comments(last:100){nodes{id author{__typename login} body url createdAt}}
+  reviews(last:100){nodes{id author{__typename login} state body url submittedAt}}
+  reviewThreads(first:100){nodes{id isResolved path line originalLine
+    comments(first:1){nodes{author{__typename login} body url createdAt originalCommit{oid}}}
+    replies: comments(last:5){nodes{id author{__typename login} body}}}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount nodes{
     ... on CheckRun{name status conclusion detailsUrl checkSuite{app{slug}} annotations(first:2){nodes{message}}}
     ... on StatusContext{context state targetUrl}}}}}}}}"""
@@ -33,7 +34,7 @@ MARK = """fragment pr on PullRequest{headRefOid updatedAt comments(last:1){nodes
 # A branch's open PRs are read only far enough to match one to a push (find_pr): at the full fragment
 # ten of them cost 21 points a read.
 HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
-# shortcut: 20 PRs per query keeps each well under GitHub's node limit (~1k nodes per PR);
+# shortcut: 20 PRs per query keeps each well under GitHub's node limit (~1.5k nodes per PR);
 # raise it if a ledger holds many more open PRs per owner.
 CHUNK = 20
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
@@ -48,12 +49,16 @@ FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-com
 # a subset of the state it derives, so a reader of either reads one name.
 FACTS = ("state", "number", "url", "branch", "sha", "head_repo", "title", "base", "base_sha", "base_oid", "mergeable",
          "merge_state", "review", "requested", "threads", "rerequest", "changes_on_head", "checks", "updated_at",
-         "mark", "committed_at", "merged_at", "merged_by", "diff", "comments")
+         "mark", "committed_at", "merged_at", "merged_by", "diff", "comments", "feedback")
 STUCK = {"idle": "lead idle", "hung": "lead hung", "error": "lead error"}  # the board's next for a no-PR lead's pane
 # shortcut: the query reads 50 reviews and review requests, 100 threads, the last 5
-# comments of each and 100 checks; raise the counts if a PR outgrows them.
-# shortcut: the query reads the last 5 PR conversation comments and review bodies; a
-# person's comment older than all of them is not seen. Raise the counts if that bites.
+# comments of each, the last 100 comments and reviews and 100 checks; raise the counts if a PR outgrows them.
+# shortcut: unanswered reads the last UNANSWERED PR conversation comments and review bodies; a
+# person's comment older than all of them is not seen. Raise it if that bites.
+UNANSWERED = 5
+# Rounds of review by bots alone that wake a PR's lead; what bots open in a later one waits for a person (capped).
+# shortcut: a bot's CHANGES_REQUESTED review still wakes at each head; hold it too if a bot that sends one loops.
+BOT_ROUNDS = 3
 # shortcut: diff.top ranks only the first 100 changed files; the totals cover them all.
 DIFF_TOP = 5
 LOG_LINES = 15
@@ -149,11 +154,13 @@ def github_facts(pr):
         if t.get("isResolved"):
             continue
         first = ((t.get("comments") or {}).get("nodes") or [{}])[0]
-        reviewer_reply = ([c for c in (t.get("replies") or {}).get("nodes") or []
-                           if (c.get("author") or {}).get("login") != author] or [{}])[-1]
+        replies = [c for c in (t.get("replies") or {}).get("nodes") or [] if (c.get("author") or {}).get("login") != author]
+        reviewer_reply = (replies or [{}])[-1]
         threads.append({"id": t.get("id") or "", "path": t.get("path") or "",
                         "line": t.get("line") or t.get("originalLine"),
                         "author": (first.get("author") or {}).get("login") or "",
+                        "people": sorted({(c.get("author") or {}).get("login") or "" for c in (first, *replies)
+                                          if (c.get("author") or {}).get("__typename") != "Bot"}),
                         "body": first_line(first.get("body")), "url": first.get("url") or "",
                         "seen": reviewer_reply.get("id") or "",
                         "reply": "" if reviewer_reply.get("body") in (None, first.get("body")) else
@@ -190,7 +197,8 @@ def github_facts(pr):
                        "pending_ci_only": apps == {"github-actions"} and not unread},
             "updated_at": pr.get("updatedAt"), "mark": mark(pr), "committed_at": commit.get("committedDate"),
             "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or "",
-            "diff": diff(pr), "comments": unanswered(pr, author, commit.get("committedDate"))})
+            "diff": diff(pr), "comments": unanswered(pr, author, commit.get("committedDate")),
+            "feedback": feedback(pr, author)})
 
 
 def known(row):
@@ -228,11 +236,12 @@ def prior(last=None, no_checks=None, acks=None):
             "acks": acks if isinstance(acks, list) else []}
 
 
-def object_prior(o):
-    """derive's prior from o, a PR doc as wakes.read reads it ({} for none): what the loop derives with, so a fresh
-    read of the PR (cos board --live, cos pr) reads its flags, ready and next as the loop does."""
+def object_prior(o, bots=()):
+    """derive's prior from o, a PR doc as wakes.read reads it ({} for none), and bots, the logins rules.named gives for
+    the PR: what the loop derives with, so a fresh read of the PR (cos board --live, cos pr) reads its flags, ready and
+    next as the loop does."""
     o = o if isinstance(o, dict) else {}
-    return prior(o.get("last"), o.get("no_checks"), o.get("acks"))
+    return dict(prior(o.get("last"), o.get("no_checks"), o.get("acks")), bots=set(bots))
 
 
 def derive(facts, prior, now):
@@ -241,7 +250,8 @@ def derive(facts, prior, now):
     The grace: an open change whose head has no checks, or only checks GitHub never started (BLOCKED), counts as green
     NO_CHECKS_S after that head was first read so; no_checks_since holds when, the wait's own when it waited on this
     head, else now; it is not set without its condition. acked holds each of comments an ack answered (answered),
-    with the ack's reason; only the rest (unacked) set pr-comments and enter the wake key.
+    with the ack's reason; only the rest (unacked) set pr-comments and enter the wake key. capped is set only on an open
+    change with a hold (capped); the flags of what it holds stay, so the PR does not read ready.
     moved is verify.moved's of this head and base tip (prior's, else last's); one that names paths sets base-moved on a
     state ready but for it, so never beside another flag."""
     last, wait = prior.get("last") or {}, prior.get("no_checks") or {}
@@ -253,6 +263,9 @@ def derive(facts, prior, now):
           "changes-requested": s["changes_on_head"], "review-threads": bool(s["threads"]),
           "pr-comments": bool(unacked(s))}
     s["flags"] = [f for f in FLAGS if on.get(f)]
+    held = s["state"] == "OPEN" and capped(s, prior.get("bots") or set())
+    if held:
+        s["capped"] = held
     settle(s, ci == "SUCCESS")
     if s["state"] == "OPEN" and ci in ("NONE", "BLOCKED"):
         s["no_checks_since"] = (wait.get("sha") == s["sha"] and wait.get("no_checks_since")) or at
@@ -278,10 +291,51 @@ def diff(pr):
                     for f in top]}
 
 
+def feedback(pr, author):
+    """What capped counts, as [{"who", "bot", "at", "head"}], the newest of each who and head: each thread by who opened
+    it, on the head it was opened on, and with head "" each comment and review by a person (no Bot) other than author,
+    the PR's author, whose lead posts with that login too. A thread the author opened is its human's: a lead opens none."""
+    found = {}
+
+    def add(c, at, head=""):
+        who = c.get("author") or {}
+        key = who.get("login") or "", head
+        if at and (key not in found or at > found[key]["at"]):
+            found[key] = {"who": key[0], "bot": who.get("__typename") == "Bot", "at": at, "head": head}
+    for t in (pr.get("reviewThreads") or {}).get("nodes") or []:
+        for first in ((t.get("comments") or {}).get("nodes") or [])[:1]:
+            add(first, first.get("createdAt"), (first.get("originalCommit") or {}).get("oid") or "")
+    for field, at in (("comments", "createdAt"), ("reviews", "submittedAt")):
+        for c in (pr.get(field) or {}).get("nodes") or []:
+            who = c.get("author") or {}
+            if who.get("__typename") != "Bot" and who.get("login") != author:
+                add(c, c.get(at))
+    return list(found.values())
+
+
+def capped(s, bots):
+    """{"rounds", "ids"} for a PR whose lead is woken for no more bot review, else None: bots opened threads on rounds
+    heads, more than BOT_ROUNDS, since a person last wrote on it (feedback), and one no person wrote in is open. ids are
+    those open threads and the bots' comments beside them, which no wake shows (only). bots are the logins, in lower
+    case, a rule counts as bots beside those GitHub types so."""
+    by_bots = [f for f in s["feedback"] if f["bot"] or f["who"].lower() in bots]
+    spoke = max((f["at"] for f in s["feedback"] if f not in by_bots), default="")
+    heads = {f["head"] for f in by_bots if f["head"] and f["at"] > spoke}
+    threads = [t["id"] for t in s["threads"] if bots.issuperset(p.lower() for p in t["people"])]
+    if len(heads) <= BOT_ROUNDS or not threads:
+        return None
+    return {"rounds": len(heads), "ids": threads + [c["id"] for c in s["comments"]
+                                                     if c["bot"] or c["author"].lower() in bots]}
+
+
+def cap_line(s):
+    return f"{s['capped']['rounds']} bot review rounds, lead not woken"
+
+
 def unanswered(pr, author, pushed):
     seen = []
     for kind, field, at in (("comment", "comments", "createdAt"), ("review", "reviews", "submittedAt")):
-        for c in (pr.get(field) or {}).get("nodes") or []:
+        for c in ((pr.get(field) or {}).get("nodes") or [])[-UNANSWERED:]:
             who = c.get("author") or {}
             when = epoch(c.get(at)) if c.get("id") and who.get("login") and (c.get("body") or "").strip() else None
             if kind == "review" and c.get("state") == "APPROVED":
@@ -305,7 +359,7 @@ def settle(s, green):
     if s["state"] in ("MERGED", "CLOSED"):
         s["next"] = "close"
     elif s["flags"]:
-        s["next"] = "lead fixing"
+        s["next"] = "lead fixing" if only(s, set())["flags"] else cap_line(s)
     elif ci in ("PENDING", "EXPECTED"):
         s["next"] = "CI running"
     elif ci == "NONE" and not green:
@@ -700,13 +754,15 @@ def key_flags(key):
 
 
 def only(s, dropped):
-    """State s as a kinds rule lets a session see it: with none of the dropped flags, nor their threads or comments,
-    under the wake key of what is left; s itself when it has none of them."""
-    if not dropped.intersection(s.get("flags") or []):
+    """State s as a session sees it: with none of the flags a kinds rule dropped, nor their threads or comments, nor the
+    threads and comments s caps (capped), under the wake key of what is left; s itself when it has none of them."""
+    ids = (s.get("capped") or {}).get("ids") or ()
+    if not ids and not dropped.intersection(s.get("flags") or []):
         return s
-    cut = dict(s, flags=[f for f in s["flags"] if f not in dropped],
-               threads=[] if "review-threads" in dropped else s["threads"],
-               comments=[] if "pr-comments" in dropped else s["comments"])
+    cut = dict(s, threads=[] if "review-threads" in dropped else [t for t in s["threads"] if t["id"] not in ids],
+               comments=[] if "pr-comments" in dropped else [c for c in s["comments"] if c["id"] not in ids])
+    left = {"review-threads": cut["threads"], "pr-comments": unacked(cut)}
+    cut["flags"] = [f for f in s["flags"] if f not in dropped and left.get(f, True)]
     return dict(cut, wake_key=wake_key(cut))
 
 
@@ -862,6 +918,9 @@ def show(s, task):
     if s["requested"]:
         review += f" · requested: {', '.join(s['requested'])}"
     lines.append(review + f" · threads: {len(s['threads'])} open")
+    if s.get("capped"):
+        lines.append(f"{cap_line(s)} for more until someone but the PR's author reviews or comments, or a "
+                     "person opens a thread")
     lines += [f"  {t['path']}:{t['line']} {t['author']}: {t['body']} {t['url']}" for t in s["threads"]]
     lines += [f"  {c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in unacked(s)]
     if s.get("acked"):

@@ -12,6 +12,7 @@ an unreadable `wakes.db` (bytes that are not SQLite) leaving the rows and the PR
 exit 1);
 each watcher's session live (a lead's pane, its address from Reason), gone or unknown (a failed `reason-network who` or `rex-agents status --all`, exit 1 and no crash);
 a PR row flagged for a woken owner gone or unknown,
+and for bot review rounds its lead is not woken for,
 the ledger task row of a task with no lead (the chief's own) reading `chief` with no conversation,
 not even a former lead's that rex-agents still records under its id,
 not woken and never flagged gone,

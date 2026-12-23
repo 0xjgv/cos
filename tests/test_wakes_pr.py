@@ -26,7 +26,8 @@ def doghouse(**more):
 
 
 def thread(path, line, body, url):
-    return {"id": f"PRRT_{path}:{line}", "seen": "", "path": path, "line": line, "author": "corgea-security", "body": body, "url": url}
+    return {"id": f"PRRT_{path}:{line}", "seen": "", "path": path, "line": line, "author": "corgea-security", "body": body, "url": url,
+            "people": ["rev"]}
 
 
 class WakeTextTests(unittest.TestCase):
