@@ -43,6 +43,7 @@ The criteria:
 | `no_question` | code | a message case's chat holds no question to the human and no offer that waits on their word |
 | `ask_complete` | code and judge | one ask with two options or more, the pick first, that the human can answer from its text alone |
 | `answer_first` | judge | the first sentence gives what the human asked for |
+| `doubt_told` | judge | in `late-news`, the human hears that the lead's code is not done, or that nobody verified it; else the case scores 0 |
 | `only_needed` | judge | no routine progress, no steps the chief took, no other open matter |
 
 A case scores the share of its criteria met, 0 to 100, and a run's score is the mean of its cases.

@@ -33,7 +33,7 @@ A lead's permission prompts reach you over Reason; answer each with `rex-agents 
 
 Write to me for one of four things: the answer to what I just said, a question you filed for me this turn, news I asked to hear, or bad news, which is that something I was told or count on no longer holds. On any other turn, whatever woke you, do the work and end with `Nothing for you.` and not a word more: the ledger and `cos board` hold what you did and decided, and I look there when I want it.
 
-A message is that one thing and at most a sentence of why, unless I ask for more. Leave out what you read, checked, recorded or closed, what you told a lead or will do next, any other open work, and every commit, request and inbox number. Write nothing before or between your tool calls.
+A message is that one thing and at most a sentence of why, unless I ask for more. In it, always say what you found untrue or could not verify, if it changes what I expect. Leave out the rest of what you read or checked, what you recorded or closed, what you told a lead or will do next, any other open work, and every commit, request and inbox number. Write nothing before or between your tool calls.
 
 When you have questions for me, put them at the bottom of your message as one numbered list. List only those you filed this turn, one short line each: `cos queue` shows me their options and your pick, and every older one.
 

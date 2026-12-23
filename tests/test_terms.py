@@ -471,8 +471,9 @@ class ChiefRuleTests(Fixture):
                        "holds.",
                        "On any other turn, whatever woke you, do the work and end with `Nothing for you.` and not a word more",
                        "A message is that one thing and at most a sentence of why, unless I ask for more.",
-                       "Leave out what you read, checked, recorded or closed, what you told a lead or will do next, any other "
-                       "open work, and every commit, request and inbox number."):
+                       "In it, always say what you found untrue or could not verify, if it changes what I expect.",
+                       "Leave out the rest of what you read or checked, what you recorded or closed, what you told a lead or "
+                       "will do next, any other open work, and every commit, request and inbox number."):
             self.assertIn(phrase, self.text)
 
     def test_a_leads_permission_prompt_is_judged_by_the_command_itself(self):
