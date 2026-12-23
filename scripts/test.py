@@ -29,8 +29,8 @@ PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR")
 JUNK = {"LEDGER_AS": "leaked-ledger-as", "LEDGER_DIR": "/nonexistent/leaked-ledger-dir",
         "COS_RESTATE_ADMIN": "http://127.0.0.1:9",
         "BUMP": "leaked-bump", "COS_ROLE": "leaked-cos-role", "REASON_NETWORK": "/nonexistent/leaked-reason-network"}
-# A unit may run TIMEOUT seconds: three times the slowest healthy unit measured (test_queue.Queue, 301 s in a full run
-# on a 10-core Mac while other runners shared its slots, 203 s on Linux CI), and short enough that CI, whose whole run
+# A unit may run TIMEOUT seconds: room for a slow machine (the slowest healthy unit, test_queue.Decide, took 95 s in a
+# full run on a 10-core Mac, and longer while other runners share its slots), and short enough that CI, whose whole run
 # takes about 6 of its job's 30 minutes, names a unit that hangs before the job is cut. A unit stopped gets GRACE
 # seconds between SIGTERM and SIGKILL.
 TIMEOUT, GRACE = 900, 5

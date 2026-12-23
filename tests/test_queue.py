@@ -95,7 +95,9 @@ sys.exit(review_queue.main(["decide", *args]))
 """
 
 
-class Queue(unittest.TestCase):
+class Machine(unittest.TestCase):
+    """The ledgers, docs, stubs and helpers each class below reads the queue on; it has no test, so it is no unit."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         bin_, t = self.tmp / "bin", self.tmp
@@ -269,6 +271,160 @@ class Queue(unittest.TestCase):
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text(json.dumps({"from": "r", "outcome": "answered", "session": THREAD, "model": "gpt-6.2-astra",
                                    "head": "1" * 40, **fields}) + "\n")
+
+    def briefed(self, text, **fields):
+        """Task r's brief, holding text, and its other fields."""
+        (self.tmp / "brief r.md").write_text(text)
+        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md"), **fields})
+
+    def media(self):
+        """Each ready item's media, as cos queue --json prints it."""
+        r = self.cos("queue", "--json", timeout=60)  # a read that blocks fails here, not hangs the suite
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return {i["id"]: i.get("media") for i in json.loads(r.stdout) if i["kind"] == "ready"}
+
+    def decide(self, *args, code=0):
+        r = self.cos("decide", *args)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def decision(self):
+        e = next(e for e in reversed(self.log()) if e["kind"] == "decision")
+        return {k: e.get(k) for k in ("actor", "by", "task", "item", "item_kind", "verdict", "reason", "sha", "n")}
+
+    def append(self, **e):
+        path = self.ledger / "events.jsonl"
+        n = len(path.read_text().splitlines()) + 1
+        with path.open("a") as f:
+            f.write(json.dumps({"seq": n, "v": 3, "at": iso(0), "actor": "driver", **e}) + "\n")
+        return n
+
+    def chief(self, ledger=None, conv="conv-chief", address="me/chief@m"):
+        """A live chief on the ledger: this test's own process, whose Claude Code registry names conv (chief.json's
+        conv predates a /clear), at address on Reason."""
+        pid, config = os.getpid(), self.tmp / "claude"
+        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+        (config / "sessions").mkdir(parents=True, exist_ok=True)
+        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
+        (Path(ledger or self.ledger) / "chief.json").write_text(json.dumps(
+            {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear"}))
+        (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": address, "since": 1}]}))
+
+    def sends(self):
+        return [line for line in self.read("sent").splitlines() if line]
+
+    def item(self, n):
+        return json.loads(subprocess.run(["ledger", "show", f"#{n}", "--json"], capture_output=True, text=True,
+                                         env=dict(self.env, LEDGER_DIR=str(self.ledger))).stdout)
+
+    def read_after_merge(self, n):
+        """(url, head) of PR n, which the read right after its merge finds MERGED at that head."""
+        url = f"https://github.com/o/r/pull/{n}"
+        node = {"state": "MERGED", "number": n, "title": f"PR {n}", "url": url, "headRefOid": f"{n}" * 40,
+                "baseRefName": "main", "mergeable": "UNKNOWN", "reviewDecision": "APPROVED", "updatedAt": iso(0)}
+        (self.tmp / f"read-o+r+{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
+                                                                      "p0": {"pullRequest": node}}}))
+        return url, f"{n}" * 40
+
+    def decide_noted(self, *args, code=0):
+        """cos decide, noting at its wakes.hurry what a read the loop made then would find done (noted())."""
+        r = subprocess.run(["python3", "-c", NOTING, str(ROOT / "cos/bin"), str(self.tmp / "noted"),
+                            str(self.ledger / "events.jsonl"), str(self.tmp / "sent"), str(self.tmp / "refused"), *args],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def noted(self):
+        return [json.loads(line) for line in self.read("noted").splitlines()]
+
+    def g_record(self):
+        """g's conversation, as the directory records it."""
+        path = self.ledger / "events.jsonl"
+        n = len(path.read_text().splitlines())
+        with path.open("a") as f:
+            f.write(json.dumps({"seq": n + 1, "v": 3, "at": iso(0), "actor": "directory", "kind": "set", "task": "g",
+                                "fields": {"lead_conversation": "claude-code:conv-g"}}) + "\n")
+
+    def merges(self):
+        return [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
+
+    def serve(self):
+        group = reaper.start()
+        self.addCleanup(reaper.stop, group)
+        server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
+                                   "from cos import cli; sys.exit(cli.main(['queue', '--serve']))"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env,
+                                  stdin=subprocess.DEVNULL, process_group=group.pid)
+        self.addCleanup(server.stderr.close)
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.terminate)
+        line = server.stdout.readline()
+        self.assertIn("serving http://127.0.0.1:", line)
+        url = line.split()[3]
+        port, token = int(url.split(":")[2].split("/")[0]), url.split("?t=")[1]
+        host = f"127.0.0.1:{port}"
+
+        def call(method, path, headers, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            c.request(method, path, body=body, headers=headers)
+            r = c.getresponse()
+            return r.status, r.read()
+        good = {"Host": host, "Origin": f"http://{host}", "Content-Type": "application/json", "X-Cos-Token": token}
+        return call, host, port, token, good
+
+    def asker_env(self):
+        """The environment the asker's hooks run in, under claude with no terminal, this test's process standing for
+        that claude; its asker.json, unless the test wrote one, records that process (as `cos asker` records it)."""
+        record = self.ledger / "asker.json"
+        if not record.exists():
+            record.write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": ""}], "conv": "asker-s"}))
+        return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="asker", CLAUDECODE="1",
+                    FAKE_PS_AGENT="claude", FAKE_PS_AGENT_PID=str(os.getpid()), FAKE_PS_TTY="??")
+
+    def hook(self, event, env=None, **payload):
+        """cos claim-hook on one payload of a Claude Code conversation, in env (else the asker's environment): the
+        JSON it printed, else None."""
+        body = json.dumps({"hook_event_name": event, "session_id": "asker-s", "cwd": str(self.tmp), **payload})
+        r = self.cos("claim-hook", "--harness", "claude-code", input=body, env=env or self.asker_env())
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return json.loads(r.stdout) if r.stdout else None
+
+    def waited(self):
+        """The one question `cos asker --wait` prints in the asker's conversation: the first decision it has not
+        asked."""
+        r = self.cos("asker", "--wait", env=dict(self.asker_env(), CLAUDE_CODE_SESSION_ID="asker-s"), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        q, = json.loads(r.stdout)
+        return q
+
+    def live(self):
+        """Every question of the decisions waiting now, in queue order, as `cos asker --wait` prints them one at a
+        time."""
+        code = (f"import json, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
+                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}, review_queue.wake_docs()) "
+                "for q in review_queue.questions([i])]))")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def question(self, qid):
+        return next(q for q in self.live() if q["question"].endswith(f"[cos {qid}]"))
+
+    def ask(self, event, questions, tid, answers=None, env=None):
+        """The asker's AskUserQuestion call tid as Claude Code hands it to a PreToolUse or PostToolUse hook."""
+        given = {"questions": questions, **({"answers": answers} if answers else {})}
+        done = {"tool_response": {"questions": questions, "answers": answers or {}}} if event == "PostToolUse" else {}
+        return self.hook(event, env, tool_name="AskUserQuestion", tool_input=given, tool_use_id=tid, **done)
+
+    def decisions(self):
+        return [(e["item"], e["verdict"], e["reason"]) for e in self.log() if e["kind"] == "decision"]
+
+
+class Queue(Machine):
+    """What the queue lists, in what order, and what holds a row back."""
 
     def test_queue_ranks_every_item_by_kind_then_age(self):
         r = self.cos("queue", "--json")
@@ -461,11 +617,6 @@ class Queue(unittest.TestCase):
         self.assertEqual(rows(f'{bin_}/ledger-real set r state=dropped --as driver >/dev/null\n{plain}'),
                          changed)
 
-    def briefed(self, text, **fields):
-        """Task r's brief, holding text, and its other fields."""
-        (self.tmp / "brief r.md").write_text(text)
-        self.append(kind="set", task="r", fields={"brief": str(self.tmp / "brief r.md"), **fields})
-
     def test_a_ready_pr_that_needs_a_review_is_stalled_until_a_reviewer_answers_at_its_head(self):
         def rows():
             return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
@@ -555,12 +706,6 @@ class Queue(unittest.TestCase):
         # A record that names no default branch, from before cos verify merged a head onto its base, names none.
         (verify / f"{sha}.json").write_text(json.dumps({k: v for k, v in passed.items() if k != "default_branch"}))
         self.assertEqual(ready()["ask"], f"merge {line}{WORD}")
-
-    def media(self):
-        """Each ready item's media, as cos queue --json prints it."""
-        r = self.cos("queue", "--json", timeout=60)  # a read that blocks fails here, not hangs the suite
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return {i["id"]: i.get("media") for i in json.loads(r.stdout) if i["kind"] == "ready"}
 
     def test_a_ready_prs_captures_at_its_head_are_its_media(self):
         wt, head = self.tmp / "wt", "1" * 40
@@ -860,41 +1005,9 @@ class Queue(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("cos-x:prompt:p", r.stdout)
 
-    def decide(self, *args, code=0):
-        r = self.cos("decide", *args)
-        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
-        return r.stdout + r.stderr
 
-    def decision(self):
-        e = next(e for e in reversed(self.log()) if e["kind"] == "decision")
-        return {k: e.get(k) for k in ("actor", "by", "task", "item", "item_kind", "verdict", "reason", "sha", "n")}
-
-    def append(self, **e):
-        path = self.ledger / "events.jsonl"
-        n = len(path.read_text().splitlines()) + 1
-        with path.open("a") as f:
-            f.write(json.dumps({"seq": n, "v": 3, "at": iso(0), "actor": "driver", **e}) + "\n")
-        return n
-
-    def chief(self, ledger=None, conv="conv-chief", address="me/chief@m"):
-        """A live chief on the ledger: this test's own process, whose Claude Code registry names conv (chief.json's
-        conv predates a /clear), at address on Reason."""
-        pid, config = os.getpid(), self.tmp / "claude"
-        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
-        (config / "sessions").mkdir(parents=True, exist_ok=True)
-        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
-        (Path(ledger or self.ledger) / "chief.json").write_text(json.dumps(
-            {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear"}))
-        (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
-            {"is_me": True, "status": "online", "address": address, "since": 1}]}))
-
-    def sends(self):
-        return [line for line in self.read("sent").splitlines() if line]
-
-    def item(self, n):
-        return json.loads(subprocess.run(["ledger", "show", f"#{n}", "--json"], capture_output=True, text=True,
-                                         env=dict(self.env, LEDGER_DIR=str(self.ledger))).stdout)
+class Decide(Machine):
+    """cos decide, cos queue --next and the page: what each records, merges and sends, and what each refuses."""
 
     def test_decide_on_an_ask_answers_it_and_tells_its_lead(self):
         out = self.decide("cos-x:ask:#15", "reject", "--reason", "merge, keep history")
@@ -944,26 +1057,6 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR "
                                         "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash), "
                                         "reason: nice tests"])
-
-    def read_after_merge(self, n):
-        """(url, head) of PR n, which the read right after its merge finds MERGED at that head."""
-        url = f"https://github.com/o/r/pull/{n}"
-        node = {"state": "MERGED", "number": n, "title": f"PR {n}", "url": url, "headRefOid": f"{n}" * 40,
-                "baseRefName": "main", "mergeable": "UNKNOWN", "reviewDecision": "APPROVED", "updatedAt": iso(0)}
-        (self.tmp / f"read-o+r+{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
-                                                                      "p0": {"pullRequest": node}}}))
-        return url, f"{n}" * 40
-
-    def decide_noted(self, *args, code=0):
-        """cos decide, noting at its wakes.hurry what a read the loop made then would find done (noted())."""
-        r = subprocess.run(["python3", "-c", NOTING, str(ROOT / "cos/bin"), str(self.tmp / "noted"),
-                            str(self.ledger / "events.jsonl"), str(self.tmp / "sent"), str(self.tmp / "refused"), *args],
-                           capture_output=True, text=True, env=self.env)
-        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
-        return r.stdout + r.stderr
-
-    def noted(self):
-        return [json.loads(line) for line in self.read("noted").splitlines()]
 
     def test_a_merge_cos_queue_makes_is_due_a_read_at_once_once_its_decision_is_recorded_and_told(self):
         # The merged PR's doc due at once, so the loop's next pass reads it and sends its end notice, which may close
@@ -1258,14 +1351,6 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.read("resumed"), "")
         self.assertEqual(self.log()[-1]["text"], "not delivered: its PR https://github.com/o/r/pull/2 is merged")
 
-    def g_record(self):
-        """g's conversation, as the directory records it."""
-        path = self.ledger / "events.jsonl"
-        n = len(path.read_text().splitlines())
-        with path.open("a") as f:
-            f.write(json.dumps({"seq": n + 1, "v": 3, "at": iso(0), "actor": "directory", "kind": "set", "task": "g",
-                                "fields": {"lead_conversation": "claude-code:conv-g"}}) + "\n")
-
     def test_reject_never_reopens_a_gone_lead_that_exited_cleanly(self):
         self.g_record()
         mark = self.tmp / "state/.sessions/ended/claude-code:conv-g"
@@ -1391,9 +1476,6 @@ class Queue(unittest.TestCase):
                                  ("h", 4, "APPROVED"))})
         self.assertIn("cos queue: cos-x r: its history could not be read; listed as stalled", r.stderr)
 
-    def merges(self):
-        return [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
-
     def test_decide_refuses_inside_an_agent(self):
         # tests/test_human.py runs every marker and parent through the check; one each proves decide and --next run it.
         before, clean = len(self.log()), self.env
@@ -1468,31 +1550,6 @@ class Queue(unittest.TestCase):
         self.assertEqual(got.returncode, 3)
         self.assertIn("only the human decides, and CLAUDECODE is set", got.stderr)
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
-
-    def serve(self):
-        group = reaper.start()
-        self.addCleanup(reaper.stop, group)
-        server = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); "
-                                   "from cos import cli; sys.exit(cli.main(['queue', '--serve']))"],
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env,
-                                  stdin=subprocess.DEVNULL, process_group=group.pid)
-        self.addCleanup(server.stderr.close)
-        self.addCleanup(server.stdout.close)
-        self.addCleanup(server.wait)
-        self.addCleanup(server.terminate)
-        line = server.stdout.readline()
-        self.assertIn("serving http://127.0.0.1:", line)
-        url = line.split()[3]
-        port, token = int(url.split(":")[2].split("/")[0]), url.split("?t=")[1]
-        host = f"127.0.0.1:{port}"
-
-        def call(method, path, headers, body=None):
-            c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
-            c.request(method, path, body=body, headers=headers)
-            r = c.getresponse()
-            return r.status, r.read()
-        good = {"Host": host, "Origin": f"http://{host}", "Content-Type": "application/json", "X-Cos-Token": token}
-        return call, host, port, token, good
 
     def test_a_task_with_no_lead_is_the_chiefs_on_the_board_never_a_gone_worker(self):
         # The chief's own task (ledger new with no --lead): no pane of its own, so its card's worker is the chief.
@@ -1625,52 +1682,9 @@ class Queue(unittest.TestCase):
         os.mkfifo(caps / "row.png")
         self.assertEqual(get(listed)[0], 404)
 
-    def asker_env(self):
-        """The environment the asker's hooks run in, under claude with no terminal, this test's process standing for
-        that claude; its asker.json, unless the test wrote one, records that process (as `cos asker` records it)."""
-        record = self.ledger / "asker.json"
-        if not record.exists():
-            record.write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": ""}], "conv": "asker-s"}))
-        return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="asker", CLAUDECODE="1",
-                    FAKE_PS_AGENT="claude", FAKE_PS_AGENT_PID=str(os.getpid()), FAKE_PS_TTY="??")
 
-    def hook(self, event, env=None, **payload):
-        """cos claim-hook on one payload of a Claude Code conversation, in env (else the asker's environment): the
-        JSON it printed, else None."""
-        body = json.dumps({"hook_event_name": event, "session_id": "asker-s", "cwd": str(self.tmp), **payload})
-        r = self.cos("claim-hook", "--harness", "claude-code", input=body, env=env or self.asker_env())
-        self.assertEqual((r.returncode, r.stderr), (0, ""))
-        return json.loads(r.stdout) if r.stdout else None
-
-    def waited(self):
-        """The one question `cos asker --wait` prints in the asker's conversation: the first decision it has not
-        asked."""
-        r = self.cos("asker", "--wait", env=dict(self.asker_env(), CLAUDE_CODE_SESSION_ID="asker-s"), timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        q, = json.loads(r.stdout)
-        return q
-
-    def live(self):
-        """Every question of the decisions waiting now, in queue order, as `cos asker --wait` prints them one at a
-        time."""
-        code = (f"import json, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
-                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}, review_queue.wake_docs()) "
-                "for q in review_queue.questions([i])]))")
-        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return json.loads(r.stdout)
-
-    def question(self, qid):
-        return next(q for q in self.live() if q["question"].endswith(f"[cos {qid}]"))
-
-    def ask(self, event, questions, tid, answers=None, env=None):
-        """The asker's AskUserQuestion call tid as Claude Code hands it to a PreToolUse or PostToolUse hook."""
-        given = {"questions": questions, **({"answers": answers} if answers else {})}
-        done = {"tool_response": {"questions": questions, "answers": answers or {}}} if event == "PostToolUse" else {}
-        return self.hook(event, env, tool_name="AskUserQuestion", tool_input=given, tool_use_id=tid, **done)
-
-    def decisions(self):
-        return [(e["item"], e["verdict"], e["reason"]) for e in self.log() if e["kind"] == "decision"]
+class Asker(Machine):
+    """The asker's pane: the question its wait hands over, and what its hook records of the answer."""
 
     def test_the_askers_loop_records_the_humans_answers_and_tells_each_asker(self):
         self.chief()

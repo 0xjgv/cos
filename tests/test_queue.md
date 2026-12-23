@@ -249,3 +249,4 @@ A label that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, b
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
+`Queue` holds what the queue lists, `Decide` what a decision records, merges and sends, and `Asker` the asker's pane, each a unit of its own on the machine `Machine` sets up.
