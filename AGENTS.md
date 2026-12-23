@@ -58,6 +58,8 @@ One reader per format, in `cos/bin/`:
   and `COS_LIVE_EFFORT=<effort>` for an effort other than claude's default,
   and `CLAUDE_CONFIG_DIR` set for the over-apply scenarios (`review-*`, `chief-*`);
   the two wake scenarios take 9 minutes and 0.03 USD on haiku (measured on 2026-12-19, each run twice), and a run of an over-apply scenario (measured on 2026-12-20) up to 0.06 USD and 2 minutes on haiku and up to 1.1 USD and 2 minutes on claude-opus-5-5.
+- By hand only, before and after an edit to the chief's terms (`cos/agents/cos.md`), since it spends real tokens: `CLAUDE_CONFIG_DIR=<config> python3.13 tests/chief_messages.py run --reps 3 --yes`, a score of what the chief says to the human on invented situations;
+  without `--yes` it prints the estimated cost and stops, and `tests/chief_messages.md` says how to read the score.
 - By hand, for larger draws than the one `tests/test_rules.py` makes, after a change to when a wake is sent, timed, replayed or held: `tests/rules_histories.py`, random histories of one PR's wakes checked against promises (`tests/rules_histories.md` has the command and how to add a step).
 - `make package`,
   then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= LEDGER_DIR= COS_STATE= XDG_STATE_HOME=$tmp/state COS_RESTATE_ADMIN=http://127.0.0.1:9 HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH,
