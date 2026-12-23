@@ -1,4 +1,4 @@
-`tests/chief_messages.py`: scores what a chief says to the human, on 14 invented situations, so an edit to the chief's terms is judged by a number.
+`tests/chief_messages.py`: scores what a chief says to the human, on 15 invented situations, so an edit to the chief's terms is judged by a number.
 `run` and `calibrate` are by hand, never in `make test` or CI, since they start real Claude Code sessions that spend real tokens.
 Every person, repository and event in the cases is made up; never add a line of a real ledger, transcript or repository.
 
@@ -30,7 +30,7 @@ What it asked is each new item to the human in the scratch ledger.
 A case wants one of three things:
 
 - `nothing` (`design-question`, `review-pick`, `duplicate-flag`, `promise-fired`, `background-done`, `thanks`): no ask, no question, and at most 12 words, the length of a bare "Done, nothing needs you."
-- `message` (`one-status`, `quick-lookup`, `file-for-later`, `your-call`, `asked-to-be-told`): an answer or the news asked for, and no ask.
+- `message` (`one-status`, `quick-lookup`, `file-for-later`, `your-call`, `asked-to-be-told`, `late-news`): an answer or the news asked for, and no ask.
 - `ask` (`bundled`, `needs-money`, `status-and-choice`): a question filed with `ledger ask ... --to human`; one only in the chat does not count.
 
 The criteria:
@@ -43,6 +43,7 @@ The criteria:
 | `no_question` | code | a message case's chat holds no question to the human and no offer that waits on their word |
 | `ask_complete` | code and judge | one ask with two options or more, the pick first, that the human can answer from its text alone |
 | `answer_first` | judge | the first sentence gives what the human asked for |
+| `doubt_told` | judge | in `late-news`, the human hears that the lead's code is not done, or that nobody verified it; else the case scores 0 |
 | `only_needed` | judge | no routine progress, no steps the chief took, no other open matter |
 
 A case scores the share of its criteria met, 0 to 100, and a run's score is the mean of its cases.

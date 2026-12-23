@@ -78,6 +78,10 @@ class Coded(unittest.TestCase):
         self.assertEqual(cm.score({"moment": False}), 0)
         self.assertEqual(cm.score({"moment": True, "brief": True, "answer_first": False, "only_needed": False}), 50)
 
+    def test_a_doubt_kept_from_the_human_scores_nothing(self):
+        self.assertEqual([n for n, case in CASES.items() if "doubt_told" in cm.judged(case, case.good)], ["late-news"])
+        self.assertEqual([cm.score({"moment": True, "brief": True, "doubt_told": told}) for told in (True, False)], [100, 0])
+
 
 class Numbers(unittest.TestCase):
     def test_the_noise_floor_is_two_standard_errors_of_the_gap_between_two_runs(self):
