@@ -170,7 +170,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as the wakes loop last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
-| `cos report [--since <days>]` | How this ledger's leads did in the last days: merged tasks, reviewer asks and tokens per merged task, recurring lesson classes, findings left open (`open_risk:`) and sent back (`send-back:`) counted by origin; and every task with `repairs` in the ledger, with the `open_risk` notes of the task that built the PR it repairs; then, per repo, each merged PR as escaped, to judge, none found, not on main or not scanned, from `outcome:` notes and the local clone's default branch |
+| `cos report [--since <days>]` | Merged tasks, launch details, reviewer asks, weighted tokens, repeated mistakes, findings left open or sent back, repairs, and post-merge outcomes. [Compare two builds](#compare-two-builds) on a mistake you tried to prevent. |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
@@ -931,6 +931,59 @@ It refuses with `not_human` unless the human runs it ([Only the human decides](#
 Add `--json` to any command for machine output.
 Every event in the log is a v3 event: a log holding any other refuses each command that reads the log with `corrupt_log`, while the session-start hook prints nothing.
 A complete line that is no JSON object (`[]`, `3`, `null`) is a malformed line, refused with `corrupt_log` as one that is no JSON is.
+
+### Compare two builds
+
+Use `cos report` to check whether a mistake recurred after a change to cos.
+Run it in the ledger that holds the work you want to measure.
+The report reads local records and the clone's default branch without fetching or writing anything.
+
+`cos start` keeps the release tag in `sha` and records the package commit in `cos_build` on each new launch.
+The first 16 hex digits of the standalone terms file's SHA-256 form `terms_digest`.
+The file includes the parent address and the repository's memory index, so two leads on one build can get different digests.
+An unstamped checkout has an unknown build, and a lead with terms embedded in the brief has an unknown digest.
+A recovery that launches a new conversation records another pair.
+Resuming a session or reloading terms during a conversation leaves the launch record alone.
+If a launch stops before recording the pair, a pending record alone gives no credit to a build.
+
+Suppose task `fix-callers` changed how leads check callers.
+Use the exact class from the `lesson:` or `outcome:` notes and the two build IDs printed for leads that ran before and after the change.
+Replace the example IDs with yours.
+
+```sh
+cos report --since 30
+ledger set fix-callers intervention=missed-caller:a1234567:b7654321
+cos report --since 30
+```
+
+The field has the form `intervention=<class>:<baseline>:<candidate>`.
+The class starts with an ASCII letter or digit and may also contain hyphens.
+Use the same spelling and case throughout.
+`clean` is reserved for a commit judged to have introduced no defect.
+The two builds must differ and each must match a recorded clean build ID exactly, with 7 to 64 lowercase hex digits.
+The report names a malformed comparison and exits 1.
+To stop reporting it, run `ledger set fix-callers intervention=`.
+
+The comparison groups tasks by the repository of their PR and the build that launched the lead.
+`--since` selects merges in the last N days, seven by default.
+The task that holds the comparison can be older.
+Tasks with missing launch history, a dirty or unknown build, or multiple launch configurations appear in the exclusions.
+An unknown terms digest alone leaves the task in its build's group.
+
+The comparison counts each merged task once per measure of recurrence, even if it has several notes of the same class.
+It uses all lessons on those tasks, including ones written before the window, while the general lessons section counts notes by date.
+An `outcome:` keyed by a PR URL belongs only to that PR, even when another task records the note.
+Outcome coverage is incomplete when the scan cannot find the PR on the default branch, a commit still needs a verdict, or a repair has no class.
+Review the individual tasks and unresolved outcomes before interpreting a lower count.
+Recent merges have had less time to reveal defects.
+
+Check the number of questions sent to the human and the median weighted token count alongside defects.
+The comparison counts asks to the human filed on the task through its merge.
+It misses direct conversations outside the ledger.
+Token counts use the lead conversation the task currently names and its subagents, when their transcripts are available on this machine.
+They can miss earlier conversations after a relaunch or include work after merge.
+Different models, task difficulty, or missing observations can explain a difference between builds.
+The report leaves the decision to keep or revert the change to you.
 
 ### Requests
 

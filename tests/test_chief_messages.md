@@ -22,3 +22,10 @@ A run on the real rig, ledger and `cos chief`: the fake claude gets the terms `c
 a silent, a reporting and an asking case each score what their reply earns, a judge's no takes its criterion away, a task for later that was not filed reads as not handled, and a session that ended in an error is an `error` with no score.
 Without `--yes` a run prints its estimated cost, starts nothing and exits 0; with it, a budget below the isolation probe's cap starts nothing and exits 2.
 An unknown case exits 2 either way.
+
+With `--against`, the preview counts both versions without starting a session.
+A missing file, whitespace alone, invalid UTF-8, or a NUL byte exits 2, as does using `--against` with `check` or `calibrate`.
+The paired run uses both saved prompts even when the file and freshly rendered prompt change after the start.
+The fake claude sees the same model, effort, and case in distinct sessions and ledgers, with `COS_TERMS` cleared so the startup hook keeps the saved prompt.
+The two versions share one evaluator and isolation probe.
+The report gives each version's digest and score, and the difference only when both sides finish scoring.

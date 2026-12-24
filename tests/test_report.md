@@ -79,3 +79,21 @@ The run leaves the clone's files, `git status --porcelain` and refs as they were
 A gone clone and an origin naming another repo (an ssh host alias) exit 0 with the reason in the header and the escapes the ledger knows; a clone whose objects are gone exits 1 with git's own error on stderr, as does a clone where no default branch resolves.
 A folder named first that git cannot read is named on stderr (exit 1), and the next clone, whose origin matches, is scanned.
 Outcome classes on two or more tasks join the lessons' class listing, and `[clean]` never does.
+`Comparisons` files an intervention declaration with `ledger set` and compares its two recorded build IDs on the merged tasks in the report.
+The same build on two repositories gives separate rows.
+A launch after the first merge does not move that task to the other build or replace the settings printed for it.
+An old task, a task active before its first tracked launch and an old todo task with a remembered worker count as untracked.
+A fresh worker recorded while its launch is pending receives attribution after the launch completes.
+A pending relaunch left at merge excludes a task that otherwise has an unambiguous build.
+Two configurations before merge count as mixed, a dirty stamped build counts as unknown and a longer ID sharing a prefix counts as another build.
+An attributed launch with unknown terms prints its build and unknown terms without a declaration.
+Build, digest, model, effort and harness values containing a line feed, escape sequence and bidirectional format character print escaped.
+One lesson class on the same task twice counts once, and a lesson recorded before the window counts if its task merged in the window.
+A classed outcome keyed by another PR counts on the task that built that PR.
+An unclassified repair counts as a known escape with incomplete coverage, and a clean note counts as no known escape.
+With a scanned clone, undecided outcomes, unclassified repairs and a PR absent from the default branch count as incomplete, and a judged clean follow-up does not.
+Human asks count only through the merge and only with `human` as the recipient.
+The median weighted tokens line names how many tasks have transcript data and shows when no data is available.
+A build with no merges says it has no comparison data, and a repo with only untracked tasks still shows exclusion counts.
+A comparison without any merge in the window shows that it has no data.
+A `clean` class, dirty build ID and identical pair of build IDs each name the invalid task and exit 1.

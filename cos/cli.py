@@ -321,6 +321,9 @@ HELP = (
             "a lead reads its repo's memory, the chiefs' folder (`cos chief`), at the end of its terms: the folder "
             "and MEMORY.md's first 200 lines as they stood at launch (`cos terms --hook` hands a Claude lead a newer "
             "index at its next restart or compaction)",
+            "each new launch, including a relaunch under `--recover`, records the package commit as cos_build "
+            "and the first 16 hex digits of the terms file's SHA-256 as terms_digest. An unstamped build or "
+            "terms embedded in the brief give `unknown` for that field. Resuming a session keeps its record",
             "it writes no shared memory: its terms forbid it, a Claude lead's settings (a `cos profile` session's "
             "too) turn Claude Code's own memory off (autoMemoryEnabled: false) and deny its file-editing tools any "
             "path under the state root's memory/ and profiles/*/memory/ (a shell command is not stopped), and a "
@@ -494,11 +497,16 @@ HELP = (
             "unknown origin; and, from the whole ledger whatever the window, each task with "
             "`repairs` (a brief's `repairs: <PR URL>` line), the PR it repairs, the task that built it and that "
             "task's `open_risk` notes; then, per owner/repo, every task done with a PR whatever the window, as `escaped` "
-            "(an `outcome: [<class>] <key> ...` note on it, a classed note anywhere keyed by its PR URL, or a task "
+            "(an `outcome:` on it naming a defect by commit or task, a defect note anywhere keyed by its PR URL, or a task "
             "whose `repairs` names its PR), `to judge` (a later commit on the clone's default branch that reverts or "
             "names its PR and no `outcome:` note on it keys by that sha), `none found` or `not on main` (`not scanned` when no clone can be read), and each PR "
             "no task holds that a classed note keys by its URL; the scan reads the local clone a task's `repo` "
             "names when its origin is that repo, and never fetches",
+            "shows recorded launch builds, terms digests, models and effort for merged tasks in the window. "
+            "Use `ledger set <task> intervention=<class>:<baseline>:<candidate>` on the task that changed cos. "
+            "Use two distinct, exact clean build IDs from the report. Clear with `ledger set <task> intervention=`",
+            "compares the two builds per repo on recorded lessons and escaped defects of that class, all known "
+            "escapes, asks to the human and weighted tokens. Check coverage and task mix before drawing conclusions",
             "calls no model and no network and writes nothing; a source it cannot read is named with its cause and "
             "it exits 1, a usage error 2")),
         ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",

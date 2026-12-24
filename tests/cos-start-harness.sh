@@ -156,7 +156,14 @@ for t in tx tc; do
   spec 'Check the terms.' >"$tmp/brief $t.md"
   jq -n --arg t "$t" '{id: $t, state: "todo", fields: {}, history: []}' >"$tmp/tasks/$t.json"
 done
-start tx "${sol[@]}" >/dev/null || fail "terms on Codex: exited $?"
+# A packaged build's stamp is distinct from its release tag; the checkout itself has no stamp.
+stamped="$tmp/stamped cos"
+cp -R "$root" "$stamped"
+printf '__version__ = "0.21.0"\n__commit__ = "74be0dd"\n' >"$stamped/__init__.py"
+root="$stamped" start tx "${sol[@]}" >/dev/null || fail "terms on Codex: exited $?"
+[[ $(jq -r '[.fields.sha, .fields.cos_build, .fields.terms_digest] | join(" ")' "$tmp/tasks/tx.json") == \
+  "cos-0.21.0 74be0dd $(digest "$tmp/brief tx.terms.md")" ]] ||
+  fail "terms on Codex: missing stamped build or terms digest: $(jq -c .fields "$tmp/tasks/tx.json")"
 [[ $(jq -r '"\(.fields.profile // "none") \(.fields.harness)"' "$tmp/tasks/tx.json") == "none codex:gpt-6.2-sol:high" ]] ||
   fail "terms on Codex: fields $(jq -c .fields "$tmp/tasks/tx.json")"
 same_terms tx "$tmp/brief tx.terms.md" || fail "terms on Codex: cos terms renders other terms: $(hook tx 0123456789abcdef)"
@@ -205,5 +212,7 @@ grep -q -- --append-system-prompt-file "$tmp/log" && fail "old brief rerun: pass
 [[ ! -e "$tmp/brief d.terms.md" && $(grep -c '^## Terms' "$tmp/brief d.md") == 1 ]] ||
   fail "old brief rerun: terms moved or doubled"
 grep -q -e COS_TERMS -e 'cos terms' "$tmp/log" && fail "old brief rerun: a terms reload with no terms file: $(cat "$tmp/log")"
+grep -qxF 'ledger set d --if launch_pending=unknown unknown state=active cos_build=unknown terms_digest=unknown launch_pending=' "$tmp/log" ||
+  fail "old brief rerun: attributed embedded terms: $(cat "$tmp/log")"
 
 echo "cos-start-harness: ok"

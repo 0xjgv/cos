@@ -252,6 +252,11 @@ class HelpTests(unittest.TestCase):
         start = cos(["help", "start"]).stdout
         for flag in ("--repo", "--branch", "--title", "--brief", "--done", "--recover", "--dry-run"):
             self.assertIn(flag, start)
+        for field in ("cos_build", "terms_digest"):
+            self.assertIn(field, start)
+        report = cos(["help", "report"]).stdout
+        self.assertIn("intervention=<class>:<baseline>:<candidate>", report)
+        self.assertIn("ledger set <task> intervention=", report)
 
     def test_set_rules_and_update_print_on_bad_input_the_usage_their_help_and_the_readme_show(self):
         readme = (ROOT / "README.md").read_text()

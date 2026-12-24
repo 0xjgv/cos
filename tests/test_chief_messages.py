@@ -94,6 +94,15 @@ class Numbers(unittest.TestCase):
         self.assertIn("score 0, by repeat 0 (1 cases), 0 (1 cases); noise floor unknown, it takes repeats that differ",
                       cm.summary(runs))
 
+    def test_a_missing_score_suppresses_the_difference(self):
+        runs = [{"arm": "baseline", "case": "thanks", "rep": 1, "score": 100, "marks": {"moment": True}, "words": 0},
+                {"arm": "current", "case": "thanks", "rep": 1, "score": None, "stopped": "budget exhausted"}]
+        lines, gap = cm.comparison(runs, {"baseline": "abc", "current": "xyz"})
+        self.assertIn("baseline terms abc", lines)
+        self.assertIn("current terms xyz", lines)
+        self.assertIn("current minus baseline: incomplete comparison", lines)
+        self.assertIsNone(gap)
+
     def eval(self, budget):
         ev = cm.Eval.__new__(cm.Eval)
         ev.live, ev.budget, ev.held, ev.running, ev.room = mock.Mock(spent=0.0), budget, 0.0, 0, threading.Condition()
@@ -165,7 +174,9 @@ if "--system-prompt" in args:
 elif os.environ["REPLY"] == "error":
     result.update(is_error=True, result="Not logged in")
 else:
-    said, asks = json.loads(os.environ["REPLY"])
+    body = args[args.index("--append-system-prompt") + 1]
+    reply = os.environ["BASELINE_REPLY"] if body == os.environ.get("BASELINE_BODY") else os.environ["REPLY"]
+    said, asks = json.loads(reply)
     for text, options in asks:
         subprocess.run(["ledger", "ask", "-", text, "--to", "human", *(f"--option={o}" for o in options)], check=True)
     for n in re.findall(r"^ledger inbox item #(\d+)", prompt):
@@ -223,6 +234,51 @@ class Run(unittest.TestCase):
         self.assertEqual((failed["score"], failed["error"]), (None, "Failed: success: Not logged in"))
         self.assertIn("4 of 5 runs scored", cm.summary([quiet, told, asked, unfiled, failed]))
 
+    def test_paired_cli_uses_saved_prompts_in_distinct_sessions_and_shares_the_budget(self):
+        base = self.tmp / "cos.md"
+        body = "# Historical chief terms\n"
+        base.write_text(body)
+        current = terms.chief("claude-code")
+        baseline = terms.read("harness/claude-code.md").rstrip("\n") + "\n\n" + body.rstrip("\n")
+
+        def probe():
+            base.write_text("changed after the comparison began")
+            return {"ok": True}
+
+        def compose(rig, root):
+            args = composed(rig, root)
+            args[args.index("--append-system-prompt") + 1] = "regenerated instead of frozen"
+            return args
+
+        composed = self.ev.composed
+        with mock.patch.object(cm, "Eval", return_value=self.ev) as create, \
+                mock.patch.object(self.ev.live, "probe", side_effect=probe) as check, \
+                mock.patch.object(self.ev, "composed", side_effect=compose), \
+                mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(self.tmp), COS_TERMS="inherited",
+                                SEEN=str(self.seen), REPLY=json.dumps(CASES["quick-lookup"].good), UNMET="",
+                                BASELINE_BODY=baseline, BASELINE_REPLY=json.dumps(Reply())), \
+                mock.patch.object(cm.shutil, "which", return_value=self.ev.claude), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cm.main(["run", "--against", str(base), "--reps", "1", "--budget", "1", "--yes",
+                                      "quick-lookup"]), 0)
+        create.assert_called_once_with(1.0)
+        check.assert_called_once_with()
+        calls = [json.loads(line) for line in self.seen.read_text().splitlines()]
+        chiefs = [(args, env) for args, env in calls if "--append-system-prompt" in args]
+        self.assertEqual({args[args.index("--append-system-prompt") + 1] for args, _ in chiefs}, {baseline, current})
+        for flag in ("--model", "--effort", "-p"):
+            self.assertEqual(len({args[args.index(flag) + 1] for args, _ in chiefs}), 1, flag)
+        self.assertEqual(len({args[args.index("--session-id") + 1] for args, _ in chiefs}), 2)
+        self.assertEqual(len({env["LEDGER_DIR"] for _, env in chiefs}), 2)
+        self.assertTrue(all("COS_TERMS" not in env for _, env in chiefs))
+        report = json.loads(self.ev.live.out.read_text())
+        self.assertEqual(report["terms"], {"baseline": terms.digest(baseline), "current": terms.digest(current)})
+        self.assertEqual({r["arm"]: (r["case"], r["rep"], r["score"], r["terms"]) for r in report["runs"]},
+                         {"baseline": ("quick-lookup", 1, 0, terms.digest(baseline)),
+                          "current": ("quick-lookup", 1, 100, terms.digest(current))})
+        self.assertIn("current minus baseline: +100.0 points", out.getvalue())
+        self.assertEqual(report["score_difference"], 100)
+        self.assertAlmostEqual(report["spent_usd"], 0.03)
+
 
 class Command(unittest.TestCase):
     def test_without_yes_it_prints_the_cost_and_starts_nothing(self):
@@ -237,6 +293,34 @@ class Command(unittest.TestCase):
                 redirect_stderr(io.StringIO()) as err:
             self.assertEqual(cm.main(["run", "--budget", str(cm.live.CALL_USD - 0.01), "--yes"]), 2)
         self.assertIn(f"--budget takes {cm.live.CALL_USD:.2f} or more", err.getvalue())
+
+    def test_paired_preview_counts_both_arms_without_starting_sessions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "baseline.md"
+            base.write_text("# Old chief terms\n")
+            with mock.patch.object(cm, "Eval", side_effect=AssertionError("started")), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(cm.main(["run", "--reps", "2", "--against", str(base), "thanks", "one-status"]), 0)
+            self.assertEqual(out.getvalue().splitlines(), [
+                f"8 chief runs and 4 judge calls: about {8 * cm.CHIEF_USD + 4 * cm.JUDGE_USD:.2f} USD; stops at 10.00 USD",
+                "nothing spent: add --yes to run it"])
+
+    def test_invalid_baselines_are_refused_before_any_session_starts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "baseline.md"
+            for value, message in ((None, "expected a file"), (b" \n", "expected nonempty text without NUL"),
+                                   (b"\xff", "can't decode"), (b"body\x00", "expected nonempty text without NUL")):
+                if value is not None:
+                    base.write_bytes(value)
+                with self.subTest(value=value), mock.patch.object(cm, "Eval", side_effect=AssertionError("started")), \
+                        redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stop:
+                    cm.main(["run", "--against", str(base), "--yes"])
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn(message, err.getvalue())
+            for command in ("check", "calibrate"):
+                with self.subTest(command=command), redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stop:
+                    cm.main([command, "--against", str(base)])
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn("only run takes --against", err.getvalue())
 
     def test_an_unknown_case_is_refused(self):
         with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stop:

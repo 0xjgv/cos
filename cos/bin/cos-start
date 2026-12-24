@@ -151,6 +151,9 @@ fi
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$pkg/__init__.py")
 [[ -n $version ]] || die "cannot read the cos version in $pkg/__init__.py"
 sha=cos-$version
+cos_build=$(sed -n 's/^__commit__ = "\(.*\)"$/\1/p' "$pkg/__init__.py") ||
+  die "cannot read the cos build in $pkg/__init__.py"
+cos_build=${cos_build:-unknown}
 # The calling conversation, from identities.py's harness table; Reason finds its address acting as it.
 owner=$(python3 "$pkg/bin/identities.py" current)
 as_caller=()
@@ -177,8 +180,13 @@ if [[ $workers != "[]" ]]; then
     echo "cos-start: $lead already has a live worker"
     (( dry )) || remember_launch "$task_owner" || exit 1
     # A run cut after its launch left it todo, which cos revive passes over.
-    (( dry )) || ! jq -e '.state == "todo" and .lead and .fields.owner' <<<"$shown" >/dev/null 2>&1 ||
-      ledger set "$lead" --if state=todo --if "owner=$task_owner" state=active >/dev/null || exit 1
+    if (( ! dry )) && jq -e '.state == "todo" and .lead and .fields.owner' <<<"$shown" >/dev/null 2>&1; then
+      pending=$(jq -er '.fields.launch_pending // ""' <<<"$shown") || die "cannot read the pending launch for $lead"
+      active=(state=active)
+      [[ -z $pending ]] || active+=("cos_build=${pending%% *}" "terms_digest=${pending#* }" launch_pending=)
+      ledger set "$lead" --if state=todo --if "owner=$task_owner" --if "launch_pending=$pending" "${active[@]}" >/dev/null ||
+        exit 1
+    fi
     exit 0
   fi
   die "a live worker named $lead belongs to another conversation: choose another lead name"
@@ -308,14 +316,23 @@ fail() {
   exit 1
 }
 terms_steps() {
-  local dest=$1 had=0
-  terms_file=""
+  local dest=$1 had=0 hash err rc source=()
+  terms_file="" terms_stamp=unknown
   if (( sysprompt )) && { (( recover || durable_terms )) || ! grep -qF -- "$marker" "$1" 2>/dev/null; }; then
     # terms.py writes the whole file, each run anew: the renderer `cos terms --hook` compares a lead's against.
     terms_file=${1%.md}.terms.md
     terms_cmd=(python3 "$pkg/bin/terms.py" lead --parent "$parent" --harness "$harness_spec" --worktree "$wt"
       ${mode:+--code-mode})
     step terms "$(q "${terms_cmd[@]}") > $(q "$terms_file")"
+    # Dry runs hash the rendered terms without writing the file.
+    if (( dry )); then source=("${terms_cmd[@]}"); else source=(cat "$terms_file"); fi
+    hash="$(q "${source[@]}") | shasum -a 256 | cut -c 1-16"
+    terms_stamp=$(set -o pipefail; { "${source[@]}" | shasum -a 256 | cut -c 1-16; } 2>"$errf") || {
+      rc=$?
+      err=$(tail -n 1 "$errf")
+      fail terms-digest "${err:-exit status $rc}" "$hash"
+    }
+    [[ $terms_stamp =~ ^[0-9a-f]{16}$ ]] || fail terms-digest "expected a 16-digit hex digest" "$hash"
     return 0
   fi
   # Else the terms go at the end of the brief (an old rex-agents), unless they are there already.
@@ -340,10 +357,6 @@ terms_steps() {
   [[ $mode != codemode ]] || { (( had )) && grep -qxF -- "$codemode_marker" "$dest"; } ||
     step codemode-terms "sed $(q "s#CHIEF#${parent:-none}#g" "$codemode_terms") >> $(q "$dest")"
 }
-# The terms file's digest, COS_TERMS; a dry run wrote none, so it digests what the terms step would write.
-terms_digest() {
-  if (( dry )); then "${terms_cmd[@]}"; else cat "$terms_file"; fi | shasum -a 256 | cut -c 1-16
-}
 launch_steps() {
   local launch=(python3 "$pkg/bin/leadpane.py" rex-agents launch --name "$lead" --cwd "$1"
     --model "$model" --effort "$effort")
@@ -353,7 +366,7 @@ launch_steps() {
   if [[ -n $terms_file ]]; then
     launch+=(--append-system-prompt-file "$terms_file")
     # After a /restart or /compact, which keep the terms the lead launched on, its cos terms --hook compares them.
-    [[ $kind != claude ]] || launch+=(--env "COS_TERMS=$(terms_digest)")
+    [[ $kind != claude ]] || launch+=(--env "COS_TERMS=$terms_stamp")
   fi
   local lead_path=$pkg/shims:$PATH
   launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$lead_path" --env COS_ROLE=lead
@@ -401,8 +414,17 @@ launch_steps() {
     launch+=(--settings "$settings_json")
   fi
   [[ $kind != claude ]] || launch+=(--disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback ListAgents)
+  # Save the pair about to launch so a retry can recover it, even after an update.
+  local pending="$cos_build $terms_stamp" record_step=launch-record
+  step prepare-launch "ledger set $(q "$lead" "launch_pending=$pending")"
   step launch "$(q "${launch[@]}")"
   (( dry )) || remember_launch "$owner" || exit 1
+  local record=("cos_build=$cos_build" "terms_digest=$terms_stamp" launch_pending=)
+  if (( ! recover )); then
+    record_step=active
+    record=(state=active "${record[@]}")
+  fi
+  step "$record_step" "ledger set $(q "$lead" --if "launch_pending=$pending" "${record[@]}")"
 }
 # wt-impl links a Cargo repo's target/ to the root's. Cargo keys a workspace member's artifacts by its relative path and
 # mtime, so leads sharing one target run each other's builds: a lead gets its own, which a wt-impl rerun keeps.
@@ -601,7 +623,4 @@ fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"
-# Active once launched, not at the lead's first ledger set: cos revive resumes only an active, review or blocked task,
-# so a lead killed before that call would stay down.
-step active "ledger set $(q "$lead" state=active)"
 (( dry )) || echo "cos-start: started $lead in $wt; read in its brief: ${from_brief[*]}$([[ $stated == *needs_review=* ]] || echo ", no review: line"); link it to the request it serves: ledger set $(q "$lead") request=<req>"

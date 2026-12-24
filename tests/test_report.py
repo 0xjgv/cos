@@ -400,6 +400,161 @@ class Report(unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout, done.stderr), (2, "", USAGE), args)
 
 
+BASELINE = "a123456"
+CANDIDATE = "b234567"
+BASE_TERMS = "1" * 16
+CANDIDATE_TERMS = "2" * 16
+
+
+class Comparisons(unittest.TestCase):
+    run_report, append, log = Report.run_report, Report.append, Report.log
+
+    def setUp(self):
+        Report.setUp(self)
+        (self.led / "events.jsonl").write_text("")
+
+    def create(self, task, number, build=None, *, days=3, terms=BASE_TERMS, earlier=None, repo="widgets", **fields):
+        url = f"https://github.com/acme/{repo}/pull/{number}"
+        self.append((task, days + 1, "new", {"title": task}))
+        if earlier is not None:
+            self.append((task, days + 1, "set", {"fields": earlier}))
+        if build is not None:
+            self.append((task, days + 1, "set", {"fields": {
+                "cos_build": build, "terms_digest": terms, "state": "active", "model": "claude-base", "effort": "low",
+                "launch_pending": ""}}))
+        self.append((task, days, "set", {"fields": {"pr": url, "state": "done", **fields}}))
+        return url
+
+    def declare(self, value=None):
+        self.append(("compare", 0, "new", {"title": "Compare builds"}))
+        setting = f"intervention=missed-caller:{BASELINE}:{CANDIDATE}" if value is None else f"intervention={value}"
+        done = subprocess.run(["ledger", "set", "compare", setting], env=self.env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_build_comparison_is_per_repo_and_uses_history_at_merge(self):
+        original = self.create("original", 31, BASELINE, earlier={
+            "launch_pending": f"{BASELINE} {BASE_TERMS}", "lead_conversation": f"claude-code:{UUID}", "state": "active"})
+        self.create("second", 32, BASELINE)
+        self.create("candidate", 33, CANDIDATE, terms=CANDIDATE_TERMS)
+        repair = self.create("unclassified", 34, CANDIDATE, terms=CANDIDATE_TERMS)
+        self.create("legacy", 35)
+        self.create("mixed", 36, CANDIDATE, terms=CANDIDATE_TERMS, earlier={
+            "cos_build": BASELINE, "terms_digest": BASE_TERMS, "state": "active"})
+        self.create("partial", 37, CANDIDATE, terms=CANDIDATE_TERMS, earlier={"state": "active"})
+        self.create("dirty", 38, BASELINE + "-dirty")
+        self.create("prefix", 39, BASELINE + "d")
+        self.create("gadget", 40, CANDIDATE, terms=CANDIDATE_TERMS, repo="gadgets")
+        self.create("old", 41, BASELINE, days=8)
+        self.create("legacy-todo", 42, CANDIDATE, earlier={"lead_conversation": f"claude-code:{GONE}"})
+        self.create("pending", 43, BASELINE, launch_pending=f"{CANDIDATE} {CANDIDATE_TERMS}")
+        self.append(
+            ("original", 2, "set", {"fields": {"cos_build": CANDIDATE, "terms_digest": CANDIDATE_TERMS, "model": "later"}}),
+            ("original", 1, "say", {"text": "lesson: [missed-caller] first occurrence"}),
+            ("original", 1, "say", {"text": "lesson: [missed-caller] same task"}),
+            ("candidate", 1, "say", {"text": f"outcome: [missed-caller] {original} later repair seen on another task"}),
+            ("candidate", 1, "say", {"text": f"outcome: [clean] {pr(33)} no escaped defect"}),
+            ("gadget", 1, "say", {"text": "lesson: [missed-caller] separate repo"}),
+            ("compare-fix", 1, "new", {"title": "Repair"}),
+            ("compare-fix", 1, "set", {"fields": {"repairs": repair}}),
+        )
+        self.declare()
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn(f"  original cos_build={BASELINE} terms_digest={BASE_TERMS} model=claude-base effort=low", done.stdout)
+        self.assertIn("  pending excluded from build comparisons: untracked\n", done.stdout)
+        self.assertNotIn(f"  candidate {pr(33)} escaped:", done.stdout)
+        self.assertIn(f"""\
+intervention: compare [missed-caller], merged tasks in this report
+  acme/gadgets
+    baseline {BASELINE}: 0 merged
+      no comparison data
+    candidate {CANDIDATE}: 1 merged: gadget
+      [missed-caller] lessons 1/1, confirmed escapes 0/1, all known escapes 0/1, incomplete outcome coverage 1/1
+      human asks 0 on 0/1 tasks
+      weighted tokens median unavailable (0/1 tasks)
+    excluded: 0 untracked, 0 mixed, 0 unknown build, 0 other build
+  acme/widgets
+    baseline {BASELINE}: 2 merged: original, second
+      [missed-caller] lessons 1/2, confirmed escapes 1/2, all known escapes 1/2, incomplete outcome coverage 2/2
+      human asks 0 on 0/2 tasks
+      weighted tokens median 2.6M (1/2 tasks)
+    candidate {CANDIDATE}: 2 merged: candidate, unclassified
+      [missed-caller] lessons 0/2, confirmed escapes 0/2, all known escapes 1/2, incomplete outcome coverage 2/2
+      human asks 0 on 0/2 tasks
+      weighted tokens median unavailable (0/2 tasks)
+    excluded: 4 untracked, 1 mixed, 1 unknown build, 1 other build
+""", done.stdout)
+
+    def test_attribution_escapes_outside_fields_and_prints_without_interventions(self):
+        self.create("launch", 31, BASELINE, terms="unknown", earlier={"model": "ignored"})
+        # A distinct launch with outside text, such as a tool or editor wrote it.
+        self.append(("escaped", 4, "new", {"title": "Escape test"}),
+                    ("escaped", 3, "set", {"fields": {
+                        "cos_build": ESC, "terms_digest": ESC, "model": ESC, "effort": ESC, "harness": ESC}}),
+                    ("escaped", 2, "set", {"fields": {"state": "done", "pr": pr(32)}}))
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn(f"  launch cos_build={BASELINE} terms_digest=unknown model=claude-base effort=low", done.stdout)
+        escaped = '"x\\n\\u001b[2J\\u061c"'
+        self.assertIn(f"  escaped cos_build={escaped} terms_digest={escaped} model={escaped} effort={escaped} "
+                      f"harness={escaped}", done.stdout)
+        self.assertEqual([c for c in done.stdout if not c.isprintable() and c != "\n"], [])
+
+    def test_invalid_declarations_fail_with_their_task_and_reason(self):
+        self.declare(f"clean:{BASELINE}:{CANDIDATE}")
+        self.append(("equal-version", 0, "new", {"title": "Equal builds"}),
+                    ("equal-version", 0, "set", {"fields": {"intervention": f"missed-caller:{BASELINE}:{BASELINE}"}}),
+                    ("dirty-version", 0, "new", {"title": "Dirty build"}),
+                    ("dirty-version", 0, "set", {"fields": {"intervention": f"missed-caller:{BASELINE}-dirty:{CANDIDATE}"}}))
+        done = self.run_report()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        for task in ("compare", "equal-version", "dirty-version"):
+            self.assertIn(f"intervention on {task} takes <class>:<baseline-build>:<candidate-build>", done.stderr)
+
+    def test_no_merged_tasks_have_no_comparison_data(self):
+        self.create("old", 31, BASELINE, days=8)
+        self.declare()
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("intervention: compare [missed-caller], merged tasks in this report\n"
+                      "  no merged tasks in this period\n", done.stdout)
+
+    def test_an_untracked_repo_has_exclusions_even_without_comparison_data(self):
+        self.create("old", 31)
+        self.declare()
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("  old excluded from build comparisons: untracked\n", done.stdout)
+        self.assertIn(f"    candidate {CANDIDATE}: 0 merged\n      no comparison data\n"
+                      "    excluded: 1 untracked, 0 mixed, 0 unknown build, 0 other build\n", done.stdout)
+
+    def test_comparisons_select_by_merge_date_and_include_earlier_lessons(self):
+        task = "long-task"
+        self.append((task, 20, "new", {"title": "Long task"}),
+                    (task, 19, "set", {"fields": {"cos_build": BASELINE, "terms_digest": BASE_TERMS, "state": "active"}}),
+                    (task, 10, "say", {"text": "lesson: [missed-caller] outside the merge window"}),
+                    (task, 1, "set", {"fields": {"pr": pr(31), "state": "done"}}))
+        self.declare()
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("\nlessons: 0 recorded", done.stdout)
+        self.assertIn(f"    baseline {BASELINE}: 1 merged: {task}\n      [missed-caller] lessons 1/1", done.stdout)
+
+    def test_only_asks_to_the_human_through_merge_count(self):
+        task = "asker"
+        self.append((task, 4, "new", {"title": "Task with asks"}),
+                    (task, 3, "set", {"fields": {"cos_build": BASELINE, "terms_digest": BASE_TERMS, "state": "active"}}),
+                    (task, 2, "ask", {"to": "human", "text": "first human ask"}),
+                    (task, 2, "ask", {"to": "driver", "text": "chief ask"}),
+                    (task, 2, "ask", {"to": "human", "text": "second human ask"}),
+                    (task, 1, "set", {"fields": {"pr": pr(31), "state": "done"}}),
+                    (task, 0, "ask", {"to": "human", "text": "after merge"}))
+        self.declare()
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("      human asks 2 on 1/1 tasks\n", done.stdout)
+
+
 def git(where, *args, date=None, data=b""):
     """git's output in where, with no config of the user's, and date, given, as the author's and the committer's."""
     env = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
@@ -582,6 +737,30 @@ outcomes: acme/widgets, every merged PR on this ledger, from origin/main of {sel
         self.assertIn("\nlessons: 0 recorded, 0 with no class\n  [stale-base] on 2 tasks: alpha, bravo\n"
                       "    alpha: [stale-base] alpha-stale-base x\n    bravo: [stale-base] bravo-stale-base x\n"
                       "findings by origin: ", out)
+
+    def test_comparison_uses_judged_outcomes_and_keeps_incomplete_coverage_visible(self):
+        baseline = ("alpha", "bravo", "kilo")
+        candidate = ("hotel", "lima", "papa")
+        log = self.led / "events.jsonl"
+        events = [json.loads(line) for line in log.read_text().splitlines()]
+        with_launches = []
+        for event in events:
+            if event.get("fields", {}).get("state") == "done" and event["task"] in (*baseline, *candidate):
+                build = BASELINE if event["task"] in baseline else CANDIDATE
+                with_launches.append({**event, "fields": {"cos_build": build, "terms_digest": BASE_TERMS}})
+            with_launches.append(event)
+        lines(log, [{**event, "seq": seq} for seq, event in enumerate(with_launches, 1)])
+        Comparisons.declare(self, f"stale-base:{BASELINE}:{CANDIDATE}")
+        done = self.run_report("--since", "99999")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        # Alpha's escape and kilo's judged clean commit are covered. Bravo has undecided candidates.
+        self.assertIn(f"    baseline {BASELINE}: 3 merged: alpha, bravo, kilo\n"
+                      "      [stale-base] lessons 0/3, confirmed escapes 1/3, all known escapes 1/3, "
+                      "incomplete outcome coverage 1/3\n", done.stdout)
+        # Hotel's classified repair is covered. Lima's unclassified repair and papa's off-branch PR are incomplete.
+        self.assertIn(f"    candidate {CANDIDATE}: 3 merged: hotel, lima, papa\n"
+                      "      [stale-base] lessons 0/3, confirmed escapes 0/3, all known escapes 2/3, "
+                      "incomplete outcome coverage 2/3\n", done.stdout)
 
 
 if __name__ == "__main__":

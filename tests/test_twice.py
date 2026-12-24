@@ -218,6 +218,31 @@ class Killed(Twice):
             return {**lab.snap(), "task": lab.norm(json.dumps([t["state"], t["fields"]], sort_keys=True))}
         self.survives(nothing, START, skip=["events.jsonl"], snap=snap)
 
+    def test_start_retry_records_the_build_that_launched_the_live_worker(self):
+        lab = self.ready(nothing)
+        source = lab.root / "build"
+        shutil.copytree(ROOT / "cos", source / "cos", ignore=shutil.ignore_patterns("__pycache__"))
+        stamp = source / "cos/__init__.py"
+        stamp.write_text('__version__ = "0.21.0"\n__commit__ = "a47ae11"\n')
+        lab.runs(source)
+        lab.save()
+        ok(self.go(lab, START, {}))
+        terms = lab.task("lead-a")["fields"]["terms_digest"]
+        activated = max(n for n, kind, what in lab.events() if kind == "open" and what == str(lab.ledger / "events.jsonl"))
+        lab.restore()
+        cut = self.go(lab, START, {}, kill=activated)
+        self.assertEqual(cut.returncode, -signal.SIGKILL, cut.stderr)
+        self.assertEqual(lab.get("launches"), ["lead-a"])
+        self.assertNotIn("cos_build", lab.task("lead-a")["fields"])
+
+        stamp.write_text('__version__ = "0.21.0"\n__commit__ = "b51be22"\n')
+        ok(self.go(lab, START, {}))
+        task = lab.task("lead-a")
+        self.assertEqual((task["state"], task["fields"]["cos_build"], task["fields"]["terms_digest"]),
+                         ("active", "a47ae11", terms))
+        self.assertEqual(lab.get("launches"), ["lead-a"])
+        self.assertNotIn("launch_pending", task["fields"])
+
     def test_leftovers(self):
         self.survives(leftovers, ["cos", "leftovers", "--remove"])
 

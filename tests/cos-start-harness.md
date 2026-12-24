@@ -27,3 +27,5 @@ A caller's `COS_STATE` is passed on to the lead, with the deny rules under it, s
 Every start records the resolved model ID and effort as `model=` and `effort=`: the default harness's, a `--harness`'s and a Codex harness's.
 A rex-agents without `--append-system-prompt-file` puts the terms at the end of the brief, once, with the code-mode terms last and no terms file; a rerun on a brief that already holds them keeps them there once, with no `COS_TERMS` and no `cos terms` reload.
 With no `--harness`, a start runs on its repo's entry in `leads.json`, matched by the repo's `origin` remote, and records it as `harness=`, `model=` and `effort=`.
+A Codex launch records the package's build stamp in `cos_build` and its terms file's digest in `terms_digest`, alongside the existing release version in `sha`.
+A source checkout and an embedded brief produce `unknown` for their build and terms digest respectively.

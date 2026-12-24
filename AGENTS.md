@@ -17,7 +17,7 @@ One reader per format, in `cos/bin/`:
 - `when.py`: the `when` grammar.
 - `human.py`: the human check.
 - `board.py`: the read side.
-- `report.py`: an `outcome:` note, `[<class>] <key> <text>`.
+- `report.py`: an `outcome:` note, `[<class>] <key> <text>`, and a task's `intervention=<class>:<baseline>:<candidate>` comparison.
 - `wakes.py`: `<state root>/wakes.db`, which every other module reads and writes through it.
 - `rules.py`: the rules' doc, the one `wakes.db` row `cos set` writes.
 - `waiting.py`: `entries`, a teammate's `requests.jsonl`.
@@ -61,6 +61,7 @@ One reader per format, in `cos/bin/`:
   the two wake scenarios take 9 minutes and 0.03 USD on haiku (measured on 2026-12-19, each run twice), and a run of an over-apply scenario (measured on 2026-12-20) up to 0.06 USD and 2 minutes on haiku and up to 1.1 USD and 2 minutes on claude-opus-5-5.
 - By hand only, before and after an edit to the chief's terms (`cos/agents/cos.md`), since it spends real tokens: `CLAUDE_CONFIG_DIR=<config> python3.13 tests/chief_messages.py run --reps 3 --yes`, a score of what the chief says to the human on invented situations;
   without `--yes` it prints the estimated cost and stops, and `tests/chief_messages.md` says how to read the score.
+  Add `--against <file>` to score a saved, trusted copy of `cos/agents/cos.md` and the current terms on the same cases with the same judge and a shared budget.
 - By hand, for larger draws than the one `tests/test_rules.py` makes, after a change to when a wake is sent, timed, replayed or held: `tests/rules_histories.py`, random histories of one PR's wakes checked against promises (`tests/rules_histories.md` has the command and how to add a step).
 - `make package`,
   then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= LEDGER_DIR= COS_STATE= XDG_STATE_HOME=$tmp/state COS_RESTATE_ADMIN=http://127.0.0.1:9 HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH,
@@ -112,6 +113,8 @@ One reader per format, in `cos/bin/`:
   At release, `sh scripts/changelog.sh X.Y.Z` folds the fragments into `## X.Y.Z`, newest first, and deletes them; `make release` refuses while one is left.
 - The release tag is the version: `make release` tags `vX.Y.Z` with no version commit, and `scripts/package.sh` stamps the latest reachable tag into the wheel's `__version__` (`0.0.0` in the source tree).
   `cos start` records it as the task's `sha`.
+  A new launch records the package commit as `cos_build` and the standalone terms file's digest as `terms_digest`.
+  Compare clean builds with `cos report` as described in README's Compare two builds.
 - Only `wakes.subscribers()` reads a stored subscriber entry, and each new one comes from `wakes.subscriber()`; a new field needs a default in `wakes.DEFAULTS`, and `tests/test_shapes.py` fails without one.
 - A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it.
 

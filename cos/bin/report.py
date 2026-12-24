@@ -13,12 +13,15 @@ findings a lead left open (`open_risk: [<origin>] ...`) and the chief sent back 
 per origin of ORIGINS, a missing or unknown origin counted apart; and each task with `repairs`, in the whole ledger
 whatever the window, the PR it repairs, the task whose `pr` is that PR and that task's `open_risk` notes.
 Then, per owner/repo and in the whole ledger, each task `done` with a PR: escaped when an `outcome: [<class>] <key>`
-note on it has a class but `clean`, or another task's `repairs` names its PR (a classed note keyed by a PR URL marks
-that PR's row, else makes one with no task); to judge while a commit on the default branch of its clone reverts its own
+note on it has a class but `clean` and is keyed by a commit or task, or another task's `repairs` names its PR.
+A classed note keyed by a PR URL only marks the named PR, making a row with no task if needed.
+A PR is to judge while a commit on the default branch of its clone reverts its own
 commit (the oldest whose subject ends `(#N)` or starts `Merge pull request #N `) or, later, names #N (not owner/repo#N,
 nor in a merge of a branch, nor in the own commit of a task that repairs it), and no outcome note on it is keyed by
 that commit's full sha; else none found, or not on main. The clone is a task's `repo` whose origin is that owner/repo,
 read with no fetch; one unknown, gone or another repo's is not scanned, its reason in the header.
+When launch provenance exists it prints the recorded settings through first merge. An `intervention` task field
+`<class>:<baseline-build>:<candidate-build>` compares the builds' merged tasks in the window, per repo.
 It calls no model and no network and writes nothing. A source it cannot read is named with its cause on stderr, and
 the run exits 1; a usage error exits 2.
 
@@ -35,6 +38,7 @@ import subprocess
 import time
 from collections import Counter
 from pathlib import Path
+from typing import NamedTuple
 
 import actions
 import claim
@@ -52,6 +56,30 @@ ORIGINS = ("brief-gap", "design", "fix-induced", "inherited", "constructed", "re
 DEFAULTS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main",
             "refs/heads/master")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
+BUILD = re.compile(r"[0-9a-f]{7,64}")
+LAUNCH_FIELDS = ("cos_build", "terms_digest", "model", "effort", "harness")
+
+
+class Merge(NamedTuple):
+    at: str
+    launches: tuple[tuple[str, ...], ...]
+    untracked: bool
+    human_asks: int
+
+    def build(self):
+        """The build recorded for all tracked work, or the reason this merge can't enter a comparison."""
+        if self.untracked or not self.launches:
+            return "untracked"
+        if len(self.launches) > 1:
+            return "mixed"
+        build = self.launches[0][0]
+        return build if BUILD.fullmatch(build) else "unknown build"
+
+
+class Outcome(NamedTuple):
+    escaped: bool
+    classes: set[str]
+    incomplete: bool
 
 
 class Unread(Exception):
@@ -83,26 +111,38 @@ def ledger(*args):
     raise Unread(f"ledger {' '.join(args)} failed: {(done.stderr.strip() or done.stdout.strip() or 'no output')}")
 
 
-def merged_at(task, url, since):
-    """When task first moved into state done while its pr was url's PR: a reopened task closed again on that PR merged
-    once, and one merged again on another PR merged then. Unread when ledger show names something else (a task named
-    all digits reads as an inbox item) or when no such move is in the history, unless its last move into done and its
-    pr's last change both came before since: then "", a merge older than the window."""
+def merge(task, url, since):
+    """The first move into done for url's PR, with lead settings and human asks through that move. Unread when
+    ledger show names something else (an all-digit task name reads as an inbox item) or no such move is in the
+    history. None when the last move into done and PR change both predate the window and there is no such move."""
     shown_task, state, pr, key = ledger("show", task), "todo", None, keys.change_key(url)
-    done_at = pr_at = ""
+    done_at = pr_at = pending = ""
+    current, launches, untracked, human_asks = {}, set(), False, 0
     if shown_task.get("id") != task or not isinstance(shown_task.get("history"), list):
         raise Unread(f"ledger show {task} names no task {task}, so its merge time is unknown")
     for e in shown_task["history"]:
         fields = e.get("fields", {}) if e.get("kind") == "set" else {}
+        current.update((k, fields[k]) for k in LAUNCH_FIELDS[2:] if k in fields)
+        if "cos_build" in fields or "terms_digest" in fields:
+            launch = {**current, **fields}
+            launches.add(tuple(launch.get(k) or "unknown" for k in LAUNCH_FIELDS))
+        pending = fields.get("launch_pending", pending)
+        # Older launches may have a remembered worker but still be todo. On a fresh tracked launch, the worker can
+        # write its identity or state before the start command returns and finalizes the pending launch.
+        if not launches and not pending and (fields.get("lead_conversation") or fields.get("state") in (
+                "active", "review", "blocked", "done")):
+            untracked = True
+        if e.get("kind") == "ask" and e.get("to") == "human":
+            human_asks += 1
         new = (keys.change_key(fields["pr"]) if fields["pr"] else None) if "pr" in fields else pr  # pr= clears it
         pr, pr_at = new, (e["at"] if new != pr else pr_at)
         if fields.get("state") and fields["state"] != state:
             state = fields["state"]
             done_at = e["at"] if state == "done" else done_at
             if state == "done" and pr == key:
-                return e["at"]
+                return Merge(e["at"], tuple(sorted(launches)), untracked or bool(pending), human_asks)
     if done_at < since and pr_at < since:
-        return ""
+        return None
     raise Unread(f"ledger show {task} holds no move into done while its pr was {url}, so its merge time is unknown")
 
 
@@ -229,13 +269,13 @@ def scan(clone, ref, since, base):
 
 
 def outcomes(tasks, said, errors):
-    """The outcomes: section of each owner/repo that a merged PR, or a classed outcome note keyed by a PR URL, names."""
+    """The outcomes section and each merged task's Outcome."""
     effects.forget_context()
     notes = [(n["task"], m[1], key, keys.is_pr(key) and keys.change_key(key))  # (task, class, key, its PR key or False)
              for n in said if n["tag"] == "outcome" and (m := CLASS.match(n["text"]))
              for key in n["text"][m.end():].split()[:1]]
     pr = lambda t, field="pr": keys.change_key(t["fields"][field]) if keys.is_pr(t["fields"].get(field)) else None
-    tasks, out = sorted(tasks, key=lambda t: t["id"]), []
+    tasks, out, by_task = sorted(tasks, key=lambda t: t["id"]), [], {}
     rows = [(t, pr(t)) for t in tasks if t["state"] == "done" and pr(t)]
     rows += sorted({(None, p) for _, c, _, p in notes if p and c != "clean"} - {(None, k) for _, k in rows})
     for base in sorted({k.rpartition("/pull/")[0] for _, k in rows}):
@@ -274,7 +314,7 @@ def outcomes(tasks, said, errors):
             causes = [(next((c for _, c, key, _ in on if key == f["id"] and c != "clean"), None),
                        f"repaired by {shown(f['id'])}") for f in fixes]
             causes += [(c, shown(key) + (after(log[key][0]) if key in log and mine else "")) for _, c, key, p in on
-                       if c != "clean" and p != k and key not in {f["id"] for f in fixes}]
+                       if c != "clean" and not p and key not in {f["id"] for f in fixes}]
             causes += [(c, f"noted on {shown(i)}") for i, c, _, p in notes if p == k and c != "clean"]
             fixed, judged, cands = {own.get(pr(f), ("",))[0] for f in fixes}, {x[2] for x in on}, []
             for sha, (ct, subject, back, named) in log.items() if mine else ():
@@ -284,7 +324,11 @@ def outcomes(tasks, said, errors):
             status = "escaped" if causes else "to judge" if cands else "not scanned" if tip is None else \
                 "none found" if mine else "not on main"
             state[status] += 1
-            kinds.update({c for c, _ in causes if c})
+            classes = {c for c, _ in causes if c}
+            kinds.update(classes)
+            if t:
+                incomplete = not mine or bool(cands) or any(c is None for c, _ in causes)
+                by_task[t["id"]] = Outcome(bool(causes), classes, incomplete)
             m = t or keys.PR.fullmatch(next(key for _, c, key, p in notes if p == k and c != "clean"))  # as its first note typed it
             row = f"  {shown(t['id'])} {shown(t['fields']['pr'])}" if t else f"  - https://github.com/{m[1]}/{m[2]}/pull/{n}"
             listed += [(0, f"{row} escaped: " + (f"[{c}] " if c else "") + what) for c, what in causes]
@@ -294,6 +338,70 @@ def outcomes(tasks, said, errors):
             f"{state[s]} {s}" for s in ("escaped", *(("to judge", "none found", "not on main") if tip else ("not scanned",))))]
         out += [f"  by class: {', '.join(f'[{c}] {k}' for c, k in sorted(kinds.items()))}"] if kinds else []
         out += [line for _, line in sorted(listed, key=lambda x: x[0])]
+    return out, by_task
+
+
+def interventions(tasks, errors):
+    """Each declaration's task, class and ordered pair of stamped builds."""
+    for t in sorted(tasks, key=lambda t: t["id"]):
+        value = t["fields"].get("intervention")
+        if not value:
+            continue
+        parts = value.split(":")
+        if len(parts) == 3:
+            target, base, candidate = parts
+            if target != "clean" and CLASS.fullmatch(f"[{target}]") and base != candidate \
+                    and BUILD.fullmatch(base) and BUILD.fullmatch(candidate):
+                yield t["id"], target, (base, candidate)
+                continue
+        errors.append(f"intervention on {shown(t['id'])} takes <class>:<baseline-build>:<candidate-build> "
+                      "with a class other than clean and two distinct lowercase hex build IDs (7 to 64 digits)")
+
+
+def attribution(merges):
+    out = ["lead attribution:"]
+    for task, merged in merges.items():
+        build = merged.build()
+        if build in ("untracked", "mixed", "unknown build"):
+            out.append(f"  {shown(task)} excluded from build comparisons: {build}")
+        for launch in merged.launches:
+            settings = " ".join(f"{key}={shown(value)}" for key, value in zip(LAUNCH_FIELDS, launch))
+            out.append(f"  {shown(task)} {settings}")
+    return out
+
+
+def comparison(task, target, builds, groups, merges, results, lessons, units):
+    out = [f"intervention: {shown(task)} [{target}], merged tasks in this report"]
+    if not groups:
+        return out + ["  no merged tasks in this period"]
+    target_lessons = lessons.get(target, set())
+    for repo, cohort in sorted(groups.items()):
+        by_build = {}
+        for tid in cohort:
+            by_build.setdefault(merges[tid].build(), []).append(tid)
+        out.append(f"  {shown(repo)}")
+        for label, build in zip(("baseline", "candidate"), builds):
+            ids = by_build.get(build, [])
+            n = len(ids)
+            out.append(f"    {label} {build}: {n} merged" + (": " + ", ".join(map(shown, ids)) if n else ""))
+            if not n:
+                out.append("      no comparison data")
+                continue
+            seen = len(target_lessons.intersection(ids))
+            escaped = sum(target in results[tid].classes for tid in ids)
+            all_escaped = sum(results[tid].escaped for tid in ids)
+            incomplete = sum(results[tid].incomplete for tid in ids)
+            out.append(f"      [{target}] lessons {seen}/{n}, confirmed escapes {escaped}/{n}, "
+                       f"all known escapes {all_escaped}/{n}, incomplete outcome coverage {incomplete}/{n}")
+            human = [merges[tid].human_asks for tid in ids]
+            out.append(f"      human asks {sum(human)} on {sum(bool(count) for count in human)}/{n} tasks")
+            used = [units[tid] for tid in ids if units[tid] is not None]
+            med = f"{statistics.median(used) / 1e6:.1f}M" if used else "unavailable"
+            out.append(f"      weighted tokens median {med} ({len(used)}/{n} tasks)")
+        reasons = ("untracked", "mixed", "unknown build")
+        excluded = [f"{len(by_build.get(reason, []))} {reason}" for reason in reasons]
+        other = sum(len(ids) for build, ids in by_build.items() if build not in (*reasons, *builds))
+        out.append(f"    excluded: {', '.join(excluded)}, {other} other build")
     return out
 
 
@@ -305,15 +413,17 @@ def report(days):
         raise Unread(f"no ledger at {shown(root)}: it holds no events.jsonl")
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
     tasks = ledger("board", "--all")["tasks"]
-    errors, merged, unknown = [], [], []
+    errors, merges, unknown = [], {}, []
     for t in tasks:
         if t["state"] == "done" and keys.is_pr(t["fields"].get("pr")) and t["updated"] >= since:
             try:
-                merged.append((merged_at(t["id"], t["fields"]["pr"], since), t))
+                found = merge(t["id"], t["fields"]["pr"], since)
+                if found and found.at >= since:
+                    merges[t["id"]] = found
             except Unread as e:
                 errors.append(str(e))
                 unknown.append(t["id"])
-    merged = [t for at, t in sorted(merged, key=lambda m: (m[0], m[1]["id"])) if at >= since]
+    merged = sorted((t for t in tasks if t["id"] in merges), key=lambda t: (merges[t["id"]].at, t["id"]))
     out = [f"cos report: ledger {shown(Path(root).name)}, the last {days} days", f"merged: {len(merged)} tasks"
            + (f", and {len(unknown)} done whose merge time is unknown: {', '.join(map(shown, unknown))}" if unknown else "")]
     out += [f"  {shown(t['id'])} {shown(t['fields']['pr'])} {shown(t['title'])}" for t in merged]
@@ -358,7 +468,22 @@ def report(days):
                    + ("no PR URL" if not key else "built by " + (", ".join(map(shown, built)) or "no task on this ledger")))
         out += [f"    {shown(b)} left open: {shown(n['text'])}" for b in built for n in findings
                 if n["task"] == b and n["tag"] == "open_risk"]
-    return out + outcomes(tasks, said, errors), errors
+    sections, results = outcomes(tasks, said, errors)
+    out += sections
+    declared = list(interventions(tasks, errors))
+    if merges and (declared or any(m.launches for m in merges.values())):
+        out += attribution({t["id"]: merges[t["id"]] for t in merged})
+    if declared:
+        groups, lessons = {}, {}
+        for t in merged:
+            _, (owner, repo, _) = keys.change_ref(t["fields"]["pr"])
+            groups.setdefault(f"{owner}/{repo}", []).append(t["id"])
+        for n in said:
+            if n["task"] in merges and n["tag"] == "lesson" and (m := CLASS.match(n["text"])):
+                lessons.setdefault(m[1], set()).add(n["task"])
+        for task, target, builds in declared:
+            out += comparison(task, target, builds, groups, merges, results, lessons, units)
+    return out, errors
 
 
 def main(argv):

@@ -3,6 +3,7 @@
 no line over 80 columns and each row holding its command,
 tags and every word of its summary in order,
 `cos help <command>` with its usage and at least two hints,
+the launch fields in `cos help start` and how to set a comparison in `cos help report`,
 a script's usage line matching the script's own,
 `cos set`,
 `cos rules` and `cos update` printing on bad input the usage line their help and the README's command table show,

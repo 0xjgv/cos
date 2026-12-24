@@ -5,11 +5,13 @@ a line `change.py` writes to stderr beside a state it read leaves that state as 
 the test's `python3` wrapper adds that line, and runs the python3 after its own directory (`cos/shims/next-path.sh`), so a shim on PATH that searches PATH again never finds the wrapper;
 with a relative `TMPDIR`, the read's stderr file is the caller's, and none is left in the lead's worktree or the caller's directory;
 and, for a lead with a rex-agents record, one that exited cleanly or runs elsewhere on Reason, checked after the refresh.
-It resumes as the task's owner, placed by a launch's flags (`--new-session <ledger>-leads` with no playground yet; `tests/test_leadpane.py` has `--with` a lead in a tab with room), and writes no rex-agents record.
+It resumes as the task's owner, placed by a launch's flags (`--new-session <ledger>-leads` with no playground yet; `tests/test_leadpane.py` has `--with` a lead in a tab with room), and writes no rex-agents record or new launch attribution.
 A recover brief holds the task's brief, done, head, PR state, unpushed commits, uncommitted files, lessons and decisions, never the old terms;
 the terms go in a new terms file, and a foreign one there refuses;
 a failed launch says so on the task and matches `--dry-run`, and a rerun recovers from that brief, records it, sets `lead=<lead>` on a task that names none, sets no state and makes no worktree;
 a second recovery nests none of the first.
+A failed relaunch keeps the earlier attribution and leaves the replacement pair pending.
+A successful relaunch clears the pending pair and records its package build and replacement terms digest together.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a recovered lead's brief or terms.
 Once the test repo has an origin, the terms' repo memory is its `<owner>-<repo>` folder.
 `--recover` keeps the task's code mode (its terms after the lead's), harness and account, turns the task's `requires=` skills on in its settings, and records no `profile`;

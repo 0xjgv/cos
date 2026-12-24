@@ -27,6 +27,7 @@ A case killed at each change prepares its machine once: `Lab.save` keeps it and 
   or the case fails naming the command and the first path or call.
   A second `cos chief` or `cos asker` is refused while the first runs, and `cos chief --version` makes no folder.
 - `Killed`: `start`, `leftovers --remove` and `install-launchd`, killed at each change and run again, end as one clean run does; a rerun of `start` leaves a task no launch recorded as it was.
+  If the launch succeeded but the process died before recording it, rerunning `start` under a different build of the same version records the earlier build and terms digest without launching twice.
 - `Once`: `tell`,
   `flag`,
   `handoff` and `promises --auto` file one record and ring the chief once when run twice,

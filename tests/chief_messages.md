@@ -5,12 +5,32 @@ Every person, repository and event in the cases is made up; never add a line of 
 - `python3.13 tests/chief_messages.py check`: free; each case's good reply passes the code checks and its bad one fails the check it names.
 - `CLAUDE_CONFIG_DIR=<config> python3.13 tests/chief_messages.py calibrate --yes`: the judge on the hand-labelled replies (`CALIBRATION`), then its agreement with the labels.
   Run it after an edit to `RULES`, `SYSTEM` or `JUDGE`, and trust no score below 90%.
-- `CLAUDE_CONFIG_DIR=<config> python3.13 tests/chief_messages.py run [--reps <n>] [--budget <USD>] [--yes] [<case> ...]`: every case, or those named, `--reps` times each (3), four at a time.
+- `CLAUDE_CONFIG_DIR=<config> python3.13 tests/chief_messages.py run [--against <file>] [--reps <n>] [--budget <USD>] [--yes] [<case> ...]`: every case, or those named, `--reps` times each (3), four at a time.
 
 `run` and `calibrate` print the estimated cost, and without `--yes` spend nothing.
 No call starts unless its cap fits in what `--budget` (10 USD) has left beside the calls that run, and a run that found no room reads `stopped`.
 A budget below the isolation probe's cap (0.50 USD on haiku) is refused, and nothing starts.
 A cap is claude's own `--max-budget-usd`, which ends a turn once it is past it, so a call can pass its cap by one model turn.
+
+To compare the current terms with a past revision, save that revision's trusted `cos/agents/cos.md` and pass the file with `--against`.
+This example uses the previous commit.
+
+```sh
+baseline=$(mktemp)
+git show HEAD^:cos/agents/cos.md > "$baseline" &&
+    python3.13 tests/chief_messages.py run --against "$baseline"
+```
+
+Add `--yes` after reviewing the estimate for both sets of runs.
+The file must contain nonempty UTF-8 text without NUL bytes.
+Each version uses the same current Claude Code preface, cases, scorer, judge, model, and tools.
+The evaluator reads both prompts before the run and uses the saved text in every repeat.
+Each run has its own scratch session and ledger, and both versions share the budget.
+The output prints each version's prompt digest and summary.
+The JSON report lists the digests under `terms` and identifies each run by its `arm`.
+If every run scores, `score_difference` gives the current mean score minus the baseline mean in points.
+It is null when any run stops or fails.
+The difference describes the scored scenarios with this evaluation setup.
 `COS_LIVE_MODEL` and `COS_LIVE_EFFORT` put the chief on another model or effort, to try the rig for less; a score counts only on the chief's own.
 
 The rig is that of `tests/live_autonomy.py` (`Live`): a scratch state root, ledger, repository, `HOME` and `ZDOTDIR`, and stubs of `gh`, `rex`, `rex-agents`, `reason-network`, `wt-impl` and `launchctl` first on `PATH`.

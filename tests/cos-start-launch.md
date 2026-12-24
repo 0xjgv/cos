@@ -3,9 +3,11 @@ A start reads a stub idle load on 4 cores (a dry run reads none), so this machin
 Each launch is placed in the playground `<ledger>-leads` and never aimed at a pane (stub `rex`): `--new-session <ledger>-leads` with no playground yet, even when the chief's own tab has room; `--with` a lead in a playground tab with room (281x71); and a 64-character ledger's leads label cut to 64.
 `tests/test_leadpane.py` has the rest of the placement rule: a pane under 80x24, a playground no client has sized, a tab holding another pane, and the resize after a lead joins.
 A start ends with one line that shows what it read in the brief, `no review: line` when it has none, and the `ledger set <lead> request=<req>` that links it to its request.
-A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), says the failure on the task and leaves it `todo`.
-The start that launches sets the task `active`, so a rerun once its worker is gone points at `cos start --recover`.
-`--dry-run` runs no `rex`, changes nothing, and matches a real start (6 commands: task, worktree, fields, terms, launch, active), the terms file's digest included.
+A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), says the failure on the task and leaves it `todo` without `cos_build` or `terms_digest`.
+After the launch, one ledger set makes the task `active`, records `cos_build` and `terms_digest` and clears the pending launch pair.
+A rerun once its worker is gone points at `cos start --recover`.
+If the checksum command fails in a dry run, the step names its error and the dry run leaves the task and terms file absent.
+`--dry-run` runs no `rex`, changes nothing, and matches a real start (7 commands for task, worktree, fields, terms, prepare launch, launch and active), the terms file's digest included.
 The task records the cos version as its sha and `evidence_shape=2`, the evidence shape its lead writes, and the caller as the lead's parent (`owner` its conversation, `parent` its Reason address) with no chief record written;
 a second parent (`sid-b`) records its own address,
 also in its `CHIEF`,

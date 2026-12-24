@@ -36,9 +36,14 @@ def ended(text):
     return text if not text or text.endswith("\n") else text + "\n"
 
 
+def chief_prompt(preface, body):
+    """A chief's terms: the harness preface, then the chief's instructions."""
+    return preface.rstrip("\n") + "\n\n" + body.rstrip("\n")
+
+
 def chief(kind):
     """A chief's terms on harness kind: its preface, then cos.md."""
-    return "\n\n".join(read(p).rstrip("\n") for p in (f"harness/{kind}.md", "cos.md"))
+    return chief_prompt(read(f"harness/{kind}.md"), read("cos.md"))
 
 
 def lead(parent, harness="", worktree="", codemode=False):

@@ -80,6 +80,7 @@ out=$(recover) || fail "recover resumable: exited $?"
   fail "recover resumable: got '$out'"
 [[ $(head -1 "$tmp/log") == "wt-impl feat-r in $repo" && $(sed 1d "$tmp/log" | cut -d ' ' -f 1-6) == "rex-agents resume --new-session cos-chief-leads --name r" && ! -e $new1 ]] ||
   fail "recover resumable: ran $(cat "$tmp/log")"
+! grep -qE 'cos_build=|terms_digest=' "$tmp/log" || fail "recover resumable: recorded a new launch"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --new-session cos-chief-leads --name r --task "* ]] ||
   fail "recover resumable: not a new playground tab: $(tail -n 1 "$tmp/argv")"
 [[ ! -e $tmp/home/.local/state/rex-agents ]] || fail "recover resumable: cos wrote rex-agents state"
@@ -141,6 +142,8 @@ err=$(recover 2>&1 >/dev/null) || status=$?
 cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover foreign terms file: changed the task"
 rm "$rbrief.recover-1.terms.md"
 
+jq '.fields += {cos_build: "74be0dd", terms_digest: "1111111111111111"}' "$tmp/tasks/r.json" >"$tmp/r.launch"
+mv "$tmp/r.launch" "$tmp/tasks/r.json"
 touch "$tmp/launch-down"
 status=0
 out=$(recover 2>"$tmp/err") || status=$?
@@ -152,6 +155,7 @@ but the recovery ran
 $out"
 grep -qxF "ledger say r recover failed: launch: rex-agents: error: Rex is down" "$tmp/log" ||
   fail "recover launch down: not on the task: $(cat "$tmp/log")"
+! grep -qE 'cos_build=|terms_digest=' "$tmp/log" || fail "recover launch down: recorded a launch"
 [[ -f $new1 ]] || fail "recover: no brief $new1"
 for want in 'Ship r.' 'PR green, 0 threads' "$(git -C "$rwt" rev-parse HEAD)" \
   'https://github.com/o/r/pull/7 (OPEN)' 'unpushed work' '?? wip.txt' \
@@ -161,6 +165,9 @@ $(cat "$new1")"
 done
 grep -q 'me/old-chief' "$new1" && fail "recover brief kept the old terms"
 terms1="$rbrief.recover-1.terms.md"
+[[ $(jq -r '[.fields.cos_build, .fields.terms_digest, .fields.launch_pending] | join(" ")' "$tmp/tasks/r.json") == \
+  "74be0dd 1111111111111111 unknown $(digest "$terms1")" ]] ||
+  fail "recover launch down: lost earlier attribution or pending launch: $(jq -c .fields "$tmp/tasks/r.json")"
 no_sentinel "lessons: another task's lesson in a recover brief or its terms" "$new1" "$terms1"
 grep -q '^## Terms' "$new1" && fail "recover brief holds the terms"
 cmp -s "$terms1" <(lead_terms me/cos-chief-home) || fail "recover terms file: $(cat "$terms1")"
@@ -180,6 +187,10 @@ grep -qF -- "--name r --cwd $rwt --model claude-opus-5-6 --effort low --permissi
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r '.fields.profile // "none"' "$tmp/tasks/r.json") == none ]] || fail "recover rerun: recorded a profile: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
+[[ $(jq -r '[.fields.cos_build, .fields.terms_digest] | join(" ")' "$tmp/tasks/r.json") == "unknown $(digest "$terms1")" ]] ||
+  fail "recover: missing launch record: $(jq -c .fields "$tmp/tasks/r.json")"
+[[ $(grep -cF -- "ledger set r --if launch_pending=unknown $(digest "$terms1") cos_build=unknown terms_digest=$(digest "$terms1") launch_pending=" "$tmp/log") == 1 ]] ||
+  fail "recover: build and digest must share one event: $(cat "$tmp/log")"
 # r's task names no lead: the recover names r, or cos watchdog, board and revive would read it as the chief's own.
 [[ $(jq -r .fields.lead "$tmp/tasks/r.json") == r ]] || fail "recover: lead not set: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"

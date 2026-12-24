@@ -4,7 +4,7 @@
 
   python3.13 tests/chief_messages.py check
   CLAUDE_CONFIG_DIR=<config> python3.13 tests/chief_messages.py calibrate [--budget <USD>] --yes
-  CLAUDE_CONFIG_DIR=<config> python3.13 tests/chief_messages.py run [--reps <n>] [--budget <USD>] [--yes] [<case> ...]
+  CLAUDE_CONFIG_DIR=<config> python3.13 tests/chief_messages.py run [--against <file>] [--reps <n>] [--budget <USD>] [--yes] [<case> ...]
 
 check spends nothing: each case's good reply passes the code checks and its bad one fails the one it names. run and
 calibrate print their estimated cost, and without --yes stop there. tests/chief_messages.md has the cases, the criteria
@@ -525,13 +525,21 @@ class Eval:
             str(rig["base"] / "reason.py"), *(t for t, state in states.items() if state != "done")]}}}))
         return rig, root, args, prompt, self.live.head(rig), item
 
-    def play(self, name, rep, n):
+    def play(self, name, rep, n, arm=None, system_prompt=None):
         """One run of case name: its reply, marks and score, or the error that left nothing to score."""
         case, run = CASES[name], {"case": name, "rep": rep, "score": None}
+        if arm is not None:
+            run.update(arm=arm, terms=terms.digest(system_prompt))
         try:
             rig, root, args, prompt, seed, item = self.world(case, n)
-            run["terms"] = terms.digest(args[args.index("--append-system-prompt") + 1])
-            # One prompt cache for every run: the parts that name this run's directories go in its first message.
+            prompt_index = args.index("--append-system-prompt") + 1
+            if arm is not None:
+                args[prompt_index] = system_prompt
+                # A SessionStart must keep the frozen prompt, even if the caller set COS_TERMS.
+                rig["env"].pop("COS_TERMS", None)
+            else:
+                run["terms"] = terms.digest(args[prompt_index])
+            # Runs with the same terms reuse their prompt cache, with the run's directories in its first message.
             args += ["--exclude-dynamic-system-prompt-sections", f"--tools={','.join(live.OVERAPPLY_TOOLS)}",
                      *(["--model", live.MODEL] if os.environ.get("COS_LIVE_MODEL") else []),
                      *(["--effort", live.EFFORT] if live.EFFORT else [])]
@@ -633,10 +641,36 @@ def summary(runs):
     return lines
 
 
+def prompt_pair(path):
+    """Snapshot both prompts using the current renderer and Claude Code preface."""
+    if not path.is_file():
+        raise ValueError(f"{path}: expected a file")
+    baseline = path.read_text(encoding="utf-8").rstrip("\n")
+    if not baseline.strip() or "\0" in baseline:
+        raise ValueError(f"{path}: expected nonempty text without NUL")
+    preface = terms.read("harness/claude-code.md")
+    return {"baseline": terms.chief_prompt(preface, baseline), "current": terms.chief_prompt(preface, terms.read("cos.md"))}
+
+
+def comparison(runs, digests):
+    """Each arm's summary and the observed mean score difference when every run scored."""
+    lines, means = [], {}
+    for arm, digest in digests.items():
+        mine = [r for r in runs if r["arm"] == arm]
+        lines.extend([f"{arm} terms {digest}", *summary(mine)])
+        if all(r["score"] is not None for r in mine):
+            means[arm] = statistics.mean(r["score"] for r in mine)
+    if len(means) != len(digests):
+        return [*lines, "current minus baseline: incomplete comparison"], None
+    gap = means["current"] - means["baseline"]
+    return [*lines, f"current minus baseline: {gap:+.1f} points"], gap
+
+
 def main(argv):
     p = argparse.ArgumentParser(prog="chief_messages.py")
     p.add_argument("command", choices=("check", "calibrate", "run"))
     p.add_argument("cases", nargs="*", metavar="case", help=", ".join(CASES))
+    p.add_argument("--against", type=Path, help="trusted baseline copy of cos/agents/cos.md for run")
     p.add_argument("--reps", type=int, default=3)
     p.add_argument("--budget", type=float, default=10.0, help="USD this invocation may spend")
     p.add_argument("--yes", action="store_true", help="spend it")
@@ -645,13 +679,19 @@ def main(argv):
         p.error(f"unknown case {', '.join(sorted(unknown))}: use {', '.join(CASES)}")
     if a.reps < 1 or a.cases and a.command != "run":
         p.error("--reps takes 1 or more, and only run takes cases")
+    if a.against and a.command != "run":
+        p.error("only run takes --against")
     if a.command == "check":
         found = check()
         print("\n".join(found) or f"{len(CASES)} cases: each good reply passes the code checks, each bad one fails its own")
         return 1 if found else 0
+    try:
+        prompts = prompt_pair(a.against) if a.against else {None: None}
+    except (OSError, ValueError) as e:
+        p.error(f"--against: {live.shown(str(e))}")
     names = a.cases or list(CASES)
-    chiefs = len(names) * a.reps if a.command == "run" else 0
-    judges = sum(CASES[n].expect != "nothing" for n in names) * a.reps if chiefs else len(CALIBRATION)
+    chiefs = len(names) * a.reps * len(prompts) if a.command == "run" else 0
+    judges = sum(CASES[n].expect != "nothing" for n in names) * a.reps * len(prompts) if chiefs else len(CALIBRATION)
     print(f"{chiefs} chief runs and {judges} judge calls: about {chiefs * CHIEF_USD + judges * JUDGE_USD:.2f} USD; "
           f"stops at {a.budget:.2f} USD", flush=True)
     if not a.yes:
@@ -668,6 +708,8 @@ def main(argv):
         signal.signal(sig, lambda n, _: sys.exit(128 + n))
     ev = Eval(a.budget)
     report = {"started": prstate.now_iso(), "command": a.command, "runs": []}
+    if a.against:
+        report.update(terms={arm: terms.digest(prompt) for arm, prompt in prompts.items()}, score_difference=None)
     try:
         report["probe"] = ev.live.probe()
         if not report["probe"]["ok"]:
@@ -676,13 +718,20 @@ def main(argv):
             if a.command == "calibrate":
                 report["runs"] = list(pool.map(ev.label, CALIBRATION))
             else:
-                jobs = [(name, rep, n) for n, (rep, name) in enumerate(
-                    ((rep, name) for rep in range(1, a.reps + 1) for name in names), 1)]
-                # The first run alone, so the others find the terms in the prompt cache.
-                report["runs"].append(ev.play(*jobs[0]))
-                for run in pool.map(lambda job: ev.play(*job), jobs[1:]):
-                    report["runs"].append(run)
-        print("\n".join(agreement(report["runs"]) if a.command == "calibrate" else summary(report["runs"])))
+                jobs = [(name, rep, n, arm, prompt) for n, (rep, name, arm, prompt) in enumerate(
+                    ((rep, name, arm, prompt) for rep in range(1, a.reps + 1) for name in names
+                     for arm, prompt in prompts.items()), 1)]
+                # Warm the prompt cache for each arm on its first case.
+                for job in jobs[:len(prompts)]:
+                    report["runs"].append(ev.play(*job))
+                report["runs"].extend(pool.map(lambda job: ev.play(*job), jobs[len(prompts):]))
+        if a.command == "calibrate":
+            lines = agreement(report["runs"])
+        elif a.against:
+            lines, report["score_difference"] = comparison(report["runs"], report["terms"])
+        else:
+            lines = summary(report["runs"])
+        print("\n".join(lines))
     finally:
         report["spent_usd"] = round(ev.live.spent, 4)
         try:
