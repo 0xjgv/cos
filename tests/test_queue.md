@@ -175,6 +175,7 @@ and the listed path once a symlink or a FIFO replaces it (answered at once);
 its board's card for a task with no lead (the chief's own) has worker `chief`, never `gone`, and `cos queue` lists no prompt of a pane named after such a task.
 A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task; one left waiting while no chief is live reaches the chief on a later run, even once its task has a lead.
 A reject of a PR tells whoever gets it, lead or chief, on first delivery or a retry, to say the lesson on the task by its id, not `"$LEDGER_AS"` (the chief's is `driver`).
+The message to both the chief and a live lead shows the mistake class and correction format that `cos report` groups.
 The asker's questions to the human through `cos claim-hook --harness claude-code` in the asker's environment (`COS_ROLE=asker`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): its loop of `cos asker --wait`,
 then the dialog's `PreToolUse` and `PostToolUse`,
 handing the ledger's asks then its ready PRs one at a time and each once,

@@ -137,7 +137,7 @@ VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 UNREAD = "ledger read failed"  # queue's problem for a ledger it could not read
 REJECTED = ("; treat it as changes requested: fix what it names, record the correction "
-            '(ledger say {} "lesson: ..."), push once, end your turn')
+            '(ledger say {} "lesson: [<class>] <what was wrong> -> <what was right>"), push once, end your turn')
 # The asker's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
 RECOMMENDED = " (Recommended)"
 REJECTED_HERE = "rejected in the dialog"
