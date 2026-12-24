@@ -1394,8 +1394,9 @@ Each hook records where its session runs on the PR entry: `cos claim-hook`'s pus
 The pass hands deliver `{conv, pane, cwd, packet, resume: true, same}`, `same` the PR and the wake key, one delivery at a time.
 deliver sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
 A Reason message starts no turn in an idle Antigravity session, so there deliver sends the packet, then types one fixed line of its own into the session's Rex pane and presses Enter; it answers `delivered` only once Rex shows the turn ([agy.py](cos/bin/agy.py)).
-It does so only when the pane shows that conversation, idle, with an empty prompt or with only that line, left by an earlier offer, on which it presses Enter alone.
-Mid-turn it sends nothing and answers `unknown`, so the wake is offered again until the session is idle.
+It does so only when its last look at the pane showed that conversation, idle, with an empty prompt or with only that line, left by an earlier offer, on which it presses Enter alone.
+Rex cannot press a key on condition, so Enter acts on what you type, open or switch to in the 0.1 s or so after that look.
+To a session it finds mid-turn it sends nothing and answers `unknown`, so the wake is offered again until the session is idle; a turn that starts while the packet goes gets `unknown` too, and the next offer sends the packet once more.
 A draft, a menu, a dialog, another conversation, a turn that has not moved for `COS_HUNG_MIN` (30 minutes) or a missing `lsof` gets no key and answers `failed` with that cause.
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` (15 minutes; `COS_ACK_S` seconds overrides it) to ack;
 `failed` marks it `offline` (`deliver failed: <deliver's cause>`) and the next candidate is offered the wake in the same pass;
@@ -1902,7 +1903,7 @@ Reason is the doorbell; the ledger is the mailbox.
 
 **Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR url>` from its own shell: it becomes a subscriber of the PR's doc in this machine's `wakes.db`, with its conversation, Reason address and directory, and `cos serve`'s loop wakes it as Who gets a WAKE says.
 With no subscriber left to take a wake, you get one pop-up per head listing each offline subscriber's resume line, newest push first (`cd <dir> && claude --resume <id>`, `codex resume <id>` or `agy --conversation <id>`); when every subscriber declined, none.
-An Antigravity subscriber's line also names why the wake failed, and one whose pane is still open names what to do there in place of a resume line.
+An Antigravity subscriber's line also names why it is offline, and one whose pane is still open names what to do there in place of a resume line.
 `cos unwatch <PR url>` declines it, and another session takes it over with `cos watch <PR url> --take`.
 Run outside an agent session, `cos unwatch <PR url>` declines every subscriber, those on the PR's pushed branch too.
 The `solo` ledger that `cos watch` wrote before stays as history: `cos directory` shows its tasks, and with no open task it gives the other commands nothing to act on.
