@@ -487,6 +487,10 @@ HELP = (
          ("report [--since <days> | --all]",), (
             "`--all` counts classes across all local ledgers and dates, including open work, without printing "
             "repo names, task IDs or note bodies. PRs count once per class across ledgers",
+            "RSI proposals on ledger tasks appear at their current stage regardless of date. Set rsi=<class>, "
+            "rsi_method=<method> and the plan fields described in the README. Reports check required fields, "
+            "including evaluation, decision and result references by stage. `--all` prints only counts by class, "
+            "method and stage",
             "for the ledger LEDGER_DIR names and the last <days> days (7 by default): the tasks whose PR merged, and "
             "each done task whose merge time its history cannot give; "
             "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "

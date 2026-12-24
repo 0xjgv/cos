@@ -52,6 +52,26 @@ class Sweep(unittest.TestCase):
         lab.sh("cos", "teammate", "new", "rsi", "--description", "A different local role")
         self.assertNotIn("[caller]", lab.sh("cos", "teammate", "ask", "rsi", "sweep"))
 
+    def test_sweep_counts_proposals_across_ledgers_without_their_details(self):
+        lab = self.lab
+        for repo in ("alpha", "beta"):
+            lab.env["LEDGER_DIR"] = str(lab.state / repo)
+            lab.sh("ledger", "set", "shared", "rsi=caller", "rsi_method=regression-test", "rsi_evidence=private",
+                   "rsi_hypothesis=private", "rsi_change=private", "rsi_baseline=private", "rsi_test=private",
+                   "rsi_guard=private", "rsi_rollback=private")
+        lab.sh("ledger", "set", "shared", "rsi_stage=rejected", "rsi_decision=private")
+        report = lab.sh("cos", "report", "--all")
+        self.assertIn("[caller] regression-test rejected 1", report)
+        self.assertIn("[caller] regression-test proposed 1", report)
+        self.assertIn("regression-test: 2 proposals", report)
+        self.assertIn("pending 1/2, retired 0/2, rejected 1/2", report)
+        for word in ("private", "shared", "alpha", "beta"):
+            self.assertNotIn(word, report)
+        lab.sh("ledger", "set", "shared", "rsi_stage=retained")
+        bad = lab.run("cos", "report", "--all")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("missing rsi_eval, rsi_result", bad.stderr)
+
     def test_a_broken_ledger_fails_the_sweep_before_a_model_runs(self):
         lab = self.lab
         lab.sh("cos", "teammate", "new", "rsi", "--global")

@@ -32,3 +32,17 @@ Create a teammate when the same kind of question keeps coming, or when its notes
 The folder starts untracked in the main checkout and lasts only once committed. A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`. Its `harness:` runs it on Claude Code, Codex or agy, within the human's model limits; on Claude Code, an `account: <name>|default` line picks the Claude Code account it runs on (`~/.claude-<name>`, or `~/.claude`); without it, it runs on the asker's account, or, for a teammate whose `machine:` is another machine, on that machine's `cos serve`'s. On Claude Code, anything more comes from `.claude/settings.json` and `.mcp.json` beside it, which grant access and so are the human's to add; a Codex or agy teammate cannot keep them and is refused.
 
 A teammates root (the global one, or a `teammates/` its repo does not track) that the human joined to a git remote with `cos teammate sync --remote <url>` syncs each teammate's `PROFILE.md` and `memory/` with the human's other machines: before a run and after one that saved a note, and after `new`. Its `.claude/settings.json` and `.mcp.json` stay on each machine. A sync that fails is one warning line on stderr and never costs the answer; tell your user if it keeps failing.
+
+## Close the learning loop
+
+When a class recurs, ask `rsi` which prior attempts apply and what would disprove her proposal.
+The chief records one proposal per task using `ledger set` with `rsi` (class), `rsi_method`, `rsi_evidence`, `rsi_hypothesis`, `rsi_change`, `rsi_baseline`, `rsi_test`, `rsi_guard` and `rsi_rollback`.
+Keep the source evidence with the task.
+Use generic class and method names because the sweep includes both.
+
+Record paired evaluation results in `rsi_eval` before asking the human to approve a change.
+Set `rsi_stage` and keep the human's actual decision in `rsi_decision`.
+Once observing, record `intervention=<class>:<baseline>:<candidate>`.
+Ask her to recheck the results from `cos report`, including incomplete outcomes and cost, and record the evidence in `rsi_result`.
+Use `inconclusive` when evidence is missing.
+Ask her to compare proposal methods against the same held-out cases before changing the process itself.
