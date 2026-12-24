@@ -90,8 +90,13 @@ if cmd == "rex":
     if args[0] == "capture":
         if world["agy"].get("capture_fails"):
             sys.exit(print("Error: request timed out", file=sys.stderr) or 1)
-        sys.exit(sys.stdout.write((pathlib.Path(SCREENS) / (world["agy"]["screen"] + ".txt")).read_text()) and 0)
+        screen, *later = world["agy"]["screen"].split(" ", 1)  # "a b": a on this capture, b from the next on
+        world["agy"].update(screen=later[0] if later else screen)
+        (box / "world.json").write_text(json.dumps(world))
+        sys.exit(sys.stdout.write((pathlib.Path(SCREENS) / (screen + ".txt")).read_text()) and 0)
     if args[0] in ("send", "send-key"):
+        if world["agy"].get("fails") == args[0]:
+            sys.exit(print("Error: block is read-only", file=sys.stderr) or 1)
         after("paste" if args[0] == "send" else args[-1])
         sys.exit(0)
     if args[:2] == ["ls", "--json"]:
@@ -1042,7 +1047,7 @@ class Agy(unittest.TestCase):
     setUp, world, calls, act, deliver = Deliver.setUp, Deliver.world, Deliver.calls, Deliver.act, Deliver.deliver
     OTHER = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
     SENT = ["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]
-    PASTED, ENTER = "\x1b[200~cos: read the WAKE message below and act on it\x1b[201~", "enter"
+    PASTED, ENTER = "\x1b[200~cos: read the WAKE below\x1b[201~", "enter"
     # What the pane shows after cos pastes its line, and after Enter.
     TURN = {"paste": {"screen": "own-line"}, "enter": {"screen": "midturn", "records": status("working")}}
 
@@ -1074,15 +1079,21 @@ class Agy(unittest.TestCase):
                                          "why": f"sent to lp/s-{NATIVE}, and its turn started"}, screen)
                 self.assertEqual(got, [self.SENT, self.PASTED, self.ENTER], screen)
 
-    def test_a_turn_over_before_cos_looks_counts_and_a_state_that_only_reads_idle_does_not(self):
-        quick = {**self.TURN, "enter": {"records": status("done")}}
-        self.assertEqual(self.wake(then=quick, records=status("done", ago=60))[0]["result"], "delivered")
-        self.refused("failed", "no turn started", [self.SENT, self.PASTED, self.ENTER],
-                     then={"paste": {"screen": "own-line"}, "enter": {"records": status("idle")}},
-                     records=status("done", ago=60))
+    def test_only_a_pane_that_reads_working_after_enter_counts_as_a_turn(self):
+        for state in ("idle", "done", "blocked", "error"):
+            self.refused("failed", "no turn started", [self.SENT, self.PASTED, self.ENTER],
+                         then={"paste": {"screen": "own-line"}, "enter": {"records": status(state)}},
+                         records=status("done", ago=60))
+
+    def test_a_paste_or_an_enter_rex_refuses_fails_with_its_error(self):
+        self.refused("failed", "Rex could not type there: Error: block is read-only", [self.SENT, self.PASTED],
+                     fails="send")
+        self.refused("failed", "Rex could not press Enter there: Error: block is read-only",
+                     [self.SENT, self.PASTED, self.ENTER], fails="send-key")
 
     def test_a_draft_is_left_as_it_is(self):
-        for screen in ("draft", "draft-lines", "draft-spaces", "draft-vim-normal", "own-line-and-draft"):
+        for screen in ("draft", "draft-lines", "draft-spaces", "draft-vim-normal", "own-line-and-draft",
+                       "own-line-and-newline", "own-line-spaced"):
             self.refused("failed", "its prompt holds a draft: send or clear it", screen=screen)
 
     def test_a_menu_or_bash_mode_rex_reads_as_idle_gets_no_key(self):
@@ -1120,8 +1131,16 @@ class Agy(unittest.TestCase):
             self.refused("failed", "lsof is not installed")
 
     def test_a_human_who_types_over_the_paste_is_not_submitted_nor_erased(self):
-        self.refused("failed", "its prompt does not read just the line cos typed: send or clear it",
-                     [self.SENT, self.PASTED], then={"paste": {"screen": "own-line-and-draft"}})
+        for screen in ("own-line-and-draft", "own-line-and-newline", "own-line-spaced", "draft own-line"):
+            self.refused("failed", "its prompt does not read just the line cos typed: send or clear it",
+                         [self.SENT, self.PASTED], then={"paste": {"screen": screen}})
+        self.refused("failed", "no empty prompt shows", [self.SENT, self.PASTED],
+                     then={"paste": {"screen": "permission own-line"}})
+
+    def test_a_paste_drawn_late_is_waited_for_and_one_never_drawn_gets_no_enter(self):
+        late = {**self.TURN, "paste": {"screen": "idle idle own-line"}}
+        self.assertEqual(self.wake(then=late)[0]["result"], "delivered")
+        self.refused("failed", "its prompt does not read just the line", [self.SENT, self.PASTED], then={"paste": {}})
         self.refused("failed", "it waits on a dialog", [self.SENT, self.PASTED],
                      then={"paste": {"screen": "permission", "records": status("blocked")}})
 
@@ -1138,7 +1157,7 @@ class Agy(unittest.TestCase):
     def test_a_failed_send_types_nothing(self):
         reply, got = self.wake(more={"send_rc": 1})
         self.assertEqual((reply["result"], got), ("failed", [self.SENT]))
-        self.assertIn("reason-network send to", reply["why"])
+        self.assertRegex(reply["why"], f"^{agy.OPEN} reason-network send to .* failed: .*; tell it to run cos pr")
 
     def test_a_live_session_with_no_pane_known_fails_with_nothing_sent(self):
         self.world({"live": [NATIVE]})

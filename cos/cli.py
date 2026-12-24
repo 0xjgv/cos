@@ -424,7 +424,7 @@ HELP = (
             "`unknown` while the PR cannot be read), any other Claude Code session by `claude --resume <id>` in a "
             "new tab of the Rex session cos-sessions",
             "deliver: a wake to an Antigravity session goes over Reason and then cos types one fixed line and Enter into "
-            "its pane, only when that shows its conversation, idle, with an empty prompt: `delivered` once the turn "
+            "its pane, only when that shows its conversation, idle, with an empty prompt or only that line, left by an earlier wake: `delivered` once the turn "
             "shows, `unknown` with nothing sent mid-turn, else `failed` with the cause (a draft, a menu, a dialog, "
             "another conversation)",
             "deliver: a live Reason session with no pane here is `failed`; so is a pane that runs a program with no "

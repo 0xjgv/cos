@@ -1972,6 +1972,19 @@ class DeliverTests(Wakes, unittest.TestCase):
                     self.observe(n)
                 self.assertEqual(self.popups(n), [(needs + said).replace("410", str(n))], "with no ack delay waited")
 
+    def test_an_antigravity_cause_and_worktree_are_shown_escaped(self):
+        import agy
+        for k in (1, 2):
+            self.call_subscribe(420, sub(420, k, conv=f"antigravity:e{k}", worktree="/w\x1b[2J" if k == 1 else "/w"))
+        with mock.patch.object(self.fx, "deliver", lambda r: (
+                "failed", f"{agy.OPEN if r['conv'][-1] == '1' else 'gone'} x\n\u061c")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.observe(420)
+        [pop] = self.popups(420)
+        self.assertTrue(pop.isprintable(), ascii(pop))
+        self.assertIn('in "/w\\u001b[2J": ', pop)
+        self.assertIn('--conversation e2 ("gone x\\n\\u061c")', pop)
+
     def test_an_offer_whose_session_unwatches_while_another_delivers_goes_to_the_next_unsent(self):
         self.subscribe(406, 1, 2)
         self.subscribe(407, 1, 2)

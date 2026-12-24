@@ -1319,9 +1319,9 @@ def pop_missed(url, doc, missed, clock, fx):
         cause = ((s.get("offline") or {}).get("why") or "").replace("deliver failed: ", "", 1) \
             if s["conv"].startswith("antigravity:") else ""
         if cause.startswith(agy.OPEN):  # nothing to reopen: the cause says what to do in the pane
-            still += f" {s['conv']} in {s['worktree'] or '~'}: {cause}."
+            still += f" {s['conv']} in {rules.shown(s['worktree'] or '~')}: {rules.shown(cause)}."
         else:
-            reopen.append(hint + (f" ({cause})" if cause else ""))
+            reopen.append(hint + (f" ({rules.shown(cause)})" if cause else ""))
     hints = (f" Reopen one: {'; '.join(reopen)}" + ("." if still else "") if reopen else "") + still
     if fx.popup(f"cos {url} needs {flags} and no subscriber can take it.{hints}"):
         marked(url, lambda d: d.update(notified=keep(d.get("notified"), True, sha)))

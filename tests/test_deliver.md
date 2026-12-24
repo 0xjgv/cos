@@ -57,11 +57,24 @@ a wake for one conversation never resumes another that the lead's name now maps 
 a lead known only by its task's `lead_conversation` (no rex-agents record) is never resumed plain: failed for a merged PR, a done task or an open one, which names `cos start --recover`;
 a WAKE to an Antigravity session (class `Agy`, on the screens of agy 1.6.4 in `tests/fixtures/agy/`, with a stub `lsof` naming the conversation locks its process holds) sent over Reason,
 then the fixed line pasted into its pane and Enter,
-`delivered` once Rex reads the turn,
+`delivered` only once Rex reads `working`,
 on an empty prompt with and without vim mode and on one just relaunched;
-no key and no send, `failed` with the cause, on a draft, a menu, bash mode, a dialog, another conversation, another program, a hung turn, an error, a state Rex does not give, no conversation lock, a missing or failing `lsof` or no known pane;
+no key and no send,
+`failed` with the cause,
+on a draft (that line with one more space, a new line or a word after it included),
+a menu,
+bash mode,
+a dialog,
+another conversation,
+another program,
+a hung turn,
+an error,
+a state Rex does not give,
+no conversation lock,
+a missing or failing `lsof` or no known pane;
 `unknown`, with none either, mid-turn, and on an `lsof` or a capture that does not answer;
-no Enter, and nothing erased, when the prompt holds more than the line after the paste;
+no Enter, and nothing erased, when a look after the paste finds anything but an empty prompt or that line, even once, or the paste never shows;
+a paste or an Enter Rex refuses `failed` with its error;
 Enter alone on the line an earlier offer left;
 nothing typed when the pane changes while the packet goes or the send fails;
 a closed session `failed` with no resume;

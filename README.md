@@ -1394,7 +1394,7 @@ Each hook records where its session runs on the PR entry: `cos claim-hook`'s pus
 The pass hands deliver `{conv, pane, cwd, packet, resume: true, same}`, `same` the PR and the wake key, one delivery at a time.
 deliver sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
 A Reason message starts no turn in an idle Antigravity session, so there deliver sends the packet, then types one fixed line of its own into the session's Rex pane and presses Enter; it answers `delivered` only once Rex shows the turn ([agy.py](cos/bin/agy.py)).
-It does so only when the pane shows that conversation, idle, with an empty prompt.
+It does so only when the pane shows that conversation, idle, with an empty prompt or with only that line, left by an earlier offer, on which it presses Enter alone.
 Mid-turn it sends nothing and answers `unknown`, so the wake is offered again until the session is idle.
 A draft, a menu, a dialog, another conversation, a turn that has not moved for `COS_HUNG_MIN` (30 minutes) or a missing `lsof` gets no key and answers `failed` with that cause.
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` (15 minutes; `COS_ACK_S` seconds overrides it) to ack;

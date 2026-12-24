@@ -1,4 +1,4 @@
 ────────────────────────────────────────────────────────────────────────────────
-> cos: read the WAKE message below and act on it hm
+> cos: read the WAKE below hm
 ────────────────────────────────────────────────────────────────────────────────
 -- INSERT --                                            auto · Gemini Neon · low
