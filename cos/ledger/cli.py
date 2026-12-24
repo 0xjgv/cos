@@ -539,7 +539,7 @@ def cmd_recall(store, a):
             continue
         tag, text = model.tag_of(e.get("text"))
         t = s.tasks[e["task"]]
-        if tag in tags and words in f"{e['task']} {t['title']} {text}".lower():
+        if tag in tags and (not words or words in f"{e['task']} {t['title']} {text}".lower()):
             notes.append({"seq": e["seq"], "at": e["at"], "actor": e.get("actor"), "task": e["task"], "tag": tag,
                           "text": text})
     tasks = {n["task"]: {"title": s.tasks[n["task"]]["title"], "state": s.tasks[n["task"]]["state"],

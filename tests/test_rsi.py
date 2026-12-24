@@ -6,11 +6,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lab import Lab  # noqa: E402
 
+ECHO_QUESTION = 'print(json.dumps({"result": a[a.index("-p")+1], "session_id": "test"}))'
+
 
 class Sweep(unittest.TestCase):
     def setUp(self):
-        self.lab = lab = Lab()
-        self.addCleanup(lab.__exit__, None, None, None)
+        self.lab = lab = self.enterContext(Lab())
         lab.env["XDG_CONFIG_HOME"] = str(lab.home / ".config")
         for repo in ("alpha", "beta"):
             lab.env["LEDGER_DIR"] = str(lab.state / repo)
@@ -41,14 +42,14 @@ class Sweep(unittest.TestCase):
         for word in ("private", "free text", "shared", "alpha", "beta", "internal", "clean"):
             self.assertNotIn(word, report)
         lab.sh("cos", "teammate", "new", "rsi", "--global")
-        lab.stub("claude", """print(json.dumps({"result": a[a.index("-p")+1], "session_id": "test"}))""")
+        lab.stub("claude", ECHO_QUESTION)
         answer = lab.sh("cos", "teammate", "ask", "rsi", "sweep")
         self.assertIn(report.strip(), answer)
         self.assertNotIn("[caller]", lab.sh("cos", "teammate", "ask", "rsi", "ordinary question"))
 
     def test_scoped_teammate_does_not_get_the_sweep(self):
         lab = self.lab
-        lab.stub("claude", """print(json.dumps({"result": a[a.index("-p")+1], "session_id": "test"}))""")
+        lab.stub("claude", ECHO_QUESTION)
         lab.sh("cos", "teammate", "new", "rsi", "--description", "A different local role")
         self.assertNotIn("[caller]", lab.sh("cos", "teammate", "ask", "rsi", "sweep"))
 
