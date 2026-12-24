@@ -17,9 +17,8 @@ Where the session is, read here: Reason resolves a conversation's address only o
 
 A live session is sent an end notice (a request with fyi) with `reason-network send --fyi`, which starts no turn,
 and any other packet with a plain send.
-* A send starts no turn in an idle agy session, so there agy.wake sends the packet and then types a fixed line into the
-pane, only when the pane shows conv, idle, with an empty prompt: delivered once the turn shows, unknown mid-turn or on
-a read that may work later, else failed with the cause, nothing sent.
+* A send starts no turn in an idle agy session, so there agy.wake looks at the pane, sends the packet, then types a
+fixed line into the pane; the reply is agy.wake's.
 A gone session not resumed replies with {"gone": True} too. A live pane with no Reason session for conv fails, its
 packet put as a ledger item to the lead of the open task conv leads and the human popped up once a week per
 conversation: /mcp in the pane if it still runs conv, else cos watch <the PR in same> in the conversation it runs.

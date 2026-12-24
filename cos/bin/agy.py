@@ -1,5 +1,5 @@
 """Starts a turn in an open, idle Antigravity (agy) session: Reason holds a message for one until its next prompt, so
-after the send cos types LINE, its own fixed text, into the session's Rex pane. wake() is deliver.act's row for agy.
+after the send cos types LINE, its own fixed text, into the session's Rex pane.
 
 No key goes to the pane unless three reads agree, each right before the key (look):
 1. its foreground agy holds one conversation's lock (<agy's folder>/presence/<id>.lock), the wake's: a TUI switches
@@ -17,7 +17,7 @@ import leadpane
 
 LINE = "cos: read the WAKE message below and act on it"
 PASTE = f"\x1b[200~{LINE}\x1b[201~"  # a bracketed paste: in vim's normal mode typed letters are commands
-OPEN = "its agy pane is open, but"  # starts each cause a human settles in the pane, not by reopening the session
+OPEN = "its agy pane is open, but"  # starts each cause to settle in the pane; wakes.pop_missed matches it
 EMPTY = re.compile(r"(-- INSERT -- )?\? for shortcuts(\s|$)")  # the footer agy shows only while nothing is typed
 TYPED = re.compile(r"(-- INSERT --)?(\s{2}|$)")
 PLACEHOLDER = "(shift+tab to cycle)"  # ends the hint a session with no turn since its launch draws in the composer
@@ -25,8 +25,8 @@ STEP_S, TYPED_S, TURN_S = 0.2, 3, 10
 
 
 def composer(text):
-    """What the composer at the foot of the screen text holds: "" for nothing, the typed text, or None when a menu, a
-    dialog, bash mode or anything else is there."""
+    """What the composer at the foot of the screen text holds: "" for nothing, the typed text (" " for spaces alone), or
+    None when a menu, a dialog, bash mode or anything else is there."""
     lines = text.rstrip("\n").split("\n")
     rules = [i for i, line in enumerate(lines) if effects.rule(line)]
     if len(rules) < 2 or rules[-1] != len(lines) - 2 or not lines[rules[-2] + 1].startswith(">"):
@@ -62,7 +62,7 @@ def conversation(pid, native):
 def look(pane, native):
     """(refusal, typed, record): refusal None when the pane is native's, idle, with LINE or nothing (typed) in its
     composer, else the (result, why) to answer. unknown is only for what a later offer may find changed with no
-    human: it never pops the human up. record: Rex's status record of the session."""
+    human, since it pops nobody up. record: Rex's status record of the session."""
     call = ("block", "call", "-s", pane["session"], "-b", pane["block"])
     try:
         fg, status = (leadpane.rex(*call, method) for method in ("process", "program_status"))
@@ -103,7 +103,8 @@ def wake(pane, native, send):
     each later offer would queue one more copy. shortcut: letters a human types between the last look and Enter go
     with LINE; close it when agy takes a prompt for an open session some other way."""
     if not pane:
-        return "failed", f"{OPEN} cos does not know it as a Rex pane, so cannot start a turn: tell it to run cos pr on this PR"
+        return "failed", (f"{OPEN} cos does not know it as a Rex pane, so cannot start a turn: tell it to run cos pr "
+                          "on this PR")
     try:
         found = leadpane.view(pane)
     except leadpane.Error as exc:
