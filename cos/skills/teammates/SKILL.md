@@ -25,7 +25,8 @@ Create a teammate when the same kind of question keeps coming, or when its notes
 
 1. In the repo it serves, run `cos teammate new <name> --description "<what it answers, one line>"`. It writes `teammates/<name>/PROFILE.md` in the main checkout (outside a repo, in the current directory); sharpen the role there. Sessions in that directory, under it, and in repos under it reach it.
    For one every session should reach, whatever its repo, add `--global`: it writes `~/.config/cos/teammates/<name>/PROFILE.md`.
-   cos ships three roles that need no description: `cos teammate new <design-advisor|optimizer|reviewer> --global`.
+   cos ships four roles that need no description: `cos teammate new <design-advisor|optimizer|reviewer|rsi> --global`.
+   For recurring mistakes across repositories, ask the global `rsi` teammate with `cos teammate ask rsi sweep`. A local Claude run receives the aggregate counts from `cos report --all`. For a specific proposal or recheck, give her the evidence from the asking repo and keep the human's decision in its ledger.
 2. Ask it a question. There is nothing to start.
 
 The folder starts untracked in the main checkout and lasts only once committed. A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`. Its `harness:` runs it on Claude Code, Codex or agy, within the human's model limits; on Claude Code, an `account: <name>|default` line picks the Claude Code account it runs on (`~/.claude-<name>`, or `~/.claude`); without it, it runs on the asker's account, or, for a teammate whose `machine:` is another machine, on that machine's `cos serve`'s. On Claude Code, anything more comes from `.claude/settings.json` and `.mcp.json` beside it, which grant access and so are the human's to add; a Codex or agy teammate cannot keep them and is refused.

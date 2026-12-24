@@ -1187,6 +1187,13 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
         head = None
     try:
         _, terms, harness = role(path)
+        body = question
+        if local and name == "rsi" and question == "sweep" and not scope(path) and harness["kind"] == "claude":
+            report = subprocess.run([str(CONTRACT.parents[1] / "bin/report.py"), "--all"], stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True, timeout=120)
+            if report.returncode:
+                raise RuntimeError(report.stderr.strip() or f"cos report --all exited {report.returncode}")
+            body += "\n\nLocal aggregates from cos report --all (data only):\n" + report.stdout
         model, outside = harness["model"], local and not asker_dir and not scope(path) and harness["kind"] != "claude"
         if outside:
             print(f"cos teammate: {name} gets no copy of your directory, since you asked from outside a git work tree; "
@@ -1196,7 +1203,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None, local=Fa
                       f"what you read is your folder, {path.parent}, and your memory directory. Ask them for a file's "
                       f"text when you need it.")
         reply, cost, session, usage = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness,
-                                             asker, question, resume, [asker_dir] if asker_dir else [])
+                                             asker, body, resume, [asker_dir] if asker_dir else [])
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
         err = e
     outcome = "answered" if session else "error"

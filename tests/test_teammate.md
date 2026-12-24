@@ -133,7 +133,7 @@ A `thread_effort` is read as the harness's effort (none without it), and refused
 It resolves codex and agy teammates, a worktree to the main checkout's teammate, the nearest `teammates/<name>` at or above the repo or dir over a global one, and a nested repo to its parent dir's teammate.
 `cos teammate new` from a worktree writes only `PROFILE.md` in the main checkout, its description read back as given and its harness, and accepts a codex harness.
 `--global` from outside a repo writes only the global `PROFILE.md`, and without it the cwd's `teammates/`.
-With no `--description` and no limits file it writes each packaged role as packaged, and a human's `*:xhigh` file refuses `reviewer` with nothing written.
+With no `--description` and no limits file it writes each packaged role, including `rsi`, as packaged, and a human's `*:xhigh` file refuses `reviewer` with nothing written.
 The packaged `reviewer` reads as effort `max` and `thread_effort` `high`.
 `--harness` replaces the role's harness line and drops its `thread_effort` line, so `reviewer` with `agy:gemini-4-neon-xhigh` is written, and `--description` writes the template as before.
 Each refusal is one stderr line with nothing written: a bad or taken name, an empty, multi-line or padded description, a bad harness, one over the limits or of an unknown kind, and bad usage exits 2.

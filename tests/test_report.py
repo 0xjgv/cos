@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "cos/bin/report.py"
 UUID = "0b6f6c3e-1111-4222-8333-444455556666"
 GONE = "9a9a9a9a-1111-4222-8333-444455556666"  # a conversation with no transcript on this machine
-USAGE = "usage: cos report [--since <days>]\n"
+USAGE = "usage: cos report [--since <days> | --all]\n"
 ESC = "x\n\x1b[2J\u061c"
 COMPARE = "https://github.com/acme/widgets/compare/main...feat#led/lima"  # a change key, and no PR
 

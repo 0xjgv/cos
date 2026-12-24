@@ -362,8 +362,10 @@ HELP = (
             "`new`, in the repo: writes teammates/<name>/PROFILE.md in the main checkout, from a worktree too "
             "(outside a repo, in this dir), from the packaged template (cos/agents/teammate-profile.md) and nothing "
             "else; a commit keeps it",
-            "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer or "
-            "reviewer, `--harness` replacing its own and dropping its `thread_effort`",
+            "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer, "
+            "reviewer or rsi, `--harness` replacing its own and dropping its `thread_effort`",
+            "`cos teammate ask rsi sweep` includes the local `cos report --all` counts for a global Claude "
+            "teammate named rsi answering here. A failed report stops the ask before the model runs",
             "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
             "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
@@ -481,8 +483,10 @@ HELP = (
             "`--live` reads the open tasks' PRs from GitHub and Rex now instead, and writes nothing",
             "without LEDGER_DIR, all but `--delta` read the one ledger whose chief works in this repo, else exit 2 "
             "naming the ledgers; `--all` prints a section per ledger in the state root, from the same one query")),
-        ("report", "[--since <days>]", "how the leads of this ledger did in the last days", "rL",
-         ("report [--since <days>]",), (
+        ("report", "[--since <days> | --all]", "how leads did, or recurring classes across ledgers", "rL",
+         ("report [--since <days> | --all]",), (
+            "`--all` counts classes across all local ledgers and dates, including open work, without printing "
+            "repo names, task IDs or note bodies. PRs count once per class across ledgers",
             "for the ledger LEDGER_DIR names and the last <days> days (7 by default): the tasks whose PR merged, and "
             "each done task whose merge time its history cannot give; "
             "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "
