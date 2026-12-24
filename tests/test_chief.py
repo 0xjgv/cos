@@ -313,7 +313,7 @@ sys.stdin.readline()
                                 env=env, cwd=repo / "child", capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         args, ledger, actor, role, profile, launched = json.loads(result.stdout.splitlines()[-1])
-        self.assertEqual(args[:9], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "xhigh", "--name",
+        self.assertEqual(args[:9], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "medium", "--name",
                                     "cos-myrepo", "--report", "--resume", "a b"])
         prompt = args[args.index("--append-system-prompt") + 1]
         self.assertIn("# Chief of staff", prompt)
@@ -747,7 +747,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                                       "old-chief", env=env))
         self.assertEqual(args[-1], "cos: read the inbox")
         # claude takes the last --model and --effort: the caller's own follow cos's defaults and win.
-        self.assertEqual(args[:4], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "xhigh"])
+        self.assertEqual(args[:4], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "medium"])
         self.assertEqual(args[6:11], ["--report", "--model", "fable", "--effort", "high"])
         self.assertEqual(self.recorded()["args"], ["--report", "--model", "fable", "--effort", "high", "--resume",
                                                    "old-chief"])
@@ -758,7 +758,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                                       "summarize last week"])
         args = self.launched(self.cli("chief", "--report"))
         # cos's defaults, then the chief's model and effort; no other recorded flag nor its first prompt.
-        self.assertEqual(args[:4], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "xhigh"])
+        self.assertEqual(args[:4], ["--model", profiles.CLAUDE_MODELS["opus"], "--effort", "medium"])
         self.assertEqual(args[6:13], ["--model", "fable", "--effort", "high", "--resume", "old-chief", "--report"])
         self.assertNotIn("summarize last week", args)
         first = self.recorded()["args"]
