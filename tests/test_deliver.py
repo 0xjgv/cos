@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import agy  # noqa: E402
 import deliver  # noqa: E402
 import effects  # noqa: E402
 
@@ -28,7 +29,8 @@ STUB = r"""#!/usr/bin/env python3
 import json, os, pathlib, sys, time
 box, cmd, args = pathlib.Path(BOX), pathlib.Path(sys.argv[0]).name, sys.argv[1:]
 world = json.loads((box / "world.json").read_text())
-conv = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+conv = (os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+        or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))
 if cmd == "rex":
     args = [a for a in args if a not in ("--autostart=false", "--timeout", "8s")]
 if cmd == "rex-agents" and args == ["resume", "--help"]:
@@ -38,6 +40,18 @@ with (box / "calls.jsonl").open("a") as f:
                         "as": os.environ.get("LEDGER_AS")}) + "\n")
 def out(value):
     print(json.dumps(value))
+    sys.exit(0)
+def after(event):  # what the agy pane shows from then on
+    if event in world.get("agy", {}).get("then", {}):
+        world["agy"].update(world["agy"]["then"][event])
+        (box / "world.json").write_text(json.dumps(world))
+if cmd == "lsof":
+    time.sleep(world["agy"].get("lsof_s", 0))
+    if args != ["-a", "-p", "4242", "-Fn"] or world["agy"].get("lsof_rc"):
+        sys.exit(print("lsof: no", file=sys.stderr) or 1)
+    print("p4242\nf9\nn/Users/u/.gemini/antigravity-cli/daemon")
+    for held in world["agy"]["locks"]:
+        print(f"f10\nn/Users/u/.gemini/antigravity-cli/presence/{held}.lock")
     sys.exit(0)
 if cmd == "reason-network":
     if args[0] == "listen":
@@ -55,6 +69,7 @@ if cmd == "reason-network":
         live = conv in world.get("live", [])
         out({"sessions": [{"is_me": True, "status": "active", "address": f"lp/s-{conv}", "since": 1}] if live else []})
     if args[0] == "send":
+        after("reason")
         sys.exit(world.get("send_rc", 0))
 if cmd == "rex":
     if world.get("rex_down"):
@@ -68,7 +83,22 @@ if cmd == "rex":
         pane = world.get("panes", {}).get(args[args.index("-b") + 1])
         if pane is None or args[2:4] != ["-s", "session:p"]:
             sys.exit(print(f'Error: block target "{args[args.index("-b") + 1]}" not found', file=sys.stderr) or 3)
+        if pane == "agy":
+            out({"process": {"foreground": {"name": world["agy"].get("runs", "agy"), "pid": 4242}},
+                 "program_status": {"records": world["agy"]["records"]}}[args[-1]])
         out(pane[args[-1]])
+    if args[0] == "capture":
+        if world["agy"].get("capture_fails"):
+            sys.exit(print("Error: request timed out", file=sys.stderr) or 1)
+        screen, *later = world["agy"]["screen"].split(" ", 1)  # "a b": a on this capture, b from the next on
+        world["agy"].update(screen=later[0] if later else screen)
+        (box / "world.json").write_text(json.dumps(world))
+        sys.exit(sys.stdout.write((pathlib.Path(SCREENS) / (screen + ".txt")).read_text()) and 0)
+    if args[0] in ("send", "send-key"):
+        if world["agy"].get("fails") == args[0]:
+            sys.exit(print("Error: block is read-only", file=sys.stderr) or 1)
+        after("paste" if args[0] == "send" else args[-1])
+        sys.exit(0)
     if args[:2] == ["ls", "--json"]:
         out({"sessions": world.get("sessions", [])})
     if args[:2] == ["block", "close"]:  # its pane, and the worker rex-agents lists in it, go
@@ -117,6 +147,8 @@ PANE = "block:01a22268-7ec4-77b4-835c-3259bbd2a7e5"
 AGENT = {"process": {"foreground": {"name": "2.1.332"}},
          "program_status": {"records": [{"state": "idle", "updated_at": "2026-11-28T14:45:00+01:00"}]}}
 PR = "https://github.com/o/r/pull/7"
+SCREENS = Path(__file__).resolve().parent / "fixtures" / "agy"
+AGY = f"antigravity:{NATIVE}"
 HUSK = {"process": {"foreground": {"name": "zsh"}}, "program_status": {"records": []}}
 
 
@@ -126,9 +158,9 @@ class Deliver(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.box = self.tmp / "box"
         self.box.mkdir()
-        for name in ("rex", "rex-agents", "ledger", "claude", "reason-network", "gh"):
+        for name in ("rex", "rex-agents", "ledger", "claude", "reason-network", "gh", "lsof"):
             stub = self.box / name
-            stub.write_text(STUB.replace("BOX", repr(str(self.box))))
+            stub.write_text(STUB.replace("BOX", repr(str(self.box))).replace("SCREENS", repr(str(SCREENS))))
             stub.chmod(0o755)
         self.state, self.home, self.cwd = self.tmp / "state", self.tmp / "home", self.tmp / "wt"
         for d in (self.state, self.home, self.cwd):
@@ -139,7 +171,7 @@ class Deliver(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         for key in ("LEDGER_DIR", "LEDGER_AS", "CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG", "CLAUDE_CODE_SESSION_ID",
-                    "CODEX_THREAD_ID", "CLAUDECODE"):
+                    "CODEX_THREAD_ID", "CLAUDECODE", "ANTIGRAVITY_CONVERSATION_ID"):
             os.environ.pop(key, None)
         reason = mock.patch.object(effects, "REASON", str(self.box / "reason-network"))
         reason.start()
@@ -1003,6 +1035,156 @@ class Deliver(unittest.TestCase):
         self.assertEqual((read()["notify"], (elsewhere / "machine.json").read_text()), ("phone", decoy))
         with mock.patch.dict(os.environ, {"LEDGER_DIR": str(link)}):
             self.assertEqual(effects.ledgers(), (str(self.state), [str(link)]))
+
+
+def status(state, ago=0):
+    return [{"state": state, "app": "antigravity",
+             "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - ago))}]
+
+
+class Agy(unittest.TestCase):
+    """A WAKE to an Antigravity session: a send starts no turn there, so deliver types agy.LINE into its pane."""
+    setUp, world, calls, act, deliver = Deliver.setUp, Deliver.world, Deliver.calls, Deliver.act, Deliver.deliver
+    OTHER = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
+    SENT = ["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]
+    PASTED, ENTER = "\x1b[200~cos: read the WAKE below\x1b[201~", "enter"
+    # What the pane shows after cos pastes its line, and after Enter.
+    TURN = {"paste": {"screen": "own-line"}, "enter": {"screen": "midturn", "records": status("working")}}
+
+    def wake(self, then=None, more=None, **agy_):
+        """The reply to a WAKE for a session whose pane is as agy_ says (idle, its prompt empty), and what reached it:
+        Reason sends whole, the text and the keys typed into the pane."""
+        pane = {"locks": [NATIVE], "records": status("idle"), "screen": "idle", "then": self.TURN if then is None else then}
+        self.world({"panes": {PANE: "agy"}, "live": [NATIVE], "agy": {**pane, **agy_}, **(more or {})})
+        with mock.patch.multiple(agy, STEP_S=0.01, TYPED_S=0.5, TURN_S=0.5):
+            reply, calls = self.deliver(conv=AGY)
+        for c in calls:
+            if c["cmd"] == "rex" and c["argv"][0] in ("send", "send-key"):
+                self.assertEqual(c["argv"][1:5], ["-s", "session:p", "-b", PANE])
+        return reply, [c["argv"] if c["cmd"] == "reason-network" else c["argv"][-1] for c in calls
+                       if c["argv"][:1] in (["send"], ["send-key"])]
+
+    def refused(self, result, why, sent=(), **agy_):
+        reply, got = self.wake(**agy_)
+        self.assertEqual((reply["result"], got), (result, list(sent)), agy_)
+        self.assertIn(why, reply["why"])
+        if result == "failed":
+            self.assertTrue(reply["why"].startswith(agy.OPEN), reply["why"])
+
+    def test_an_idle_session_with_an_empty_prompt_gets_the_packet_then_a_turn(self):
+        for screen in ("idle", "idle-vim-normal", "idle-no-vim", "relaunched"):
+            for state in ("idle", "done"):
+                reply, got = self.wake(screen=screen, records=status(state, ago=60))
+                self.assertEqual(reply, {"result": "delivered",
+                                         "why": f"sent to lp/s-{NATIVE}, and its turn started"}, screen)
+                self.assertEqual(got, [self.SENT, self.PASTED, self.ENTER], screen)
+
+    def test_only_a_pane_that_reads_working_after_enter_counts_as_a_turn(self):
+        for state in ("idle", "done", "blocked", "error"):
+            self.refused("failed", "no turn started", [self.SENT, self.PASTED, self.ENTER],
+                         then={"paste": {"screen": "own-line"}, "enter": {"records": status(state)}},
+                         records=status("done", ago=60))
+
+    def test_a_paste_or_an_enter_rex_refuses_fails_with_its_error(self):
+        self.refused("failed", "Rex could not type there: Error: block is read-only", [self.SENT, self.PASTED],
+                     fails="send")
+        self.refused("failed", "Rex could not press Enter there: Error: block is read-only",
+                     [self.SENT, self.PASTED, self.ENTER], fails="send-key")
+
+    def test_a_draft_is_left_as_it_is(self):
+        for screen in ("draft", "draft-lines", "draft-spaces", "draft-vim-normal", "own-line-and-draft",
+                       "own-line-and-newline", "own-line-spaced"):
+            self.refused("failed", "its prompt holds a draft: send or clear it", screen=screen)
+
+    def test_a_menu_or_bash_mode_rex_reads_as_idle_gets_no_key(self):
+        for screen in ("menu-slash", "menu-model", "menu-help", "bash-mode"):
+            self.refused("failed", "no empty prompt shows", screen=screen)
+
+    def test_a_dialog_gets_no_key_by_rexs_state_and_by_its_screen(self):
+        for screen in ("trust", "permission", "subagent-approval"):
+            self.refused("failed", "it waits on a dialog: answer it", screen=screen, records=status("blocked"))
+            self.refused("failed", "no empty prompt shows", screen=screen)
+
+    def test_a_pane_that_shows_another_conversation_gets_no_key(self):
+        for locks in ([self.OTHER], [NATIVE, self.OTHER]):
+            self.refused("failed", f"it shows another conversation ({self.OTHER})", locks=locks)
+        self.refused("failed", "agy is not its foreground program", runs="vim")
+
+    def test_a_turn_under_way_is_offered_again_later_and_a_hung_one_fails(self):
+        for screen in ("midturn", "subagent-runs"):
+            self.refused("unknown", "mid-turn", screen=screen, records=status("working", ago=60))
+        self.refused("failed", "its turn has not moved for 30 minutes", screen="midturn",
+                     records=status("working", ago=1801))
+
+    def test_other_states_fail_with_their_cause(self):
+        self.refused("failed", "its last turn ended in an error", records=status("error"))
+        for records in ([], None, [{"state": "working"}]):
+            self.refused("failed", "state", records=records)
+
+    def test_a_read_that_may_work_next_time_is_unknown_and_a_lasting_cause_fails(self):
+        with mock.patch.object(effects, "PANE_READ_S", 1):
+            self.refused("unknown", "lsof timed out", lsof_s=3)
+        self.refused("unknown", "could not capture its pane", capture_fails=True)
+        self.refused("failed", "lsof could not read its process (exit 1): 'lsof: no\\n'", lsof_rc=1)
+        self.refused("failed", "it holds no conversation lock", locks=[])
+        with mock.patch.object(agy.shutil, "which", lambda name: None):
+            self.refused("failed", "lsof is not installed")
+
+    def test_a_human_who_types_over_the_paste_is_not_submitted_nor_erased(self):
+        for screen in ("own-line-and-draft", "own-line-and-newline", "own-line-spaced", "draft own-line"):
+            self.refused("failed", "its prompt does not read just the line cos typed: send or clear it",
+                         [self.SENT, self.PASTED], then={"paste": {"screen": screen}})
+        self.refused("failed", "no empty prompt shows", [self.SENT, self.PASTED],
+                     then={"paste": {"screen": "permission own-line"}})
+
+    def test_a_paste_drawn_late_is_waited_for_and_one_never_drawn_gets_no_enter(self):
+        late = {**self.TURN, "paste": {"screen": "idle idle own-line"}}
+        self.assertEqual(self.wake(then=late)[0]["result"], "delivered")
+        self.refused("failed", "its prompt does not read just the line", [self.SENT, self.PASTED], then={"paste": {}})
+        self.refused("failed", "it waits on a dialog", [self.SENT, self.PASTED],
+                     then={"paste": {"screen": "permission", "records": status("blocked")}})
+
+    def test_the_line_an_earlier_offer_left_alone_is_entered_with_no_second_paste(self):
+        reply, got = self.wake(screen="own-line")
+        self.assertEqual((reply["result"], got), ("delivered", [self.SENT, self.ENTER]))
+        self.refused("unknown", "mid-turn", screen="own-line", records=status("working"))
+
+    def test_what_opens_while_the_packet_goes_gets_no_key(self):
+        self.refused("failed", "its prompt holds a draft", [self.SENT], then={"reason": {"screen": "draft"}})
+        self.refused("failed", "another conversation", [self.SENT], then={"reason": {"locks": [self.OTHER]}})
+        self.refused("unknown", "mid-turn", [self.SENT], then={"reason": {"records": status("working")}})
+
+    def test_a_failed_send_types_nothing(self):
+        reply, got = self.wake(more={"send_rc": 1})
+        self.assertEqual((reply["result"], got), ("failed", [self.SENT]))
+        self.assertRegex(reply["why"], f"^{agy.OPEN} reason-network send to .* failed: .*; tell it to run cos pr")
+
+    def test_a_live_session_with_no_pane_known_fails_with_nothing_sent(self):
+        self.world({"live": [NATIVE]})
+        reply, calls = self.deliver(conv=AGY, pane=None)
+        self.assertEqual((reply["result"], [c for c in calls if c["argv"][:1] == ["send"]]), ("failed", []))
+        self.assertTrue(reply["why"].startswith(agy.OPEN), reply["why"])
+
+    def test_a_closed_session_fails_and_is_not_resumed(self):
+        self.world({"panes": {PANE: HUSK}})
+        reply, calls = self.deliver(conv=AGY)
+        self.assertEqual((reply["result"], reply["why"]),
+                         ("failed", "no resume here for a antigravity session with no rex-agents record"))
+        self.assertEqual([c for c in calls if {"send", "send-key", "run", "new"} & set(c["argv"][:1])], [])
+
+    def test_an_end_notice_goes_as_an_fyi_with_no_look_at_the_pane(self):
+        self.world({"panes": {PANE: "agy"}, "live": [NATIVE], "agy": {"records": status("working"), "locks": []}})
+        reply, calls = self.deliver(conv=AGY, fyi=PR)
+        self.assertEqual(reply, {"result": "delivered", "why": f"sent to lp/s-{NATIVE} as an FYI"})
+        self.assertEqual([c["argv"] for c in calls if c["argv"][0] in ("send", "send-key", "capture")],
+                         [["send", "--fyi", *self.SENT[1:]]])
+        self.assertNotIn("lsof", [c["cmd"] for c in calls])
+
+    def test_a_codex_wake_is_one_plain_send(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        reply, calls = self.deliver(conv=f"codex:{NATIVE}")
+        self.assertEqual(reply, {"result": "delivered", "why": f"sent to lp/s-{NATIVE}"})
+        self.assertEqual([c["argv"] for c in calls if c["argv"][0] in ("send", "send-key", "capture")], [self.SENT])
 
 
 class TranscriptHome(unittest.TestCase):

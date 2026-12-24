@@ -1949,6 +1949,42 @@ class DeliverTests(Wakes, unittest.TestCase):
             f"cos wakes: PR {url}: the close_idle to {two} went failed: cos close refused"])
         self.assertEqual(self.statuses(405)[0], ("1", "offline", "deliver failed: the reply set"))
 
+    def test_a_failed_antigravity_wake_pops_up_at_once_with_its_cause_and_names_no_reopen_for_an_open_pane(self):
+        import agy
+        one, cause = "antigravity:a1", f"{agy.OPEN} its prompt holds a draft: send or clear it"
+        needs = f"send --notify me cos {URL.format(410)} needs ci-failed and no subscriber can take it."
+        opened = f" {one} in /w/410/1: {cause}."
+        closed = " Reopen one: cd /w/410/2 && agy --conversation a2 (gone here)"
+        claude = "cd /w/410/3 && claude --resume c410-3"
+        for n, (whys, said) in enumerate((((cause,), opened), ((None, "gone here"), closed),
+                                          ((cause, "gone here"), f"{closed}.{opened}"),
+                                          ((None, None, "gone here"), f" Reopen one: {claude}"))):
+            with self.subTest(whys=whys):
+                n += 410
+                replies = {}
+                for k, why in enumerate(whys, 1):
+                    if why:
+                        more = {} if k == 3 else {"conv": f"antigravity:a{k}"}
+                        self.call_subscribe(n, sub(n, k, **more))
+                        replies[more.get("conv", conv(n, k))] = why
+                with mock.patch.object(self.fx, "deliver", lambda r: ("failed", replies[r["conv"]])), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.observe(n)
+                self.assertEqual(self.popups(n), [(needs + said).replace("410", str(n))], "with no ack delay waited")
+
+    def test_an_antigravity_cause_and_worktree_are_shown_escaped(self):
+        import agy
+        for k in (1, 2):
+            self.call_subscribe(420, sub(420, k, conv=f"antigravity:e{k}", worktree="/w\x1b[2J" if k == 1 else "/w"))
+        with mock.patch.object(self.fx, "deliver", lambda r: (
+                "failed", f"{agy.OPEN if r['conv'][-1] == '1' else 'gone'} x\n\u061c")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.observe(420)
+        [pop] = self.popups(420)
+        self.assertTrue(pop.isprintable(), ascii(pop))
+        self.assertIn('in "/w\\u001b[2J": ', pop)
+        self.assertIn('--conversation e2 ("gone x\\n\\u061c")', pop)
+
     def test_an_offer_whose_session_unwatches_while_another_delivers_goes_to_the_next_unsent(self):
         self.subscribe(406, 1, 2)
         self.subscribe(407, 1, 2)

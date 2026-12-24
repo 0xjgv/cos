@@ -81,7 +81,14 @@ A wait is a pass at a later clock (`later`).
   One that resumes while that send is out is shown it at once, by the first hook alone, and no session gets it again, whether the send is delivered, fails or stays unknown; one that resumes elsewhere while the wake is sent to where it ran is shown it at once too.
   A missed wake keeps a `packet`, and the doc a `wake` for the one missed or held, one shown at a resume included, which an older cos reads.
   A wake a session had is not sent again when that session ends as a read that no longer shows it is being stored.
-- `DeliverTests`: the deliver request a wake and an end notice send, a resume for a gone session, a failed, unknown or busy answer, and an end notice that is retried or given up;
+- `DeliverTests`: the deliver request a wake and an end notice send,
+  a resume for a gone session,
+  a failed,
+  unknown or busy answer,
+  a failed Antigravity wake popped up in the same pass with its cause,
+  with no resume line for an open pane,
+  its cause and folder escaped,
+  and an end notice that is retried or given up;
   a wake, end notice or close that does not deliver logging one stderr line naming its PR, session and cause, and the offline mark naming the cause;
   and an offer whose session unwatches, or another session takes, while a delivery runs, going to the next unsent or not at all.
 - `RecheckTests`: each effect goes on its PR's doc read again just before it, and only while that doc still asks for it: a subscriber declined while another is told the end is told nothing and closed by none, and one declined while its own end notice is out is still told and closed;
