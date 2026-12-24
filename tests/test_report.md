@@ -106,3 +106,12 @@ Classes sort by confirmed escapes first, then affected tasks, then name, and rep
 Every intervention of the class shows the exact baseline and candidate build recurrence in that repo, with a missing build marked `no data`.
 Untracked launches can count toward recurrence in the repo.
 A repo needs at least two affected tasks of the same class to appear, and the section is absent when no repo qualifies.
+`Proposals` records RSI proposal fields on scratch ledger tasks beyond the report's date window and checks every stage.
+The report prints the current proposal, its plan and its reference fields.
+A rejection needs a decision reference but can precede evaluation.
+Method totals keep pending, inconclusive, retired and rejected proposals in the denominator, group retained with effective and distinguish retired from ineffective.
+Missing plan fields, an invalid class, method or stage, and missing evaluation, human decision, intervention or result fields name the task and exit 1.
+An observation linked to a different class or an invalid pair of builds fails without inflating the method totals.
+Proposal fields on a request are absent from the task report.
+The plan and references print escaped when they contain a newline, escape sequence and bidirectional format character.
+The test checks that reporting proposals leaves the scratch ledger, state root and home unchanged, except for `HOME/Library` where macOS's system `python3` may cache startup modules.
