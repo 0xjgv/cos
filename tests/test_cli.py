@@ -259,6 +259,7 @@ class HelpTests(unittest.TestCase):
         self.assertIn("two or more merged tasks in the same repo", report)
         self.assertIn("intervention=<class>:<baseline>:<candidate>", report)
         self.assertIn("ledger set <task> intervention=", report)
+        self.assertIn("outcome: [<class>] <key>", report)
 
     def test_set_rules_and_update_print_on_bad_input_the_usage_their_help_and_the_readme_show(self):
         readme = (ROOT / "README.md").read_text()

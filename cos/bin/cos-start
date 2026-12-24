@@ -179,13 +179,15 @@ if [[ $workers != "[]" ]]; then
   if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
     echo "cos-start: $lead already has a live worker"
     (( dry )) || remember_launch "$task_owner" || exit 1
-    # A run cut after its launch left it todo, which cos revive passes over.
-    if (( ! dry )) && jq -e '.state == "todo" and .lead and .fields.owner' <<<"$shown" >/dev/null 2>&1; then
+    if (( ! dry )) && jq -e '.lead and .fields.owner and
+      (.state == "todo" or (.fields.launch_pending and (.state == "active" or .state == "review" or .state == "blocked")))' \
+      <<<"$shown" >/dev/null 2>&1; then
       pending=$(jq -er '.fields.launch_pending // ""' <<<"$shown") || die "cannot read the pending launch for $lead"
-      active=(state=active)
-      [[ -z $pending ]] || active+=("cos_build=${pending%% *}" "terms_digest=${pending#* }" launch_pending=)
-      ledger set "$lead" --if state=todo --if "owner=$task_owner" --if "launch_pending=$pending" "${active[@]}" >/dev/null ||
-        exit 1
+      record=()
+      [[ $state != todo ]] || record+=(state=active)
+      [[ -z $pending ]] || record+=("cos_build=${pending%% *}" "terms_digest=${pending#* }" launch_pending=)
+      ledger set "$lead" --if "state=$state" --if "owner=$task_owner" --if "launch_pending=$pending" \
+        "${record[@]}" >/dev/null || exit 1
     fi
     exit 0
   fi

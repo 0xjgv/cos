@@ -103,6 +103,6 @@ A lesson dated before the window counts when its task merged in the window, and 
 Duplicate notes, the same class from both a lesson and an escape on one task, one affected task per repo and the reserved `clean` class do not inflate counts.
 A PR-linked escape counts on the task that built the PR even when another task records it.
 Classes sort by confirmed escapes first, then affected tasks, then name, and repositories sort by name.
-Every intervention of the class shows the exact baseline and candidate build recurrence in that repo, with a missing build marked unavailable.
+Every intervention of the class shows the exact baseline and candidate build recurrence in that repo, with a missing build marked `no data`.
 Untracked launches can count toward recurrence in the repo.
 A repo needs at least two affected tasks of the same class to appear, and the section is absent when no repo qualifies.

@@ -10,6 +10,22 @@ from lab import BRIEF, Lab, ROOT, STUBS  # noqa: E402
 
 
 class Intervention(unittest.TestCase):
+    def test_live_worker_advanced_before_the_launch_was_recorded(self):
+        with Lab() as lab:
+            start = ("cos", "start", "a", "--repo", str(lab.repo), "--branch", "feat-a", "--title", "A",
+                     "--brief", str(lab.home / "brief.md"), "--done", "Done")
+            lab.sh(*start)
+            for state in ("active", "review", "blocked"):
+                lab.sh("ledger", "set", "a", f"state={state}", "cos_build=", "terms_digest=",
+                       "launch_pending=a1234567 0123456789abcdef")
+                lab.sh(*start)
+                task = lab.task("a")
+                self.assertEqual(task["state"], state)
+                self.assertEqual(task["fields"].get("cos_build"), "a1234567")
+                self.assertEqual(task["fields"].get("terms_digest"), "0123456789abcdef")
+                self.assertNotIn("launch_pending", task["fields"])
+            self.assertEqual(lab.get("launches"), ["a"])
+
     def test_failed_launch_records_recurred_before_we_tracked_builds(self):
         # Two pre-merge findings and a control from the cross-family review corpus.
         with Lab() as lab:

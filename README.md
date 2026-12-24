@@ -960,13 +960,14 @@ Use `cos report` to check whether a mistake recurred after a change to cos.
 Run it in the ledger that holds the work you want to measure.
 The report reads local records and the clone's default branch without fetching or writing anything.
 
-`cos start` keeps the release tag in `sha` and records the package commit in `cos_build` on each new launch.
+`cos start` keeps `cos-<version>` in `sha` and records the package commit in `cos_build` on each new launch.
 The first 16 hex digits of the standalone terms file's SHA-256 form `terms_digest`.
 The file includes the parent address and the repository's memory index, so two leads on one build can get different digests.
 An unstamped checkout has an unknown build, and a lead with terms embedded in the brief has an unknown digest.
 A recovery that launches a new conversation records another pair.
 Resuming a session or reloading terms during a conversation leaves the launch record alone.
 If a launch stops before recording the pair, a pending record alone gives no credit to a build.
+Retrying `cos start` for the same live worker records the pending pair and preserves an active, blocked or review state.
 
 Suppose task `fix-callers` changed how leads check callers.
 Use the exact class from the `lesson:` or `outcome:` notes and the two build IDs printed for leads that ran before and after the change.
@@ -982,7 +983,9 @@ The field has the form `intervention=<class>:<baseline>:<candidate>`.
 The class starts with an ASCII letter or digit and may also contain hyphens.
 Use the same spelling and case throughout.
 `clean` is reserved for a commit judged to have introduced no defect.
-The two builds must differ and each must match a recorded clean build ID exactly, with 7 to 64 lowercase hex digits.
+The report checks that the two IDs differ and each has 7 to 64 lowercase hex digits.
+Check both IDs against the recorded clean builds yourself.
+An ID with no matching merges gives no data.
 The report names a malformed comparison and exits 1.
 To stop reporting it, run `ledger set fix-callers intervention=`.
 
