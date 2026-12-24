@@ -128,9 +128,17 @@ refuses "Sol, old rex" "cos-start: a Codex lead needs rex-agents launch --append
 [[ ! -e $tmp/tasks/sol && ! -e $repo/.worktrees/feat-sol ]] || fail "Sol refusals changed state"
 rm "$tmp/old-rex"
 sol_worktree="$repo/.worktrees/feat-sol"
+# A dry run whose worktree is not made yet lists the plugins from the nearest folder that exists.
+printf '%s\n' "$repo" "$repo/.worktrees" >"$tmp/plugin-cwd"
+[[ -d $repo/.worktrees && ! -e $sol_worktree ]] || fail "Sol: want .worktrees and no worktree yet"
+unmade=$(start sol "${sol[@]}" --dry-run) || fail "Sol: dry run before its worktree exited $?"
 git -C "$repo" worktree add -q -b feat-sol "$sol_worktree"
 printf '%s\n' "$sol_worktree" >"$tmp/plugin-cwd"
-start sol "${sol[@]}" --dry-run >/dev/null || fail "Sol: dry run exited $?"
+made=$(start sol "${sol[@]}" --dry-run) || fail "Sol: dry run exited $?"
+[[ $unmade == "$made" ]] || fail "Sol: dry run before its worktree printed
+$unmade
+and after it
+$made"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/sol ]] || fail "Sol dry run changed state"
 start sol "${sol[@]}" >/dev/null || fail "Sol: exited $?"
 grep -qF -- "--model gpt-6.2-sol --effort high --task-file $tmp/brief sol.md --append-system-prompt-file $tmp/brief sol.terms.md" "$tmp/log" ||

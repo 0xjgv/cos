@@ -332,7 +332,7 @@ accounts() {
   done
 }
 # The Codex plugin the lead on a Codex harness needs, under CODEX_HOME=$tmp/codex settings, and a stub codex that
-# lists $STUB/codex-plugins.json from $STUB/plugin-cwd.
+# lists $STUB/codex-plugins.json from each folder $STUB/plugin-cwd names.
 codex_plugin() {
   sol_skill="$tmp/codex settings/plugins/cache/pstack-claude/pstack/0.9/skills/poteto-mode"
   mkdir -p "$sol_skill/references"
@@ -341,7 +341,7 @@ codex_plugin() {
   cat >"$tmp/bin/codex" <<'SH'
 #!/bin/sh
 [ "$*" = "plugin list --marketplace pstack-claude --json" ] || exit 2
-[ "$(pwd -P)" = "$(cat "$STUB/plugin-cwd")" ] || exit 3
+pwd -P | grep -qxFf "$STUB/plugin-cwd" || exit 3
 cat "$STUB/codex-plugins.json"
 SH
   chmod +x "$tmp/bin/codex"

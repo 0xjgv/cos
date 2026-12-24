@@ -50,7 +50,9 @@ def lead(parent, harness="", worktree="", codemode=False):
     """A lead's terms: its harness's preface, lead.md, the poteto lead's terms (its harness overlay's body, then
     LEAD.md) and its inline files, each after an empty line, then the Code Mode terms and, given a worktree, its repo's
     memory. CHIEF is the parent's address (`none` with none), PLUGIN the lead's plugin directory."""
-    out = profiles.resolve(harness or None, worktree or None, launch=False)
+    # cos start --dry-run names a worktree not made yet: git and codex read the repo from the nearest folder that exists.
+    at = worktree and next(p for p in (Path(worktree), *Path(worktree).parents) if p.is_dir())
+    out = profiles.resolve(harness or None, at or None, launch=False)
     chief_at = parent or "none"
     preface = "codex.md" if out["kind"] == "codex" else "claude-code.md"
     parts = [read(f"harness/{preface}") + "\n", ended(read("lead.md")).replace("CHIEF", chief_at)]
@@ -60,16 +62,14 @@ def lead(parent, harness="", worktree="", codemode=False):
     if codemode:
         parts.append(ended(read("lead-codemode.md")).replace("CHIEF", chief_at))
     if worktree:
-        parts.append("\n" + ended(repo_memory(worktree)))
+        parts.append("\n" + ended(repo_memory(at)))
     return "".join(parts)
 
 
 def repo_memory(worktree):
     """The memory of worktree's repo, read-only, last: it changes most, and the terms before it stay as they were. The
     folder its chiefs share, never made here."""
-    # cos start --dry-run names a worktree not made yet: git reads the repo from the nearest folder that exists.
-    at = next(p for p in (Path(worktree), *Path(worktree).parents) if p.is_dir())
-    folder = profiles.repo_memory(at)
+    folder = profiles.repo_memory(worktree)
     index = profiles.memory_index(folder)
     return "\n".join(("## Repo memory", "", f"This repo's memory is in `{folder}`, read-only to you.", "",
                       f"MEMORY.md now:\n\n{index}" if index else "MEMORY.md is empty."))
