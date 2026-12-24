@@ -497,7 +497,7 @@ HELP = (
             "unknown origin; and, from the whole ledger whatever the window, each task with "
             "`repairs` (a brief's `repairs: <PR URL>` line), the PR it repairs, the task that built it and that "
             "task's `open_risk` notes; then, per owner/repo, every task done with a PR whatever the window, as `escaped` "
-            "(an `outcome:` on it naming a defect by commit or task, a defect note anywhere keyed by its PR URL, or a task "
+            "(an `outcome: [<class>] <key>` on it naming a defect by commit or task, a defect note anywhere keyed by its PR URL, or a task "
             "whose `repairs` names its PR), `to judge` (a later commit on the clone's default branch that reverts or "
             "names its PR and no `outcome:` note on it keys by that sha), `none found` or `not on main` (`not scanned` when no clone can be read), and each PR "
             "no task holds that a classed note keys by its URL; the scan reads the local clone a task's `repo` "
@@ -507,6 +507,9 @@ HELP = (
             "Use two distinct, exact clean build IDs from the report. Clear with `ledger set <task> intervention=`",
             "compares the two builds per repo on recorded lessons and escaped defects of that class, all known "
             "escapes, asks to the human and weighted tokens. Check coverage and task mix before drawing conclusions",
+            "lists improvement opportunities when a class affected two or more merged tasks in the same repo "
+            "during the window. Counts each task once across lessons and confirmed escapes, shows asks and token "
+            "use on those tasks, and compares recurrence on each recorded intervention's two builds",
             "calls no model and no network and writes nothing; a source it cannot read is named with its cause and "
             "it exits 1, a usage error 2")),
         ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",

@@ -22,6 +22,8 @@ that commit's full sha; else none found, or not on main. The clone is a task's `
 read with no fetch; one unknown, gone or another repo's is not scanned, its reason in the header.
 When launch provenance exists it prints the recorded settings through first merge. An `intervention` task field
 `<class>:<baseline-build>:<candidate-build>` compares the builds' merged tasks in the window, per repo.
+Improvement opportunities list a class with lessons or confirmed escapes on two or more merged tasks of a repo in
+the window, with the affected tasks' effort, outcome coverage of the repo and results by build for any intervention.
 It calls no model and no network and writes nothing. A source it cannot read is named with its cause on stderr, and
 the run exits 1; a usage error exits 2.
 
@@ -36,7 +38,7 @@ import re
 import statistics
 import subprocess
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
@@ -370,15 +372,21 @@ def attribution(merges):
     return out
 
 
+def task_costs(ids, merges, units):
+    """Human asks through merge and the median weighted tokens of available transcripts for those tasks."""
+    human = [merges[tid].human_asks for tid in ids]
+    used = [units[tid] for tid in ids if units[tid] is not None]
+    med = f"{statistics.median(used) / 1e6:.1f}M" if used else "unavailable"
+    return [f"human asks {sum(human)} on {sum(bool(count) for count in human)}/{len(ids)} tasks",
+            f"weighted tokens median {med} ({len(used)}/{len(ids)} tasks)"]
+
+
 def comparison(task, target, builds, groups, merges, results, lessons, units):
     out = [f"intervention: {shown(task)} [{target}], merged tasks in this report"]
     if not groups:
         return out + ["  no merged tasks in this period"]
     target_lessons = lessons.get(target, set())
-    for repo, cohort in sorted(groups.items()):
-        by_build = {}
-        for tid in cohort:
-            by_build.setdefault(merges[tid].build(), []).append(tid)
+    for repo, by_build in sorted(groups.items()):
         out.append(f"  {shown(repo)}")
         for label, build in zip(("baseline", "candidate"), builds):
             ids = by_build.get(build, [])
@@ -393,16 +401,50 @@ def comparison(task, target, builds, groups, merges, results, lessons, units):
             incomplete = sum(results[tid].incomplete for tid in ids)
             out.append(f"      [{target}] lessons {seen}/{n}, confirmed escapes {escaped}/{n}, "
                        f"all known escapes {all_escaped}/{n}, incomplete outcome coverage {incomplete}/{n}")
-            human = [merges[tid].human_asks for tid in ids]
-            out.append(f"      human asks {sum(human)} on {sum(bool(count) for count in human)}/{n} tasks")
-            used = [units[tid] for tid in ids if units[tid] is not None]
-            med = f"{statistics.median(used) / 1e6:.1f}M" if used else "unavailable"
-            out.append(f"      weighted tokens median {med} ({len(used)}/{n} tasks)")
+            out.extend(f"      {line}" for line in task_costs(ids, merges, units))
         reasons = ("untracked", "mixed", "unknown build")
         excluded = [f"{len(by_build.get(reason, []))} {reason}" for reason in reasons]
         other = sum(len(ids) for build, ids in by_build.items() if build not in (*reasons, *builds))
         out.append(f"    excluded: {', '.join(excluded)}, {other} other build")
     return out
+
+
+def opportunities(groups, merges, results, lessons, units, declared):
+    """Per repo, classes affecting two or more tasks and any declared comparison of their recurrence."""
+    attempts, out = defaultdict(list), []
+    for task, target, builds in declared:
+        attempts[target].append((task, builds))
+    for repo, by_build in sorted(groups.items()):
+        cohort = {tid for ids in by_build.values() for tid in ids}
+        escaped = defaultdict(set)
+        for tid in cohort:
+            for target in results[tid].classes:
+                escaped[target].add(tid)
+        affected = {}
+        for target in (lessons.keys() | escaped.keys()) - {"clean"}:
+            ids = cohort.intersection(lessons.get(target, ())) | escaped[target]
+            if len(ids) >= 2:
+                affected[target] = ids
+        if not affected:
+            continue
+        n = len(cohort)
+        incomplete = sum(results[tid].incomplete for tid in cohort)
+        out.append(f"  {shown(repo)}: {n} merged, incomplete outcome coverage {incomplete}/{n}")
+        for target in sorted(affected, key=lambda c: (-len(escaped[c]), -len(affected[c]), c)):
+            ids = affected[target]
+            out += [f"    [{target}] {len(ids)}/{n} affected, confirmed escapes {len(escaped[target])}",
+                    f"      tasks: {', '.join(map(shown, sorted(ids)))}"]
+            out.extend(f"      {line}" for line in task_costs(ids, merges, units))
+            if target not in attempts:
+                out.append("      no intervention recorded")
+            for task, builds in attempts.get(target, ()):
+                arms = []
+                for label, build in zip(("baseline", "candidate"), builds):
+                    seen = by_build.get(build, ())
+                    rate = f"{len(ids.intersection(seen))}/{len(seen)} affected" if seen else "no data"
+                    arms.append(f"{label} {build} {rate}")
+                out.append(f"      intervention {shown(task)}: {', '.join(arms)}")
+    return ["improvement opportunities:", *out] if out else []
 
 
 def report(days):
@@ -437,9 +479,11 @@ def report(days):
     out += [f"  not in reach: {', '.join(map(shown, gone))}"] if gone else []
     said = ledger("recall", "--tag", "lesson", "--tag", "outcome")["notes"]
     notes = [n for n in said if n["tag"] == "lesson" and n["at"] >= since]
-    classes = {}
+    classes, lessons = {}, defaultdict(set)
     for n in said:
         m = CLASS.match(n["text"])
+        if m and n["tag"] == "lesson" and n["task"] in merges:
+            lessons[m[1]].add(n["task"])
         if m and n["at"] >= since and (n["tag"] == "lesson" or m.group(1) != "clean" and n["text"][m.end():].split()):
             classes.setdefault(m.group(1), []).append(n)
     out.append(f"lessons: {len(notes)} recorded, {sum(not CLASS.match(n['text']) for n in notes)} with no class")
@@ -473,16 +517,14 @@ def report(days):
     declared = list(interventions(tasks, errors))
     if merges and (declared or any(m.launches for m in merges.values())):
         out += attribution({t["id"]: merges[t["id"]] for t in merged})
-    if declared:
-        groups, lessons = {}, {}
-        for t in merged:
-            _, (owner, repo, _) = keys.change_ref(t["fields"]["pr"])
-            groups.setdefault(f"{owner}/{repo}", []).append(t["id"])
-        for n in said:
-            if n["task"] in merges and n["tag"] == "lesson" and (m := CLASS.match(n["text"])):
-                lessons.setdefault(m[1], set()).add(n["task"])
-        for task, target, builds in declared:
-            out += comparison(task, target, builds, groups, merges, results, lessons, units)
+    groups = defaultdict(lambda: defaultdict(list))
+    for t in merged:
+        _, (owner, repo, _) = keys.change_ref(t["fields"]["pr"])
+        tid = t["id"]
+        groups[f"{owner}/{repo}"][merges[tid].build()].append(tid)
+    for task, target, builds in declared:
+        out += comparison(task, target, builds, groups, merges, results, lessons, units)
+    out += opportunities(groups, merges, results, lessons, units, declared)
     return out, errors
 
 

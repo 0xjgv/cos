@@ -645,7 +645,7 @@ def prompt_pair(path):
     """Snapshot both prompts using the current renderer and Claude Code preface."""
     if not path.is_file():
         raise ValueError(f"{path}: expected a file")
-    baseline = path.read_text(encoding="utf-8").rstrip("\n")
+    baseline = path.read_text(encoding="utf-8")
     if not baseline.strip() or "\0" in baseline:
         raise ValueError(f"{path}: expected nonempty text without NUL")
     preface = terms.read("harness/claude-code.md")
