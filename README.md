@@ -1042,7 +1042,6 @@ The report leaves the decision to keep or revert the change to you.
 Use one ledger task per proposal.
 Ask `rsi` for the cause, a small change and what evidence would disprove it.
 Record the plan before testing.
-The example uses a task called `fix-callers`.
 
 ```sh
 ledger set fix-callers rsi=missed-caller rsi_method=regression-test \

@@ -15,11 +15,12 @@ def shown(value):
 def paired(cases, grade, reviewers, pilot):
     """Retain a case only when both policies have all their reviews."""
     keep, excluded = [], []
+    reviewers = sorted(reviewers)
     for case_id, case in sorted(cases.items()):
         if case["pilot"] != pilot:
             continue
         runs, problems = case[grade], []
-        for name in sorted(reviewers):
+        for name in reviewers:
             if name not in runs:
                 problems.append(f"{shown(name)} missing")
             elif runs[name]["exit"] != 0:

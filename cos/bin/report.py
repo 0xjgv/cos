@@ -67,6 +67,8 @@ LAUNCH_FIELDS = ("cos_build", "terms_digest", "model", "effort", "harness")
 RSI_METHOD = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 RSI_PLAN = ("rsi_evidence", "rsi_hypothesis", "rsi_change", "rsi_baseline", "rsi_test", "rsi_guard", "rsi_rollback")
 RSI_REFS = ("rsi_eval", "rsi_decision", "rsi_result")
+RSI_REQUIRED = ("rsi", "rsi_method", *RSI_PLAN)
+RSI_FIELDS = frozenset((*RSI_REQUIRED, "rsi_stage", *RSI_REFS))
 RSI_PENDING = ("proposed", "evaluated", "approved", "observing")
 RSI_RESULTS = ("effective", "ineffective", "inconclusive", "retained", "retired")
 RSI_STAGES = (*RSI_PENDING, *RSI_RESULTS, "rejected")
@@ -368,6 +370,10 @@ def outcomes(tasks, said, errors):
     return out, by_task
 
 
+def is_mistake_class(target):
+    return target != "clean" and CLASS.fullmatch(f"[{target}]") is not None
+
+
 def interventions(tasks, errors):
     """Each declaration's task, class and ordered pair of stamped builds."""
     for t in sorted(tasks, key=lambda t: t["id"]):
@@ -377,7 +383,7 @@ def interventions(tasks, errors):
         parts = value.split(":")
         if len(parts) == 3:
             target, base, candidate = parts
-            if target != "clean" and CLASS.fullmatch(f"[{target}]") and base != candidate \
+            if is_mistake_class(target) and base != candidate \
                     and BUILD.fullmatch(base) and BUILD.fullmatch(candidate):
                 yield t["id"], target, (base, candidate)
                 continue
@@ -386,20 +392,18 @@ def interventions(tasks, errors):
 
 
 def proposals(tasks, declared, errors):
-    """Yield (task ID, failure class, method, current stage) for each valid RSI proposal."""
-    plan = ("rsi", "rsi_method", *RSI_PLAN)
+    """Yield (task, failure class, method, current stage) for each valid RSI proposal."""
     targets = {tid: target for tid, target, _ in declared}
-    for task in sorted(tasks, key=lambda t: t["id"]):
+    candidates = (task for task in tasks if not RSI_FIELDS.isdisjoint(task["fields"]))
+    for task in sorted(candidates, key=lambda t: t["id"]):
         fields = task["fields"]
-        if not any(k in fields for k in (*plan, "rsi_stage", *RSI_REFS)):
-            continue
         tid = task["id"]
         where = f"RSI proposal on {shown(tid)}"
         stage = fields.get("rsi_stage", "proposed")
         if stage not in RSI_STAGES:
             errors.append(f"{where}: invalid rsi_stage {shown(stage)}")
             continue
-        required = list(plan)
+        required = list(RSI_REQUIRED)
         if stage not in ("proposed", "rejected"):
             required.append("rsi_eval")
         if stage not in ("proposed", "evaluated"):
@@ -411,21 +415,21 @@ def proposals(tasks, declared, errors):
             errors.append(f"{where}: missing {', '.join(missing)}")
             continue
         target, method = fields["rsi"], fields["rsi_method"]
-        if target == "clean" or not CLASS.fullmatch(f"[{target}]"):
+        if not is_mistake_class(target):
             errors.append(f"{where}: invalid rsi class {shown(target)}")
         elif not RSI_METHOD.fullmatch(method):
             errors.append(f"{where}: invalid rsi_method {shown(method)}")
         elif stage in ("observing", *RSI_RESULTS) and targets.get(tid) != target:
             errors.append(f"{where}: requires a valid intervention for [{target}] at {stage}")
         else:
-            yield tid, target, method, stage
+            yield task, target, method, stage
 
 
-def method_summary(proposals):
+def method_summary(by_stage):
     """One denominator per method across all recorded proposal stages."""
     methods = defaultdict(Counter)
-    for _, _, method, stage in proposals:
-        methods[method][stage] += 1
+    for (_, method, stage), count in by_stage.items():
+        methods[method][stage] += count
     out = []
     for method, stages in sorted(methods.items()):
         n = sum(stages.values())
@@ -442,18 +446,16 @@ def method_summary(proposals):
 
 
 def proposal_section(tasks, declared, errors):
-    found = list(proposals(tasks, declared, errors))
-    if not found:
-        return []
-    by_id = {task["id"]: task["fields"] for task in tasks}
+    counts = Counter()
     out = ["rsi proposals:"]
-    for tid, target, method, stage in found:
-        fields = by_id[tid]
-        out.append(f"  {shown(tid)} [{target}] method={method} stage={stage}")
+    for task, target, method, stage in proposals(tasks, declared, errors):
+        counts[target, method, stage] += 1
+        fields = task["fields"]
+        out.append(f"  {shown(task['id'])} [{target}] method={method} stage={stage}")
         for group in (RSI_PLAN[:3], RSI_PLAN[3:], RSI_REFS):
             if details := " ".join(f"{key}={shown(fields[key])}" for key in group if fields.get(key)):
                 out.append(f"    {details}")
-    return out + method_summary(found)
+    return out + method_summary(counts) if counts else []
 
 
 def attribution(merges):
@@ -629,7 +631,7 @@ def sweep():
     _, dirs = effects.ledgers()
     lessons, escapes = defaultdict(set), defaultdict(set)
     findings, missing = Counter(), Counter()
-    plans, errors = [], []
+    stages, errors = Counter(), []
     seen = set()
     for folder in dirs:
         stat = os.stat(folder)
@@ -638,7 +640,8 @@ def sweep():
             continue
         seen.add(identity)
         tasks = ledger("board", "--all", directory=folder)["tasks"]
-        plans.extend(proposals(tasks, interventions(tasks, errors), errors))
+        stages.update((target, method, stage) for _, target, method, stage
+                      in proposals(tasks, interventions(tasks, errors), errors))
         data = ledger("recall", "--tag", "lesson", "--tag", "outcome", "--tag", "send-back", "--tag", "open_risk",
                       directory=folder)
         for note in data["notes"]:
@@ -672,9 +675,8 @@ def sweep():
         out.append(f"  [{target}] {len(changes)} affected, {len(repos)} repos, {len(lessons[target])} with lessons, "
                    f"{len(escapes[target])} with confirmed escapes")
     out.extend(f"  {tag} [{origin}] {count}" for (tag, origin), count in sorted(findings.items()))
-    stages = Counter((target, method, stage) for _, target, method, stage in plans)
     out.extend(f"  [{target}] {method} {stage} {count}" for (target, method, stage), count in sorted(stages.items()))
-    return out + method_summary(plans), errors
+    return out + method_summary(stages), errors
 
 
 def main(argv):
