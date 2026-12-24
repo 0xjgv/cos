@@ -55,6 +55,17 @@ a session that exited cleanly (its `.sessions/ended` record) is never resumed, a
 an unreadable ledger does not hide an open lead found in another;
 a wake for one conversation never resumes another that the lead's name now maps to;
 a lead known only by its task's `lead_conversation` (no rex-agents record) is never resumed plain: failed for a merged PR, a done task or an open one, which names `cos start --recover`;
+a WAKE to an Antigravity session (class `Agy`, on the screens of agy 1.6.4 in `tests/fixtures/agy/`, with a stub `lsof` naming the conversation locks its process holds) sent over Reason,
+then the fixed line pasted into its pane and Enter,
+`delivered` once Rex reads the turn,
+on an empty prompt with and without vim mode and on one just relaunched;
+no key and no send, `failed` with the cause, on a draft, a menu, bash mode, a dialog, another conversation, another program, a hung turn, an error, a state Rex does not give, no conversation lock, a missing or failing `lsof` or no known pane;
+`unknown`, with none either, mid-turn, and on an `lsof` or a capture that does not answer;
+no Enter, and nothing erased, when the prompt holds more than the line after the paste;
+Enter alone on the line an earlier offer left;
+nothing typed when the pane changes while the packet goes or the send fails;
+a closed session `failed` with no resume;
+an end notice to one, and a Codex WAKE, one plain send with no look at the pane;
 a close request (`close: <PR>`) running `cos close <task>` with `LEDGER_DIR` set to the ledger of the open task whose `pr` is that PR and whose lead is the request's conversation (by `lead_conversation` or its rex-agents record), and no `LEDGER_AS`;
 a close that ran filing one `ledger ask - ... --to driver --as heartbeat --json --key auto-close:<task>:<end>` in that ledger naming the PR,
 the lead,

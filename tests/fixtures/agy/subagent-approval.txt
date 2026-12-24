@@ -1,0 +1,16 @@
+
+  Started background subagent (97526051-b293-4ad9-9cb0-61ac89a8c61e) to run
+  sleep 25 and report done.
+
+ ┃ self: Sleep Runner needs approval for Bash
+ ┃ ──────────────────────────────────────────────────────────────────────────
+ ┃
+ ┃ sleep 25
+ ┃
+ ┃ ctrl+k approve · alt+j manage
+────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────
+  ● Agent(self: Sleep Runner) · Gemini Neon  Blocked · Bash · 6s
+────────────────────────────────────────────────────────────────────────────────
+? for shortcuts  accept-edits · Gemini Neon · low · ⚑ 1 needs you · alt+[ agents

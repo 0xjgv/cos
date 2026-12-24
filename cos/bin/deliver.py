@@ -10,13 +10,16 @@ Reply:   (result, why[, {"gone": True}]): result "delivered" | "resumed" | "fail
 Where the session is, read here: Reason resolves a conversation's address only on the session's own machine.
 
 | Rex: the pane                       | Reason: the conversation | where     | deliver                       |
-| runs a program other than a shell   | any                      | live      | send the packet to it         |
+| runs a program other than a shell   | any                      | live      | send the packet to it *       |
 | none, not in Rex, or a bare shell   | no live session          | gone      | resume it with the packet     |
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
 A live session is sent an end notice (a request with fyi) with `reason-network send --fyi`, which starts no turn,
 and any other packet with a plain send.
+* A send starts no turn in an idle agy session, so there agy.wake sends the packet and then types a fixed line into the
+pane, only when the pane shows conv, idle, with an empty prompt: delivered once the turn shows, unknown mid-turn or on
+a read that may work later, else failed with the cause, nothing sent.
 A gone session not resumed replies with {"gone": True} too. A live pane with no Reason session for conv fails, its
 packet put as a ledger item to the lead of the open task conv leads and the human popped up once a week per
 conversation: /mcp in the pane if it still runs conv, else cos watch <the PR in same> in the conversation it runs.
@@ -54,6 +57,7 @@ import time
 from pathlib import Path
 
 import actions
+import agy
 import effects
 import identities
 import leadpane
@@ -351,9 +355,13 @@ def act(r):
         if not address:
             return "failed", off_reason(r)
         fyi = ["--fyi"] if "fyi" in r else []
-        ok, _, err = effects.run(effects.REASON, "send", *fyi, address, r["packet"], timeout=60)
-        return ("delivered", f"sent to {address}" + (" as an FYI" if fyi else "")) if ok else \
-            ("failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}")
+
+        def send():
+            ok, _, err = effects.run(effects.REASON, "send", *fyi, address, r["packet"], timeout=60)
+            return ("delivered", f"sent to {address}" + (" as an FYI" if fyi else "")) if ok else \
+                ("failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}")
+        kind, native = identities.OWNER.fullmatch(conv).groups()
+        return agy.wake(pane, native, send) if kind == "antigravity" and not fyi else send()
     if not r["resume"]:
         return "failed", f"{conv} is gone here and the request does not resume it", {"gone": True}
     return resume(conv, r["cwd"], r["packet"])
