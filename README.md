@@ -170,7 +170,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as the wakes loop last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
-| `cos report [--since <days>]` | Merged tasks, launch details, reviewer asks, weighted tokens, findings left open or sent back, repairs, and post-merge outcomes. [Find recurring mistakes](#find-recurring-mistakes) and [compare two builds](#compare-two-builds) on a mistake you tried to prevent. |
+| `cos report [--since <days> \| --all]` | [Sweep all local ledgers](#learn-across-repositories) or read one ledger. Merged tasks, launch details, reviewer asks, weighted tokens, findings left open or sent back, repairs, and post-merge outcomes. [Find recurring mistakes](#find-recurring-mistakes) and [compare two builds](#compare-two-builds) on a mistake you tried to prevent. |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
@@ -630,6 +630,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured), a `--thread` continuation, a fix-delta round, at high (`thread_effort: high`, the human's pick).
   A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id, and one of a known class with no entry says `no guideline` (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads: copy the rule from `cos/agents/teammates/reviewer.md` into it).
+  `rsi` [learns across repositories](#learn-across-repositories) and proposes changes to prevent recurring mistakes (`claude:opus:high`).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.
@@ -931,6 +932,30 @@ It refuses with `not_human` unless the human runs it ([Only the human decides](#
 Add `--json` to any command for machine output.
 Every event in the log is a v3 event: a log holding any other refuses each command that reads the log with `corrupt_log`, while the session-start hook prints nothing.
 A complete line that is no JSON object (`[]`, `3`, `null`) is a malformed line, refused with `corrupt_log` as one that is no JSON is.
+
+### Learn across repositories
+
+Create the global teammate once with `cos teammate new rsi --global`.
+She keeps verified lessons in her memory, checks prior attempts and proposes a test, a guardrail and a rollback for each change.
+Run `cos report --all` to see the evidence she gets on a sweep.
+Run `cos teammate ask rsi sweep` to ask her what to investigate across projects.
+Only a global Claude teammate named `rsi` answering on this machine receives the counts, and only for the exact question `sweep`.
+An unreadable ledger stops the ask before the model runs.
+
+The sweep covers all dates and open work in the ledgers under this machine's state root.
+It counts each change once per class across lessons and confirmed outcome notes, using the PR named by an outcome when present and falling back to the ledger and task for work without a change key.
+Only recognized change URLs contribute to the repo count.
+It counts send-backs and open risks by note and reports unclassified notes separately.
+It omits raw notes, task IDs and repository names.
+Use generic class names because the model sees them.
+A sweep runs on demand and covers only recorded evidence.
+No other machine or clone is scanned.
+
+From the repo that owns a mistake, ask a specific question such as `cos teammate ask rsi "What regression test would have caught the repeated launch mistake here?"`.
+Give her the local evidence needed to check the cause and ask again with the results after a change.
+The chief records decisions and results on the original task.
+Use `cos teammate tidy rsi` to consolidate her memory.
+Global memory follows the same sync settings as the other global teammates.
 
 ### Find recurring mistakes
 
@@ -2249,7 +2274,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/directory.py` | `cos directory`: task assignments, each PR's last state and subscribers in this machine's `wakes.db`, and current Reason addresses |
 | `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `wakes.py` is `cos wakes`, the one reader and writer of `<state root>/wakes.db` and the pass `cos serve` runs each minute, `rules.py` is the one reader of the rules `cos set` writes there, and `deliver.py` the deliver a pass runs on a session of its machine; `board.py` is `cos board` and the readers of a PR doc that `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which writes each push to its branch's doc; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `report.py` is `cos report`, which reads the ledger, the reviewer logs through `waiting.entries` and transcripts with `actions.py`; `verify.py` is `cos verify`, the one reader of its records (`read`, through `checked`), and `cos evidence`: `judge`, the verdict on a PR head, which `cos queue` runs too, holding the rule by which a later head keeps an earlier head's review (`keeps`); `close.py` is `cos close`, which shares `shell.py`, what the Bash tools got from the shell, with `cos evidence`; `leftovers.py` is `cos leftovers`, with the table of the names older versions wrote |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
-| `cos/agents/` | Prompts: `cos.md` (the chief), `brief.md` (the chief's rules for a brief and `cos start`, printed by `cos prompt brief`), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`), `lead-codemode.md` (a Code Mode lead's terms), `harness/` (each harness's preface: `claude-code.md`, `codex.md`), `poteto/` (the lead's `LEAD.md` and its overlay per harness) and `teammates/` (the packaged roles `reviewer.md`, `design-advisor.md`, `optimizer.md`) |
+| `cos/agents/` | Prompts: `cos.md` (the chief), `brief.md` (the chief's rules for a brief and `cos start`, printed by `cos prompt brief`), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`), `lead-codemode.md` (a Code Mode lead's terms), `harness/` (each harness's preface: `claude-code.md`, `codex.md`), `poteto/` (the lead's `LEAD.md` and its overlay per harness) and `teammates/` (the packaged roles `reviewer.md`, `design-advisor.md`, `optimizer.md`, `rsi.md`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
 | `cos/launchd/` | The `com.0xjgv.cos` launchd job template |
 | `tests/` | Bash tests per tool, `test_cli.py` for the command, `test_ledger.py` for ledger, `test_wakes_pr.py`, `test_wakes_poller.py`, `test_wakes_close.py`, `test_wakes_decide.py`, `test_wakes_deliver.py`, `test_wakes_subscribe.py`, `test_wakes_store.py` and `test_wakes_e2e.py` for `wakes.py` through `wake_harness.py` (a scratch state root, a clock the test sets and a fake of what a pass reaches), and `test_restate_cutover.py` for the cutover; a `tests/<stem>.md` beside a test says what it covers |

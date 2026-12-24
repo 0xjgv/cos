@@ -2,7 +2,9 @@
 """cos report: how the leads of one ledger did in the last days, read from the ledger, the reviewer logs and the lead
 transcripts on this machine.
 
-  cos report [--since <days>]
+  cos report [--since <days> | --all]
+
+--all summarizes tagged evidence across the local ledgers without including task names, repo names or note bodies.
 
 For the ledger LEDGER_DIR names and the last <days> days (7 by default) it prints the tasks whose PR merged (a task
 `done` with a `pr`, by the time its state was set to done); reviewer asks per merged task, an ask being a line of a
@@ -49,7 +51,7 @@ import keys
 import profiles
 from waiting import entries
 
-USAGE = "usage: cos report [--since <days>]"
+USAGE = "usage: cos report [--since <days> | --all]"
 CLASS = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9-]*)\](?:\s|$)")
 OWN = re.compile(r"\(#([0-9]+)\)$|^Merge pull request #([0-9]+) ")  # a subject that names its own PR
 REVERT = re.compile(r"This reverts commit ([0-9a-f]{40,64})\b")
@@ -98,11 +100,14 @@ def shown(text):
     return text if text.isprintable() else json.dumps(text)
 
 
-def ledger(*args):
+def ledger(*args, directory=None):
     """ledger <args> --json, read; Unread with ledger's own error when it fails."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    if directory:
+        env["LEDGER_DIR"] = directory
     try:
         done = subprocess.run(["ledger", *args, "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+                              env=env)
     except OSError as e:
         raise Unread(f"ledger {' '.join(args)} failed: {e}") from None
     try:
@@ -270,12 +275,19 @@ def scan(clone, ref, since, base):
     return tip, log, own
 
 
+def outcome_note(note):
+    """Task, class, key and canonical PR if keyed by one, or None for an unclassified outcome."""
+    text = note["text"]
+    if note["tag"] == "outcome" and (match := CLASS.match(text)):
+        if words := text[match.end():].split(maxsplit=1):
+            key = words[0]
+            return note["task"], match[1], key, keys.is_pr(key) and keys.change_key(key)
+
+
 def outcomes(tasks, said, errors):
     """The outcomes section and each merged task's Outcome."""
     effects.forget_context()
-    notes = [(n["task"], m[1], key, keys.is_pr(key) and keys.change_key(key))  # (task, class, key, its PR key or False)
-             for n in said if n["tag"] == "outcome" and (m := CLASS.match(n["text"]))
-             for key in n["text"][m.end():].split()[:1]]
+    notes = [parsed for note in said if (parsed := outcome_note(note))]
     pr = lambda t, field="pr": keys.change_key(t["fields"][field]) if keys.is_pr(t["fields"].get(field)) else None
     tasks, out, by_task = sorted(tasks, key=lambda t: t["id"]), [], {}
     rows = [(t, pr(t)) for t in tasks if t["state"] == "done" and pr(t)]
@@ -528,17 +540,67 @@ def report(days):
     return out, errors
 
 
+def sweep():
+    """All recorded evidence, including work in progress. A PR has one identity across ledgers."""
+    _, dirs = effects.ledgers()
+    lessons, escapes = defaultdict(set), defaultdict(set)
+    findings, missing = Counter(), Counter()
+    seen = set()
+    for folder in dirs:
+        stat = os.stat(folder)
+        identity = stat.st_dev, stat.st_ino
+        if identity in seen:
+            continue
+        seen.add(identity)
+        data = ledger("recall", "--tag", "lesson", "--tag", "outcome", "--tag", "send-back", "--tag", "open_risk",
+                      directory=folder)
+        for note in data["notes"]:
+            tag, text, tid = note["tag"], note["text"], note["task"]
+            url = data["tasks"][tid]["pr"]
+            if tag == "outcome":
+                parsed = outcome_note(note)
+                if not parsed:
+                    missing[tag] += 1
+                    continue
+                _, target, _, pr = parsed
+                url = pr or url
+            elif match := CLASS.match(text):
+                target = match[1]
+            else:
+                missing[tag] += 1
+                continue
+            if tag in ("send-back", "open_risk"):
+                findings[tag, target] += 1
+                continue
+            if target == "clean":
+                continue
+            change = keys.change_key(url) or (folder, tid)
+            (lessons if tag == "lesson" else escapes)[target].add(change)
+    out = [f"cos report: {len(seen)} ledgers, all recorded work including open tasks",
+           f"unclassified lessons {missing['lesson']}, unclassified outcomes {missing['outcome']}"]
+    affected = {target: lessons[target] | escapes[target] for target in lessons.keys() | escapes.keys()}
+    for target in sorted(affected, key=lambda c: (-len(escapes[c]), -len(affected[c]), c)):
+        changes = affected[target]
+        repos = {ref[1][:2] for change in changes if (ref := keys.change_ref(change))}
+        out.append(f"  [{target}] {len(changes)} affected, {len(repos)} repos, {len(lessons[target])} with lessons, "
+                   f"{len(escapes[target])} with confirmed escapes")
+    for tag in ("send-back", "open_risk"):
+        findings[tag, "unclassified"] += missing[tag]
+    out.extend(f"  {tag} [{origin}] {count}" for (tag, origin), count in sorted(findings.items()) if count)
+    return out, []
+
+
 def main(argv):
     days = 7
     if argv[:1] == ["--since"] and len(argv) == 2 and re.fullmatch(r"[1-9][0-9]{0,4}", argv[1]):
         days = int(argv[1])
-    elif argv:
+    elif argv and argv != ["--all"]:
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        out, errors = report(days)
-    except Unread as e:
-        print(f"cos report: {e}", file=sys.stderr)
+        out, errors = sweep() if argv == ["--all"] else report(days)
+    except (OSError, Unread) as e:
+        print(f"cos report: {shown(e)}", file=sys.stderr)
         return 1
     print("\n".join(out))
     for e in errors:
