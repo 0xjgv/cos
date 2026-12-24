@@ -940,7 +940,8 @@ She keeps verified lessons in her memory, checks prior attempts and proposes a t
 Run `cos report --all` to see the evidence she gets on a sweep.
 Run `cos teammate ask rsi sweep` to ask her what to investigate across projects.
 Only a global Claude teammate named `rsi` answering on this machine receives the counts, and only for the exact question `sweep`.
-An unreadable ledger stops the ask before the model runs.
+If the report fails, that local sweep stops before the model runs.
+A question relayed to another machine skips the report and its checks.
 
 The sweep covers all dates and open work in the ledgers under this machine's state root.
 It counts each change once per class across lessons and confirmed outcome notes, using the PR named by an outcome when present and falling back to the ledger and task for work without a change key.
