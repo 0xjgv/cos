@@ -114,4 +114,4 @@ Missing plan fields, an invalid class, method or stage, and missing evaluation, 
 An observation linked to a different class or an invalid pair of builds fails without inflating the method totals.
 Proposal fields on a request are absent from the task report.
 The plan and references print escaped when they contain a newline, escape sequence and bidirectional format character.
-Reporting proposals leaves the scratch ledger, state root and home unchanged.
+The test checks that reporting proposals leaves the scratch ledger, state root and home unchanged, except for `HOME/Library` where macOS's system `python3` may cache startup modules.

@@ -257,6 +257,7 @@ class HelpTests(unittest.TestCase):
         report = cos(["help", "report"]).stdout
         self.assertIn("across all local ledgers", report)
         self.assertIn("rsi_method=<method>", report)
+        self.assertIn("`--all` summarizes proposals by class, method and stage", report)
         self.assertIn("improvement opportunities", report)
         self.assertIn("two or more merged tasks in the same repo", report)
         self.assertIn("intervention=<class>:<baseline>:<candidate>", report)
