@@ -324,7 +324,6 @@ terms_steps() {
     terms_cmd=(python3 "$pkg/bin/terms.py" lead --parent "$parent" --harness "$harness_spec" --worktree "$wt"
       ${mode:+--code-mode})
     step terms "$(q "${terms_cmd[@]}") > $(q "$terms_file")"
-    # Dry runs hash the rendered terms without writing the file.
     if (( dry )); then source=("${terms_cmd[@]}"); else source=(cat "$terms_file"); fi
     hash="$(q "${source[@]}") | shasum -a 256 | cut -c 1-16"
     terms_stamp=$(set -o pipefail; { "${source[@]}" | shasum -a 256 | cut -c 1-16; } 2>"$errf") || {

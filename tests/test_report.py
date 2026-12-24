@@ -141,6 +141,18 @@ repairs: 3 tasks
 outcomes: acme/widgets, every merged PR on this ledger, not scanned: no clone known
   6 merged: 1 escaped, 5 not scanned
   alpha https://github.com/acme/widgets/pull/11 escaped: repaired by hotel
+improvement opportunities:
+  acme/widgets: 5 merged, incomplete outcome coverage 5/5
+    [missed-caller] 2/5 affected, confirmed escapes 0
+      tasks: alpha, bravo
+      human asks 0 on 0/2 tasks
+      weighted tokens median 2.6M (1/2 tasks)
+      no intervention recorded
+    [stale-base] 2/5 affected, confirmed escapes 0
+      tasks: alpha, charlie
+      human asks 0 on 0/2 tasks
+      weighted tokens median 2.6M (1/2 tasks)
+      no intervention recorded
 """
 
 
@@ -553,6 +565,91 @@ intervention: compare [missed-caller], merged tasks in this report
         done = self.run_report()
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertIn("      human asks 2 on 1/1 tasks\n", done.stdout)
+
+    def test_opportunities_use_distinct_tasks_and_builds_in_each_repo(self):
+        base = pr(31)
+        for task, url, conv in (("base-run", base, UUID), ("base-clean", pr(34), GONE)):
+            self.append((task, 9, "new", {"title": task}),
+                        (task, 9, "set", {"fields": {"state": "active", "cos_build": BASELINE,
+                                                   "lead_conversation": f"claude-code:{conv}"}}),
+                        (task, 6, "ask", {"to": "human", "text": "Count for the affected task only"}),
+                        (task, 3, "set", {"fields": {"state": "done", "pr": url}}))
+        self.create("candidate-run", 32, CANDIDATE)
+        self.append(("legacy", 9, "new", {"title": "Legacy"}),
+                    ("legacy", 8, "say", {"text": "lesson: [missed-caller] old launch and lesson before the window"}),
+                    ("legacy", 3, "set", {"fields": {"state": "done", "pr": pr(33)}}))
+        self.create("gadget-a", 35, repo="gadgets")
+        self.create("gadget-b", 36, repo="gadgets")
+        self.create("previous", 37, days=8)
+        self.append(
+            ("base-run", 2, "say", {"text": "lesson: [missed-caller] first note on the same task"}),
+            ("base-run", 1, "say", {"text": "lesson: [missed-caller] second note on the same task"}),
+            ("candidate-run", 1, "say", {"text": f"outcome: [missed-caller] {base} belongs to base-run"}),
+            ("base-run", 0, "ask", {"to": "human", "text": "Ignore this post-merge ask"}),
+            ("base-clean", 1, "say", {"text": f"outcome: [clean] {pr(34)} no escaped defect"}),
+            ("legacy", 1, "say", {"text": "outcome: [reverted] 1234 confirmed on one task"}),
+            ("candidate-run", 1, "say", {"text": "outcome: [reverted] 5678 confirmed on another task"}),
+            ("base-clean", 1, "say", {"text": "lesson: [split] one per repo"}),
+            ("gadget-a", 1, "say", {"text": "lesson: [split] one per repo"}),
+            ("base-clean", 1, "say", {"text": "lesson: [historic-only] one inside merge window"}),
+            ("previous", 1, "say", {"text": "lesson: [historic-only] one outside merge window"}),
+            ("candidate-run", 1, "say", {"text": "lesson: [duplicate-only] same task"}),
+            ("candidate-run", 1, "say", {"text": "lesson: [duplicate-only] same task again"}),
+            *[(t, 1, "say", {"text": "lesson: [frequent] thrice without an escape"})
+              for t in ("base-clean", "candidate-run", "legacy")],
+            *[(t, 1, "say", {"text": "lesson: [early] sort after a more frequent class with no escapes"})
+              for t in ("base-clean", "legacy")],
+            *[(t, 1, "say", {"text": "lesson: [clean] reserved"}) for t in ("base-run", "legacy")],
+            *[(t, 1, "say", {"text": "lesson: [missed-caller] also happens in gadgets"}) for t in ("gadget-a", "gadget-b")],
+        )
+        self.declare()
+        self.append(("second-fix", 1, "new", {"title": "Another attempt"}),
+                    ("second-fix", 1, "set", {"fields": {"intervention": f"missed-caller:{BASELINE}:{CANDIDATE}f"}}))
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        header = "improvement opportunities:\n"
+        self.assertIn(header, done.stdout)
+        self.assertEqual(done.stdout.split(header)[1], f"""\
+  acme/gadgets: 2 merged, incomplete outcome coverage 2/2
+    [missed-caller] 2/2 affected, confirmed escapes 0
+      tasks: gadget-a, gadget-b
+      human asks 0 on 0/2 tasks
+      weighted tokens median unavailable (0/2 tasks)
+      intervention compare: baseline {BASELINE} no data, candidate {CANDIDATE} no data
+      intervention second-fix: baseline {BASELINE} no data, candidate {CANDIDATE}f no data
+  acme/widgets: 4 merged, incomplete outcome coverage 4/4
+    [reverted] 2/4 affected, confirmed escapes 2
+      tasks: candidate-run, legacy
+      human asks 0 on 0/2 tasks
+      weighted tokens median unavailable (0/2 tasks)
+      no intervention recorded
+    [missed-caller] 2/4 affected, confirmed escapes 1
+      tasks: base-run, legacy
+      human asks 1 on 1/2 tasks
+      weighted tokens median 2.6M (1/2 tasks)
+      intervention compare: baseline {BASELINE} 1/2 affected, candidate {CANDIDATE} 0/1 affected
+      intervention second-fix: baseline {BASELINE} 1/2 affected, candidate {CANDIDATE}f no data
+    [frequent] 3/4 affected, confirmed escapes 0
+      tasks: base-clean, candidate-run, legacy
+      human asks 1 on 1/3 tasks
+      weighted tokens median unavailable (0/3 tasks)
+      no intervention recorded
+    [early] 2/4 affected, confirmed escapes 0
+      tasks: base-clean, legacy
+      human asks 1 on 1/2 tasks
+      weighted tokens median unavailable (0/2 tasks)
+      no intervention recorded
+""")
+
+    def test_no_opportunity_when_same_class_is_on_one_merge_per_repo(self):
+        self.create("one", 31)
+        self.create("two", 32, repo="gadgets")
+        self.append(("one", 1, "say", {"text": "lesson: [unique] one task"}),
+                    ("one", 1, "say", {"text": "lesson: [unique] same task again"}),
+                    ("two", 1, "say", {"text": "lesson: [unique] in another repo"}))
+        done = self.run_report()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertNotIn("improvement opportunities:", done.stdout)
 
 
 def git(where, *args, date=None, data=b""):

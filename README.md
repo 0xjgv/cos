@@ -170,7 +170,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as the wakes loop last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
-| `cos report [--since <days>]` | Merged tasks, launch details, reviewer asks, weighted tokens, repeated mistakes, findings left open or sent back, repairs, and post-merge outcomes. [Compare two builds](#compare-two-builds) on a mistake you tried to prevent. |
+| `cos report [--since <days>]` | Merged tasks, launch details, reviewer asks, weighted tokens, findings left open or sent back, repairs, and post-merge outcomes. [Find recurring mistakes](#find-recurring-mistakes) and [compare two builds](#compare-two-builds) on a mistake you tried to prevent. |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
@@ -931,6 +931,28 @@ It refuses with `not_human` unless the human runs it ([Only the human decides](#
 Add `--json` to any command for machine output.
 Every event in the log is a v3 event: a log holding any other refuses each command that reads the log with `corrupt_log`, while the session-start hook prints nothing.
 A complete line that is no JSON object (`[]`, `3`, `null`) is a malformed line, refused with `corrupt_log` as one that is no JSON is.
+
+### Find recurring mistakes
+
+Run `cos report --since 30` to see which mistakes affected at least two tasks merged in the same repository in the last 30 days.
+The `improvement opportunities` section appears only when a class meets that threshold.
+Within each repository, classes with more confirmed escapes come first, then those affecting more tasks.
+
+Each class shows how many of the repository's merged tasks had a matching lesson or confirmed escape.
+A task with both counts once.
+The merge date selects the tasks, so a lesson from before the window and a defect discovered after merge both count.
+Tasks without build records count here too.
+The general lessons section still groups recent notes by the task that recorded them, which may be different from the one that built the defective PR.
+
+Use the listed task IDs to inspect the evidence with `ledger show <task>`.
+The human asks and median weighted tokens cover the affected tasks, so they include work unrelated to the mistake.
+Check transcript coverage and incomplete outcomes before comparing counts.
+Missing evidence can hide a recurrence.
+The [failed launch example](docs/experiments/failed-launch-record.md) shows how two past review findings led to a regression test for build attribution.
+
+If a task declares an intervention for that class, the report also shows how many tasks on each build had the mistake in this repository.
+A build with no eligible merges has no data.
+The next section explains how to record a comparison and inspect it even when the class drops below the threshold.
 
 ### Compare two builds
 
