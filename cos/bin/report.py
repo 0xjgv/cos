@@ -105,17 +105,13 @@ def ledger(*args, directory=None):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     if directory:
         env["LEDGER_DIR"] = directory
+    ok, output, error = effects.run("ledger", *args, "--json", env=env)
     try:
-        done = subprocess.run(["ledger", *args, "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              env=env)
-    except OSError as e:
-        raise Unread(f"ledger {' '.join(args)} failed: {e}") from None
-    try:
-        if done.returncode == 0:
-            return json.loads(done.stdout)
+        if ok:
+            return json.loads(output)
     except ValueError:
         pass
-    raise Unread(f"ledger {' '.join(args)} failed: {(done.stderr.strip() or done.stdout.strip() or 'no output')}")
+    raise Unread(f"ledger {' '.join(args)} failed: {error.strip() or output.strip() or 'no output'}")
 
 
 def merge(task, url, since):
@@ -289,10 +285,9 @@ def outcome_note(note):
             return note["task"], match[1], key, keys.is_pr(key) and keys.change_key(key)
 
 
-def outcomes(tasks, said, errors):
+def outcomes(tasks, notes, errors):
     """The outcomes section and each merged task's Outcome."""
     effects.forget_context()
-    notes = [parsed for note in said if (parsed := outcome_note(note))]
     pr = lambda t, field="pr": keys.change_key(t["fields"][field]) if keys.is_pr(t["fields"].get(field)) else None
     tasks, out, by_task = sorted(tasks, key=lambda t: t["id"]), [], {}
     rows = [(t, pr(t)) for t in tasks if t["state"] == "done" and pr(t)]
@@ -495,15 +490,30 @@ def report(days):
                   {task: n for task, n in units.items() if n is not None}, lambda n: f"{n / 1e6:.1f}M")
     out += [f"  not in reach: {', '.join(map(shown, gone))}"] if gone else []
     said = ledger("recall", "--tag", "lesson", "--tag", "outcome")["notes"]
-    notes = [n for n in said if n["tag"] == "lesson" and n["at"] >= since]
-    classes, lessons = {}, defaultdict(set)
+    classes, lessons = defaultdict(list), defaultdict(set)
+    outcome_rows = []
+    lesson_count = unclassified_lessons = 0
     for n in said:
-        m = CLASS.match(n["text"])
-        if m and n["tag"] == "lesson" and n["task"] in merges:
-            lessons[m[1]].add(n["task"])
-        if m and n["at"] >= since and (n["tag"] == "lesson" or m[1] != "clean" and outcome_note(n)):
-            classes.setdefault(m.group(1), []).append(n)
-    out.append(f"lessons: {len(notes)} recorded, {sum(not CLASS.match(n['text']) for n in notes)} with no class")
+        if n["tag"] == "lesson":
+            match = CLASS.match(n["text"])
+            if n["at"] >= since:
+                lesson_count += 1
+                unclassified_lessons += not match
+            if not match:
+                continue
+            target = match[1]
+            if n["task"] in merges:
+                lessons[target].add(n["task"])
+        elif parsed := outcome_note(n):
+            outcome_rows.append(parsed)
+            target = parsed[1]
+            if target == "clean":
+                continue
+        else:
+            continue
+        if n["at"] >= since:
+            classes[target].append(n)
+    out.append(f"lessons: {lesson_count} recorded, {unclassified_lessons} with no class")
     for name, found in sorted(classes.items()):
         on = sorted({n["task"] for n in found})
         if len(on) >= 2:
@@ -528,7 +538,7 @@ def report(days):
                    + ("no PR URL" if not key else "built by " + (", ".join(map(shown, built)) or "no task on this ledger")))
         out += [f"    {shown(b)} left open: {shown(n['text'])}" for b in built for n in findings
                 if n["task"] == b and n["tag"] == "open_risk"]
-    sections, results = outcomes(tasks, said, errors)
+    sections, results = outcomes(tasks, outcome_rows, errors)
     out += sections
     declared = list(interventions(tasks, errors))
     if merges and (declared or any(m.launches for m in merges.values())):
@@ -563,22 +573,20 @@ def sweep():
             if tag in ("send-back", "open_risk"):
                 findings[tag, finding_origin(text) or "unclassified"] += 1
                 continue
-            url = data["tasks"][tid]["pr"]
             if tag == "outcome":
                 parsed = outcome_note(note)
                 if not parsed:
                     missing[tag] += 1
                     continue
                 _, target, _, pr = parsed
-                url = pr or url
             elif match := CLASS.match(text):
-                target = match[1]
+                target, pr = match[1], None
             else:
                 missing[tag] += 1
                 continue
             if target == "clean":
                 continue
-            change = keys.change_key(url) or (folder, tid)
+            change = pr or keys.change_key(data["tasks"][tid]["pr"]) or (folder, tid)
             (lessons if tag == "lesson" else escapes)[target].add(change)
     out = [f"cos report: {len(seen)} ledgers, all recorded work including open tasks",
            f"unclassified lessons {missing['lesson']}, unclassified outcomes {missing['outcome']}"]
