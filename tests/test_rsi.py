@@ -22,6 +22,7 @@ class Sweep(unittest.TestCase):
         lab.sh("ledger", "say", "shared", "outcome: [clean] abc123 no defect")
         lab.sh("ledger", "say", "shared", "lesson: free text")
         lab.sh("ledger", "say", "shared", "send-back: [design] private")
+        lab.sh("ledger", "say", "shared", "send-back: [private-origin] private")
         lab.sh("ledger", "say", "shared", "open_risk: [inherited] private")
         lab.sh("ledger", "say", "shared", "outcome: [broken]")
         (lab.state / "alias").symlink_to(lab.state / "beta")
@@ -35,6 +36,7 @@ class Sweep(unittest.TestCase):
         self.assertIn("[caller] 2 affected, 2 repos, 2 with lessons, 1 with confirmed escapes", report)
         self.assertIn("unclassified lessons 1, unclassified outcomes 1", report)
         self.assertIn("send-back [design] 1", report)
+        self.assertIn("send-back [unclassified] 1", report)
         self.assertIn("open_risk [inherited] 1", report)
         for word in ("private", "free text", "shared", "alpha", "beta", "internal", "clean"):
             self.assertNotIn(word, report)

@@ -275,6 +275,11 @@ def scan(clone, ref, since, base):
     return tip, log, own
 
 
+def finding_origin(text):
+    match = CLASS.match(text)
+    return match[1] if match and match[1] in ORIGINS else None
+
+
 def outcome_note(note):
     """Task, class, key and canonical PR if keyed by one, or None for an unclassified outcome."""
     text = note["text"]
@@ -496,7 +501,7 @@ def report(days):
         m = CLASS.match(n["text"])
         if m and n["tag"] == "lesson" and n["task"] in merges:
             lessons[m[1]].add(n["task"])
-        if m and n["at"] >= since and (n["tag"] == "lesson" or m.group(1) != "clean" and n["text"][m.end():].split()):
+        if m and n["at"] >= since and (n["tag"] == "lesson" or m[1] != "clean" and outcome_note(n)):
             classes.setdefault(m.group(1), []).append(n)
     out.append(f"lessons: {len(notes)} recorded, {sum(not CLASS.match(n['text']) for n in notes)} with no class")
     for name, found in sorted(classes.items()):
@@ -508,8 +513,7 @@ def report(days):
     by = {"open_risk": Counter(), "send-back": Counter()}  # {tag: {origin, None when none or unknown: findings}}
     for n in findings:
         if n["at"] >= since:
-            m = CLASS.match(n["text"])
-            by[n["tag"]][m.group(1) if m and m.group(1) in ORIGINS else None] += 1
+            by[n["tag"]][finding_origin(n["text"])] += 1
     left, sent = by["open_risk"], by["send-back"]
     out.append(f"findings by origin: {sum(left.values())} left open, {sum(sent.values())} sent back, "
                f"{left[None] + sent[None]} with no or an unknown origin")
@@ -556,6 +560,9 @@ def sweep():
                       directory=folder)
         for note in data["notes"]:
             tag, text, tid = note["tag"], note["text"], note["task"]
+            if tag in ("send-back", "open_risk"):
+                findings[tag, finding_origin(text) or "unclassified"] += 1
+                continue
             url = data["tasks"][tid]["pr"]
             if tag == "outcome":
                 parsed = outcome_note(note)
@@ -569,9 +576,6 @@ def sweep():
             else:
                 missing[tag] += 1
                 continue
-            if tag in ("send-back", "open_risk"):
-                findings[tag, target] += 1
-                continue
             if target == "clean":
                 continue
             change = keys.change_key(url) or (folder, tid)
@@ -584,9 +588,7 @@ def sweep():
         repos = {ref[1][:2] for change in changes if (ref := keys.change_ref(change))}
         out.append(f"  [{target}] {len(changes)} affected, {len(repos)} repos, {len(lessons[target])} with lessons, "
                    f"{len(escapes[target])} with confirmed escapes")
-    for tag in ("send-back", "open_risk"):
-        findings[tag, "unclassified"] += missing[tag]
-    out.extend(f"  {tag} [{origin}] {count}" for (tag, origin), count in sorted(findings.items()) if count)
+    out.extend(f"  {tag} [{origin}] {count}" for (tag, origin), count in sorted(findings.items()))
     return out, []
 
 
