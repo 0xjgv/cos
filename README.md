@@ -1244,7 +1244,7 @@ cut to 200 characters.
 
 **Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING),
 `ci-failed` (a check failed;
-not a cancelled run that a newer one at the same head replaced, one with the same name, app, workflow and event from another workflow run, started later or still waiting to start, and not skipped: the PR reads as the newer run does;
+not a cancelled GitHub Actions run that a newer one at the same head replaced, one with the same name, workflow and event from another workflow run, started later or still waiting to start, that passed, was neutral, failed or is pending, not one skipped or stale: the PR reads as the newer run does;
 not one GitHub Actions never started for the account's billing,
 its one annotation "The job was not started because recent account payments have failed or your spending limit needs to be increased": that one reads `BLOCKED`,
 wakes no lead,

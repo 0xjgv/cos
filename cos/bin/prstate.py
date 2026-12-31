@@ -117,18 +117,20 @@ def mark(pr):
 
 
 def replaced(check, checks):
-    """Whether check, a cancelled run, has a newer run of the same check in checks, all of one head: the same name, app,
-    workflow and event, in another check suite (one workflow run is one suite, whose jobs may share a name), started
-    later or not started yet. A skipped run ran nothing, so it replaces none."""
+    """Whether check, a cancelled run of a GitHub Actions workflow, has a newer run of the same check in checks, all of
+    one head: the same name, app, workflow and event, in another check suite (one workflow run is one suite, whose jobs
+    may share a name), started later or not started yet. Only a run that passed, was neutral, failed or is pending
+    replaces one: a skipped or stale run shows no result."""
     def read(c):
         suite = c.get("checkSuite") or {}
         run = suite.get("workflowRun") or {}
-        return suite.get("id"), (c.get("name"), (suite.get("app") or {}).get("slug"),
-                                 (run.get("workflow") or {}).get("id"), run.get("event"))
-    start, (suite, same) = check.get("startedAt"), read(check)
-    if check.get("conclusion") != "CANCELLED" or not start or not suite:
+        workflow = (run.get("workflow") or {}).get("id")
+        return suite.get("id"), workflow, (c.get("name"), (suite.get("app") or {}).get("slug"), workflow, run.get("event"))
+    start, (suite, workflow, same) = check.get("startedAt"), read(check)
+    if check.get("conclusion") != "CANCELLED" or not start or not suite or not workflow:
         return False
-    return any(read(c)[1] == same and read(c)[0] not in (None, suite) and c.get("conclusion") != "SKIPPED"
+    return any(read(c)[2] == same and read(c)[0] not in (None, suite)
+               and c.get("conclusion") in {None, "SUCCESS", "NEUTRAL", *FAILED}
                and (c["startedAt"] > start if c.get("startedAt") else c.get("status") in PENDING) for c in checks)
 
 

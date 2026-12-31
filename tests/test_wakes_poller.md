@@ -65,8 +65,9 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   a merged PR whose branch read still lists it open keeping its end;
   and a merge that makes its PR due at once (`review_queue.read_now`) while that PR's read is out keeping its next read due at once, for a PR already due at once too.
 - `BaseTests`: a conflict wakes once per base head, a base that moves under a failed check wakes nobody, and a check GitHub never started wakes nobody while a real failure beside it does.
-- `ReplacedRunTests`: a cancelled run with a newer run of the same check read as the newer one, passed (ready, nobody woken), running, queued with no start, failed or cancelled again, whichever GitHub lists first;
-  a cancelled run read as failed when it is alone or beside an older run, one of the same second, another job, workflow, app or event, a job of its name in the same workflow run, or a skipped run;
+- `ReplacedRunTests`: a cancelled run with a newer run of the same check read as the newer one, passed (ready, nobody woken), neutral, running, queued with no start, failed or cancelled again, whichever GitHub lists first;
+  a cancelled run read as failed when it is alone or beside an older run, one of the same second, another job, workflow, app or event, a job of its name in the same workflow run, or a skipped or stale run;
+  one of no workflow (another app's, or an app GitHub does not name) never replaced;
   a real failure beside a newer passing run of its name read as failed, whatever its workflow or app;
   and a replaced run hiding neither a failure beside it nor one the read did not hold.
 - `CrashTests`: a pass killed by a `BaseException`,

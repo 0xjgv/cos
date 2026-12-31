@@ -1048,6 +1048,7 @@ class ReplacedRunTests(Polled, unittest.TestCase):
         for start, status in ((17, "IN_PROGRESS"), (None, "QUEUED")):
             self.assertEqual(self.read(old, self.run_of(None, start, "s2", status=status)),
                              ("PENDING", [], False, 0, [], ["test"]), status)
+        self.assertEqual(self.read(old, self.run_of("NEUTRAL", 17, "s2")), ("SUCCESS", [], True, 1, [], []))
         for result in ("FAILURE", "CANCELLED"):
             self.assertEqual(self.read(old, self.run_of(result, 17, "s2")),
                              ("FAILURE", ["ci-failed"], False, 0, ["https://ci/s2/test"], []), result)
@@ -1062,8 +1063,15 @@ class ReplacedRunTests(Polled, unittest.TestCase):
                            ("another app", self.run_of("SUCCESS", 17, "s2", app="other")),
                            ("another event", self.run_of("SUCCESS", 17, "s2", event="push")),
                            ("a job of one name in the same workflow run", self.run_of("SUCCESS", 17, "s1")),
-                           ("a skipped run, which ran nothing", self.run_of("SKIPPED", 17, "s2"))):
+                           ("a skipped run, which ran nothing", self.run_of("SKIPPED", 17, "s2")),
+                           ("a stale run, which GitHub gave up on", self.run_of("STALE", 17, "s2"))):
             self.assertEqual(self.read(old, other), (*red, 1, ["https://ci/s1/test"], []), why)
+
+    def test_a_cancelled_run_of_no_workflow_is_never_replaced(self):
+        for app in ("buildkite", None):
+            old, new = (self.run_of(result, start, suite, app=app, workflow=None)
+                        for result, start, suite in (("CANCELLED", 10, "s1"), ("SUCCESS", 17, "s2")))
+            self.assertEqual(self.read(old, new), ("FAILURE", ["ci-failed"], False, 1, ["https://ci/s1/test"], []), app)
 
     def test_a_real_failure_beside_a_newer_passing_run_of_the_same_name_reads_as_failed(self):
         for result in ("FAILURE", "TIMED_OUT"):
