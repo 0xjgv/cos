@@ -448,8 +448,8 @@ class ChiefRuleTests(Fixture):
                        "which you never edit, names others) only I merge, on GitHub or by approving it in `cos queue`.",
                        "Any other PR you merge only when I tell you to in this conversation, that PR and no other, with "
                        "`cos merge <PR url>` and never another way;",
-                       "when it fails, tell me the cause and what it says of the PR: not merged, queued on GitHub, or "
-                       "merged but not recorded.", "Never ask me to merge."):
+                       "when it fails, tell me the cause and what it says became of the PR, which GitHub may have "
+                       "queued or merged all the same.", "Never ask me to merge."):
             self.assertIn(phrase, items[0] if items else "")
 
     def test_what_needs_the_human_and_everything_else_is_the_chiefs(self):
