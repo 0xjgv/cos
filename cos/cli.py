@@ -659,7 +659,8 @@ HELP = (
         ("merge", "<PR url>", "a chief's merge of a ready PR outside the human's own repos", "wL",
          ("merge <PR url>",), (
             "for a ledger's live chief alone, from its own session: a lead, a teammate, the asker, a session the chief "
-            "starts, a command run through any program but a shell and your own shell are refused (exit 3); you merge with `cos decide` or on GitHub",
+            "starts, a command run through any program but a shell and your own terminal, outside the chief, are refused "
+            "(exit 3); you merge with `cos decide` or on GitHub",
             "takes a PR `cos queue` lists as ready, not held, for a task of the chief's own ledger; a `watch:ready:` "
             "item or another ledger's PR is yours to merge",
             "never a repo ${XDG_CONFIG_HOME:-~/.config}/cos/merges.json keeps for you: Corgea/* with no file, and a "

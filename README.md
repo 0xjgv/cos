@@ -489,6 +489,7 @@ Leads, teammates, the asker and every other session merge nothing.
 - `cos queue` lists the PR as ready, not held, for a task of that ledger.
   A `watch:ready:` item, or a PR of another ledger's task, is yours to merge.
 - GitHub, read right before the merge, still shows the PR open at the base and head the queue lists, and the base has not moved over the PR's files since `cos verify`, as for your own approve.
+  When that base check cannot run (a fetch that fails, say), the merge goes on, also as for yours.
 - Its task, read last, still holds that PR, not held and with no decision of yours at that head.
 
 It merges with the repo's default method, only at that head (`--match-head-commit`), then notes `chief merged: <url> @ <sha> (<method>)` on the task.
@@ -1352,7 +1353,7 @@ Other tools read it with `wakes.read()`:
 | `flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, `base-moved`, in that order |
 | `moved` | On an open PR ready but for its base, once the base's head is past the tip `cos verify` recorded for this head: `sha`, `base` (that tip), `branch`, `tip` (the base's head), `paths[]` (the files both changed since, escaped), `change` (the base's newest commit to a file the PR changes) and `why` (what kept the check from running, else empty) |
 | `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no actionable flag |
-| `next` | `close`, `lead fixing`, `<n> bot review rounds, lead not woken` (while nothing else is flagged), `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` (ready: it waits for you to merge it, or to tell its chief to where [Who merges](#who-merges) lets one) or `waiting on review` |
+| `next` | `close`, `lead fixing`, `<n> bot review rounds, lead not woken` (while nothing else is flagged), `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` (ready: it waits for you to merge it, or to tell its chief to merge it when [Who merges](#who-merges) allows that) or `waiting on review` |
 | `rerequest` | Logins to re-request now |
 | `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/ci:<12 hex digits>` while a check failed (of the SHA-256 of each failed check's name and URL, so a run that fails again at one head, whose jobs have new URLs, is a new key), or `/m:<moved's change>` while its base moved, then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for. A state stored under a key an earlier build wrote keeps it while it stands |
 

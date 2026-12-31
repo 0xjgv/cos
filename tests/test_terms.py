@@ -444,11 +444,12 @@ class ChiefRuleTests(Fixture):
 
     def test_the_human_alone_merges_kept_repos_and_the_chief_others_only_when_told(self):
         items, _ = self.what_needs_me()
-        for phrase in ("A PR in a repo I keep for myself (Corgea's, unless `~/.config/cos/merges.json`, which you never "
-                       "edit, names others) only I merge, on GitHub or by approving it in `cos queue`.",
+        for phrase in ("A PR in a repo I keep for myself (Corgea's, unless `${XDG_CONFIG_HOME:-~/.config}/cos/merges.json`, "
+                       "which you never edit, names others) only I merge, on GitHub or by approving it in `cos queue`.",
                        "Any other PR you merge only when I tell you to in this conversation, that PR and no other, with "
                        "`cos merge <PR url>` and never another way;",
-                       "when it refuses, the PR stays unmerged: tell me the cause.", "Never ask me to merge."):
+                       "when it fails, tell me the cause and what it says of the PR: not merged, queued on GitHub, or "
+                       "merged but not recorded.", "Never ask me to merge."):
             self.assertIn(phrase, items[0] if items else "")
 
     def test_what_needs_the_human_and_everything_else_is_the_chiefs(self):
