@@ -2,7 +2,9 @@
 """cos report: how the leads of one ledger did in the last days, read from the ledger, the reviewer logs and the lead
 transcripts on this machine.
 
-  cos report [--since <days>]
+  cos report [--since <days> | --all]
+
+--all summarizes tagged evidence across the local ledgers without including task names, repo names or note bodies.
 
 For the ledger LEDGER_DIR names and the last <days> days (7 by default) it prints the tasks whose PR merged (a task
 `done` with a `pr`, by the time its state was set to done); reviewer asks per merged task, an ask being a line of a
@@ -49,7 +51,7 @@ import keys
 import profiles
 from waiting import entries
 
-USAGE = "usage: cos report [--since <days>]"
+USAGE = "usage: cos report [--since <days> | --all]"
 CLASS = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9-]*)\](?:\s|$)")
 OWN = re.compile(r"\(#([0-9]+)\)$|^Merge pull request #([0-9]+) ")  # a subject that names its own PR
 REVERT = re.compile(r"This reverts commit ([0-9a-f]{40,64})\b")
@@ -98,19 +100,18 @@ def shown(text):
     return text if text.isprintable() else json.dumps(text)
 
 
-def ledger(*args):
+def ledger(*args, directory=None):
     """ledger <args> --json, read; Unread with ledger's own error when it fails."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    if directory:
+        env["LEDGER_DIR"] = directory
+    ok, output, error = effects.run("ledger", *args, "--json", env=env)
     try:
-        done = subprocess.run(["ledger", *args, "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
-    except OSError as e:
-        raise Unread(f"ledger {' '.join(args)} failed: {e}") from None
-    try:
-        if done.returncode == 0:
-            return json.loads(done.stdout)
+        if ok:
+            return json.loads(output)
     except ValueError:
         pass
-    raise Unread(f"ledger {' '.join(args)} failed: {(done.stderr.strip() or done.stdout.strip() or 'no output')}")
+    raise Unread(f"ledger {' '.join(args)} failed: {error.strip() or output.strip() or 'no output'}")
 
 
 def merge(task, url, since):
@@ -270,12 +271,23 @@ def scan(clone, ref, since, base):
     return tip, log, own
 
 
-def outcomes(tasks, said, errors):
+def finding_origin(text):
+    match = CLASS.match(text)
+    return match[1] if match and match[1] in ORIGINS else None
+
+
+def outcome_note(note):
+    """Task, class, key and canonical PR if keyed by one, or None for an unclassified outcome."""
+    text = note["text"]
+    if note["tag"] == "outcome" and (match := CLASS.match(text)):
+        if words := text[match.end():].split(maxsplit=1):
+            key = words[0]
+            return note["task"], match[1], key, keys.is_pr(key) and keys.change_key(key)
+
+
+def outcomes(tasks, notes, errors):
     """The outcomes section and each merged task's Outcome."""
     effects.forget_context()
-    notes = [(n["task"], m[1], key, keys.is_pr(key) and keys.change_key(key))  # (task, class, key, its PR key or False)
-             for n in said if n["tag"] == "outcome" and (m := CLASS.match(n["text"]))
-             for key in n["text"][m.end():].split()[:1]]
     pr = lambda t, field="pr": keys.change_key(t["fields"][field]) if keys.is_pr(t["fields"].get(field)) else None
     tasks, out, by_task = sorted(tasks, key=lambda t: t["id"]), [], {}
     rows = [(t, pr(t)) for t in tasks if t["state"] == "done" and pr(t)]
@@ -478,15 +490,30 @@ def report(days):
                   {task: n for task, n in units.items() if n is not None}, lambda n: f"{n / 1e6:.1f}M")
     out += [f"  not in reach: {', '.join(map(shown, gone))}"] if gone else []
     said = ledger("recall", "--tag", "lesson", "--tag", "outcome")["notes"]
-    notes = [n for n in said if n["tag"] == "lesson" and n["at"] >= since]
-    classes, lessons = {}, defaultdict(set)
+    classes, lessons = defaultdict(list), defaultdict(set)
+    outcome_rows = []
+    lesson_count = unclassified_lessons = 0
     for n in said:
-        m = CLASS.match(n["text"])
-        if m and n["tag"] == "lesson" and n["task"] in merges:
-            lessons[m[1]].add(n["task"])
-        if m and n["at"] >= since and (n["tag"] == "lesson" or m.group(1) != "clean" and n["text"][m.end():].split()):
-            classes.setdefault(m.group(1), []).append(n)
-    out.append(f"lessons: {len(notes)} recorded, {sum(not CLASS.match(n['text']) for n in notes)} with no class")
+        if n["tag"] == "lesson":
+            match = CLASS.match(n["text"])
+            if n["at"] >= since:
+                lesson_count += 1
+                unclassified_lessons += not match
+            if not match:
+                continue
+            target = match[1]
+            if n["task"] in merges:
+                lessons[target].add(n["task"])
+        elif parsed := outcome_note(n):
+            outcome_rows.append(parsed)
+            target = parsed[1]
+            if target == "clean":
+                continue
+        else:
+            continue
+        if n["at"] >= since:
+            classes[target].append(n)
+    out.append(f"lessons: {lesson_count} recorded, {unclassified_lessons} with no class")
     for name, found in sorted(classes.items()):
         on = sorted({n["task"] for n in found})
         if len(on) >= 2:
@@ -496,8 +523,7 @@ def report(days):
     by = {"open_risk": Counter(), "send-back": Counter()}  # {tag: {origin, None when none or unknown: findings}}
     for n in findings:
         if n["at"] >= since:
-            m = CLASS.match(n["text"])
-            by[n["tag"]][m.group(1) if m and m.group(1) in ORIGINS else None] += 1
+            by[n["tag"]][finding_origin(n["text"])] += 1
     left, sent = by["open_risk"], by["send-back"]
     out.append(f"findings by origin: {sum(left.values())} left open, {sum(sent.values())} sent back, "
                f"{left[None] + sent[None]} with no or an unknown origin")
@@ -512,7 +538,7 @@ def report(days):
                    + ("no PR URL" if not key else "built by " + (", ".join(map(shown, built)) or "no task on this ledger")))
         out += [f"    {shown(b)} left open: {shown(n['text'])}" for b in built for n in findings
                 if n["task"] == b and n["tag"] == "open_risk"]
-    sections, results = outcomes(tasks, said, errors)
+    sections, results = outcomes(tasks, outcome_rows, errors)
     out += sections
     declared = list(interventions(tasks, errors))
     if merges and (declared or any(m.launches for m in merges.values())):
@@ -528,17 +554,63 @@ def report(days):
     return out, errors
 
 
+def sweep():
+    """All recorded evidence, including work in progress. A PR has one identity across ledgers."""
+    _, dirs = effects.ledgers()
+    lessons, escapes = defaultdict(set), defaultdict(set)
+    findings, missing = Counter(), Counter()
+    seen = set()
+    for folder in dirs:
+        stat = os.stat(folder)
+        identity = stat.st_dev, stat.st_ino
+        if identity in seen:
+            continue
+        seen.add(identity)
+        data = ledger("recall", "--tag", "lesson", "--tag", "outcome", "--tag", "send-back", "--tag", "open_risk",
+                      directory=folder)
+        for note in data["notes"]:
+            tag, text, tid = note["tag"], note["text"], note["task"]
+            if tag in ("send-back", "open_risk"):
+                findings[tag, finding_origin(text) or "unclassified"] += 1
+                continue
+            if tag == "outcome":
+                parsed = outcome_note(note)
+                if not parsed:
+                    missing[tag] += 1
+                    continue
+                _, target, _, pr = parsed
+            elif match := CLASS.match(text):
+                target, pr = match[1], None
+            else:
+                missing[tag] += 1
+                continue
+            if target == "clean":
+                continue
+            change = pr or keys.change_key(data["tasks"][tid]["pr"]) or (folder, tid)
+            (lessons if tag == "lesson" else escapes)[target].add(change)
+    out = [f"cos report: {len(seen)} ledgers, all recorded work including open tasks",
+           f"unclassified lessons {missing['lesson']}, unclassified outcomes {missing['outcome']}"]
+    affected = {target: lessons[target] | escapes[target] for target in lessons.keys() | escapes.keys()}
+    for target in sorted(affected, key=lambda c: (-len(escapes[c]), -len(affected[c]), c)):
+        changes = affected[target]
+        repos = {ref[1][:2] for change in changes if (ref := keys.change_ref(change))}
+        out.append(f"  [{target}] {len(changes)} affected, {len(repos)} repos, {len(lessons[target])} with lessons, "
+                   f"{len(escapes[target])} with confirmed escapes")
+    out.extend(f"  {tag} [{origin}] {count}" for (tag, origin), count in sorted(findings.items()))
+    return out, []
+
+
 def main(argv):
     days = 7
     if argv[:1] == ["--since"] and len(argv) == 2 and re.fullmatch(r"[1-9][0-9]{0,4}", argv[1]):
         days = int(argv[1])
-    elif argv:
+    elif argv and argv != ["--all"]:
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        out, errors = report(days)
-    except Unread as e:
-        print(f"cos report: {e}", file=sys.stderr)
+        out, errors = sweep() if argv == ["--all"] else report(days)
+    except (OSError, Unread) as e:
+        print(f"cos report: {shown(e)}", file=sys.stderr)
         return 1
     print("\n".join(out))
     for e in errors:

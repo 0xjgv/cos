@@ -255,6 +255,7 @@ class HelpTests(unittest.TestCase):
         for field in ("cos_build", "terms_digest"):
             self.assertIn(field, start)
         report = cos(["help", "report"]).stdout
+        self.assertIn("across all local ledgers", report)
         self.assertIn("improvement opportunities", report)
         self.assertIn("two or more merged tasks in the same repo", report)
         self.assertIn("intervention=<class>:<baseline>:<candidate>", report)

@@ -1857,7 +1857,7 @@ class GlobalTest(StateTest):
         self.assertIn("gpt-6.2-astra at effort max is over the limits", refused.stderr)
         self.assertFalse(roles.exists())
         limits.unlink()  # a clean install
-        for name in ("design-advisor", "optimizer", "reviewer"):
+        for name in ("design-advisor", "optimizer", "reviewer", "rsi"):
             made = cos("teammate", "new", name, "--global", cwd=self.tmp / "out")
             self.assertEqual((made.returncode, made.stderr), (0, ""), name)
             self.assertIn(str(roles / name / "PROFILE.md"), made.stdout)
