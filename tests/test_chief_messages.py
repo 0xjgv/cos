@@ -211,7 +211,7 @@ class Run(unittest.TestCase):
         self.assertEqual((quiet.get("error"), quiet["score"], quiet["marks"]), (None, 100, {"moment": True, "handled": True}))
         args, env = json.loads(self.seen.read_text())
         self.assertEqual(args[args.index("--append-system-prompt") + 1], terms.chief("claude-code"))
-        self.assertEqual([args[args.index(f) + 1] for f in ("--model", "--effort")], [profiles.CLAUDE_MODELS["opus"], "xhigh"])
+        self.assertEqual([args[args.index(f) + 1] for f in ("--model", "--effort")], [profiles.CLAUDE_MODELS["opus"], "medium"])
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["outputStyle"], "Concise")
         *ours, a, b, c, d = env["PATH"].split(":")  # no real cos, rex-agents or gh behind a stub
         self.assertEqual([a, b, c, d], ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])

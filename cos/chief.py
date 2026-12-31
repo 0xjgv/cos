@@ -14,7 +14,7 @@ from .bin.profiles import CLAUDE_MODELS, ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
 PKG = Path(__file__).parent
-# The chief's model, effort (xhigh) and low verbosity (the Concise output style) are set per session, in launch.
+# The chief's model, effort (medium) and low verbosity (the Concise output style) are set per session, in launch.
 # The events cos's hook reads, passed to the chief per session, PreCompact too. Where the user's own Claude Code
 # settings run it too (README's hooks), it runs twice and takes it: a push subscribes once.
 CHIEF_HOOKS = ("SessionStart", "PreToolUse", "PostToolUse", "SessionEnd")
@@ -418,7 +418,7 @@ def launch(args):
         # = form, since the flag takes a list that would swallow the words after it. cos's options go before the
         # caller's `--`, after which claude reads none.
         end = args.index("--") if "--" in args else len(args)
-        command = ["claude", "--model", CLAUDE_MODELS["opus"], "--effort", "xhigh", "--name", name, *args[:end],
+        command = ["claude", "--model", CLAUDE_MODELS["opus"], "--effort", "medium", "--name", name, *args[:end],
                    "--settings", json.dumps(settings), "--append-system-prompt", prompt,
                    "--dangerously-skip-permissions", "--disallowedTools=AskUserQuestion", *args[end:],
                    *([first_prompt] if first_prompt else [])]

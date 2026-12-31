@@ -236,7 +236,7 @@ and the chief's launch against a stub `claude`.
 
 `cos chief` runs `claude` on `claude-opus-5-6`,
 the model `opus` names in a harness spec,
-at `--effort xhigh` with the `Concise` output style and the advisor off,
+at `--effort medium` with the `Concise` output style and the advisor off,
 `--name cos-<repo dir>`,
 the terms in `--append-system-prompt`,
 `--dangerously-skip-permissions`,
