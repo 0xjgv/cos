@@ -123,6 +123,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
 import time
 from contextlib import ExitStack, contextmanager
@@ -131,7 +132,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import board
-import claim
 import effects
 import human
 import keys
@@ -397,11 +397,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             # A ready PR of a task with one of gated's fields reaches the human only once its head is verified, as cos
             # evidence judges it.
             ready = s.get("ready")
-            g = shown.get("fields") or {}  # the task as one read has it: its fields and who set them
-            gated = any(x.get(k) for x in (f, g) for k in ("check", "brief", "needs_review", "done_items"))
-            moved = g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
+            gated, moved = drift(t, shown)
             problems, _, r, labels, _ = (
-                (["its task changed while it was read"], [], None, [], "") if ready and (moved or gated and g != f)
+                (["its task changed while it was read"], [], None, [], "") if ready and moved
                 else verify.judge(shown, s) if ready and gated else ([], [], None, [], ""))
             if ready and not problems:
                 # The base it was verified on goes in its ask, then the labels, not its title, which the merge
@@ -462,6 +460,15 @@ def watch_items(objects, claimed=()):
         except (KeyError, TypeError, AttributeError) as exc:
             print(f"cos queue: {url}: skipped, bad data: {exc!r}", file=sys.stderr)
     return items
+
+
+def drift(t, shown):
+    """(gated, moved) of task t between the board's read of it and shown, its ledger show: gated, whether either has a
+    field that needs its head verified; moved, whether its PR differs, it ended or, gated, its lead or any field does."""
+    f, g = t.get("fields") or {}, shown.get("fields") or {}
+    gated = any(x.get(k) for x in (f, g) for k in ("check", "brief", "needs_review", "done_items"))
+    return gated, bool(g.get("pr") != f.get("pr") or shown.get("state") in ("done", "dropped")
+                       or gated and (g != f or shown.get("lead") != t.get("lead")))
 
 
 def at_head(h, sha):
@@ -852,7 +859,7 @@ def merge(item, kept=None):
     kept, for a chief's merge, the patterns of the repos the human alone merges (profiles.kept_repos): refused when the
     repo GitHub names is one, since GitHub redirects the URL of a repo that was renamed or moved to another owner.
     A chief's merge also reads its task again last (changed). Returns (merged, method or why not), merged only once
-    GitHub reads the PR MERGED; one gh took marks the item sent, merged or not (unmerged)."""
+    GitHub reads the PR MERGED at that head; one gh took marks the item sent, merged or not (unmerged)."""
     ref, gh = keys.change_ref(item["pr"], strict=True), str(prstate.HERE / "cos-gh")
     if not ref or ref[0] != "pr" or not item["sha"]:
         return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
@@ -904,13 +911,17 @@ def merge(item, kept=None):
     # gh exits 0 too when it only queued the PR. Read again while it reads open: GitHub can answer with an older state.
     for wait in (0, 1, 1):
         time.sleep(wait)
-        ok, out, err = read("pullRequest(number:$n){state}")
+        ok, out, err = read("pullRequest(number:$n){state headRefOid}")
         try:
-            state = json.loads(out)["data"]["repository"]["pullRequest"]["state"]
+            pr = json.loads(out)["data"]["repository"]["pullRequest"]
+            state, head = pr["state"], pr["headRefOid"]
         except (ValueError, KeyError, TypeError):
-            return False, f"gh took the merge, but the PR's state could not be read: {(err or out).strip() or 'no output'}"
+            why = verify.escaped((err or out).strip()) or "no output"
+            return False, f"gh took the merge, but the PR's state could not be read: {why}"
         if state != "OPEN":
             break
+    if state == "MERGED" and head != item["sha"]:
+        return False, f"GitHub merged it at {head}, which is not the head judged, {item['sha']}"
     if state == "MERGED":
         return True, method
     return False, "it is queued on GitHub and not merged yet" if state == "OPEN" else f"it is {str(state).lower()} on GitHub"
@@ -923,29 +934,48 @@ def unmerged(item, why):
 
 def changed(item):
     """Why a chief's merge of item stops, from its task's ledger show right before the merge: the task moved since the
-    queue read it (its PR, its end, one of gated's fields), the chief held it, or the human decided its head. Else None."""
+    queue read it (drift), the chief held it, or the human decided its head. Else None."""
     shown = show_task(item["task"], dict(os.environ, LEDGER_DIR=item["dir"]))
     if shown is None:
         return f"its task {item['task']} could not be read"
-    was, now = item["t"].get("fields") or {}, shown.get("fields") or {}
-    if shown.get("state") in ("done", "dropped") or any(
-            was.get(k) != now.get(k) for k in ("pr", "check", "brief", "needs_review", "done_items")):
+    if drift(item["t"], shown)[1]:
         return f"its task {item['task']} changed while it was read"
-    if held(now, item["sha"]):
+    if held(shown.get("fields") or {}, item["sha"]):
         return f"it is held at {item['sha'][:7]}: its task {item['task']} was sent back"
     if verdicts(item["sha"], item["pr"], shown["history"]) & {"approve", "reject"}:
         return f"the human decided it at {item['sha'][:7]}"
     return None
 
 
+# What may stand between a chief's harness and the cos merge it runs, besides that command's own process.
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
+
+
 def not_chief():
     """None when the live chief of the ledger LEDGER_DIR names runs this process, else why not: COS_ROLE is not chief,
-    or this process is not in the session of a live process its chief.json records (claim.chiefs_own)."""
+    or another process than a shell stands between this one and the chief's harness, whatever ps calls it. The harness
+    is a live process the ledger's chief.json records or, under a wrapper it records (an npm install's node), the
+    wrapper's child whose Claude Code registry names the recorded conversation."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return "this is no chief's session (COS_ROLE=chief and LEDGER_DIR)"
-    pids = {p["pid"] for p in restart.running(restart.chief_record(ledger))}
-    return None if claim.chiefs_own(pids, direct=True) else f"it does not run in the live chief {ledger}/chief.json records"
+    rec = restart.chief_record(ledger)
+    recorded = {p["pid"]: p.get("config") or rec.get("config") for p in restart.running(rec)}
+    if not recorded:
+        return f"no live process is recorded in {ledger}/chief.json"
+    try:
+        rows = human.table() or {}
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"its process table cannot be read ({exc})"
+    for pid in human.lineage(rows, os.getpid())[0][1:]:
+        up, _, name = rows[pid]
+        if pid in recorded:
+            return None
+        if up in recorded and (restart.registry(pid, recorded[up]) or {}).get("sessionId", "") == rec.get("conv"):
+            return None
+        if name.lstrip("-") not in SHELLS:
+            return f"{name} (pid {pid}) stands between it and the chief {ledger}/chief.json records"
+    return f"it does not run under the chief {ledger}/chief.json records"
 
 
 def to_merge(url, ledger):

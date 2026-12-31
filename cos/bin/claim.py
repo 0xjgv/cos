@@ -639,12 +639,11 @@ def record_chief(kind, native):
         tmp.replace(path)
 
 
-def chiefs_own(pids, rows=None, direct=False):
+def chiefs_own(pids, rows=None):
     """Whether this hook runs in the session of the chief or asker that runs as one of pids: a session it starts from
     its shell (`claude -p`, `claude --resume`) runs its hooks under its process too, but under its own agent process
     first. A process of pids not named as an agent (an npm install's node) may wrap its harness's own process, so for
-    it any agent between counts as its own, or with direct only its child, so no session its harness starts does. rows: a
-    process table already read (human.table), else one is read."""
+    it any agent between counts as its own. rows: a process table already read (human.table), else one is read."""
     import human
     if rows is None:
         try:
@@ -652,12 +651,11 @@ def chiefs_own(pids, rows=None, direct=False):
         except (OSError, subprocess.TimeoutExpired):
             return False
     chain, _ = human.lineage(rows or {}, os.getpid())
-    between = []
+    between = False
     for p in chain[1:]:
         if p in pids:
-            return not between or rows[p][2] not in human.AGENTS and (
-                not direct or all(rows[a][0] == p for a in between))
-        between += [p] if rows[p][2] in human.AGENTS else []
+            return not (between and rows[p][2] in human.AGENTS)
+        between = between or rows[p][2] in human.AGENTS
     return False
 
 

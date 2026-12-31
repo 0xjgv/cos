@@ -6,6 +6,8 @@ import http.client
 import io
 import json
 import os
+import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -120,22 +122,31 @@ class Machine(unittest.TestCase):
         # as the loop reads the PR:
         # read-<name>.json, else nothing; before, MERGED once pr-merged exists, else OPEN. A merge that succeeds runs
         # on-merge, when it exists: what lands while the merge runs.
-        # The read right after a merge gh took (a query with no merge method) gets merge-state, else MERGED. A merge read
-        # runs on-read first, when it exists, and names the repo asked for, or github-name, only when asked to.
-        merged_read = '{"data":{"repository":{"pullRequest":{"state":"%s"}}}}\\n'
+        # The read right after a merge gh took (a query with no merge method) gets merge-state, else MERGED, at merge-head,
+        # else the head read before, or the whole of merge-error on stderr. A merge read runs on-read first, when it
+        # exists. Either names the repo (the one asked for, or github-name), a state and a head only when asked to.
+        merged_read = '{"data":{"repository":{"pullRequest":%s}}}\\n'
         merge_read = '{"data":{"repository":{"nameWithOwner":"%s","viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
-        stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
+        stub(bin_, "gh", """asked() {  # a PR's JSON on stdin, less the fields query $1 does not ask for
+    case $1 in *[{" "]state[}" "]*) cat ;; *) sed -E 's/"state": "[A-Z]*", //' ;; esac |
+        case $1 in *headRefOid*) cat ;; *) sed -E 's/, "headRefOid": "[0-9a-f]*"//' ;; esac
+}
+"""
+                         f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f'"api graphql") n=; o=; r=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; o0=*) o=${{a#o0=}} ;; '
                          f'r0=*) r=${{a#r0=}} ;; n0=*) p=${{a#n0=}} ;; o=*) mo=${{a#o=}} ;; r=*) mr=${{a#r=}} ;; esac; done; p=${{p:+$o+$r+$p}}; '
                          f'[ -n "$p" ] && rm {t}/read-fails-$p 2>/dev/null && exit 1; '
                          f'[ -n "$p" ] && [ -e {t}/merged-$p ] && exec cat {t}/read-$p.json; '
                          f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
                          f"else case \"$*\" in *viewerDefaultMergeMethod*) ;; *) printf '{merged_read}' "
-                         f"\"$(cat {t}/merge-state 2>/dev/null || echo MERGED)\"; exit ;; esac; "
+                         f"\"$([ -e {t}/merge-error ] && cat {t}/merge-error >&2 || {{ sed -E "
+                         f"\"s/(.state.: .)[A-Z]*/\\1$(cat {t}/merge-state 2>/dev/null || echo MERGED)/; "
+                         f"s/(.headRefOid.: .)[0-9a-f]*/\\1$(cat {t}/merge-head 2>/dev/null || sed -E 's/.*headRefOid.: .([0-9a-f]*).*/\\1/' {t}/github-$n.json)/\" "
+                         f"{t}/github-$n.json | asked \"$*\"; }})\"; exit ;; esac; "
                          f"[ ! -e {t}/on-read ] || . {t}/on-read; "
                          f"case \"$*\" in *nameWithOwner*) name=$(cat {t}/github-name 2>/dev/null || echo $mo/$mr) ;; *) name= ;; esac; "
-                         f"printf '{merge_read}' \"$name\" \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
+                         f"printf '{merge_read}' \"$name\" \"$(if [ -e {t}/github-$n.json ]; then asked \"$*\" <{t}/github-$n.json; else echo null; fi)\"; fi ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
                          f'u=${{3#https://github.com/}}; r=${{u#*/}}; '
                          f'touch "{t}/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}"; '
@@ -1166,6 +1177,15 @@ class Decide(Machine):
                 self.assertIn(f"/pull/1 was sent to GitHub to merge, nothing recorded: {why}",
                               self.decide("cos-x:ready:r", "approve", code=1))
         self.assertEqual((len(self.log()), self.doc(1)["due"]), (before, 0))
+        (self.tmp / "merge-state").unlink()
+        (self.tmp / "merge-head").write_text("e" * 40)
+        self.assertIn(f"nothing recorded: GitHub merged it at {'e' * 40}, which is not the head judged, {'1' * 40}",
+                      self.decide("cos-x:ready:r", "approve", code=1))
+        (self.tmp / "merge-error").write_text("x\n\x1b[2J\u061c")
+        self.assertIn("could not be read: x\\x0a\\x1b[2J\\u061c\n", self.decide("cos-x:ready:r", "approve", code=1))
+        self.assertEqual(len(self.log()), before)
+        for name in ("merge-head", "merge-error"):
+            (self.tmp / name).unlink()
         self.watch(watched(7))
         (self.tmp / "merge-state").write_text("OPEN")
         self.assertIn("it is queued on GitHub and not merged yet", self.decide("watch:ready:o/r#7", "approve", code=1))
@@ -1876,6 +1896,67 @@ class ChiefMerge(Machine):
         (self.tmp / "on-read").write_text(f"touch {self.tmp}/show-fails")
         self.refused("its task r could not be read")
 
+    def test_any_field_or_the_lead_of_a_gated_task_that_changes_stops_the_merge(self):
+        item = {"task": "r", "dir": str(self.ledger), "sha": "1" * 40, "pr": self.URL}
+        review_queue = self.module()
+        for gate in ({}, {"check": "make test"}):
+            fields = {"pr": self.URL, "evidence": "e.json", **gate}
+            board = {"id": "r", "lead": "r", "fields": fields}
+            for change in ({"fields": {**fields, "requires": "pg"}}, {"fields": {**fields, "evidence": ""}}, {"lead": "x"}, {}):
+                with self.subTest(gate=gate, change=change), mock.patch.object(
+                        review_queue, "show_task", return_value={**board, "state": "active", "history": [], **change}):
+                    self.assertEqual(review_queue.changed({**item, "t": board}),
+                                     "its task r changed while it was read" if gate and change else None)
+
+    def module(self):
+        import review_queue
+        return review_queue
+
+    def test_only_shells_may_stand_between_the_chiefs_harness_and_the_command(self):
+        # Each chain from the command's parent up; 90 is the process chief.json records, 80 runs its conversation in a
+        # registry of its own, 60 another.
+        review_queue, me = self.module(), os.getpid()
+        config = self.tmp / "claude"
+        for pid, conv in ((80, "conv-w"), (60, "conv-other")):
+            (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
+        rec = {"conv": "conv-w", "procs": [{"pid": 90, "config": str(config)}]}
+        shell, claude, wrapper = (70, "zsh"), (90, "claude"), (90, "node")
+        for chain, named in (((shell, claude), None), (((70, "-zsh"), (71, "bash"), claude), None), ((claude,), None),
+                             ((shell, (80, "claude"), wrapper), None), ((shell, (80, "node"), wrapper), None),
+                             ((shell, (60, "claude"), (71, "zsh"), claude), "claude (pid 60)"),
+                             ((shell, (60, "claude"), claude), "claude (pid 60)"),
+                             ((shell, (60, "node"), (71, "bash"), claude), "node (pid 60)"),
+                             ((shell, (60, "agent-x"), (71, "zsh"), (80, "claude"), wrapper), "agent-x (pid 60)"),
+                             ((shell, (60, "node"), wrapper), "node (pid 60)"),
+                             (((61, "timeout"), shell, claude), "timeout (pid 61)"),
+                             (((61, "python3"), shell, claude), "python3 (pid 61)"),
+                             ((shell,), "it does not run under the chief")):
+            pids = [me, *(p for p, _ in chain)]
+            rows = {p: (up, "??", name) for p, up, name in zip(pids, [*pids[1:], 1], ["python3", *(n for _, n in chain)])}
+            with self.subTest(chain=chain), mock.patch.dict(os.environ, COS_ROLE="chief", LEDGER_DIR=str(self.ledger)), \
+                    mock.patch.object(review_queue.human, "table", return_value=rows), \
+                    mock.patch.object(review_queue.restart, "chief_record", return_value=rec), \
+                    mock.patch.object(review_queue.restart, "running", return_value=rec["procs"]):
+                got = review_queue.not_chief()
+                self.assertTrue(got is None if named is None else got and got.startswith(named), got)
+
+    def test_a_real_chain_through_a_shell_merges_and_through_another_program_does_not(self):
+        # The system's ps, not the fixture's: this process, the recorded chief, over real shells and a program named node.
+        fixture = str(ROOT / "tests/fixtures/bin")
+        env = {**self.env, "PATH": ":".join(p for p in self.env["PATH"].split(":") if p != fixture)}
+        (self.tmp / "node").symlink_to(shutil.which("bash"))
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(['merge', {self.URL!r}]))"
+        run = f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}; exit $?"
+
+        def through(*argv):
+            return subprocess.run([*argv, "-c", run], capture_output=True, text=True, env=env)
+        got = through(str(self.tmp / "node"))
+        self.assertEqual(got.returncode, 3, got.stdout + got.stderr)
+        self.assertRegex(got.stderr, r"and node \(pid \d+\) stands between it and the chief ")
+        self.assertNotIn("pr merge", self.read("gh.log"))
+        got = through("bash")
+        self.assertEqual(got.returncode, 0, got.stderr)
+
     def test_a_pr_github_only_queued_is_not_recorded_as_merged(self):
         (self.tmp / "merge-state").write_text("OPEN")
         before = self.log()
@@ -2585,7 +2666,7 @@ class BaseMoved(unittest.TestCase):
         pr = {"state": "OPEN", "baseRefName": "main", "headRefOid": "1" * 40, "baseRef": {"target": {"oid": "2" * 40}}}
         github = json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": pr}}})
         item = {"pr": self.prs["r"]["url"], "sha": "1" * 40, "base": "main"}
-        after = json.dumps({"data": {"repository": {"pullRequest": {"state": "MERGED"}}}})
+        after = json.dumps({"data": {"repository": {"pullRequest": {"state": "MERGED", "headRefOid": "1" * 40}}}})
         with at(self.tmp / "state"), mock.patch.object(
                 review_queue, "run", side_effect=[(True, github, ""), (True, "", ""), (True, after, "")]) as run, \
                 mock.patch.object(review_queue.verify, "moved", side_effect=RuntimeError("odd\nrecord")), \

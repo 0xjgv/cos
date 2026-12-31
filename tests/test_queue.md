@@ -256,11 +256,23 @@ and each refusal with its cause, no `gh pr merge` call and the ledger's bytes un
 a repo `merges.json` names in another case, and each malformed or unreadable `merges.json`, while one that names only other repos lets the merge through;
 failing checks, pending checks, open threads, a held head, a head `cos verify` has not verified, and one the human rejected;
 a head or base that moved on GitHub;
-a caller with another `COS_ROLE` or none, no `LEDGER_DIR`, a ledger with no chief, an agent `chief.json` does not record, a recorded pid another process has now, or no `chief.json`;
+a caller with another `COS_ROLE` or none,
+no `LEDGER_DIR`,
+a ledger with no chief,
+any process but a shell between the command and the chief's harness (on simulated tables, and on the system's `ps` through a real program named `node`),
+a wrapper's child that runs another conversation than the recorded one,
+a recorded pid another process has now,
+or no `chief.json`;
 a `watch:ready:` PR and another ledger's, each naming the queue item the human merges;
 an unreadable `wakes.db`, an unreadable ledger, and a URL not as GitHub writes a PR's (`/files`, a fragment);
-a task the human rejected, the chief held, or that moved, changed a gate or ended while GitHub was read, or that no longer reads;
+a task the human rejected, the chief held, or that moved or ended, or, gated, changed any field or its lead, while GitHub was read, or that no longer reads;
 a `merges.json`, or its folder, that links to nothing;
 a base name with control and bidirectional characters printed escaped.
-A PR `gh pr merge` only queued (it still reads open after) is said to be sent, queued and not merged yet, with no note, and an approve of the human's says the same and records nothing, also when the state after reads closed or cannot be read, and refuses a PR that is not open before the merge.
+A PR `gh pr merge` only queued (it still reads open after) is said to be sent,
+queued and not merged yet,
+with no note,
+one merged at another head is said so with both heads,
+and an approve of the human's says the same and records nothing,
+also when the state after reads closed or cannot be read,
+and refuses a PR that is not open before the merge.
 `Queue` holds what the queue lists, `Decide` what a decision records, merges and sends, `ChiefMerge` what `cos merge` does, and `Asker` the asker's pane, each a unit of its own on the machine `Machine` sets up.
