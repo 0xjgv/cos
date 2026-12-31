@@ -40,6 +40,7 @@ One reader per format, in `cos/bin/`:
   so a test that forgets its Reason stub sends nothing and never pops up the human.
   A variable a test needs goes in `PASSED` or `JUNK`, never through the runner's environment.
   Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where every lead meets): a unit starts only while it holds one, so leads running `cos verify` at once share the cores instead of each taking all of them.
+  The runner caches each passing unit's elapsed time in `~/.cache/cos-test-times.json` so later runs start the slowest units first (falling back to `.sh` files then test count when absent or unreadable), and wakes on `SIGCHLD` to refill freed slots at once.
   A unit runs in a process group of its own and may run 900 s (`python3.13 scripts/test.py --timeout <seconds>` sets it): past that the runner kills the group, frees its slot and fails the unit as `timed out after 900 s`, with the output it had printed.
   The default leaves room for a slow machine: the slowest healthy unit, `test_queue.Decide`, took 95 s in a full run on a 10-core Mac, and a unit takes longer while other runners share its slots.
   It is short enough that CI, whose run takes about 6 minutes, names a hung unit before its job's 30 minutes end.

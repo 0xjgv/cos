@@ -367,3 +367,59 @@ class RunnerTests(unittest.TestCase):
         os.killpg(runner.pid, signal.SIGKILL)
         runner.wait()
         self.gone(started, "the unit's process group outlived its runner's")
+
+    def test_cached_timings_order_slowest_units_first_and_corrupt_or_list_leaves_order_alone(self):
+        slow = "import time, unittest\nclass SlowTests(unittest.TestCase):\n    def test_0(self):\n        time.sleep(0.35)\n"
+        root = self.tree({"a.sh": "true\n", "test_fast.py": module("FastTests", 2), "test_slow.py": slow})
+        cache = root / "home" / ".cache" / "cos-test-times.json"
+        # --list writes no timing cache.
+        listed = subprocess.run([sys.executable, "scripts/test.py", "--list"], cwd=root, capture_output=True, text=True,
+                                timeout=60)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertFalse(cache.exists())
+        # First run uses the default order and writes passing elapsed times.
+        first = subprocess.run([sys.executable, "scripts/test.py", "-j", "1"], cwd=root, capture_output=True, text=True,
+                               timeout=60)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", first.stdout, re.M),
+                         ["a.sh", "test_fast.FastTests", "test_slow.SlowTests"])
+        saved = json.loads(cache.read_text())
+        self.assertGreater(saved["test_slow.SlowTests"], saved["a.sh"])
+        # Second run in the same HOME starts the slowest cached unit first.
+        second = subprocess.run([sys.executable, "scripts/test.py", "-j", "1"], cwd=root, capture_output=True, text=True,
+                                timeout=60)
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", second.stdout, re.M)[0], "test_slow.SlowTests")
+        # A failing unit is not saved into the cache.
+        (root / "tests" / "fail.sh").write_text("exit 1\n")
+        failed = subprocess.run([sys.executable, "scripts/test.py", "fail.sh"], cwd=root, capture_output=True, text=True,
+                                timeout=60)
+        self.assertEqual(failed.returncode, 1)
+        self.assertNotIn("fail.sh", json.loads(cache.read_text()))
+        (root / "tests" / "fail.sh").unlink()
+        # A corrupt or non-dict cache falls back cleanly to the default order.
+        for bad in ("{not json", "[]"):
+            cache.write_text(bad)
+            again = subprocess.run([sys.executable, "scripts/test.py", "-j", "1"], cwd=root, capture_output=True,
+                                   text=True, timeout=60)
+            self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+            self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", again.stdout, re.M),
+                             ["a.sh", "test_fast.FastTests", "test_slow.SlowTests"])
+
+    def test_uv_cache_dir_from_environment_is_reused_without_calling_uv(self):
+        root = self.tree({"test_env.py": ENV_PROBE})
+        stub_bin = root / "stub-bin"
+        stub_bin.mkdir()
+        called = root / "uv-called"
+        uv_stub = stub_bin / "uv"
+        uv_stub.write_text(f"#!/bin/sh\ntouch {called}\nexit 1\n")
+        uv_stub.chmod(0o755)
+        cache = root / "my-uv-cache"
+        env = {"PATH": f"{stub_bin}{os.pathsep}{os.environ['PATH']}", "HOME": str(root / "home"),
+               "UV_CACHE_DIR": str(cache)}
+        run = subprocess.run([sys.executable, "scripts/test.py"], cwd=root, env=env, capture_output=True, text=True,
+                             timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertFalse(called.exists(), "runner spawned uv even though UV_CACHE_DIR was already set")
+        imports = [json.loads(line) for line in (root / "env.jsonl").read_text().splitlines()]
+        self.assertEqual([seen["UV_CACHE_DIR"] for seen in imports], [str(cache), str(cache)])
