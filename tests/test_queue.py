@@ -1913,16 +1913,16 @@ class ChiefMerge(Machine):
         return review_queue
 
     def test_only_shells_may_stand_between_the_chiefs_harness_and_the_command(self):
-        # Each chain from the command's parent up; 90 is the process chief.json records, 80 runs its conversation in a
-        # registry of its own, 60 another.
+        # Each chain from the command's parent up; 90 is the process chief.json records, and 80 its child, which a
+        # registry of its own shows on the recorded conversation.
         review_queue, me = self.module(), os.getpid()
         config = self.tmp / "claude"
-        for pid, conv in ((80, "conv-w"), (60, "conv-other")):
-            (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
+        (config / "sessions/80.json").write_text(json.dumps({"pid": 80, "sessionId": "conv-w"}))
         rec = {"conv": "conv-w", "procs": [{"pid": 90, "config": str(config)}]}
         shell, claude, wrapper = (70, "zsh"), (90, "claude"), (90, "node")
         for chain, named in (((shell, claude), None), (((70, "-zsh"), (71, "bash"), claude), None), ((claude,), None),
-                             ((shell, (80, "claude"), wrapper), None), ((shell, (80, "node"), wrapper), None),
+                             ((shell, (80, "claude"), wrapper), "claude (pid 80)"),
+                             ((shell, (80, "node"), claude), "node (pid 80)"),
                              ((shell, (60, "claude"), (71, "zsh"), claude), "claude (pid 60)"),
                              ((shell, (60, "claude"), claude), "claude (pid 60)"),
                              ((shell, (60, "node"), (71, "bash"), claude), "node (pid 60)"),

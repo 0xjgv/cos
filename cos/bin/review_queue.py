@@ -947,20 +947,19 @@ def changed(item):
     return None
 
 
-# What may stand between a chief's harness and the cos merge it runs, besides that command's own process.
+# What may stand between a chief's recorded process and the cos merge it runs, besides that command's own process.
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 
 
 def not_chief():
     """None when the live chief of the ledger LEDGER_DIR names runs this process, else why not: COS_ROLE is not chief,
-    or another process than a shell stands between this one and the chief's harness, whatever ps calls it. The harness
-    is a live process the ledger's chief.json records or, under a wrapper it records (an npm install's node), the
-    wrapper's child whose Claude Code registry names the recorded conversation."""
+    or another process than a shell stands between this one and a live process the ledger's chief.json records,
+    whatever ps calls it. So a chief recorded as a wrapper of its harness (an npm install's node) merges nothing: no
+    record tells that harness from a session it starts."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return "this is no chief's session (COS_ROLE=chief and LEDGER_DIR)"
-    rec = restart.chief_record(ledger)
-    recorded = {p["pid"]: p.get("config") or rec.get("config") for p in restart.running(rec)}
+    recorded = {p["pid"] for p in restart.running(restart.chief_record(ledger))}
     if not recorded:
         return f"no live process is recorded in {ledger}/chief.json"
     try:
@@ -968,11 +967,9 @@ def not_chief():
     except (OSError, subprocess.TimeoutExpired) as exc:
         return f"its process table cannot be read ({exc})"
     for pid in human.lineage(rows, os.getpid())[0][1:]:
-        up, _, name = rows[pid]
         if pid in recorded:
             return None
-        if up in recorded and (restart.registry(pid, recorded[up]) or {}).get("sessionId", "") == rec.get("conv"):
-            return None
+        name = rows[pid][2]
         if name.lstrip("-") not in SHELLS:
             return f"{name} (pid {pid}) stands between it and the chief {ledger}/chief.json records"
     return f"it does not run under the chief {ledger}/chief.json records"

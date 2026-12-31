@@ -260,7 +260,8 @@ a caller with another `COS_ROLE` or none,
 no `LEDGER_DIR`,
 a ledger with no chief,
 any process but a shell between the command and the chief's harness (on simulated tables, and on the system's `ps` through a real program named `node`),
-a wrapper's child that runs another conversation than the recorded one,
+a child of the recorded process that runs the recorded conversation too,
+under a wrapper or not,
 a recorded pid another process has now,
 or no `chief.json`;
 a `watch:ready:` PR and another ledger's, each naming the queue item the human merges;

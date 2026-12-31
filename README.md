@@ -482,8 +482,9 @@ Leads, teammates, the asker and every other session merge nothing.
 
 `cos merge` refuses, with the cause and with nothing merged or recorded, unless all of these hold:
 
-- It runs in the ledger's live chief: `COS_ROLE` is `chief`, and only shells stand between it and the chief's harness, a process `$LEDGER_DIR/chief.json` records (or, under a recorded wrapper such as an npm install's `node`, its child that runs the recorded conversation).
+- It runs in the ledger's live chief: `COS_ROLE` is `chief`, and only shells stand between it and a live process `$LEDGER_DIR/chief.json` records.
   Any other process between, such as a `claude -p` the chief starts, whatever `ps` calls it, or `timeout`, is named and refused (exit 3).
+  A chief whose `claude` runs under a wrapper (an npm install's `node`) is refused too: merge its PRs yourself, or install Claude Code's own binary.
 - The PR's repo is not one you keep for yourself, by its URL and by the name GitHub gives it right before the merge, since GitHub redirects the old URL of a repo that moved.
 - `cos queue` lists the PR as ready, not held, for a task of that ledger.
   A `watch:ready:` item, or a PR of another ledger's task, is yours to merge.
