@@ -39,7 +39,7 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   though each read fails.
 - `ProbeTests`: a quiet PR with a new comment, review, thread reply or `updatedAt`, read in full in the next pass and one beside it, unchanged, not;
   a new comment, or a thread reply, waking its session two passes on;
-  both queries asking for the fields the probe compares, and the full one for each check's app;
+  both queries asking for the fields the probe compares, and the full one for each check's start, app, workflow and event;
   a held wake confirmed at the next pass after a probe that took 6 s, and 60 s after a confirming read that failed;
   a failed read of a changed PR leaving its own next read where it was;
   a probe that stalls on two owners ended at its one limit, the third's answer used;
@@ -49,7 +49,12 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   a PR GitHub names in an error left as it was while the changed one beside it is read;
   a `last` stored with no `mark` read once and waking nobody again;
   and a pushed branch of a changed PR's repo read in the same call, so a merge at its push takes its pusher on.
-- `CadenceTests`: the hot delay (60 s) for a running check, a fresh head, a fresh push or a wake held to settle, and the cold one for the rest, each read by a pass within `DRIFT_S` of its due and not before;
+- `CadenceTests`: the hot delay (60 s) for a running check,
+  an open PR's merge state GitHub is still computing (the read that then finds the conflict flags and wakes it),
+  a fresh head,
+  a fresh push or a wake held to settle,
+  and the cold one for the rest,
+  each read by a pass within `DRIFT_S` of its due and not before;
   a hot PR whose read takes 10 s read at each of three passes starting 0.3, 60.1 and 120.2 s in, its next read due from when its read began;
   a branch with a pending push 33 minutes old read in the same call as its repo's PR, which a later `cos watch` made due and which reads merged at that push, so the watcher gets the end notice in that pass, the pusher at the PR's next read, and the PR then ends and leaves the reads;
   a pusher moved onto a PR the same pass read merged and ended (its one watcher had declined) told nothing and closed by none at the PR's next read, which takes the PR out of the reads again;
@@ -60,6 +65,11 @@ Covers the read side of `cos/bin/wakes.py`'s pass (`wakes.tick`): GitHub read as
   a merged PR whose branch read still lists it open keeping its end;
   and a merge that makes its PR due at once (`review_queue.read_now`) while that PR's read is out keeping its next read due at once, for a PR already due at once too.
 - `BaseTests`: a conflict wakes once per base head, a base that moves under a failed check wakes nobody, and a check GitHub never started wakes nobody while a real failure beside it does.
+- `ReplacedRunTests`: a cancelled run with a newer run of the same check read as the newer one, passed (ready, nobody woken), neutral, running, queued with no start, failed or cancelled again, whichever GitHub lists first;
+  a cancelled run read as failed when it is alone or beside an older run, one of the same second, another job, workflow, app or event, a job of its name in the same workflow run, or a skipped or stale run;
+  one of no workflow (another app's, or an app GitHub does not name) never replaced;
+  a real failure beside a newer passing run of its name read as failed, whatever its workflow or app;
+  and a replaced run hiding neither a failure beside it nor one the read did not hold.
 - `CrashTests`: a pass killed by a `BaseException`,
   as a kill ends it,
   between a wake's send and its record (the next pass sends it once more and records it),
