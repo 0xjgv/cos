@@ -1685,8 +1685,7 @@ class Decide(Machine):
 
 
 class ChiefMerge(Machine):
-    """cos merge: what a ledger's live chief merges and records, and each refusal, which calls no gh pr merge and
-    writes nothing. The chief is this test's process (Machine.chief), shown above the command by the fixture's ps."""
+    """cos merge, whose chief is this test's process (Machine.chief), shown above the command by the fixture's ps."""
 
     URL = "https://github.com/o/r/pull/1"
 
@@ -1726,7 +1725,7 @@ class ChiefMerge(Machine):
                          {"kind": "say", "actor": "driver", "task": "r",
                           "text": f"chief merged: {self.URL} @ {'1' * 40} (squash)"})
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
-        self.assertLessEqual(self.doc(1)["due"], time.time())  # its end notice goes at the next pass
+        self.assertLessEqual(self.doc(1)["due"], time.time())
 
     def test_a_merge_whose_record_failed_says_the_merge_stands(self):
         (self.tmp / "on-merge").write_text(f"chmod 444 {self.ledger}/events.jsonl")

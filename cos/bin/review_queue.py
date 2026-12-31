@@ -844,7 +844,7 @@ def in_ledger(ledger):
 
 
 def merge(item, kept=None):
-    """Merge a ready PR at the head the human saw, by the repo's default merge method, read here with the PR's base and
+    """Merge a ready PR at the head its item shows, by the repo's default merge method, read here with the PR's base and
     head on GitHub: refused unless each is the item's, an item with no base included, since the loop's read may predate
     a retarget or a push, and when the base moved over its files since cos verify (verify.moved, at the tip read here).
     kept, for a chief's merge, the patterns of the repos the human alone merges (profiles.kept_repos): refused when the
@@ -896,7 +896,7 @@ def merge(item, kept=None):
 
 def not_chief():
     """None when the live chief of the ledger LEDGER_DIR names runs this process, else why not: COS_ROLE is not chief,
-    or no process its chief.json records is the nearest agent above this one (claim.chiefs_own)."""
+    or this process is not in the session of a live process its chief.json records (claim.chiefs_own)."""
     ledger = os.environ.get("LEDGER_DIR")
     if os.environ.get("COS_ROLE") != "chief" or not ledger:
         return "this is no chief's session (COS_ROLE=chief and LEDGER_DIR)"
@@ -910,13 +910,13 @@ def to_merge(url, ledger):
         objects = wakes.read()
     except wakes.Error as exc:
         return None, f"wakes.db not read: {exc}"
-    key, read = keys.change_key(url), ([], objects)  # no Rex worker: a prompt is no PR
+    key, read = keys.change_key(url), ([], objects)  # []: Rex's workers only add prompts
 
     def rows(only):
         items, problems, _, _ = queue(only=only, read=read)
         return [i for i in items if i["kind"] in ("ready", "stalled") and keys.change_key(i["pr"]) == key], problems
     found, problems = rows(Path(ledger).name)
-    mine = [i for i in found if i["dir"]]  # not a cos watch item, which a ledger named watch reads too
+    mine = [i for i in found if i["dir"]]  # a cos watch item has none; a ledger named watch lists them too
     for i in mine:
         if i["kind"] != "ready":
             return None, f"it is not ready: {i['ask']}"
@@ -972,9 +972,9 @@ def as_chief(url):
 
 def read_now(item):
     """Marks item's PR, merged at its head, due a read at once (wakes.hurry), so cos serve's next pass, within a minute,
-    reads it and sends its end notice, not its next poll. as_human calls it once act or act_watch
-    returns or raises, and as_chief once its note was tried, on every exit after a merge: after the record and any
-    delivery of its reason were tried, since that notice may close the lead. A PR wakes.db does not hold, or a wakes.db that cannot be written, waits for the loop's next poll."""
+    reads it and sends its end notice, not its next poll. as_human and as_chief call it on
+    every exit after a merge, once the record and any delivery of its reason were tried, since that notice may close the
+    lead. A PR wakes.db does not hold, or a wakes.db that cannot be written, waits for the loop's next poll."""
     try:
         with wakes.editing("PR", keys.change_key(item["pr"])) as doc:
             wakes.hurry(doc, 0)
