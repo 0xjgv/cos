@@ -101,7 +101,7 @@ every promise and unfinished ask is a ledger request, an ask filed with `ledger 
 the chief never messages a lead for status, runs no background waiter for lead work, the human's answers or ledger events, and never polls;
 status is the `cos board` lines, each PR a Markdown link, a list of PRs waiting on the human comes from a fresh unfiltered board's "needs the human" group, whose `worker=waiting_input` rows are pane prompts, not PRs, and board output is never grepped or cut with `head`;
 a lead sends `DONE: PR ...` only for a criterion on its word, and any other PR needs no check of the chief's;
-`cos evidence` checks the evidence file against the brief's number of done criteria and the record of `cos verify`,
+`cos evidence` checks the evidence file against the number of done criteria `cos start` read in the brief and the record of `cos verify`,
 which ran each criterion's command,
 a criterion on the lead's word is one cos did not run,
 which the chief checks itself on the artifact,
