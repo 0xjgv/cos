@@ -107,18 +107,13 @@ listed, while it still resolves to itself; any other path gets 404.
 Runs under the system python3 (3.9); stdlib only.
 """
 
-import argparse
-import hmac
 import json
 import os
 import re
-import secrets
 import sys
 import time
 from contextlib import ExitStack, contextmanager
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 import board
 import effects
@@ -330,17 +325,21 @@ def report(lines):
         print(f"cos queue: {line}", file=sys.stderr)
 
 
-def ledger_items(ledger, live, reads, objects, claimed=None):
+def ledger_items(ledger, live, reads, objects, claimed=None, target=None, prs_only=False):
     """The ledger's queue items; claimed, when given, gains the PR of each open task, so its cos watch item
-    does not bypass the task's decisions."""
+    does not bypass the task's decisions. target, when given as (kind, ref), skips unrelated panes, task histories
+    and inbox reads while resolving one item. prs_only skips prompts and asks (cos start's queue cap)."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     found = effects.read_board(env)
-    inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
+    need_inbox = not prs_only and (target is None or target[0] == "ask")
+    inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) if need_inbox else []
     if found is None or inbox is None:
         return None
     name, items = Path(ledger).name, []
     prs = board.reads(objects or {}, found["tasks"])
     tasks = {t.get("id"): t for t in found["tasks"]}
+    want_prompt = not prs_only and (target is None or target[0] == "prompt")
+    want_pr = target is None or target[0] in ("ready", "stalled")
 
     def add(kind, ref, t, at, ask, **extra):
         t = t or {}
@@ -356,12 +355,16 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             f = t.get("fields") or {}
             if claimed is not None and keys.change_key(f.get("pr")):
                 claimed.add(keys.change_key(f.get("pr")))
-            if live is not None:
+            if target is not None and (not (want_prompt or want_pr) or t.get("id") != target[1]):
+                continue
+            if live is not None and want_prompt:
                 mine, records = lead_pane(t, live, reads, env)
                 if records is not None and effects.classify(records, time.time()) == "waiting_input":
                     r = effects.root(records)
                     add("prompt", t["id"], t, r.get("updated_at"), f"prompt: {r.get('msg') or '-'}",
                         session=mine[0]["session"], block=mine[0]["block"])
+            if not want_pr:
+                continue
             url, s = f.get("pr") or "", matched(prs.get(t["id"]), f.get("pr"))
             if not url or s and s.get("state") != "OPEN":
                 continue
@@ -592,7 +595,7 @@ def verdicts(sha, pr, events):
             and (not e.get("pr") or keys.change_key(e["pr"]) == keys.change_key(pr))}
 
 
-def queue(only=None, reads=None, read=None):
+def queue(only=None, reads=None, read=None, target=None, prs_only=False):
     """(the ranked items, the problems met reading them, the Rex workers, the wakes docs or None). only, a ledger's
     name or WATCH, keeps the items of that ledger or the cos watch items; None keeps all. While cos watch items are
     listed, every ledger is read, so a PR an open task of any ledger holds is left to its ledger item, and each one
@@ -601,7 +604,7 @@ def queue(only=None, reads=None, read=None):
     every = effects.ledgers()[1]
     found = [d for d in every if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
-    live = read[0] if read else effects.live_workers() if found else []
+    live = [] if prs_only else read[0] if read else effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     try:
@@ -610,11 +613,12 @@ def queue(only=None, reads=None, read=None):
         objects, why = None, exc
     if objects is None:
         problems.append(f"wakes.db not read: ready, stalled and cos watch PRs are not listed: {why}")
-    watching = only in (None, WATCH) and objects is not None
+    watching = only in (None, WATCH) and objects is not None and target is None
     claimed = set()
     for ledger in every if watching else found:
         kept = ledger in found
-        got = ledger_items(ledger, live if kept else None, reads, objects, claimed)
+        got = ledger_items(ledger, live if kept else None, reads, objects, claimed, target if kept else None,
+                           prs_only=prs_only)
         if got is None:
             problems.append(f"{ledger}: {UNREAD}")
         if kept:
@@ -659,7 +663,10 @@ def decide(qid, verdict, reason, shown=None):
 def find(qid):
     """(qid's item in the queue now, the Rex workers, None), else (None, None, why nothing is recorded). A cos watch
     item is refused while a ledger cannot be read: an open task there may hold its PR."""
-    items, problems, live, _ = queue(only=qid.split(":", 1)[0])
+    parts = qid.split(":", 2)
+    only = parts[0]
+    target = (parts[1], parts[2]) if len(parts) == 3 and parts[1] in RANK and not (only == WATCH and parts[1] == "ready") else None
+    items, problems, live, _ = queue(only=only, target=target)
     item = next((i for i in items if i["id"] == qid), None)
     if item is None:
         return None, None, "\n".join([f"cos decide: {qid} is not in the queue (unknown, or no longer waiting); "
@@ -1312,79 +1319,94 @@ load();
 """
 
 
-class Page(BaseHTTPRequestHandler):
-    """The queue page. Every request needs the token and a local Host (DNS rebinding);
-    a decision also needs a local Origin and a JSON body (any website can POST to localhost).
-    media, each capture path the last /items reply listed, and its kind: the only files /media sends."""
-    token, hosts, media = "", set(), {}
+def _page_class():
+    import hmac
+    from http.server import BaseHTTPRequestHandler
+    from urllib.parse import parse_qs, urlsplit
 
-    def log_message(self, *args):  # the default log prints each URL, token and all
-        pass
+    class Page(BaseHTTPRequestHandler):
+        """The queue page. Every request needs the token and a local Host (DNS rebinding);
+        a decision also needs a local Origin and a JSON body (any website can POST to localhost).
+        media, each capture path the last /items reply listed, and its kind: the only files /media sends."""
+        token, hosts, media = "", set(), {}
 
-    def reply(self, code, body, ctype="application/json"):
-        data = body if isinstance(body, bytes) else json.dumps(body).encode()
-        self.send_response(code)
-        for key, value in (("Content-Type", ctype), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
-                           ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"),
-                           ("X-Frame-Options", "DENY"),
-                           ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
-                                                       "style-src 'unsafe-inline'; connect-src 'self'; "
-                                                       "img-src 'self'; media-src 'self'; frame-ancestors 'none'")):
-            self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(data)
+        def log_message(self, *args):  # the default log prints each URL, token and all
+            pass
 
-    def allowed(self, token):
-        return self.headers.get("Host") in self.hosts and hmac.compare_digest(token.encode(), self.token.encode())
+        def reply(self, code, body, ctype="application/json"):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(code)
+            for key, value in (("Content-Type", ctype), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
+                               ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"),
+                               ("X-Frame-Options", "DENY"),
+                               ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
+                                                           "style-src 'unsafe-inline'; connect-src 'self'; "
+                                                           "img-src 'self'; media-src 'self'; frame-ancestors 'none'")):
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(data)
 
-    def do_GET(self):
-        url = urlsplit(self.path)
-        token = (parse_qs(url.query).get("t") or [""])[0] or self.headers.get("X-Cos-Token") or ""
-        if not self.allowed(token):
-            return self.reply(403, {"ok": False, "message": "forbidden"})
-        if url.path == "/":
-            return self.reply(200, PAGE.encode(), "text/html; charset=utf-8")
-        if url.path == "/items":
-            reads = {}
-            items, problems, live, objects = queue(reads=reads)
-            cards, more = kanban(items, live, reads, objects)
-            problems += [m for m in more if m not in problems]
-            Page.media = {m["path"]: m["kind"] for i in items for m in i.get("media") or []}
-            return self.reply(200, {"items": [public(i) for i in items],
-                                    "board": cards, "problems": problems})
-        if url.path == "/media":
-            # Only while a listed path resolves to itself: a symlink swapped in since may lead out of its captures folder.
-            p = (parse_qs(url.query).get("p") or [""])[0]
-            f, kind = Path(p), self.media.get(p)
+        def allowed(self, token):
+            return self.headers.get("Host") in self.hosts and hmac.compare_digest(token.encode(), self.token.encode())
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            token = (parse_qs(url.query).get("t") or [""])[0] or self.headers.get("X-Cos-Token") or ""
+            if not self.allowed(token):
+                return self.reply(403, {"ok": False, "message": "forbidden"})
+            if url.path == "/":
+                return self.reply(200, PAGE.encode(), "text/html; charset=utf-8")
+            if url.path == "/items":
+                reads = {}
+                items, problems, live, objects = queue(reads=reads)
+                cards, more = kanban(items, live, reads, objects)
+                problems += [m for m in more if m not in problems]
+                Page.media = {m["path"]: m["kind"] for i in items for m in i.get("media") or []}
+                return self.reply(200, {"items": [public(i) for i in items],
+                                        "board": cards, "problems": problems})
+            if url.path == "/media":
+                # Only while a listed path resolves to itself: a symlink swapped in since may lead out of its captures folder.
+                p = (parse_qs(url.query).get("p") or [""])[0]
+                f, kind = Path(p), self.media.get(p)
+                try:
+                    data = verify.read_regular(f, MEDIA_MAX) if kind and f.resolve() == f else None
+                except (OSError, ValueError, RuntimeError):
+                    data = None
+                if data is not None:
+                    return self.reply(200, data, MEDIA[kind][1][f.suffix.lower()])
+            self.reply(404, {"ok": False, "message": "not found"})
+
+        def do_POST(self):
+            if urlsplit(self.path).path != "/decide":
+                return self.reply(404, {"ok": False, "message": "not found"})
+            if not (self.allowed(self.headers.get("X-Cos-Token") or "")
+                    and self.headers.get("Origin") in {f"http://{h}" for h in self.hosts}
+                    and self.headers.get_content_type() == "application/json"):
+                return self.reply(403, {"ok": False, "message": "forbidden"})
             try:
-                data = verify.read_regular(f, MEDIA_MAX) if kind and f.resolve() == f else None
-            except (OSError, ValueError, RuntimeError):
-                data = None
-            if data is not None:
-                return self.reply(200, data, MEDIA[kind][1][f.suffix.lower()])
-        self.reply(404, {"ok": False, "message": "not found"})
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length)) if 0 < length <= 65536 else None
+                qid, verdict, reason, sha = body["id"], body["verdict"], body.get("reason") or "", body["sha"]
+                if not all(isinstance(x, str) for x in (qid, verdict, reason, sha)):
+                    raise TypeError
+            except (ValueError, KeyError, TypeError):
+                return self.reply(400, {"ok": False, "message": "expected JSON {id, verdict, reason, sha}"})
+            # A page loaded before merge when verified was removed sends standing true for a merge later: none merges now.
+            if body.get("standing", False) is not False:
+                return self.reply(400, {"ok": False, "message": "cos merges no PR later when verified; reload the page "
+                                                                "and decide again; nothing recorded"})
+            code, text = decide(qid, verdict, reason, shown=sha)
+            self.reply({0: 200, 1: 409, 3: 403}.get(code, 400), {"ok": code == 0, "message": text})
 
-    def do_POST(self):
-        if urlsplit(self.path).path != "/decide":
-            return self.reply(404, {"ok": False, "message": "not found"})
-        if not (self.allowed(self.headers.get("X-Cos-Token") or "")
-                and self.headers.get("Origin") in {f"http://{h}" for h in self.hosts}
-                and self.headers.get_content_type() == "application/json"):
-            return self.reply(403, {"ok": False, "message": "forbidden"})
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(length)) if 0 < length <= 65536 else None
-            qid, verdict, reason, sha = body["id"], body["verdict"], body.get("reason") or "", body["sha"]
-            if not all(isinstance(x, str) for x in (qid, verdict, reason, sha)):
-                raise TypeError
-        except (ValueError, KeyError, TypeError):
-            return self.reply(400, {"ok": False, "message": "expected JSON {id, verdict, reason, sha}"})
-        # A page loaded before merge when verified was removed sends standing true for a merge later: none merges now.
-        if body.get("standing", False) is not False:
-            return self.reply(400, {"ok": False, "message": "cos merges no PR later when verified; reload the page "
-                                                            "and decide again; nothing recorded"})
-        code, text = decide(qid, verdict, reason, shown=sha)
-        self.reply({0: 200, 1: 409, 3: 403}.get(code, 400), {"ok": code == 0, "message": text})
+    return Page
+
+
+def __getattr__(name):
+    if name == "Page":
+        cls = _page_class()
+        globals()["Page"] = cls
+        return cls
+    raise AttributeError(name)
 
 
 HELP = "1-9 an option · Enter the recommended · a approve · r reject · n note · / reason first · s skip · q quit"
@@ -1519,12 +1541,15 @@ def press(item, k, state):
 
 
 def serve(port):
+    import secrets
+    from http.server import HTTPServer
+    page = __getattr__("Page")
     if not agent():
         report(redeliver())
-    server = HTTPServer(("127.0.0.1", port), Page)
+    server = HTTPServer(("127.0.0.1", port), page)
     port = server.server_address[1]
-    Page.token, Page.hosts = secrets.token_urlsafe(24), {f"127.0.0.1:{port}", f"localhost:{port}"}
-    print(f"cos queue: serving http://127.0.0.1:{port}/?t={Page.token} (Ctrl-C stops it)", flush=True)
+    page.token, page.hosts = secrets.token_urlsafe(24), {f"127.0.0.1:{port}", f"localhost:{port}"}
+    print(f"cos queue: serving http://127.0.0.1:{port}/?t={page.token} (Ctrl-C stops it)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -1533,6 +1558,7 @@ def serve(port):
 
 
 def main(argv):
+    import argparse
     sys.stdout.reconfigure(errors="backslashreplace")  # a field the locale cannot encode prints escaped
     if argv[:1] == ["decide"]:
         p = argparse.ArgumentParser(prog="cos decide", description=__doc__,

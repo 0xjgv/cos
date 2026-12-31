@@ -1,30 +1,28 @@
-import fcntl
-import json
 import os
-import platform
-import plistlib
-import pwd
-import re
-import shlex
-import shutil
-import signal
 import subprocess
 import sys
-import textwrap
-import time
 from pathlib import Path
 
 from . import __commit__, __version__
-from . import serve as serve_loop
-from . import teammate as teammate_loop
-from .bin import change, keys, prstate
-from .bin import profiles as profile_config
-from .bin import identities
-from .bin import rules as rule_book
-from . import memory as chief_memory
-from .chief import alive, asker_line, launch as launch_chief, recorded, repo, shell_word
-from .directory import main as directory
-from .ledger.cli import main as ledger_main
+
+_LAZY = {"teammate_loop": ("teammate",), "rule_book": ("bin", "rules")}
+
+
+def __getattr__(name):
+    if name in _LAZY:
+        import importlib
+        mod = importlib.import_module("." + ".".join(_LAZY[name]), __package__)
+        globals()[name] = mod
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _teammate():
+    return sys.modules[__name__].teammate_loop
+
+
+def _rules():
+    return sys.modules[__name__].rule_book
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "close.py", "start": "cos-start", "verify": "verify.py",
@@ -1069,6 +1067,7 @@ def usage(name):
 
 def wrapped(head, text):
     """head, then text wrapped to 80 columns under it, each later line indented to head's width."""
+    import textwrap
     return textwrap.wrap(text, 80, initial_indent=head, subsequent_indent=" " * len(head),
                          break_long_words=False, break_on_hyphens=False)
 
@@ -1120,6 +1119,8 @@ def prompt(args):
 
 
 def memory(args):
+    from . import memory as chief_memory
+    from .chief import repo
     given = args[2::2]
     if args[:1] == ["migrate"] and args[1::2] == ["--config"] * len(given):
         return chief_memory.migrate(repo()[0], given or chief_memory.configs())
@@ -1146,6 +1147,9 @@ def launch_profile(args):
     if args and (len(args) != 2 or args[0] != "--harness" or not args[1]):
         print(usage("profile"), file=sys.stderr)
         return 2
+    import json
+    import shutil
+    from .bin import profiles as profile_config
     try:
         spec = profile_config.resolve(args[1] if args else None, worktree=os.getcwd())
         terms = spec["terms"].replace("PLUGIN", spec["plugin_dir"])
@@ -1155,7 +1159,7 @@ def launch_profile(args):
         for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
         env.update(COS_ROLE="profile", COS_PROFILE="lead")
-        teammate_loop.without_shims(env)
+        _teammate().without_shims(env)
         executable = shutil.which(kind, path=env.get("PATH"))
         if executable is None:
             raise profile_config.Error(f"{kind} is required on PATH")
@@ -1179,6 +1183,8 @@ def launch_profile(args):
 
 
 def teammate(args):
+    from .bin import profiles as profile_config
+    tm = _teammate()
     if args[:1] == ["new"] and len(args) > 1:
         opts, rest = {}, args[2:]
         while rest:
@@ -1188,15 +1194,15 @@ def teammate(args):
                 opts[rest[0]], rest = rest[1], rest[2:]
             else:
                 break
-        if not rest and ("--description" in opts or args[1] in {p.stem for p in teammate_loop.ROLES.glob("*.md")}):
-            return teammate_loop.new(args[1], opts.get("--description"), opts.get("--harness"), "--global" in opts)
+        if not rest and ("--description" in opts or args[1] in {p.stem for p in tm.ROLES.glob("*.md")}):
+            return tm.new(args[1], opts.get("--description"), opts.get("--harness"), "--global" in opts)
     if args[:1] == ["ask"] and len(args) > 2 and profile_config.NAME.fullmatch(args[1]):
         thread, rest = (args[3], args[4:]) if args[2] == "--thread" and len(args) > 3 else (None, args[2:])
         question = " ".join(rest).strip()
         if question:
-            return teammate_loop.ask(args[1], question, thread)
+            return tm.ask(args[1], question, thread)
     if args == ["host"]:
-        return teammate_loop.host()
+        return tm.host()
     if args[:1] == ["sync"]:
         opts, rest = {}, args[1:]
         while rest:
@@ -1207,11 +1213,11 @@ def teammate(args):
             else:
                 break
         if not rest:
-            return teammate_loop.sync_here(opts.get("--remote"), "--global" in opts)
+            return tm.sync_here(opts.get("--remote"), "--global" in opts)
     if len(args) != 2 or args[0] != "tidy" or not profile_config.NAME.fullmatch(args[1]):
         print(usage("teammate"), file=sys.stderr)
         return 2
-    return teammate_loop.tidy(args[1])
+    return tm.tidy(args[1])
 
 
 # What `cos teammates` prints after the teammates this cwd reaches, so the list alone says how to use one.
@@ -1222,16 +1228,19 @@ HOW_TO_ASK = ('ask one: cos teammate ask <name> "<question>" (one self-contained
 
 
 def teammates(args):
+    import json
+    import re
+    tm = _teammate()
     if args[:1] == ["--report"] and (len(args) == 1 or len(args) == 3 and args[1] == "--since"
                                      and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args[2])):
-        found, rc = teammate_loop.report(args[2] if args[1:] else "")
+        found, rc = tm.report(args[2] if args[1:] else "")
         for t in found:
             print(json.dumps(t))
         return rc
     if not set(args) <= {"--json", "--all"} or len(set(args)) != len(args):
         print(usage("teammates"), file=sys.stderr)
         return 2
-    found, rc = teammate_loop.listing("--all" in args)
+    found, rc = tm.listing("--all" in args)
     if "--json" in args:
         print(json.dumps(found))
         return rc
@@ -1251,6 +1260,10 @@ def pr(args):
     if len(args) != 1:
         print(usage("pr"), file=sys.stderr)
         return 2
+    import json
+    import time
+    from .bin import change, keys, prstate
+    rule_book = _rules()
     target, task = args[0], None
     url = _pr(target) or ""
     ledger_dir = os.environ.get("LEDGER_DIR")
@@ -1293,6 +1306,7 @@ def pr(args):
 
 
 def _conv():
+    from .bin import identities
     return identities.current()
 
 
@@ -1307,6 +1321,8 @@ def _pr(target):
     """target's PR key: target whole as keys.change_ref reads it, a target with no scheme (<letters>://) that starts with
     github.com/ or www.github.com/ (any case) read with https:// before it; None for a compare key, a URL the parser
     refuses and any other target."""
+    import re
+    from .bin import keys
     if not re.match(r"[A-Za-z]+://", target):
         target = "https://" + target if target.lower().startswith(("github.com/", "www.github.com/")) else ""
     return keys.change_key(target) if keys.is_pr(target) else None
@@ -1317,6 +1333,8 @@ def watch(args):
     if len(args) not in (1, 2) or args[1:] not in ([], ["--take"]) or not url:
         print(usage("watch"), file=sys.stderr)
         return 2
+    import json
+    from .bin import identities
     conv, take = _conv(), "--take" in args
     reason = Path(os.environ.get("REASON_NETWORK") or Path.home() / ".reason/bin/reason-network")
     try:
@@ -1356,6 +1374,7 @@ def unwatch(args):
     if not url:
         print(usage("unwatch"), file=sys.stderr)
         return 2
+    from .bin import keys, prstate
     conv = _conv() or None
     s = None if conv else prstate.state(url)
     if not (conv or s):
@@ -1379,6 +1398,8 @@ def unwatch(args):
 
 
 def set_rule(args):
+    import time
+    rule_book = _rules()
     try:
         scope, key, value, seconds = rule_book.parse([*(_pr(a) or a for a in args[:1]), *args[1:]])
     except ValueError as e:
@@ -1404,6 +1425,8 @@ def show_rules(args):
     if len(args) > 1 or args and not url:
         print(usage("rules"), file=sys.stderr)
         return 2
+    import time
+    rule_book = _rules()
     wakes = _wakes()
     try:
         doc = wakes.read_rules()
@@ -1451,6 +1474,7 @@ def ack(args):
 
 
 def update(args):
+    import re
     head = args == ["main"]
     if len(args) > 1 or (args and not head and not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", args[0])):
         print(usage("update"), file=sys.stderr)
@@ -1462,6 +1486,8 @@ def update(args):
     if head:
         sys.path.insert(0, str(PKG / "bin"))
         import asker  # before the install replaces this package's files
+        from .bin import profiles as profile_config
+        from .chief import alive, asker_line, recorded, shell_word
     code = subprocess.run(["sh", str(PKG / "install.sh")], env=env).returncode
     if code or not head:
         return code
@@ -1488,6 +1514,7 @@ def _output(*command):
 
 def _cos_job(agent, cos):
     """The launchd job at agent if it runs this cos, else None."""
+    import plistlib
     try:
         job = plistlib.loads(agent.read_bytes())
         argv = job.get("ProgramArguments", [])
@@ -1497,6 +1524,7 @@ def _cos_job(agent, cos):
 
 
 def _plist(path):
+    import plistlib
     try:
         return plistlib.loads(path.read_bytes())
     except (OSError, plistlib.InvalidFileException):
@@ -1512,6 +1540,8 @@ def _unset_dropped(job):
 
 
 def _daemon(text, home):
+    import plistlib
+    import pwd
     user = pwd.getpwuid(os.getuid()).pw_name
     job = plistlib.loads(text.encode())
     job["UserName"] = user
@@ -1561,6 +1591,9 @@ def _unimported_restate(domain):
 
 def _current(shown):
     """Whether the cos serve launchctl printed as shown runs this build; a build of uncommitted changes never counts."""
+    import re
+    from . import serve as serve_loop
+    from .bin import profiles as profile_config
     pid = re.search(r"^\s*pid = (\d+)$", shown, re.M)
     try:
         return bool(pid) and (profile_config.state_root() / "serve.lock").read_text() == serve_loop.build(pid[1]) \
@@ -1573,6 +1606,13 @@ def install_launchd(args):
     if args not in ([], ["--refresh"]):
         print(usage("install-launchd"), file=sys.stderr)
         return 2
+    import fcntl
+    import platform
+    import plistlib
+    import re
+    import shlex
+    import signal
+    from .bin import profiles as profile_config
     refresh = bool(args)
     failed = False
     if platform.system() != "Darwin":
@@ -1710,10 +1750,30 @@ def install_launchd(args):
     return int(failed)
 
 
-HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr": pr,
+def _launch_chief(args):
+    from .chief import launch
+    return launch(args)
+
+
+def _directory(args):
+    from .directory import main as directory_main
+    return directory_main(args)
+
+
+def _serve(args):
+    from . import serve as serve_loop
+    return serve_loop.main(args)
+
+
+def _ledger(args):
+    from .ledger.cli import main as ledger_main
+    return ledger_main(args)
+
+
+HANDLERS = {"chief": _launch_chief, "memory": memory, "directory": _directory, "pr": pr,
             "watch": watch, "unwatch": unwatch, "ack": ack, "set": set_rule, "rules": show_rules, "prompt": prompt, "profile": launch_profile,
             "teammate": teammate, "teammates": teammates,
-            "install-launchd": install_launchd, "serve": serve_loop.main, "ledger": ledger_main,
+            "install-launchd": install_launchd, "serve": _serve, "ledger": _ledger,
             "update": update}
 
 

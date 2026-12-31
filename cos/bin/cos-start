@@ -107,10 +107,10 @@ claude_only() { [[ -z $account_flag || $kind == claude ]] || die "--account pick
 # lead only when its task names it.
 unled=""
 if shown=$(ledger show --json "$lead" 2>&1); then
-  state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
-  [[ $(jq -r '.fields.kind // ""' <<<"$shown") != request ]] ||
+  eval "$(jq -er 'select(.state) | @sh "state=\(.state) task_kind=\(.fields.kind // "") task_lead=\(.lead // "")"' <<<"$shown")" ||
+    die "ledger show $lead printed no state"
+  [[ $task_kind != request ]] ||
     die "$lead is a request: start a task for it, then ledger set <task> request=$lead"
-  task_lead=$(jq -r '.lead // ""' <<<"$shown")
   [[ -z $task_lead || $task_lead == "$lead" ]] ||
     die "task $lead names lead $task_lead: cos start never replaces a task's lead; clear it first (ledger set $lead lead=) to start $lead on it"
   [[ -n $task_lead ]] || unled="lead=$lead"
@@ -122,19 +122,20 @@ else
 fi
 # The poteto lead's terms, harness and Claude Code settings on its harness, from profiles.py. The task (the error for a
 # new one) goes with it, for the efforts a human allowed it.
-set_profile() {
-  local out file
-  out=$(python3 "$pkg/bin/profiles.py" resolve ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
-    die "$out"
-  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) permission=\(.permission_mode)"' <<<"$out")" ||
+apply_profile() {
+  local out=$1
+  eval "$(jq -r '@sh "kind=\(.kind) model=\(.model) effort=\(.effort) harness_spec=\(.harness) profile_terms=\(.path) plugin_dir=\(.plugin_dir) permission=\(.permission_mode) settings_json=\((.settings | if . == {} then "" else tojson end))" + "\ninline=(" + (.inline | map(@sh) | join(" ")) + ")"' <<<"$out")" ||
     die "cannot read profiles.py resolve: $out"
-  settings_json=$(jq -c '.settings | select(. != {})' <<<"$out")
-  inline=()
-  while IFS= read -r file; do inline+=("$file"); done < <(jq -r '.inline[]' <<<"$out")
   durable_terms=0
   [[ $kind != codex || ${#inline[@]} == 0 ]] || durable_terms=1
   profile_marker=$(sed '1,/^---$/d' "$profile_terms" | head -n 1)
   [[ -n $profile_marker ]] || die "no terms in $profile_terms"
+}
+set_profile() {
+  local out
+  out=$(python3 "$pkg/bin/profiles.py" resolve ${harness:+--harness "$harness"} --worktree "$1" --task - <<<"$shown" 2>&1) ||
+    die "$out"
+  apply_profile "$out"
 }
 if (( ! recover )); then
   # --account <name> is ~/.claude-<name> while it holds .claude.json; with no --account, COS_LEAD_CONFIG, else the
@@ -155,9 +156,14 @@ cos_build=$(sed -n 's/^__commit__ = "\(.*\)"$/\1/p' "$pkg/__init__.py") ||
   die "cannot read the cos build in $pkg/__init__.py"
 cos_build=${cos_build:-unknown}
 # The calling conversation, from identities.py's harness table; Reason finds its address acting as it.
-owner=$(python3 "$pkg/bin/identities.py" current)
 as_caller=()
-[[ -z $owner ]] || IFS=$'\n' read -r -d '' -a as_caller < <(python3 "$pkg/bin/identities.py" env "$owner")
+{ IFS= read -r owner || owner=""; while IFS= read -r line; do as_caller+=("$line"); done; } < <(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+import identities
+c = identities.current() or ""
+print(c)
+if c and identities.conversation(c):
+    for item in identities.env_args(c):
+        print(item)' "$pkg/bin")
 parent=$(env ${as_caller[@]+"${as_caller[@]}"} "$HOME/.reason/bin/reason-network" who --json 2>/dev/null |
   jq -er '.sessions[] | select(.is_me) | .address' 2>/dev/null)
 [[ $parent =~ ^[A-Za-z0-9._@/-]+$ ]] ||
@@ -220,8 +226,10 @@ if (( ! recover )); then
   [[ -z ${COS_LOAD_MAX+set} ]] || rerun=("COS_LOAD_MAX=$COS_LOAD_MAX" "${rerun[@]}")
   [[ -z ${COS_LEADS_MAX+set} ]] || rerun=("COS_LEADS_MAX=$COS_LEADS_MAX" "${rerun[@]}")
   [[ -z ${COS_QUEUE_MAX+set} ]] || rerun=("COS_QUEUE_MAX=$COS_QUEUE_MAX" "${rerun[@]}")
-  if waiting=$(python3 "$pkg/bin/review_queue.py" queue --json 2>/dev/null |
-    jq -er 'arrays | map(select(.kind == "ready" or .kind == "stalled") | .pr) | join(" ")' 2>/dev/null); then
+  if waiting=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+import review_queue
+items, _, _, _ = review_queue.queue(prs_only=True)
+print(" ".join(i["pr"] for i in items if i["kind"] in ("ready", "stalled") and i.get("pr")))' "$pkg/bin" 2>/dev/null); then
     read -ra waiting <<<"$waiting"
     (( ${#waiting[@]} < max )) || die "${#waiting[@]} PRs wait on the human (COS_QUEUE_MAX=$max): ${waiting[*]}
 cos-start: hold $lead as a promise that fires when one merges or closes, and rerun its line then: ledger request --promise --when 'queue<$max' -- $(sq "held: $(q "${rerun[@]}")")"
@@ -382,14 +390,13 @@ launch_steps() {
   # A lead reads its repo's memory in its terms and writes no shared memory: not Codex's memories, which every Codex
   # session of the user shares, nor, on Claude Code, its own memory or any under the state root.
   # remoteControlAtStartup off, over the user's own: /restart refuses a session with Remote Control connected.
-  local e codex_hook
-  codex_hook=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c')
-  codex_hook="[{matcher=\"*\",hooks=[{type=\"command\",command=$codex_hook,timeout=10}]}]"
   if [[ $kind == codex ]]; then
+    local e codex_cmd codex_hook ledger_hook
+    codex_cmd=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c')
+    codex_hook="[{matcher=\"*\",hooks=[{type=\"command\",command=$codex_cmd,timeout=10}]}]"
     for e in PreToolUse PostToolUse SessionEnd; do launch+=(--config "hooks.$e=$codex_hook"); done
-    local ledger_hook
     ledger_hook=$(jq -n --arg c "PATH=$(q "$lead_path") LEDGER_DIR=$(q "$LEDGER_DIR") LEDGER_AS=$(q "$lead") ledger _hook session-start --channel-only || true" '$c')
-    launch+=(--config "hooks.SessionStart=[{matcher=\"*\",hooks=[{type=\"command\",command=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c'),timeout=10},{type=\"command\",command=$ledger_hook,timeout=10}]}]")
+    launch+=(--config "hooks.SessionStart=[{matcher=\"*\",hooks=[{type=\"command\",command=$codex_cmd,timeout=10},{type=\"command\",command=$ledger_hook,timeout=10}]}]")
     launch+=(--config memories.generate_memories=false)
   fi
   if [[ $kind == claude ]] && (( settings )); then
@@ -401,15 +408,16 @@ launch_steps() {
         fail requires "cannot read the task's requires=" "ledger show --json $lead"
     fi
     settings_json=${settings_json:-"{}"}
-    [[ -z $r ]] ||
-      settings_json=$(jq -c --arg r "$r" '.skillOverrides += ($r | split(",") | map({(.): "on"}) | add)' <<<"$settings_json") ||
+    settings_json=$(jq -c --arg r "$r" --arg tf "$terms_file" '
+      (if $r != "" then .skillOverrides += ($r | split(",") | map({(.): "on"}) | add) else . end) |
+      .hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
+        command: "cos claim-hook --harness claude-code || true"}]}] |
+      .remoteControlAtStartup = false |
+      (if $tf != "" then .hooks.SessionStart += [{hooks: [{type: "command",
+        command: "cos terms --hook || true", timeout: 30}]}] else . end) |
+      .hooks.SessionStart += [{hooks: [{type: "command",
+        command: "ledger _hook session-start --channel-only || true"}]}]' <<<"$settings_json") ||
       fail requires "cannot turn the required skills on in the lead's settings" "jq"
-    settings_json=$(jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command",
-      command: "cos claim-hook --harness claude-code || true"}]}] | .remoteControlAtStartup = false' <<<"$settings_json")
-    [[ -z $terms_file ]] || settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
-      command: "cos terms --hook || true", timeout: 30}]}]' <<<"$settings_json")
-    settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
-      command: "ledger _hook session-start --channel-only || true"}]}]' <<<"$settings_json")
   fi
   if [[ -n $settings_json ]] && (( settings )); then
     launch+=(--settings "$settings_json")
@@ -442,9 +450,8 @@ own_target() {
 
 
 if (( recover )); then
-  field() { jq -r --arg k "$1" '.fields[$k] // ""' <<<"$shown"; }
-  wt=$(field worktree) cur=$(field brief) pr=$(field pr) done_text=$(field done) mode=$(field mode)
-  harness=$(field harness) model=$(field model) effort=$(field effort) account=$(field account) from="" again=resume
+  eval "$(jq -r '.fields as $f | @sh "wt=\($f.worktree // "") cur=\($f.brief // "") pr=\($f.pr // "") done_text=\($f.done // "") mode=\($f.mode // "") harness=\($f.harness // "") model=\($f.model // "") effort=\($f.effort // "") account=\($f.account // "") prev=\($f.owner // "") task_branch=\($f.branch // "")"' <<<"$shown")"
+  from="" again=resume
   # --account naming another folder than the task's moves the lead: a new conversation, so no resume and a clean exit
   # is no refusal; the task records the account once the relaunch is launched.
   [[ -z $account_flag || $to == "$account" || ( $to != default && $account != default && $to -ef $account ) ]] ||
@@ -476,33 +483,47 @@ if (( recover )); then
 
   # The task's account (or --account's) for the resume and the relaunch; a task from before accounts keeps the caller's.
   [[ -z $account ]] || use_account
-  # The worker belongs to the conversation that launched it (the task's owner),
-  # which may be another session's: resume as that conversation.
-  # shortcut: sets its id variable; use rex-agents resume --owner once it exists.
-  as_owner=()
-  prev=$(field owner)
-  if args=$(python3 "$pkg/bin/identities.py" env "$prev" 2>/dev/null); then IFS=$'\n' read -r -d '' -a as_owner <<<"$args"; as_owner=(env "${as_owner[@]}"); fi
+  # The worker belongs to the conversation that launched it (the task's owner), which may be another session's:
+  # resume as that conversation (shortcut: sets its id variable; use rex-agents resume --owner once it exists).
   # A resume reruns the model and effort rex-agents recorded (under the owner the resume runs as: the task's, else this
   # caller), so a record on others than the task's, such as the human's pick after a model retired, is relaunched.
-  other=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
-from identities import other_model; print(other_model(*sys.argv[2:]) or "")' "$pkg/bin" "${prev:-$owner}" "$lead" "$model" "$effort")
   # A Claude Code conversation with no transcript, its lead killed before its first turn, has nothing to resume:
   # rex-agents resume reopens it and claude exits at once.
-  blank=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
-from identities import worker_conversation; from actions import unwritten
-c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c, sys.argv[4]) else "")' "$pkg/bin" "${prev:-$owner}" "$lead" "$account")
+  as_owner=()
+  eval "$(python3 -c 'import json, shlex, sys; sys.path[0] = sys.argv[1]
+import identities, profiles
+from actions import unwritten
+prev, who, lead, model, effort, account, harness, wt = sys.argv[2:10]
+args = identities.env_args(prev) if identities.conversation(prev) else []
+other = identities.other_model(who, lead, model, effort) or ""
+c = identities.worker_conversation(who, lead)
+blank = c if c and unwritten(c, account) else ""
+try:
+    task = json.loads(sys.stdin.read() or "null")
+except ValueError:
+    task = None
+if not isinstance(task, dict) or "error" in task:
+    task = None
+profile_rc = 0
+try:
+    out = json.dumps(profiles.resolve(harness or None, wt, task))
+except profiles.Unavailable as e:
+    out, profile_rc = str(e), 4
+except (profiles.Error, OSError) as e:
+    out, profile_rc = str(e), 1
+print("as_owner=(" + ("env " + " ".join(map(shlex.quote, args)) if args else "") + ")")
+print(f"other={shlex.quote(other)} blank={shlex.quote(blank)} profile_rc={profile_rc} out={shlex.quote(out)}")' \
+    "$pkg/bin" "$prev" "${prev:-$owner}" "$lead" "$model" "$effort" "$account" "$harness" "$wt" <<<"$shown")"
   # A retired model stops both the resume, which reruns it, and a relaunch: the human picks the next. Any other
   # refusal waits for the relaunch, since a resumable conversation keeps the flags rex-agents recorded.
-  out=$(python3 "$pkg/bin/profiles.py" resolve ${harness:+--harness "$harness"} --worktree "$wt" --task - <<<"$shown" 2>&1) ||
-    if (( $? == 4 )); then
-      (( dry )) || ledger ask "$lead" "$out" --to human --key "model-unavailable:$lead:$model" >/dev/null
-      die "$out"
-    fi
+  if (( profile_rc == 4 )); then
+    (( dry )) || ledger ask "$lead" "$out" --to human --key "model-unavailable:$lead:$model" >/dev/null
+    die "$out"
+  fi
   # A profile that fails stops a move, which launches anew, and leaves the task's own account a plain --recover.
-  [[ -z $account_flag ]] || { kind=$(jq -er .kind <<<"$out" 2>/dev/null) && claude_only; } || [[ $again == resume ]] || die "$out"
+  [[ -z $account_flag ]] || { (( profile_rc == 0 )) && kind=$(jq -er .kind <<<"$out" 2>/dev/null) && claude_only; } || [[ $again == resume ]] || die "$out"
   # A wt-impl rerun recopies the root's include files (agent config, secrets) the root updated since,
   # and fast-forwards the worktree to origin/<branch>; no lead runs in it now. A failure only warns.
-  task_branch=$(field branch)
   if [[ -n $task_branch ]] && wt_common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
     refresh="cd $(q "$(dirname "$wt_common")") && wt-impl $(q "$task_branch")"
     echo "$refresh"
@@ -532,7 +553,7 @@ c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c,
         fail resume "${err:-rex-agents resume failed}" "$(q "${resume[@]}")"
     fi
   fi
-  set_profile "$wt"
+  if (( profile_rc == 0 )); then apply_profile "$out"; else set_profile "$wt"; fi
   set_sysprompt
   check_terms_file "$new"
 

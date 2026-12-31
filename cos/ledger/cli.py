@@ -1,30 +1,29 @@
 """ledger: tasks, leads, states, messages, and an inbox, kept per repo for a driver agent and its leads."""
 import argparse
 import contextlib
-import importlib.util
 import json
 import os
 import re
-import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
-from urllib.parse import quote
 
 from .. import __version__
 from . import model
 from .store import Store, Corrupt
 
+_SIBLINGS = {}
+
 
 def _sibling(name):
     """cos/bin/<name>.py by its path: one earlier on sys.path (PYTHONPATH) must not stand in for it."""
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "bin" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-human, keys, when = _sibling("human"), _sibling("keys"), _sibling("when")
+    if name not in _SIBLINGS:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "bin" / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SIBLINGS[name] = module
+    return _SIBLINGS[name]
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 VERDICTS = ("approve", "reject", "note")
@@ -53,6 +52,7 @@ def open_store(cwd=None):
         need(os.path.isabs(d) and Path(d).parent.is_dir(), "bad_dir",
              f"LEDGER_DIR must be an absolute path whose parent exists: {d}")
         return Store(d)
+    import subprocess
     r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
                        cwd=cwd, capture_output=True, text=True)
     need(r.returncode == 0, "no_repo", "Not inside a git repository.")
@@ -105,13 +105,13 @@ def value_of(t, key):
 def compared(field, value):
     """value as the ledger compares it: a pr by its change key, so an older event's spelling of one matches; else as
     is."""
-    return (keys.change_key(value) or value) if field == "pr" else value
+    return (_sibling("keys").change_key(value) or value) if field == "pr" else value
 
 
 def checked_when(s, text):
     """text's terms written as the ledger keeps them, once each parses and each task term names a task here."""
     try:
-        terms = when.parse(text)
+        terms = _sibling("when").parse(text)
     except ValueError as exc:
         raise Refuse("bad_when", str(exc)) from None
     for t in terms:
@@ -199,7 +199,7 @@ def cmd_set(store, a):
             need(closed not in model.ENDED, "bad_request",
                  f"{req} is {closed}; reopen it with `ledger set {req} state=active` first.")
         # The one form cos queue and cos decide judge a PR by, or a change's compare key (keys.change_ref, strict).
-        need(not fields.get("pr") or keys.change_ref(fields["pr"], strict=True), "bad_pr",
+        need(not fields.get("pr") or _sibling("keys").change_ref(fields["pr"], strict=True), "bad_pr",
              f"pr={fields.get('pr')} {BAD_PR}.")
         dep = fields.get("wait_for")
         if dep:
@@ -310,6 +310,7 @@ def unmet(s, field, value):
     """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s; None when each
     the ledger judges holds: a task here ended, leads<N. cos promises judges the rest (a time, the queue, the load)
     before it runs ledger fire."""
+    when = _sibling("when")
     try:
         terms = when.parse(value) if field == "when" else [when.Term("task", value, value)]
     except ValueError as exc:  # a when an older cos stored with a term this one refuses
@@ -386,6 +387,7 @@ def cleared(store, tid, item):
     PostToolUse hook is recording now, in the state of the conversation <ledger>/asker.json records (claim.asks_path:
     <ledger>/asks/<session id>.json): the model runs no tool while that hook runs, so a call left cleared (a dismissed
     dialog), or cleared and answering by a hook killed in an earlier asker, is not its to record."""
+    from urllib.parse import quote
     try:
         conv = json.loads((store.root / "asker.json").read_text())["conv"]
         state = json.loads((store.root / "asks" / f"{quote(conv, safe='')}.json").read_text())
@@ -405,18 +407,19 @@ def under_asker(store):
         pids = {p.get("pid") for p in json.loads((store.root / "asker.json").read_text())["procs"]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
-    return bool(pids & human.ancestors())
+    return bool(pids & _sibling("human").ancestors())
 
 
 def cmd_decide(store, a):
     if a.dialog is None:
-        why = human.not_human()
+        why = _sibling("human").not_human()
         need(not why, "not_human", f"Only the human decides, and {why}; nothing recorded.")
     else:
         need(a.dialog and cleared(store, a.dialog, a.id) and under_asker(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     need(a.pr is None or a.kind in ("ready", "stalled"), "bad_pr", "--pr names a ready or stalled item's PR.")
+    keys = _sibling("keys") if a.pr else None
     need(a.pr is None or keys.change_ref(a.pr, strict=True), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")

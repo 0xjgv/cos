@@ -293,9 +293,6 @@ def synced(to, remote, if_changed, deadline, kind=CHIEF):
     def rev(what):
         return git("rev-parse", "-q", "--verify", f"{what}^{{commit}}", ok=(0, 1)).stdout.decode().strip() or None
 
-    def under(a, b):
-        return git("merge-base", "--is-ancestor", a, b, ok=(0, 1)).returncode == 0
-
     def push(sha):
         git("push", "-q", "--no-verify", "origin", f"{sha}:refs/heads/main", net=True)
 
@@ -320,31 +317,45 @@ def synced(to, remote, if_changed, deadline, kind=CHIEF):
         return ""
     git("fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*", net=True)
     theirs = rev("refs/remotes/origin/main")
+    trees = {}
     for where, c in ((to, head), ("origin", theirs)):
-        for item in git("ls-tree", "-r", "-z", c).stdout.split(b"\0") if c else ():
-            if item and not item.startswith((b"100644 ", b"100755 ")):  # a link or a gitlink, MEMORY.md included
-                name = shown(os.fsdecode(item.partition(b"\t")[2]))
-                raise Failed(f"{name} in {where} is no regular file, and a folder syncs regular files alone: it syncs "
+        if not c or c in trees:
+            continue
+        found = set()
+        for item in git("ls-tree", "-r", "-z", c).stdout.split(b"\0"):
+            if not item:
+                continue
+            name = os.fsdecode(item.partition(b"\t")[2])
+            if not item.startswith((b"100644 ", b"100755 ")):  # a link or a gitlink, MEMORY.md included
+                raise Failed(f"{shown(name)} in {where} is no regular file, and a folder syncs regular files alone: it syncs "
                              "once that is gone")
+            found.add(name)
+        trees[c] = found
     if head == theirs:
         return ""
-    if head is None or theirs is not None and under(head, theirs):
+    if head is None:
         git("merge", "-q", "--ff-only", theirs)
         return f"pulled origin into {to}"
-    if theirs is None or under(theirs, head):
+    if theirs is None:
         push(head)
         return f"pushed {to} to origin"
     base = git("merge-base", head, theirs, ok=(0, 1)).stdout.decode().strip() or None
+    if base == head:
+        git("merge", "-q", "--ff-only", theirs)
+        return f"pulled origin into {to}"
+    if base == theirs:
+        push(head)
+        return f"pushed {to} to origin"
     if base is None and not remote:
         raise Failed(f"{to} and origin share no history: `{kind.verb} --remote <url>` joins them")
-    sha, kept = merged(git, head, theirs, base, me, kind)
+    sha, kept = merged(git, head, theirs, base, me, kind, trees)
     push(sha)
     git("merge", "-q", "--ff-only", sha)
     return "".join(f"kept both: {shown(path)} differs on {other}; its version is {shown(copy)}\n"
                    for path, (copy, other) in kept.items()) + f"merged origin into {to} and pushed it"
 
 
-def merged(git, head, theirs, base, me, kind):
+def merged(git, head, theirs, base, me, kind, trees=None):
     """(The merge commit of head and theirs (base their merge base, None for none), made outside the folder, and
     {each path both changed: (where theirs is kept, the label)}). git
     merges a path one side changed; for one both changed, ours stays and theirs is kept beside it at the name place
@@ -364,7 +375,9 @@ def merged(git, head, theirs, base, me, kind):
     def blob(spec):
         return git("cat-file", "blob", spec).stdout
 
-    names = {c: set(map(os.fsdecode, git("ls-tree", "-r", "-z", "--name-only", c).stdout.split(b"\0"))) - {""}
+    known = trees or {}
+    names = {c: known[c] if c in known else
+             set(map(os.fsdecode, git("ls-tree", "-r", "-z", "--name-only", c).stdout.split(b"\0"))) - {""}
              for c in (base, head, theirs, tree.decode()) if c}
 
     with tempfile.TemporaryDirectory() as tmp:

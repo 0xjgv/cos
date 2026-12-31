@@ -570,7 +570,9 @@ def report(days):
     out += ranked("tokens per merged task (input x1, cache write x1.25, cache read x0.1, output x5)",
                   {task: n for task, n in units.items() if n is not None}, lambda n: f"{n / 1e6:.1f}M")
     out += [f"  not in reach: {', '.join(map(shown, gone))}"] if gone else []
-    said = ledger("recall", "--tag", "lesson", "--tag", "outcome")["notes"]
+    recalled = ledger("recall", "--tag", "lesson", "--tag", "outcome", "--tag", "open_risk", "--tag", "send-back")["notes"]
+    said = [n for n in recalled if n["tag"] in ("lesson", "outcome")]
+    findings = [n for n in recalled if n["tag"] in ("open_risk", "send-back")]
     classes, lessons = defaultdict(list), defaultdict(set)
     outcome_rows = []
     lesson_count = unclassified_lessons = 0
@@ -600,7 +602,6 @@ def report(days):
         if len(on) >= 2:
             out.append(f"  [{name}] on {len(on)} tasks: {', '.join(map(shown, on))}")
             out += [f"    {shown(n['task'])}: {shown(n['text'])}" for n in found]
-    findings = ledger("recall", "--tag", "open_risk", "--tag", "send-back")["notes"]
     by = {"open_risk": Counter(), "send-back": Counter()}  # {tag: {origin, None when none or unknown: findings}}
     for n in findings:
         if n["at"] >= since:
