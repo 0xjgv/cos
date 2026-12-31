@@ -213,6 +213,18 @@ def pane_records(w, env=None):
     return None if data is None else data["records"]
 
 
+def rex(pane, *args):
+    """run's answer of rex args[0] on pane, {"session", "block"}, with the rest of args."""
+    return run("rex", "--autostart=false", *args[:1], "-s", pane["session"], "-b", pane["block"], *args[1:],
+               timeout=PANE_READ_S)
+
+
+def rule(line):
+    """Whether a screen's line is a horizontal rule, as Claude Code and agy draw above and below their prompt."""
+    line = line.strip()
+    return len(line) > 10 and line[0] == "─" and line[-1] == "─"
+
+
 def root(records):
     return next((r for r in records if isinstance(r, dict) and not r.get("id")), {})
 

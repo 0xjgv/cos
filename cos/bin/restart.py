@@ -54,6 +54,7 @@ import machine
 import revive
 from claim import ancestors, state_root
 from deliver import popup
+from effects import rex, rule
 from revive import now, records
 
 USAGE = "usage: cos restart-stale [--dry-run] [--name <worker>] | cos restart-stale --auto"
@@ -298,11 +299,6 @@ def hung(pid):
     return command[:120], age
 
 
-def rex(pane, *args):
-    return effects.run("rex", "--autostart=false", *args[:1], "-s", pane["session"], "-b", pane["block"], *args[1:],
-                       timeout=effects.PANE_READ_S)
-
-
 def foreground(pane):
     """The pid of the Claude Code process in the pane's foreground, or None."""
     ok, out, _ = effects.run("rex", "--autostart=false", "block", "call", "-s", pane["session"], "-b", pane["block"],
@@ -420,11 +416,6 @@ def settled(s, t, need):
     if t - s["since"] < need:
         return f"wait: idle {int(t - s['since'])} s of {need}"
     return None
-
-
-def rule(line):
-    line = line.strip()
-    return len(line) > 10 and line[0] == "─" and line[-1] == "─"
 
 
 def prompt_row(lines):
