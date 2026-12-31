@@ -1307,13 +1307,23 @@ def tell_reject(url, doc, row, clock, fx):
 
 
 def pop_missed(url, doc, missed, clock, fx):
-    """Pops the human up with the missed wake and each offline entry's resume line, newest push first, and marks its
-    head notified once it went."""
+    """Pops the human up with the missed wake and each offline entry's resume line, newest push first, an Antigravity
+    one's with the cause, or the cause alone when its pane is open, and marks its head notified once it went."""
+    import agy
     import effects
     gone = sorted((s for s in subscribers(doc) if s["status"] == "offline"), key=lambda s: -((s["push"] or {}).get("at") or 0))
     sha, flags = missed["key"].split("/")[0], " ".join(prstate.key_flags(missed["key"]))
-    hints = "; ".join(effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone)
-    if fx.popup(f"cos {url} needs {flags} and no subscriber can take it. Reopen one: {hints}"):
+    reopen, still = [], ""
+    for s in gone:
+        hint = effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}})
+        cause = ((s.get("offline") or {}).get("why") or "").replace("deliver failed: ", "", 1) \
+            if s["conv"].startswith("antigravity:") else ""
+        if cause.startswith(agy.OPEN):  # nothing to reopen: the cause says what to do in the pane
+            still += f" {s['conv']} in {rules.shown(s['worktree'] or '~')}: {rules.shown(cause)}."
+        else:
+            reopen.append(hint + (f" ({rules.shown(cause)})" if cause else ""))
+    hints = (f" Reopen one: {'; '.join(reopen)}" + ("." if still else "") if reopen else "") + still
+    if fx.popup(f"cos {url} needs {flags} and no subscriber can take it.{hints}"):
         marked(url, lambda d: d.update(notified=keep(d.get("notified"), True, sha)))
 
 
