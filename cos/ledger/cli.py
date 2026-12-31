@@ -419,7 +419,7 @@ def cmd_decide(store, a):
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     need(a.pr is None or a.kind in ("ready", "stalled"), "bad_pr", "--pr names a ready or stalled item's PR.")
-    keys = _sibling("keys") if a.pr else None
+    keys = _sibling("keys") if a.pr is not None else None
     need(a.pr is None or keys.change_ref(a.pr, strict=True), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")

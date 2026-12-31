@@ -31,7 +31,12 @@ def link(path, text):
 
 def copytree(src, dst):
     """Copy directory src to dst (which must not exist), using APFS copy-on-write clones on macOS when available."""
-    if sys.platform == "darwin" and subprocess.run(["cp", "-cRp", str(src), str(dst)],
-                                                   stderr=subprocess.DEVNULL).returncode == 0:
-        return
+    dst = Path(dst)
+    if sys.platform == "darwin" and not dst.exists() and not dst.is_symlink():
+        if subprocess.run(["cp", "-cRp", str(src), str(dst)], stderr=subprocess.DEVNULL).returncode == 0:
+            return
+        if dst.is_symlink() or dst.is_file():
+            dst.unlink()
+        elif dst.is_dir():
+            shutil.rmtree(dst)
     shutil.copytree(src, dst, symlinks=True)

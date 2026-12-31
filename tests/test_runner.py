@@ -397,14 +397,28 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(failed.returncode, 1)
         self.assertNotIn("fail.sh", json.loads(cache.read_text()))
         (root / "tests" / "fail.sh").unlink()
-        # A corrupt or non-dict cache falls back cleanly to the default order.
-        for bad in ("{not json", "[]"):
+        # A corrupt, non-dict, or overflowing cache falls back cleanly to the default order.
+        for bad in ("{not json", "[]", f'{{"a.sh": {"9" * 400}}}'):
             cache.write_text(bad)
             again = subprocess.run([sys.executable, "scripts/test.py", "-j", "1"], cwd=root, capture_output=True,
                                    text=True, timeout=60)
             self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
             self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", again.stdout, re.M),
                              ["a.sh", "test_fast.FastTests", "test_slow.SlowTests"])
+        # Concurrent updates serialize on the cache lock so an update made while waiting is preserved.
+        lock_path = cache.with_name(f"{cache.name}.lock")
+        with open(lock_path, "a") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            runner = self.start(root, "-j", "1", "a.sh")
+            deadline = time.monotonic() + 10
+            while "ok" not in runner.stdout.readline() and time.monotonic() < deadline:
+                pass
+            cache.write_text(json.dumps({"other.sh": 12.5}))
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        self.assertEqual(runner.wait(10), 0)
+        merged = json.loads(cache.read_text())
+        self.assertEqual(merged.get("other.sh"), 12.5)
+        self.assertIn("a.sh", merged)
 
     def test_uv_cache_dir_from_environment_is_reused_without_calling_uv(self):
         root = self.tree({"test_env.py": ENV_PROBE})

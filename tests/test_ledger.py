@@ -784,6 +784,9 @@ class Ledger(unittest.TestCase):
                 r = self.run_l("set", "x", f"pr={url}", "--json", ok=False)
                 self.assertEqual(json.loads(r.stderr)["error"], "bad_pr")
                 self.assertIn("compare key", json.loads(r.stderr)["message"])
+        r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40,
+                       "--pr", "", "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "bad_pr")
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
         # Kept as given: a ledger's tasks hold their PR as their lead wrote it, owner and repo in capitals included.
         for sha, url in zip("abc", ("https://github.com/o/r/pull/1", "https://github.com/O/R.js/pull/1",

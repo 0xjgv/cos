@@ -10,6 +10,7 @@ A FILTER keeps the unit it names, else the units whose name contains it; one tha
 import argparse
 import fcntl
 import json
+import math
 import os
 import re
 import select
@@ -71,14 +72,21 @@ def load_timings():
     """{unit name: last elapsed seconds} cached under HOME, or {} when absent or unreadable."""
     try:
         data = json.loads(timings_path().read_text())
-    except (OSError, ValueError):
+        if not isinstance(data, dict):
+            return {}
+        found = {}
+        for k, v in data.items():
+            if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool):
+                secs = float(v)
+                if math.isfinite(secs):
+                    found[k] = secs
+        return found
+    except (OSError, ValueError, OverflowError):
         return {}
-    return {k: float(v) for k, v in data.items() if isinstance(k, str) and isinstance(v, (int, float))} \
-        if isinstance(data, dict) else {}
 
 
 def save_timings(done):
-    """Merge passing units' elapsed times into the HOME cache atomically; ignore cache I/O failures."""
+    """Merge passing units' elapsed times into the HOME cache atomically under a lock; ignore cache I/O failures."""
     passed = [(name, secs) for name, why, secs, _ in done if why is None]
     if not passed:
         return
@@ -86,11 +94,16 @@ def save_timings(done):
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        merged = load_timings()
-        for name, secs in passed:
-            merged[name] = round(secs, 3)
-        tmp.write_text(json.dumps(merged, sort_keys=True))
-        os.replace(tmp, path)
+        with open(path.with_name(f"{path.name}.lock"), "a") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                merged = load_timings()
+                for name, secs in passed:
+                    merged[name] = round(secs, 3)
+                tmp.write_text(json.dumps(merged, sort_keys=True))
+                os.replace(tmp, path)
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
     except OSError:
         try:
             tmp.unlink(missing_ok=True)

@@ -124,7 +124,7 @@ if cmd == "rex":
 if cmd == "ledger" and args[:1] == ["ask"]:
     sys.exit(1) if world.get("ask_fails") else out({"seq": 5})
 if cmd == "ledger":
-    board = world.get("boards", {}).get(os.path.basename(os.environ.get("LEDGER_DIR", "")))
+    board = world.get("boards", {}).get(os.path.basename(os.environ.get("LEDGER_DIR", "").rstrip(os.sep)))
     sys.exit(1) if board is None else out(board)
 if cmd == "rex-agents" and args[:2] == ["status", "--all"]:
     sys.exit(1) if world.get("status_fails") else out({"workers": world.get("workers", [])})
