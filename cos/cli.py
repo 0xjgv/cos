@@ -173,9 +173,10 @@ HELP = (
             "<clone|build|install|refresh>: <cause>`, and cos stays as it was unless the install had begun")),
         ("leftovers", "[--remove]", "list what older cos versions left here that no cos code uses now", "w",
          ("leftovers [--remove]",), (
-            "lists and writes nothing; every install runs it last: a `remove` line counts files of one name cos can "
-            "prove it made, a `kept` line names one it cannot, or a record no rerun can make again; the last line "
-            "counts what cos keeps: verify records, ledgers, and the worktrees and branches of closed tasks",
+            "lists and writes nothing; an install whose refresh worked runs it last: a `remove` line counts files of "
+            "one name cos can prove it made, a `kept` line names one it cannot, or a record no rerun can make again; "
+            "the last line counts what cos keeps: verify records, ledgers, and the worktrees and branches of closed "
+            "tasks",
             "`--remove` deletes the `remove` lines' files alone, and a second run finds none left; one it cannot read "
             "or delete is named with the cause on stderr, exit 1")),
         ("version", "", "print the cos version and the commit it was built from", "r", ("version",), (
