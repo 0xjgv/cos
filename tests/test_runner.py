@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -410,9 +411,15 @@ class RunnerTests(unittest.TestCase):
         with open(lock_path, "a") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             runner = self.start(root, "-j", "1", "a.sh")
-            deadline = time.monotonic() + 10
-            while "ok" not in runner.stdout.readline() and time.monotonic() < deadline:
-                pass
+            deadline, seen = time.monotonic() + 10, ""
+            while "ok" not in seen:
+                remaining = deadline - time.monotonic()
+                self.assertGreater(remaining, 0, "runner never finished a.sh before deadline")
+                ready, _, _ = select.select([runner.stdout], [], [], remaining)
+                self.assertTrue(ready, "runner produced no output before deadline")
+                chunk = os.read(runner.stdout.fileno(), 4096).decode(errors="replace")
+                self.assertTrue(chunk, f"runner exited before finishing a.sh: {seen!r}")
+                seen += chunk
             cache.write_text(json.dumps({"other.sh": 12.5}))
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
         self.assertEqual(runner.wait(10), 0)
