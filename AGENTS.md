@@ -18,6 +18,7 @@ One reader per format, in `cos/bin/`:
 - `human.py`: the human check.
 - `board.py`: the read side.
 - `report.py`: an `outcome:` note, `[<class>] <key> <text>`, and a task's `intervention=<class>:<baseline>:<candidate>` comparison.
+- `agy.py`: an Antigravity pane, its conversation and its prompt.
 - `wakes.py`: `<state root>/wakes.db`, which every other module reads and writes through it.
 - `rules.py`: the rules' doc, the one `wakes.db` row `cos set` writes.
 - `waiting.py`: `entries`, a teammate's `requests.jsonl`.
