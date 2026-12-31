@@ -26,6 +26,8 @@ When launch provenance exists it prints the recorded settings through first merg
 `<class>:<baseline-build>:<candidate-build>` compares the builds' merged tasks in the window, per repo.
 Improvement opportunities list a class with lessons or confirmed escapes on two or more merged tasks of a repo in
 the window, with the affected tasks' effort, outcome coverage of the repo and results by build for any intervention.
+Tasks with RSI proposal fields appear regardless of date, with their current recorded stage and method counts.
+The report checks required fields and matching interventions. It records no decisions and verifies no references.
 It calls no model and no network and writes nothing. A source it cannot read is named with its cause on stderr, and
 the run exits 1; a usage error exits 2.
 
@@ -62,6 +64,14 @@ DEFAULTS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remote
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 BUILD = re.compile(r"[0-9a-f]{7,64}")
 LAUNCH_FIELDS = ("cos_build", "terms_digest", "model", "effort", "harness")
+RSI_METHOD = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+RSI_PLAN = ("rsi_evidence", "rsi_hypothesis", "rsi_change", "rsi_baseline", "rsi_test", "rsi_guard", "rsi_rollback")
+RSI_REFS = ("rsi_eval", "rsi_decision", "rsi_result")
+RSI_REQUIRED = ("rsi", "rsi_method", *RSI_PLAN)
+RSI_FIELDS = frozenset((*RSI_REQUIRED, "rsi_stage", *RSI_REFS))
+RSI_PENDING = ("proposed", "evaluated", "approved", "observing")
+RSI_RESULTS = ("effective", "ineffective", "inconclusive", "retained", "retired")
+RSI_STAGES = (*RSI_PENDING, *RSI_RESULTS, "rejected")
 
 
 class Merge(NamedTuple):
@@ -355,6 +365,10 @@ def outcomes(tasks, notes, errors):
     return out, by_task
 
 
+def is_mistake_class(target):
+    return target != "clean" and CLASS.fullmatch(f"[{target}]") is not None
+
+
 def interventions(tasks, errors):
     """Each declaration's task, class and ordered pair of stamped builds."""
     for t in sorted(tasks, key=lambda t: t["id"]):
@@ -364,12 +378,79 @@ def interventions(tasks, errors):
         parts = value.split(":")
         if len(parts) == 3:
             target, base, candidate = parts
-            if target != "clean" and CLASS.fullmatch(f"[{target}]") and base != candidate \
+            if is_mistake_class(target) and base != candidate \
                     and BUILD.fullmatch(base) and BUILD.fullmatch(candidate):
                 yield t["id"], target, (base, candidate)
                 continue
         errors.append(f"intervention on {shown(t['id'])} takes <class>:<baseline-build>:<candidate-build> "
                       "with a class other than clean and two distinct lowercase hex build IDs (7 to 64 digits)")
+
+
+def proposals(tasks, declared, errors):
+    """Yield (task, failure class, method, current stage) for each valid RSI proposal."""
+    targets = {tid: target for tid, target, _ in declared}
+    candidates = (task for task in tasks if not RSI_FIELDS.isdisjoint(task["fields"]))
+    for task in sorted(candidates, key=lambda t: t["id"]):
+        fields = task["fields"]
+        tid = task["id"]
+        where = f"RSI proposal on {shown(tid)}"
+        stage = fields.get("rsi_stage", "proposed")
+        if stage not in RSI_STAGES:
+            errors.append(f"{where}: invalid rsi_stage {shown(stage)}")
+            continue
+        required = list(RSI_REQUIRED)
+        if stage not in ("proposed", "rejected"):
+            required.append("rsi_eval")
+        if stage not in ("proposed", "evaluated"):
+            required.append("rsi_decision")
+        if stage in RSI_RESULTS:
+            required.append("rsi_result")
+        missing = [k for k in required if not fields.get(k, "").strip()]
+        if missing:
+            errors.append(f"{where}: missing {', '.join(missing)}")
+            continue
+        target, method = fields["rsi"], fields["rsi_method"]
+        if not is_mistake_class(target):
+            errors.append(f"{where}: invalid rsi class {shown(target)}")
+        elif not RSI_METHOD.fullmatch(method):
+            errors.append(f"{where}: invalid rsi_method {shown(method)}")
+        elif stage in ("observing", *RSI_RESULTS) and targets.get(tid) != target:
+            errors.append(f"{where}: requires a valid intervention for [{target}] at {stage}")
+        else:
+            yield task, target, method, stage
+
+
+def method_summary(by_stage):
+    """One denominator per method across all recorded proposal stages."""
+    methods = defaultdict(Counter)
+    for (_, method, stage), count in by_stage.items():
+        methods[method][stage] += count
+    out = []
+    for method, stages in sorted(methods.items()):
+        n = sum(stages.values())
+        counts = {
+            "effective": stages["effective"] + stages["retained"],
+            "ineffective": stages["ineffective"], "inconclusive": stages["inconclusive"],
+            "pending": sum(stages[stage] for stage in RSI_PENDING),
+            "retired": stages["retired"], "rejected": stages["rejected"],
+        }
+        rates = ", ".join(f"{key} {count}/{n}" for key, count in counts.items())
+        status = ", ".join(f"{stage} {stages[stage]}" for stage in RSI_STAGES if stages[stage])
+        out += [f"  {shown(method)}: {n} {'proposal' if n == 1 else 'proposals'}, {rates}", f"    stages: {status}"]
+    return ["rsi methods:", *out] if out else []
+
+
+def proposal_section(tasks, declared, errors):
+    counts = Counter()
+    out = ["rsi proposals:"]
+    for task, target, method, stage in proposals(tasks, declared, errors):
+        counts[target, method, stage] += 1
+        fields = task["fields"]
+        out.append(f"  {shown(task['id'])} [{target}] method={method} stage={stage}")
+        for group in (RSI_PLAN[:3], RSI_PLAN[3:], RSI_REFS):
+            if details := " ".join(f"{key}={shown(fields[key])}" for key in group if fields.get(key)):
+                out.append(f"    {details}")
+    return out + method_summary(counts) if counts else []
 
 
 def attribution(merges):
@@ -551,6 +632,7 @@ def report(days):
     for task, target, builds in declared:
         out += comparison(task, target, builds, groups, merges, results, lessons, units)
     out += opportunities(groups, merges, results, lessons, units, declared)
+    out += proposal_section(tasks, declared, errors)
     return out, errors
 
 
@@ -559,6 +641,7 @@ def sweep():
     _, dirs = effects.ledgers()
     lessons, escapes = defaultdict(set), defaultdict(set)
     findings, missing = Counter(), Counter()
+    stages, errors = Counter(), []
     seen = set()
     for folder in dirs:
         stat = os.stat(folder)
@@ -566,6 +649,9 @@ def sweep():
         if identity in seen:
             continue
         seen.add(identity)
+        tasks = ledger("board", "--all", directory=folder)["tasks"]
+        stages.update((target, method, stage) for _, target, method, stage
+                      in proposals(tasks, interventions(tasks, errors), errors))
         data = ledger("recall", "--tag", "lesson", "--tag", "outcome", "--tag", "send-back", "--tag", "open_risk",
                       directory=folder)
         for note in data["notes"]:
@@ -597,7 +683,8 @@ def sweep():
         out.append(f"  [{target}] {len(changes)} affected, {len(repos)} repos, {len(lessons[target])} with lessons, "
                    f"{len(escapes[target])} with confirmed escapes")
     out.extend(f"  {tag} [{origin}] {count}" for (tag, origin), count in sorted(findings.items()))
-    return out, []
+    out.extend(f"  [{target}] {method} {stage} {count}" for (target, method, stage), count in sorted(stages.items()))
+    return out + method_summary(stages), errors
 
 
 def main(argv):

@@ -948,7 +948,8 @@ It counts each change once per class across lessons and confirmed outcome notes,
 Only recognized change URLs contribute to the repo count.
 It counts send-backs and open risks by note and reports unclassified notes separately.
 It omits raw notes, task IDs and repository names.
-Use generic class names because the model sees them.
+Use generic class and method names because the model sees them.
+The sweep also includes [proposal counts by method and stage](#compare-ways-to-improve).
 A sweep runs on demand and covers only recorded evidence.
 No other machine or clone is scanned.
 
@@ -1035,6 +1036,64 @@ Token counts use the lead conversation the task currently names and its subagent
 They can miss earlier conversations after a relaunch or include work after merge.
 Different models, task difficulty, or missing observations can explain a difference between builds.
 The report leaves the decision to keep or revert the change to you.
+
+### Track an improvement from proposal to retirement
+
+Use one ledger task per proposal.
+Ask `rsi` for the cause, a small change and what evidence would disprove it.
+Record the plan before testing.
+
+```sh
+ledger set fix-callers rsi=missed-caller rsi_method=regression-test \
+  "rsi_evidence=two missed callers on tasks a and b" \
+  "rsi_hypothesis=testing imports catches indirect callers" \
+  "rsi_change=exercise the two indirect imports" \
+  "rsi_baseline=current suite passes both broken examples" \
+  "rsi_test=fail both broken cases and pass five clean controls" \
+  "rsi_guard=no new failures on the held-out suite" \
+  "rsi_rollback=revert the test commit"
+cos report
+```
+
+Keep the original cases, expected answers, comparison method, costs and stop criteria fixed.
+Use separate cases for tuning and evaluation.
+For a review policy, [replay the historical reviews](tests/rsi_replay.md) with `python3.13 tests/rsi_replay.py` from this checkout.
+The published cases can expose a regression.
+Use fresh withheld cases to test a proposal informed by those results.
+
+Set `rsi_stage` on the same task as the evidence arrives.
+Keep earlier references and replace the example values with the actual results.
+The chief records the human's decision.
+A report checks the current fields and matching build pair.
+It cannot verify an approval, enforce transitions, change a policy or roll back a build.
+
+| Stage | What to record |
+| --- | --- |
+| `proposed` (default) | The plan above. Use the same class as the lesson and a method name made of lowercase letters and digits, with optional single hyphens between words. |
+| `evaluated` | Add `rsi_eval` pointing to the paired results and controls. |
+| `rejected` | Add `rsi_decision` pointing to the refusal. A proposal can be rejected before evaluation. |
+| `approved` | Keep the evaluation and add `rsi_decision` pointing to the approval. |
+| `observing` | Also set [the intervention](#compare-two-builds) for this class when the new build is in use. |
+| `effective`, `ineffective`, `inconclusive` | Add `rsi_result` with the observation window, recurrence, coverage and guardrail results. |
+| `retained`, `retired` | Keep the build pair and result. Update the decision reference with the reason to keep or withdraw the change. |
+
+Use `ledger show fix-callers` for the history.
+The report counts only the current stage of each proposal, regardless of `--since`.
+Missing required fields, an invalid stage or a mismatched intervention make the report exit 1.
+
+### Compare ways to improve
+
+Use `cos report --all` for counts by class, method and stage across ledgers.
+Method totals count every proposal once, including rejected and inconclusive attempts.
+Retained changes count as effective.
+Proposals through observation count as pending.
+Retired changes have their own count.
+A method tried only on easy cases can look better.
+
+Ask `rsi` to compare methods on the same classes and held-out examples before proposing a change to the loop.
+For example, the [review replay](tests/rsi_replay.md) found four more known defects with a mixed pair at higher cost, with most of the gain tied to how the examples were selected.
+Test the next proposal on cases found independently of the reviewers, record how each defect was discovered and compare results by source before changing the default.
+Record that proposed change to the evaluation process as its own task and apply the same checks to it.
 
 ### Requests
 
