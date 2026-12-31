@@ -623,7 +623,7 @@ HELP = (
             "PR head sha, time, by: human), then acts: an ask is answered with the verdict and reason; a ready PR's "
             "approve merges it first, as the repo owner's gh login when gh holds one, else gh's current one, with the "
             "repo's default merge method and only "
-            "at the head the item shows (--match-head-commit; a failed or refused merge records nothing); a stalled PR's "
+            "at the head the item shows (--match-head-commit; a failed or refused merge, or one GitHub only queued, records nothing); a stalled PR's "
             "approve prints the PR to merge on GitHub",
             "every approve or reject of an ask, a ready PR or a stalled PR then tells the asker in one line (the "
             "item, the verdict, the option's text, the reason; a PR's reject asks for changes): an ask's asker is "
@@ -668,7 +668,9 @@ HELP = (
             "merges as `cos decide`'s approve does: the repo's default method, only at the head the queue lists "
             "(--match-head-commit), and not once the base changed or moved over the PR's files",
             "checks, review and threads are as `cos serve` last read them, about a minute ago for a busy PR and longer "
-            "for a quiet one or with `cos serve` down; only the repo, base and head are read right before the merge",
+            "for a quiet one or with `cos serve` down; only the repo, the PR's state, base and head and its task's hold and "
+            "decisions are read right before the merge",
+            "a PR GitHub only queued is said to be queued and not merged yet, with no note",
             "then notes `chief merged: <url> @ <sha> (<method>)` on the task, never a decision of yours; exit 1 saying "
             "the merge stands means only that note failed; a refusal merges and writes nothing")),
         ("watch", "<PR url> [--take]", "have the wakes loop wake this session for its PR", "w",

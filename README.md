@@ -482,13 +482,15 @@ Leads, teammates, the asker and every other session merge nothing.
 
 `cos merge` refuses, with the cause and with nothing merged or recorded, unless all of these hold:
 
-- It runs in the ledger's live chief: `COS_ROLE` is `chief`, and a process `$LEDGER_DIR/chief.json` records is the nearest agent above it, so a `claude -p` the chief starts is refused (exit 3).
+- It runs in the ledger's live chief: `COS_ROLE` is `chief`, and a process `$LEDGER_DIR/chief.json` records is the nearest agent above it, so a `claude -p` the chief starts is refused (exit 3), also where the chief runs under a wrapper such as an npm install's `node`.
 - The PR's repo is not one you keep for yourself, by its URL and by the name GitHub gives it right before the merge, since GitHub redirects the old URL of a repo that moved.
 - `cos queue` lists the PR as ready, not held, for a task of that ledger.
   A `watch:ready:` item, or a PR of another ledger's task, is yours to merge.
-- GitHub, read right before the merge, still shows the base and head the queue lists, and the base has not moved over the PR's files since `cos verify`, as for your own approve.
+- GitHub, read right before the merge, still shows the PR open at the base and head the queue lists, and the base has not moved over the PR's files since `cos verify`, as for your own approve.
+- Its task, read last, still holds that PR, not held and with no decision of yours at that head.
 
 It merges with the repo's default method, only at that head (`--match-head-commit`), then notes `chief merged: <url> @ <sha> (<method>)` on the task.
+A PR in a repo with a merge queue may only be queued: `cos merge`, like your own approve, then says it is queued on GitHub and not merged yet, exits 1 and records nothing.
 That note is no decision event: only you record a decision.
 When the note fails, it exits 1 saying the merge stands, with the `ledger say` line that records it.
 Checks, review and threads are as `cos serve` last read them, as for your own approve: a check that failed since that read does not stop the merge.
@@ -501,7 +503,7 @@ The repos you keep are in `${XDG_CONFIG_HOME:-~/.config}/cos/merges.json`:
 
 Each entry is an `fnmatch` pattern on `<owner>/<repo>`, in either case, or `*` for every repo.
 With no file, cos keeps `Corgea/*`; a file replaces that, so name `Corgea/*` in yours to keep it.
-A file cos cannot read, or a malformed one (bad JSON, a `version` other than 1, `human` missing or not a list, an entry that is neither `*` nor `<owner>/<repo>`), refuses every chief's merge, naming its path.
+A file cos cannot read, or a malformed one (bad JSON, a `version` other than 1, `human` missing or not a list, an entry that is neither `*` nor `<owner>/<repo>`, a link to nothing), refuses every chief's merge, naming its path.
 The file is yours: cos never writes it, and a chief or lead never edits it.
 Your own `cos decide` and `cos queue` never read it.
 This stops a mistake, not a session that sets out to merge: an agent's `gh` carries your own token.

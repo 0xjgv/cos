@@ -684,6 +684,24 @@ printf '{"hook_event_name": "SessionStart", "session_id": "c-4", "source": "clea
   LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief "$tmp/child/claude" -c 'python3 "$1/bin/claim.py"; true' _ "$root" >/dev/null 2>&1
 jq -e '.conv == "c-4"' "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart under a wrapper chief: chief.json $(cat "$tmp/claude-ledger/chief.json")"
+# For cos merge (direct) the wrapper's own harness is its child alone: a session that harness starts is not the chief's.
+cat >"$tmp/direct.py" <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1] + "/bin")
+import claim, os
+me = os.getpid()
+def own(*chain, **kw):  # (pid, name) from this process's parent up to the recorded process, 90
+    pids = [me, *(p for p, _ in chain)]
+    rows = {p: (up, "?", name) for p, up, name in zip(pids, [*pids[1:], 1], ["python3", *(n for _, n in chain)])}
+    return claim.chiefs_own({90}, rows, **kw)
+node, shell, harness = (90, "node"), (70, "zsh"), (80, "claude")
+assert own(shell, harness, node, direct=True), "the wrapper's own harness"
+assert own(shell, (90, "claude"), direct=True), "a chief with no wrapper"
+assert not own(shell, (60, "claude"), (50, "zsh"), harness, node, direct=True), "a claude -p the harness starts"
+assert not own(shell, (60, "codex"), (50, "zsh"), node, direct=True), "an agent a wrapper's shell starts"
+assert own(shell, (60, "claude"), (50, "zsh"), harness, node), "a hook's check stays as it was"
+EOF
+python3 "$tmp/direct.py" "$root" || fail "chiefs_own direct"
 # A Claude Code chief's PreCompact prints the instructions for its compaction summary, and only prints: its
 # cos board --delta cursor stays. A lead's, a plain session's and a Codex or agy chief's print nothing.
 cursor=$tmp/pc-ledger/board-cursor/$(python3 -c 'import hashlib, sys

@@ -150,6 +150,10 @@ def kept_repos():
     try:
         data = json.loads(path.read_text())
     except FileNotFoundError:
+        broken = next((p for p in (path, *path.parents) if p.is_symlink() and not p.exists()), None)
+        if broken:
+            raise Error(f"cannot read the repos kept for the human in {path}, so no chief merges: {broken} links to "
+                        "nothing")
         data = KEPT
     except (OSError, ValueError) as e:
         raise Error(f"cannot read the repos kept for the human in {path}, so no chief merges: {e}")

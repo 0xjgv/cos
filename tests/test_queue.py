@@ -120,15 +120,22 @@ class Machine(unittest.TestCase):
         # as the loop reads the PR:
         # read-<name>.json, else nothing; before, MERGED once pr-merged exists, else OPEN. A merge that succeeds runs
         # on-merge, when it exists: what lands while the merge runs.
+        # The read right after a merge gh took (a query with no merge method) gets merge-state, else MERGED. A merge read
+        # runs on-read first, when it exists, and names the repo asked for, or github-name, only when asked to.
+        merged_read = '{"data":{"repository":{"pullRequest":{"state":"%s"}}}}\\n'
         merge_read = '{"data":{"repository":{"nameWithOwner":"%s","viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f'"api graphql") n=; o=; r=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; o0=*) o=${{a#o0=}} ;; '
-                         f'r0=*) r=${{a#r0=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; p=${{p:+$o+$r+$p}}; '
+                         f'r0=*) r=${{a#r0=}} ;; n0=*) p=${{a#n0=}} ;; o=*) mo=${{a#o=}} ;; r=*) mr=${{a#r=}} ;; esac; done; p=${{p:+$o+$r+$p}}; '
                          f'[ -n "$p" ] && rm {t}/read-fails-$p 2>/dev/null && exit 1; '
                          f'[ -n "$p" ] && [ -e {t}/merged-$p ] && exec cat {t}/read-$p.json; '
                          f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
-                         f"else printf '{merge_read}' \"$(cat {t}/github-name 2>/dev/null || echo $o/$r)\" \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
+                         f"else case \"$*\" in *viewerDefaultMergeMethod*) ;; *) printf '{merged_read}' "
+                         f"\"$(cat {t}/merge-state 2>/dev/null || echo MERGED)\"; exit ;; esac; "
+                         f"[ ! -e {t}/on-read ] || . {t}/on-read; "
+                         f"case \"$*\" in *nameWithOwner*) name=$(cat {t}/github-name 2>/dev/null || echo $mo/$mr) ;; *) name= ;; esac; "
+                         f"printf '{merge_read}' \"$name\" \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
                          f'u=${{3#https://github.com/}}; r=${{u#*/}}; '
                          f'touch "{t}/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}"; '
@@ -208,9 +215,9 @@ class Machine(unittest.TestCase):
             (self.tmp / "state" / name).unlink(missing_ok=True)
         seed(self.tmp / "state", {("PR", url): dict(doc, due=due) for url, doc in docs.items()})
 
-    def on_github(self, n, base, sha):
-        """PR n's base and head as GitHub reads them right before a merge."""
-        (self.tmp / f"github-{n}.json").write_text(json.dumps({"baseRefName": base, "headRefOid": sha}))
+    def on_github(self, n, base, sha, state="OPEN"):
+        """PR n's state, base and head as GitHub reads them right before a merge."""
+        (self.tmp / f"github-{n}.json").write_text(json.dumps({"state": state, "baseRefName": base, "headRefOid": sha}))
 
     def watch(self, *docs):
         self.watching = {url: doc for group in docs for url, doc in group.items()}
@@ -1145,6 +1152,25 @@ class Decide(Machine):
         self.assertEqual(self.docs(), docs)
         self.assertIn(" · open · ", self.cos("pr", url).stdout)
 
+    def test_an_approve_counts_only_a_pr_open_before_and_merged_after(self):
+        before = len(self.log())
+        self.on_github(1, "main", "1" * 40, state="CLOSED")
+        self.assertIn("/pull/1 was not merged, nothing recorded: it is closed on GitHub, not open",
+                      self.decide("cos-x:ready:r", "approve", code=1))
+        self.assertNotIn("pr merge", self.read("gh.log"))
+        self.on_github(1, "main", "1" * 40)
+        for state, why in (("OPEN", "it is queued on GitHub and not merged yet"), ("CLOSED", "it is closed on GitHub"),
+                           ('"', "gh took the merge, but the PR's state could not be read: ")):
+            with self.subTest(state):
+                (self.tmp / "merge-state").write_text(state)
+                self.assertIn(f"/pull/1 was sent to GitHub to merge, nothing recorded: {why}",
+                              self.decide("cos-x:ready:r", "approve", code=1))
+        self.assertEqual((len(self.log()), self.doc(1)["due"]), (before, 0))
+        self.watch(watched(7))
+        (self.tmp / "merge-state").write_text("OPEN")
+        self.assertIn("it is queued on GitHub and not merged yet", self.decide("watch:ready:o/r#7", "approve", code=1))
+        self.assertEqual(self.decided(7), [])
+
     def test_approve_a_stalled_pr_prints_it_and_tells_its_lead(self):
         # s has a pane but no known conversation: its answer waits as an inbox item, and you are told to tell it.
         out = self.decide("cos-x:stalled:s", "approve", "--reason", "ship it", code=1)
@@ -1821,8 +1847,56 @@ class ChiefMerge(Machine):
         (self.tmp / "board-fails").touch()
         self.refused("ledger read failed")
 
-    def test_a_url_that_names_no_pr_is_refused(self):
-        self.refused("it is no PR URL", url="https://github.com/o/r/issues/1", code=2)
+    def test_a_url_not_as_github_writes_a_prs_is_refused(self):
+        for url in ("https://github.com/o/r/issues/1", f"{self.URL}/files", f"{self.URL}#https://github.com/o/r/pull/2"):
+            with self.subTest(url):
+                self.refused("it is no PR URL as GitHub writes one", url=url, code=2)
+
+    def test_a_task_that_changes_while_github_is_read_stops_the_merge(self):
+        reject = {"kind": "decision", "actor": "human", "by": "human", "task": "r", "item": "cos-x:ready:r",
+                  "item_kind": "ready", "verdict": "reject", "reason": "no", "sha": "1" * 40, "pr": self.URL}
+        changes = [(reject, "the human decided it at 1111111"),
+                   ({"kind": "set", "fields": {"held": "1" * 40}}, "it is held at 1111111: its task r was sent back"),
+                   ({"kind": "set", "fields": {"pr": "https://github.com/o/r/pull/9"}}, "changed while it was read"),
+                   ({"kind": "set", "fields": {"needs_review": "risky"}}, "changed while it was read"),
+                   ({"kind": "set", "fields": {"state": "dropped"}}, "changed while it was read")]
+        log = self.ledger / "events.jsonl"
+        clean = log.read_bytes()
+        for change, why in changes:
+            with self.subTest(why, change=change):
+                event = {"seq": len(clean.splitlines()) + 1, "v": 3, "at": iso(0), "actor": "driver", "task": "r", **change}
+                (self.tmp / "late").write_text(json.dumps(event) + "\n")
+                (self.tmp / "on-read").write_text(f"cat {self.tmp}/late >>{log}")
+                got = self.merges()
+                self.assertEqual(got.returncode, 1, got.stdout)
+                self.assertIn(f"cos merge: {self.URL} was not merged, nothing recorded: ", got.stderr)
+                self.assertIn(why, got.stderr)
+                self.assertNotIn("pr merge", self.read("gh.log"))
+                log.write_bytes(clean)
+        (self.tmp / "on-read").write_text(f"touch {self.tmp}/show-fails")
+        self.refused("its task r could not be read")
+
+    def test_a_pr_github_only_queued_is_not_recorded_as_merged(self):
+        (self.tmp / "merge-state").write_text("OPEN")
+        before = self.log()
+        got = self.merges()
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", (
+            f"cos merge: {self.URL} was sent to GitHub to merge, nothing recorded: it is queued on GitHub and not "
+            "merged yet\n")))
+        self.assertEqual(self.log(), before)
+
+    def test_githubs_text_is_printed_escaped(self):
+        self.on_github(1, "x\u061c\x1b[2J", "1" * 40)
+        self.refused("its base is x\\u061c\\x1b[2J on GitHub, not main as shown\n")
+
+    def test_a_link_to_nothing_in_place_of_the_humans_file_refuses(self):
+        path = self.config / "merges.json"
+        path.symlink_to(self.tmp / "away.json")
+        self.refused(f"{path} links to nothing")
+        path.unlink()
+        self.config.rmdir()
+        self.config.symlink_to(self.tmp / "away")
+        self.refused(f"{self.config} links to nothing")
 
 
 class Asker(Machine):
@@ -2465,7 +2539,7 @@ class BaseMoved(unittest.TestCase):
         self.assertEqual(self.merges(), [self.prs["g"]["url"]])
         sha, tip = self.prs["r"]["sha"], repo.land(files)
         (self.tmp / "github-1.json").write_text(json.dumps(
-            {"baseRefName": "main", "headRefOid": sha, "baseRef": {"target": {"oid": tip}}}))
+            {"state": "OPEN", "baseRefName": "main", "headRefOid": sha, "baseRef": {"target": {"oid": tip}}}))
         return repo, sha, tip
 
     def merges(self):
@@ -2508,14 +2582,16 @@ class BaseMoved(unittest.TestCase):
     def test_a_base_check_that_raises_is_named_on_stderr_and_the_merge_goes_on(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
         import review_queue
-        pr = {"baseRefName": "main", "headRefOid": "1" * 40, "baseRef": {"target": {"oid": "2" * 40}}}
+        pr = {"state": "OPEN", "baseRefName": "main", "headRefOid": "1" * 40, "baseRef": {"target": {"oid": "2" * 40}}}
         github = json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": pr}}})
         item = {"pr": self.prs["r"]["url"], "sha": "1" * 40, "base": "main"}
-        with at(self.tmp / "state"), mock.patch.object(review_queue, "run", return_value=(True, github, "")) as run, \
+        after = json.dumps({"data": {"repository": {"pullRequest": {"state": "MERGED"}}}})
+        with at(self.tmp / "state"), mock.patch.object(
+                review_queue, "run", side_effect=[(True, github, ""), (True, "", ""), (True, after, "")]) as run, \
                 mock.patch.object(review_queue.verify, "moved", side_effect=RuntimeError("odd\nrecord")), \
                 contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(review_queue.merge(item), (True, "squash"))
-        self.assertEqual((run.call_args.args[2:5], item["merged"]), (("pr", "merge", item["pr"]), "squash"))
+        self.assertEqual(run.call_args_list[1].args[2:5], ("pr", "merge", item["pr"]))
         self.assertEqual(err.getvalue(), "cos: base check could not run: RuntimeError('odd\\nrecord')\n")
 
     def test_a_merge_goes_on_when_the_base_moved_elsewhere_or_the_check_cannot_run(self):
