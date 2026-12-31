@@ -11,6 +11,8 @@ import time
 import unittest
 from pathlib import Path
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "cos/bin/report.py"
 UUID = "0b6f6c3e-1111-4222-8333-444455556666"
@@ -184,9 +186,9 @@ class Report(unittest.TestCase):
             d.mkdir(parents=True)
         code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; "
                 "sys.exit(main())")
-        ledger = bin_dir / "ledger"
-        ledger.write_text(f"#!/bin/sh\nexport PYTHONPYCACHEPREFIX={shlex.quote(str(self.state / 'pycache'))}\nexec {shlex.quote(sys.executable)} -c {shlex.quote(code)} \"$@\"\n")
-        ledger.chmod(0o755)
+        stubs.link(bin_dir / "ledger",
+                   f"#!/bin/sh\n[ -z \"${{LEDGER_PYCACHE-}}\" ] || export PYTHONPYCACHEPREFIX=\"$LEDGER_PYCACHE\"\n"
+                   f"exec {shlex.quote(sys.executable)} -c {shlex.quote(code)} \"$@\"\n")
         # The runner's Reason path and TMPDIR stay, so a network call would fail here too.
         kept = ("TMPDIR", "REASON_NETWORK")
         self.env = {**{k: os.environ[k] for k in kept if k in os.environ}, "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -234,7 +236,7 @@ class Report(unittest.TestCase):
     def test_it_writes_nothing(self):
         (self.home / "Library").mkdir()  # where python3 caches its startup modules, which snapshot leaves out
         before = snapshot((self.state, None), (self.home, "Library"))
-        self.assertEqual(self.run_report().returncode, 0)
+        self.assertEqual(self.run_report(LEDGER_PYCACHE=str(self.state / "pycache")).returncode, 0)
         self.assertEqual(snapshot((self.state, None), (self.home, "Library")), before)
 
     def test_outside_text_prints_escaped_on_one_line(self):

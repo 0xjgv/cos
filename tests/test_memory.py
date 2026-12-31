@@ -9,20 +9,29 @@ import time
 import unittest
 from pathlib import Path
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 CLI = [sys.executable, "-m", "cos.cli"]
 sys.path.insert(0, str(ROOT))
 
 
 class RepoTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._repo_tmp = Path(tempfile.mkdtemp(prefix="cos-memory-repo-")).resolve()
+        cls.addClassCleanup(shutil.rmtree, cls._repo_tmp, True)
+        cls._repo_tpl = cls._repo_tmp / "repo"
+        subprocess.run(["git", "init", "-q", cls._repo_tpl], check=True)
+        subprocess.run(["git", "-C", cls._repo_tpl, "remote", "add", "origin", "git@github.com:o/r.git"], check=True)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="cos memory ")
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name).resolve()
         self.home, self.state, self.repo = self.tmp / "home", self.tmp / "state", self.tmp / "repo"
         self.home.mkdir()
-        subprocess.run(["git", "init", "-q", self.repo], check=True)
-        subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", "git@github.com:o/r.git"], check=True)
+        stubs.copytree(self._repo_tpl, self.repo)
         self.folder = self.state / "memory" / "o-r"
         self.env = {k: v for k, v in os.environ.items() if k not in ("XDG_STATE_HOME", "LEDGER_DIR", "COS_LEAD_CONFIG")}
         self.env.update(HOME=str(self.home), COS_STATE=str(self.state), PYTHONPATH=str(ROOT),
@@ -164,10 +173,40 @@ class MigrateTests(RepoTest):
 class SyncTests(RepoTest):
     """Two machines, mini and air: two state roots, each naming itself in machine.json, sharing one bare remote. HOME's
     git config signs every commit with a program that fails and names no user, which no sync may depend on."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._sync_tmp = Path(tempfile.mkdtemp(prefix="cos-memory-sync-")).resolve()
+        cls.addClassCleanup(shutil.rmtree, cls._sync_tmp, True)
+        cls._empty_remote = cls._sync_tmp / "empty.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", cls._empty_remote], check=True)
+        cls._join_remote = cls._sync_tmp / "joined.git"
+        stubs.copytree(cls._empty_remote, cls._join_remote)
+        home = cls._sync_tmp / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n"
+                                         "[user]\n\tuseConfigOnly = true\n")
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("XDG_STATE_HOME", "LEDGER_DIR", "COS_LEAD_CONFIG", "GIT_CONFIG_GLOBAL")}
+        env.update(HOME=str(home), PYTHONPATH=str(ROOT), CLAUDE_CONFIG_DIR=str(home / ".claude-work"))
+        for name, files in (("mini", {"a.md": "a from mini", "MEMORY.md": "- [A](a.md) — a\n"}),
+                            ("air", {"b.md": "b from air", "MEMORY.md": "- [B](b.md) — b\n"})):
+            st = cls._sync_tmp / name
+            (st / "memory" / "o-r").mkdir(parents=True)
+            (st / "machine.json").write_text(json.dumps({"reason": name}))
+            for fn, text in files.items():
+                (st / "memory" / "o-r" / fn).write_text(text)
+            subprocess.run([*CLI, "memory", "sync", "--remote", str(cls._join_remote)], cwd=cls._repo_tpl,
+                           env={**env, "COS_STATE": str(st)}, check=True, capture_output=True, text=True, timeout=60)
+        subprocess.run([*CLI, "memory", "sync"], cwd=cls._repo_tpl,
+                       env={**env, "COS_STATE": str(cls._sync_tmp / "mini")}, check=True, capture_output=True,
+                       text=True, timeout=60)
+
     def setUp(self):
         super().setUp()
         self.remote = self.tmp / "remote.git"
-        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", self.remote], check=True)
+        stubs.copytree(self._empty_remote, self.remote)
         self.states = {}
         for name in ("mini", "air"):
             state = self.tmp / name
@@ -239,11 +278,14 @@ class SyncTests(RepoTest):
 
     def join(self):
         """mini pushes a.md and its line first; air joins it with b.md."""
-        self.put("mini", {"a.md": "a from mini", "MEMORY.md": "- [A](a.md) — a\n"})
-        self.sync("mini", "--remote", str(self.remote))
-        self.put("air", {"b.md": "b from air", "MEMORY.md": "- [B](b.md) — b\n"})
-        self.sync("air", "--remote", str(self.remote))
-        self.sync("mini")
+        shutil.rmtree(self.remote)
+        stubs.copytree(self._join_remote, self.remote)
+        for name in ("mini", "air"):
+            dest = self.at(name)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            stubs.copytree(self._sync_tmp / name / "memory" / "o-r", dest)
+            cfg = dest / ".git" / "config"
+            cfg.write_text(cfg.read_text().replace(str(self._join_remote), str(self.remote)))
 
     def test_a_first_push_leaves_every_note_on_an_empty_remote_whatever_the_humans_git_config(self):
         self.put("mini", {"a.md": "a from mini", "sub/c.md": "c from mini", "MEMORY.md": "- [A](a.md) — a\n"})

@@ -2887,10 +2887,49 @@ class SyncTest(StateTest):
     /private/var. HOME's git config signs every commit with a program that fails and names no user, which no sync may
     depend on. Harnesses are stubbed (harnesses), git runs for real."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        import stubs
+        cls._stubs = stubs
+        cls._sync_tmp = Path(tempfile.mkdtemp(prefix="cos-teammate-sync-")).resolve()
+        cls.addClassCleanup(shutil.rmtree, cls._sync_tmp, True)
+        cls._empty_remote = cls._sync_tmp / "empty.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", cls._empty_remote], check=True)
+        cls._join_remote = cls._sync_tmp / "joined.git"
+        stubs.copytree(cls._empty_remote, cls._join_remote)
+        home, out = cls._sync_tmp / "home", cls._sync_tmp / "out"
+        home.mkdir()
+        out.mkdir()
+        (home / ".gitconfig").write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n"
+                                         "[user]\n\tuseConfigOnly = true\n")
+        base_env = {k: v for k, v in os.environ.items() if k not in ("GIT_CONFIG_GLOBAL", "LEDGER_DIR")}
+        base_env["HOME"] = str(home)
+        for name, files in (
+            ("mini", {"alice/PROFILE.md": "---\ndescription: alice on mini\n---\n## Role\n",
+                      "alice/memory/MEMORY.md": "- [N](n.md) — n\n", "alice/memory/n.md": "n from mini"}),
+            ("air", {"bob/PROFILE.md": "---\ndescription: bob on air\n---\n## Role\n",
+                     "bob/memory/MEMORY.md": "- [M](m.md) — m\n", "bob/memory/m.md": "m from air"}),
+        ):
+            st, cfg = cls._sync_tmp / name / "state", cls._sync_tmp / name / "config"
+            st.mkdir(parents=True)
+            (st / "machine.json").write_text(json.dumps({"reason": name}))
+            for fn, text in files.items():
+                p = cfg / "cos/teammates" / fn
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text)
+            with mock.patch.dict(os.environ, {**base_env, "COS_STATE": str(st), "XDG_CONFIG_HOME": str(cfg)}, clear=True):
+                done = cos("teammate", "sync", "--global", "--remote", str(cls._join_remote), cwd=out)
+                assert done.returncode == 0, done.stderr
+        with mock.patch.dict(os.environ, {**base_env, "COS_STATE": str(cls._sync_tmp / "mini/state"),
+                                          "XDG_CONFIG_HOME": str(cls._sync_tmp / "mini/config")}, clear=True):
+            done = cos("teammate", "sync", "--global", cwd=out)
+            assert done.returncode == 0, done.stderr
+
     def setUp(self):
         super().setUp()
         self.remote = self.tmp / "remote.git"
-        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", self.remote], check=True)
+        self._stubs.copytree(self._empty_remote, self.remote)
         (self.tmp / "home").mkdir()
         (self.tmp / "home/.gitconfig").write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n"
                                                   "[user]\n\tuseConfigOnly = true\n")
@@ -2961,13 +3000,14 @@ class SyncTest(StateTest):
 
     def join(self):
         """mini pushes alice, air joins with bob; mini pulls bob."""
-        self.put("mini", {"alice/PROFILE.md": "---\ndescription: alice on mini\n---\n## Role\n",
-                          "alice/memory/MEMORY.md": "- [N](n.md) — n\n", "alice/memory/n.md": "n from mini"})
-        self.sync("mini", "--remote", str(self.remote))
-        self.put("air", {"bob/PROFILE.md": "---\ndescription: bob on air\n---\n## Role\n",
-                         "bob/memory/MEMORY.md": "- [M](m.md) — m\n", "bob/memory/m.md": "m from air"})
-        self.sync("air", "--remote", str(self.remote))
-        self.sync("mini")
+        shutil.rmtree(self.remote)
+        self._stubs.copytree(self._join_remote, self.remote)
+        for name in ("mini", "air"):
+            dest = self.root(name)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            self._stubs.copytree(self._sync_tmp / name / "config/cos/teammates", dest)
+            cfg = dest / ".git/config"
+            cfg.write_text(cfg.read_text().replace(str(self._join_remote), str(self.remote)))
 
     def test_a_first_push_leaves_each_profile_and_memory_file_on_the_remote_and_nothing_else_in_the_root(self):
         self.put("mini", {"alice/PROFILE.md": "p", "alice/memory/MEMORY.md": "- [N](n.md) — n\n",

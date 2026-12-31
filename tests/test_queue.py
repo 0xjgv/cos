@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import reaper
+import stubs
 from cos.bin import prstate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,9 +34,7 @@ def iso(ago_s):
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, "#!/bin/sh\n" + body + "\n")
 
 
 def pr(n, ready, updated_s, committed_s):
@@ -104,14 +103,15 @@ class Machine(unittest.TestCase):
         bin_.mkdir()
         # ledger show fails while show-fails exists; ledger board fails once, taking board-fails; ledger decide --json,
         # the record after its --check, fails while decide-fails exists, its arguments logged to refused.
-        stub(bin_, "ledger", f'[ "$1" = show ] && [ -e {t}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
-                             f'[ "$1" = board ] && rm {t}/board-fails 2>/dev/null && {{ echo "board refused" >&2; exit 1; }}; '
-                             f'[ "$1" = decide ] && [ -e {t}/decide-fails ] && for a; do [ "$a" = --json ] && '
-                             f'{{ echo "$*" >>{t}/refused; echo "decide refused" >&2; exit 1; }}; done; '
+        stub(bin_, "ledger", f't=${{0%/bin/*}}; '
+                             f'[ "$1" = show ] && [ -e "$t/show-fails" ] && {{ echo "show refused" >&2; exit 1; }}; '
+                             f'[ "$1" = board ] && rm "$t/board-fails" 2>/dev/null && {{ echo "board refused" >&2; exit 1; }}; '
+                             f'[ "$1" = decide ] && [ -e "$t/decide-fails" ] && for a; do [ "$a" = --json ] && '
+                             f'{{ echo "$*" >>"$t/refused"; echo "decide refused" >&2; exit 1; }}; done; '
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
-        stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
-                                 f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
+        stub(bin_, "rex-agents", 't=${0%/bin/*}; case $1 in status) cat "$t/workers.json" ;; '
+                                 'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>"$t/resume-argv"; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>"$t/resumed" ;; esac')  # past its placement flag
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
         # and head on GitHub (github-<n>.json, which sync writes as the loop's read of the PR shows them), else null.
         # A PR's state read (prstate.states, alias p0 for PR <o0>/<r0>#<n0>, named <o0>+<r0>+<n0> below) fails once while
@@ -122,21 +122,21 @@ class Machine(unittest.TestCase):
         # on-merge, when it exists: what lands while the merge runs.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
-        stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
+        stub(bin_, "gh", f't=${{0%/bin/*}}; echo "$*" >>"$t/gh.log"; case "$1 $2" in "auth token") exit 1 ;; '
                          f'"api graphql") n=; o=; r=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; o0=*) o=${{a#o0=}} ;; '
                          f'r0=*) r=${{a#r0=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; p=${{p:+$o+$r+$p}}; '
-                         f'[ -n "$p" ] && rm {t}/read-fails-$p 2>/dev/null && exit 1; '
-                         f'[ -n "$p" ] && [ -e {t}/merged-$p ] && exec cat {t}/read-$p.json; '
-                         f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
-                         f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
-                         f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
+                         f'[ -n "$p" ] && rm "$t/read-fails-$p" 2>/dev/null && exit 1; '
+                         f'[ -n "$p" ] && [ -e "$t/merged-$p" ] && exec cat "$t/read-$p.json"; '
+                         f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e \"$t/pr-merged\" ] && echo MERGED || echo OPEN)\"; "
+                         f"else printf '{merge_read}' \"$(cat \"$t/github-$n.json\" 2>/dev/null || echo null)\"; fi ;; "
+                         f'"pr merge") if [ -e "$t/merge-fails" ]; then echo "head commit does not match" >&2; exit 1; fi; '
                          f'u=${{3#https://github.com/}}; r=${{u#*/}}; '
-                         f'touch "{t}/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}"; '
-                         f'[ ! -e {t}/on-merge ] || . {t}/on-merge ;; esac')
-        stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
-        stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-${{CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}}}; '
-                                     f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
-                                     f'send) [ -e {t}/send-fails ] && exit 1; shift; echo "$*" >>{t}/sent ;; esac')
+                         f'touch "$t/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}"; '
+                         f'[ ! -e "$t/on-merge" ] || . "$t/on-merge" ;; esac')
+        stub(bin_, "rex", 't=${0%/bin/*}; [ "$4" = ls ] && exec echo \'{"sessions": []}\'; [ -e "$t/$7.status" ] && exec cat "$t/$7.status"; exit 1')
+        stub(bin_, "reason-network", 't=${0%/bin/*}; case $1 in who) f="$t/who-${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}"; '
+                                     '[ -e "$f" ] && cat "$f" || echo \'{"person":"me","sessions":[]}\' ;; '
+                                     'send) [ -e "$t/send-fails" ] && exit 1; shift; echo "$*" >>"$t/sent" ;; esac')
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
             "ANTIGRAVITY_CONVERSATION_ID")}

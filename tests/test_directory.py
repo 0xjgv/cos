@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 from wake_harness import seed  # noqa: E402
@@ -141,10 +143,12 @@ print(dest)
 
     def stub(self, name, code):
         path = self.bin / name
-        path.write_text(f"#!{sys.executable}\nimport json, os, sys\nfrom pathlib import Path\n"
-                        "root = Path(os.environ.get('STUB', __file__)).resolve()\n"
-                        "if not root.is_dir(): root = root.parents[1]\n" + code)
-        path.chmod(0o755)
+        stubs.link(path, f"#!{sys.executable}\nimport json, os, sys\nfrom pathlib import Path\n"
+                         "if 'STUB' in os.environ:\n"
+                         "    root = Path(os.environ['STUB']).resolve()\n"
+                         "else:\n"
+                         "    p = Path(os.path.abspath(__file__)).parent\n"
+                         "    root = p.parent.parent if p.parent.name == '.reason' else p.parent\n" + code)
         return path
 
     def wakes(self, docs):

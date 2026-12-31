@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import effects  # noqa: E402
 import identities  # noqa: E402
 import rules  # noqa: E402
+import stubs  # noqa: E402
 import wakes  # noqa: E402
 import watchdog  # noqa: E402
 
@@ -40,15 +41,16 @@ MIN = 60
 # native id listed in who-fails; send takes a second while slow exists, logs "<to>\t<text>", fails for an address
 # listed in send-fails, and says queued for one listed in queued, else accepted.
 REASON = r"""#!/bin/sh
-echo "$1" >>{t}/reason.log
+t=${0%/bin/*}
+echo "$1" >>"$t/reason.log"
 case "$1" in
-  who) grep -qxF "$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID" {t}/who-fails 2>/dev/null && exit 1
-       f="{t}/who-$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID"
-       if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "the-human", "sessions": []}}'; fi ;;
-  send) [ ! -e {t}/slow ] || sleep 1
-        printf '%s\t%s\n' "$2" "$3" >>{t}/sent
-        grep -qxF "$2" {t}/send-fails 2>/dev/null && exit 1
-        if grep -qxF "$2" {t}/queued 2>/dev/null; then
+  who) grep -qxF "$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID" "$t/who-fails" 2>/dev/null && exit 1
+       f="$t/who-$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID"
+       if [ -e "$f" ]; then cat "$f"; else echo '{"person": "the-human", "sessions": []}'; fi ;;
+  send) [ ! -e "$t/slow" ] || sleep 1
+        printf '%s\t%s\n' "$2" "$3" >>"$t/sent"
+        grep -qxF "$2" "$t/send-fails" 2>/dev/null && exit 1
+        if grep -qxF "$2" "$t/queued" 2>/dev/null; then
           echo "→ $2: queued: last seen 5s ago; unread mail is dropped after about 23h if it stays offline"
         else
           echo "→ $2: accepted by the delivery adapter; waiting for its handoff acknowledgment"
@@ -59,9 +61,7 @@ esac
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text(body if body.startswith("#!") else "#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, body if body.startswith("#!") else "#!/bin/sh\n" + body + "\n")
 
 
 def iso(epoch):
@@ -76,20 +76,20 @@ class Watchdog(unittest.TestCase):
         bin_.mkdir()
         # Each call's arguments are logged to ledger.log; ledger show fails while show-fails exists, ledger rung
         # fails once while rung-fails exists, and answers its item first while rung-closes exists.
-        stub(bin_, "ledger", f'echo "$*" >>{t}/ledger.log; '
-                             f'[ "$1" = show ] && [ -e {t}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
-                             f'[ "$1" = rung ] && [ -e {t}/rung-fails ] && {{ rm {t}/rung-fails; '
+        stub(bin_, "ledger", f't=${{0%/bin/*}}; echo "$*" >>"$t/ledger.log"; '
+                             f'[ "$1" = show ] && [ -e "$t/show-fails" ] && {{ echo "show refused" >&2; exit 1; }}; '
+                             f'[ "$1" = rung ] && [ -e "$t/rung-fails" ] && {{ rm "$t/rung-fails"; '
                              f'echo "rung refused" >&2; exit 1; }}; '
-                             f'[ "$1" = rung ] && [ -e {t}/rung-closes ] && "$0" answer "$2" "read meanwhile" >/dev/null; '
+                             f'[ "$1" = rung ] && [ -e "$t/rung-closes" ] && "$0" answer "$2" "read meanwhile" >/dev/null; '
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
-        stub(bin_, "rex-agents", f'cat {t}/workers.json')
+        stub(bin_, "rex-agents", 't=${0%/bin/*}; cat "$t/workers.json"')
         # rex --autostart=false block call -s <session> -b <block> <method>: that block's <method> file.
-        stub(bin_, "rex", f'[ -e {t}/$7.$8 ] && exec cat {t}/$7.$8; exit 1')
-        stub(bin_, "reason-network", REASON.format(t=t))
+        stub(bin_, "rex", 't=${0%/bin/*}; [ -e "$t/$7.$8" ] && exec cat "$t/$7.$8"; exit 1')
+        stub(bin_, "reason-network", REASON)
         # The watchdog calls neither: a call is logged and fails.
         for name in ("gh", "claude"):
-            stub(bin_, name, f'echo "$*" >>{t}/{name}.log; exit 1')
+            stub(bin_, name, f't=${{0%/bin/*}}; echo "$*" >>"$t/{name}.log"; exit 1')
         env = mock.patch.dict(os.environ, {"COS_STATE": str(t / "state"), "PATH": f"{bin_}:{os.environ['PATH']}",
                                            "CLAUDE_CONFIG_DIR": str(t / "claude"), "HOME": str(t / "home"),
                                            "XDG_STATE_HOME": str(t / "xdg")})

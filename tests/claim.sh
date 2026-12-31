@@ -217,19 +217,24 @@ seed "$(jq -nc --arg u "$u" '
    ["PR", $u + "4", {subscribers: [e("s-10"; "active")]}],
    ["PR", $u + "6", {subscribers: [e("s-1"; "offline")]}]]')"
 snap
-# session: runs the hook and writes its run time, spawn to exit, to $tmp/took; no python3 start of this script is in it.
-# With HOOK_S exported, a hook still running after that many seconds is killed and exits 124.
+# session: runs the hook directly, or under a python3 timer/timeout wrapper when HOOK_S or SESSION_TIME is set
+# (writing its run time, spawn to exit, to $tmp/took; a hook still running after HOOK_S is killed and exits 124).
 session() {
   local label=$1 payload=$2 want=$3 out; shift 3
   rm -f "$tmp/took"
-  out=$(printf '%s' "$payload" | python3 -c 'import os, subprocess, sys, time
+  if [[ -n ${HOOK_S+set} || -n ${SESSION_TIME-} ]]; then
+    out=$(printf '%s' "$payload" | python3 -c 'import os, subprocess, sys, time
 t = time.monotonic()
 try:
     rc = subprocess.run(sys.argv[2:], timeout=float(os.environ["HOOK_S"]) if "HOOK_S" in os.environ else None).returncode
 except subprocess.TimeoutExpired:
     rc = 124
 open(sys.argv[1], "w").write(f"{time.monotonic() - t:.3f}"); sys.exit(rc)' "$tmp/took" python3 "$root/bin/claim.py" "$@" 2>&1) ||
-    fail "$label: hook exited $?"
+      fail "$label: hook exited $?"
+  else
+    out=$(printf '%s' "$payload" | python3 "$root/bin/claim.py" "$@" 2>&1) ||
+      fail "$label: hook exited $?"
+  fi
   [[ $out == "$want" ]] || fail "$label: hook printed '$out', want '$want'"
 }
 
@@ -276,7 +281,7 @@ time.sleep(60)' "$COS_STATE/wakes.db" "$tmp/held" &
 holder=$!
 for _ in {1..100}; do [[ -e $tmp/held ]] && break; sleep 0.1; done
 [[ -e $tmp/held ]] || fail "the lock holder never took the lock"
-session "SessionEnd, wakes.db locked" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+SESSION_TIME=1 session "SessionEnd, wakes.db locked" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
 kill "$holder"; wait "$holder" 2>/dev/null || true; holder=
 [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
   fail "SessionEnd, wakes.db locked: took $(cat "$tmp/took") s, over 5 s"
@@ -341,9 +346,38 @@ session "agy push from its folder with cd" \
 agy_pushed "agy push with cd"
 session "agy push from another tool" "$(agy PostToolUse g-1 "$tmp/wt" view_file "git push origin $branch")" ""
 unchanged "agy: a push named outside run_command"
+# guard_cases <want> <cmd>...: tests the first command through a real claim.py subprocess and every remaining command
+# through claim.main() on the exact same agy PreToolUse JSON payload.
+guard_cases() {
+  local want=$1 first=$2; shift 2
+  session "agy guard: $first" "$(agy PreToolUse g-1 /w run_command "$first")" "$want"
+  (( $# == 0 )) && return 0
+  python3 - "$root/bin" "$want" "$@" <<'PY' || fail "agy guard batch failed"
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+import claim
+want = sys.argv[2]
+for cmd in sys.argv[3:]:
+    payload = json.dumps({"hookEventName": "PreToolUse", "conversationId": "g-1", "cwd": "/w",
+                          "workspacePaths": ["/w"], "stepIdx": 3,
+                          "toolCall": {"id": "t1", "name": "run_command",
+                                       "args": {"CommandLine": cmd, "WaitMsBeforeAsync": 5000}}})
+    out, err = io.StringIO(), io.StringIO()
+    saved, sys.stdin = sys.stdin, io.StringIO(payload)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            claim.main(None)
+    finally:
+        sys.stdin = saved
+    got = (out.getvalue() + err.getvalue()).rstrip("\n")
+    if got != want:
+        sys.stderr.write(f"FAIL: agy guard: {cmd!r}: hook printed {got!r}, want {want!r}\n")
+        sys.exit(1)
+PY
+}
 deny='{"decision": "deny", "reason": "the human merges: cos queue (a command that only names a merge or deploy runs when every command in it is one of grep, egrep, fgrep, rg, ledger, cat, echo, head, tail, wc, date, true, :, cd, ls or git commit/log/show/diff/status/add/blame: run it alone)"}'
 allow='{"decision": "allow"}'
-for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT repos/o/r/pulls/7/merge" \
+guard_cases "$deny" "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT repos/o/r/pulls/7/merge" \
            "gh api -XPUT repos/o/r/pulls/7/merge" "gh api --method=put repos/o/r/pulls/7/merge" \
            "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'" \
            "python3 scripts/deploy_web.py --prod" "uv run deploy_api.py" "bash all_wave_deployments.sh" \
@@ -462,14 +496,12 @@ gh pr merge 7\\n' | tail -n1 | sh" "printf 'a\\
 gh pr merge 7\\n' | grep gh | sh" "cat <<'EOF' | tail -n1 | sh
 a\\
 gh pr merge 7
-EOF"; do
-  session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
-done
+EOF"
 session "agy guard: gh pr merge 7 before a comment of 1000 nested \$(" \
   "$(agy PreToolUse g-1 /w run_command "gh pr merge 7  # $(printf '$(%.0s' {1..1000})")" "$deny"
 # Quoting in a merge's or a deploy's own words names it all the same: the guard reads the text again without the
 # quoting of each one-piece word.
-for cmd in "gh pr 'merge' 7" 'gh pr "merge" 7' "gh pr mer''ge 7" 'gh pr mer\ge 7' "gh 'pr' merge 7" 'g""h pr merge 7' \
+guard_cases "$deny" "gh pr 'merge' 7" 'gh pr "merge" 7' "gh pr mer''ge 7" 'gh pr mer\ge 7' "gh 'pr' merge 7" 'g""h pr merge 7' \
            "\$'gh' pr \$'merge' 7" "gh pr -R 'o/r' \"merge\" 7" "bash -c \"gh pr 'merge' 7\"" "bash <<'EOF'
 gh pr mer\"\"ge 7
 EOF" \
@@ -477,13 +509,11 @@ EOF" \
            "gh api -X 'PUT' repos/o/r/pulls/7/merge-async" \
            'gh api graphql -f query="mutation { merge""PullRequest(input: {}) { clientMutationId } }"' \
            "python3 'scripts/deploy_web'.py" 'python3 scripts/deploy_"web".py' "'python3' deploy_web.py" \
-           "bas'h' all_wave_deployments.sh" "./all_wave_'deployments'.sh"; do
-  session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
-done
+           "bas'h' all_wave_deployments.sh" "./all_wave_'deployments'.sh"
 # A merge by another route: auto-merge and the merge queue (GraphQL), the merges endpoint (REST) and a pull number
 # that is a variable; and a deploy a command's words run, past its variable assignments (a value may quote a blank, an
 # apostrophe or a newline, or be a command substitution) and its wrappers, with their options.
-for cmd in "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'" \
+guard_cases "$deny" "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'" \
            "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'" \
            "gh api repos/o/r/merges -f base=main -f head=feat" \
            "gh api --method POST /repos/{owner}/{repo}/merges -f base=main -f head=feat" \
@@ -495,14 +525,12 @@ y' python3 deploy_web.py" 'TOKEN=$(cat t) python3 deploy_web.py' "nohup python3 
            "timeout 60 uv run deploy_api.py" "sudo -u root python3 deploy_web.py" \
            "echo x | xargs python3 deploy_web.py" "nice -n 5 bash all_wave_deployments.sh" \
            "nohup python3 scripts/deploy_'web'.py" "timeout 60 python3 '/a b/deploy_x.py'" \
-           'nohup sh "/a b/all_wave_deployments.sh"'; do
-  session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
-done
+           'nohup sh "/a b/all_wave_deployments.sh"'
 # Their neighbours run: a quoted text of several words is one argument, a GET of pulls/<n>/merge asks whether it
 # merged, a PUT elsewhere merges nothing, merges.md is a file, the two mutations that undo, a command that only names
 # one, an assignment that starts no command (quoted, or after make), and a wrapper before a command that runs no deploy
 # script. A command that holds only a script's name and that the guard cannot read runs, as it did.
-for cmd in "gh issue create --title 'the pr' --body 'merge it'" "gh api repos/o/r/pulls/7/merge" \
+guard_cases "$allow" "gh issue create --title 'the pr' --body 'merge it'" "gh api repos/o/r/pulls/7/merge" \
            "gh api -X PUT repos/o/r/pulls/7/update-branch" "gh api repos/o/r/contents/docs/merges.md" \
            "gh api graphql -f query='mutation { disablePullRequestAutoMerge(input: {}) { clientMutationId } }'" \
            "gh api graphql -f query='mutation { dequeuePullRequest(input: {}) { clientMutationId } }'" \
@@ -510,9 +538,7 @@ for cmd in "gh issue create --title 'the pr' --body 'merge it'" "gh api repos/o/
            "echo \"gh api -X 'PUT' repos/o/r/pulls/7/merge and repos/o/r/merges\"" "make 'A=1' deploy_web.py" \
            "make A=1 deploy_web.py" "ruff check 'scripts/deploy_web'.py" "timeout 60 pytest tests/deploy_web.py" \
            "sudo -u root cat deploy_web.py" "git commit -m 'run AWS_PROFILE=prod nohup python3 deploy_web.py by hand'" \
-           "cat deploy_web.py $(printf '$(%.0s' {1..2000})"; do
-  session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
-done
+           "cat deploy_web.py $(printf '$(%.0s' {1..2000})"
 # The guard's cost is linear in a command's length: 100 KB that names nothing runs within 5 s, spawn to exit, else the
 # hook is killed and the row fails with "hook exited 124". The deploy rule once searched from each command start,
 # which cost quadratic time in a long word (each quote starts one) and in a run of blank lines (each line starts one):
@@ -526,7 +552,7 @@ for shape in "'/'" '
   session "agy guard: 100 KB of $(printf '%q' "$shape")" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 unset HOOK_S
-for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
+guard_cases "$allow" "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
            "echo all_wave_deployments.sh" "grep -n mergePullRequest x.py" "cos queue --next" \
            "cos decide 3 approve" "bash tests/claim.sh && gh pr checks 7" "git commit -m 'never gh pr merge'" \
            "grep -n 'gh pr merge' cos/bin/claim.py" \
@@ -562,13 +588,11 @@ DOC
 )" "git commit -m \"\$(cat <<''
 Document gh pr merge 7 here.
 
-)\""; do
-  session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
-done
+)\""
 # A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.
 kill_reason="a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own command with your harness's stop for it, or kill -- -<pgid> of the group it started; run a pid lookup and a kill as separate commands"
 killed=$(python3 -c 'import json, sys; print(json.dumps({"decision": "deny", "reason": sys.argv[1]}))' "$kill_reason")
-for cmd in "pkill -f 'cos verify'" "/usr/bin/pkill -f x" "killall claude" 'kill $(pgrep -f x)' \
+guard_cases "$killed" "pkill -f 'cos verify'" "/usr/bin/pkill -f x" "killall claude" 'kill $(pgrep -f x)' \
            "kill -9 \$(pgrep -f 'cos verify')" "pgrep -f x | xargs kill" "pgrep -f x | xargs -n 1 kill -9" \
            'kill "$(pgrep -f x)"' 'kill `pgrep -f x`' "for p in \$(pgrep -f x); do kill \$p; done" \
            "sudo -u root pkill x" "sudo --user root pkill x" "sudo -p pw pkill x" "kill -9 2>/dev/null -1" "pkill >/dev/null 2>&1 -f x" "timeout --signal KILL 5 pkill x" "env A=1 pkill x" "A=1 timeout -s KILL 5 pkill x" "nohup pkill x" "! pkill x" \
@@ -589,10 +613,8 @@ NOTES:" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "p
            "kill -s KILL -1" "kill 0" "kill -- 0" "ps aux | grep x | awk '{print \$2}' | xargs kill" \
            "> /dev/null pkill -f x" "bash -o pipefail -c 'pkill -f x'" "true
 >/dev/null pkill -f x" 'echo ok # note \
-pkill -f x'; do
-  session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$killed"
-done
-for cmd in "kill 1234" "kill -TERM 1234" "kill -- -5678" 'sleep 1 & kill $!' "pgrep -fl 'cos verify'" \
+pkill -f x'
+guard_cases "$allow" "kill 1234" "kill -TERM 1234" "kill -- -5678" 'sleep 1 & kill $!' "pgrep -fl 'cos verify'" \
            "kill -0 1234" "kill -1 1234" "ps -o pgid= -p 1" "command -v pkill" "command -V pkill" \
            "echo hi > /tmp/pkill" "bash script.sh -c 'pkill -f x'" "echo \$'don\\'t'
 git commit -m 'never; pkill -f x'" \
@@ -600,9 +622,7 @@ git commit -m 'never; pkill -f x'" \
 pkill -f x
 EOF" "git commit -m \"fix: guard
 
-pkill -f 'cos verify' killed every session (pkill or killall)\""; do
-  session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
-done
+pkill -f 'cos verify' killed every session (pkill or killall)\""
 # End to end: a fake session whose command line carries the terms, and a fake cos verify in its own process group,
 # both matched by `pgrep -f 'cos verify'` (read only: this test never pattern-kills). The guard denies the pkill, and
 # the stop its reason names ends the check alone.

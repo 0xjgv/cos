@@ -200,7 +200,7 @@ class Converge(Twice):
         self.assertFalse(lab.state.exists())
 
 
-class Killed(Twice):
+class KilledStart(Twice):
     def test_start_leaves_a_task_no_launch_recorded(self):
         # A worker of the caller's that has the task's name, and a task nobody assigned.
         lab = self.ready(started)
@@ -243,6 +243,8 @@ class Killed(Twice):
         self.assertEqual(lab.get("launches"), ["lead-a"])
         self.assertNotIn("launch_pending", task["fields"])
 
+
+class Killed(Twice):
     def test_leftovers(self):
         self.survives(leftovers, ["cos", "leftovers", "--remove"])
 
@@ -733,8 +735,7 @@ class Installs(Twice):
         for name in ("cos", "ledger"):
             (lab.bin / name).unlink()
         for name in ("cp", "mkdir", "ln", "uv"):
-            lab.stub(name, "os.environ['PATH'] = ':'.join(p for p in os.environ['PATH'].split(':') if p != str(E.parent / 'bin'))\n"
-                           f"os.execvp({name!r}, [{name!r}, *a])")
+            lab.wrap(name)
         lab.env.update(self.uv, UV_TOOL_DIR=str(lab.home / "tools"), UV_TOOL_BIN_DIR=str(lab.home / "bin"),
                        PYTHONPATH=str(lab.root / "hook"), PATH=f"{lab.home / 'bin'}:{lab.env['PATH']}")
 
@@ -771,7 +772,7 @@ class Upgrade(Installs):
 
     def blank(self, lab):
         super().blank(lab)
-        lab.stub("curl", f"shutil.copy({str(self.dist)!r} + '/' + os.environ['LAB_DIST'] + '/' + a[1].rsplit('/', 1)[1], a[3])")
+        lab.stub("curl", f"import shutil; shutil.copy({str(self.dist)!r} + '/' + os.environ['LAB_DIST'] + '/' + a[1].rsplit('/', 1)[1], a[3])")
 
     def install(self, lab, dist="new", **kw):
         return lab.run("sh", str(self.dist / dist / "install.sh"), LAB_DIST=dist, **kw)
@@ -916,8 +917,7 @@ class UpdateMain(FromMain):
     def test_an_install_that_fails_names_itself_and_keeps_the_cos_that_was_there(self):
         lab = self.ready(self.one)
         before = ok(lab.run("cos", "version")).stdout
-        uv = (lab.bin / "uv").read_text()
-        (lab.bin / "uv").write_text(uv.replace("os.environ['PATH'] =", "if a[:2] == ['tool', 'install']: sys.exit('uv: no space')\nos.environ['PATH'] =", 1))
+        lab.wrap("uv", "if a[:2] == ['tool', 'install']: sys.exit('uv: no space')\n")
         self.fails(lab, "install", "uv: no space\ncos install: uv tool install failed for cos-9.1.0-py3-none-any.whl\n")
         self.assertEqual(ok(lab.run("cos", "version")).stdout, before)
 

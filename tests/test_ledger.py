@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import os
@@ -38,15 +39,29 @@ class Ledger(unittest.TestCase):
                      "GIT_OBJECT_DIRECTORY": str(git / "objects")}
         with unittest.mock.patch.dict(os.environ, inherited):
             self.setUp()
-        self.run_l("ask", "-", "Ship it?", "--to", "human")
+        self.run_l("ask", "-", "Ship it?", "--to", "human", sub=True)
         self.assertFalse((git / "ledger").exists())
         self.assertEqual([(e["kind"], e["actor"]) for e in self.log()], [("ask", "driver")])
 
-    def run_l(self, *argv, who=None, ok=True, cwd=None, env=None):
+    def run_l(self, *argv, who=None, ok=True, cwd=None, env=None, sub=False):
         env = env or self.env
         env = dict(env, LEDGER_AS=who) if who else env
-        r = subprocess.run([*LEDGER, *argv], cwd=cwd or self.repo, env=env,
-                           capture_output=True, text=True)
+        if sub:
+            r = subprocess.run([*LEDGER, *argv], cwd=cwd or self.repo, env=env,
+                               capture_output=True, text=True)
+        else:
+            out, err, prev_cwd = io.StringIO(), io.StringIO(), os.getcwd()
+            try:
+                os.chdir(cwd or self.repo)
+                with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    try:
+                        rc = cli.main(list(argv))
+                    except SystemExit as exc:
+                        rc = exc.code if isinstance(exc.code, int) else 1
+            finally:
+                os.chdir(prev_cwd)
+            r = subprocess.CompletedProcess(list(argv), rc, out.getvalue(), err.getvalue())
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
         return r

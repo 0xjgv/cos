@@ -23,6 +23,7 @@ import prstate  # noqa: E402
 import verify  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests"))
+import stubs  # noqa: E402
 from wake_harness import Moving  # noqa: E402
 
 # The scratch repo's one Python test file.
@@ -70,34 +71,49 @@ class Verify(unittest.TestCase):
     tests/test_b.py; the lead's worktree a clone of it on a branch; ledger a stub that shows task a, but under a
     GIT_DIR, where a ledger with no LEDGER_DIR is that other repo's."""
 
+    @classmethod
+    def setUpClass(cls):
+        t = cls._tpl = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, t, True)
+        (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
+                                     "[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n")
+        env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "COS_STATE")}
+        env.update(GIT_CONFIG_GLOBAL=str(t / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
+        git = lambda cwd, *args: subprocess.run(["git", "-C", str(cwd), *args], env=env, check=True,
+                                                capture_output=True, text=True)
+        seed = t / "seed"
+        git(t, "init", "-q", "seed")
+        for name, text in {"scripts/test.py": (ROOT / "scripts/test.py").read_text(),
+                           "Makefile": "test:\n\tpython3 scripts/test.py\n",
+                           "tests/a.sh": "echo a: ok\n", "tests/test_b.py": TEST_B}.items():
+            (seed / name).parent.mkdir(parents=True, exist_ok=True)
+            (seed / name).write_text(text)
+        git(seed, "add", "-A")
+        git(seed, "commit", "-qm", "base")
+        git(t, "init", "-q", "--bare", "origin.git")
+        git(seed, "push", "-q", str(t / "origin.git"), "main")
+        git(t, "clone", "-q", str(t / "origin.git"), "lead")
+        git(t / "lead", "checkout", "-qb", "feat")
+
     def setUp(self):
         self.tmp = t = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, t, True)
         (t / "bin").mkdir()
-        ledger = t / "bin/ledger"
-        ledger.write_text(f'#!/bin/sh\n[ -e {t}/show ] && exec sh {t}/show\n'
-                          f'[ -z "$GIT_DIR" ] && [ "$1 $2 $3" = "show --json a" ] && exec cat {t}/task.json\n'
-                          f'printf \'{{"error": "unknown_task", "message": "Unknown task: %s"}}\\n\' "$3" >&2; exit 1\n')
-        ledger.chmod(0o755)
+        stub(t / "bin/ledger", 't=${0%/bin/*}\n[ -e "$t/show" ] && exec sh "$t/show"\n'
+                               '[ -z "$GIT_DIR" ] && [ "$1 $2 $3" = "show --json a" ] && exec cat "$t/task.json"\n'
+                               'printf \'{"error": "unknown_task", "message": "Unknown task: %s"}\\n\' "$3" >&2; exit 1')
         stub(t / "bin/gh", "exit 1")  # GitHub reads no PR, so a run posts no status
         self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "COS_STATE")}
         # HOME of its own: the scratch runner takes its slots there, not beside a runner this one runs under.
         self.env.update(PATH=f"{t / 'bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"), HOME=str(t / "home"),
                         GIT_CONFIG_GLOBAL=str(t / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
-        (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
-                                     "[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n")
-        self.seed = t / "seed"
-        self.git(t, "init", "-q", "seed")
-        self.write(self.seed, {"scripts/test.py": (ROOT / "scripts/test.py").read_text(),
-                               "Makefile": "test:\n\tpython3 scripts/test.py\n",
-                               "tests/a.sh": "echo a: ok\n", "tests/test_b.py": TEST_B})
-        self.git(self.seed, "add", "-A")
-        self.git(self.seed, "commit", "-qm", "base")
-        self.git(t, "init", "-q", "--bare", "origin.git")
-        self.git(self.seed, "push", "-q", str(t / "origin.git"), "main")
-        self.wt = t / "lead"
-        self.git(t, "clone", "-q", str(t / "origin.git"), "lead")
-        self.git(self.wt, "checkout", "-qb", "feat")
+        shutil.copy2(self._tpl / "gitconfig", t / "gitconfig")
+        for name in ("seed", "origin.git", "lead"):
+            stubs.copytree(self._tpl / name, t / name)
+        cfg = t / "lead/.git/config"
+        cfg.write_text(cfg.read_text().replace(str(self._tpl / "origin.git"), str(t / "origin.git")))
+        self.seed, self.wt = t / "seed", t / "lead"
+        self.git(self.wt, "update-index", "-q", "--refresh")
         self.task()
 
     def git(self, cwd, *args):
@@ -801,8 +817,7 @@ REVIEW = ("review: needs 1 to 3 {where: <file:line>, why: <what to check there>}
 
 
 def stub(path, body):
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(path, "#!/bin/sh\n" + body + "\n")
 
 
 def none(family, head7):

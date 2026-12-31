@@ -10,13 +10,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, "#!/bin/sh\n" + body + "\n")
 
 
 class TellTests(unittest.TestCase):
@@ -30,11 +30,11 @@ class TellTests(unittest.TestCase):
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
         # A send records the session it ran in: Reason names that session as its sender. With a file queued, Reason
         # only queues it, as for a session gone offline since `who`.
-        stub(bin_, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
-                                     f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
-                                     f'send) shift; echo "$CLAUDE_CODE_SESSION_ID $*" >>{shlex.quote(str(t))}/sent; '
-                                     f'[ ! -e {shlex.quote(str(t))}/queued ] || echo "→ $1: queued: last seen 5s ago" '
-                                     f';; esac')
+        stub(bin_, "reason-network", 't=${0%/bin/*}; case $1 in who) f="$t/who-$CLAUDE_CODE_SESSION_ID"; '
+                                     '[ -e "$f" ] && cat "$f" || echo \'{"person":"me","sessions":[]}\' ;; '
+                                     'send) shift; echo "$CLAUDE_CODE_SESSION_ID $*" >>"$t/sent"; '
+                                     '[ ! -e "$t/queued" ] || echo "→ $1: queued: last seen 5s ago" '
+                                     ';; esac')
         self.ledger = t / "state" / "cos-x"
         self.ledger.mkdir(parents=True)
         (self.ledger / "events.jsonl").write_text("")

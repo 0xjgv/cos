@@ -25,6 +25,7 @@ import effects  # noqa: E402
 import identities  # noqa: E402
 import promises  # noqa: E402
 import review_queue  # noqa: E402
+import stubs  # noqa: E402
 import wakes  # noqa: E402
 
 PR = "https://github.com/o/r/pull/7"
@@ -32,9 +33,7 @@ AT_1500 = calendar.timegm((2026, 12, 3, 15, 0, 0))
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, "#!/bin/sh\n" + body + "\n")
 
 
 class Promises(unittest.TestCase):
@@ -46,9 +45,9 @@ class Promises(unittest.TestCase):
         stub(self.bin, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                                  f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
         # who answers per conversation (who-<native id>); send logs "<address> <text>".
-        stub(self.bin, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
-                                         f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
-                                         f'send) shift; echo "$*" >>{shlex.quote(str(t))}/sent ;; esac')
+        stub(self.bin, "reason-network", 't=${0%/bin/*}; case $1 in who) f="$t/who-$CLAUDE_CODE_SESSION_ID"; '
+                                         '[ -e "$f" ] && cat "$f" || echo \'{"person":"me","sessions":[]}\' ;; '
+                                         'send) shift; echo "$*" >>"$t/sent" ;; esac')
         self.state = t / "state"
         self.env = {"COS_STATE": str(self.state), "PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(t / "home"),
                     "XDG_STATE_HOME": str(t / "xdg"), "REASON_NETWORK": str(self.bin / "reason-network")}

@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stubs  # noqa: E402
 from wake_harness import URL, Wakes, conv, pr_facts, sub  # noqa: E402
 
 import prstate  # noqa: E402
@@ -92,10 +93,8 @@ class Polled(Wakes):
         self.stubs, bin_dir = self.dir / "stub", self.dir / "bin"
         for d in (self.stubs, bin_dir):
             d.mkdir()
-        (self.dir / "gh.py").write_text(GH)
         gh = bin_dir / "gh"
-        gh.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.dir / "gh.py"}" "$@"\n')
-        gh.chmod(0o755)
+        stubs.link(gh, f"#!{sys.executable} -S\n" + GH.lstrip("\n"))
         env = mock.patch.dict(os.environ, {"COS_GH_BIN": str(gh), "STUB": str(self.stubs)})
         env.start()
         self.addCleanup(env.stop)

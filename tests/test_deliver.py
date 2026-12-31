@@ -20,32 +20,40 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import agy  # noqa: E402
 import deliver  # noqa: E402
 import effects  # noqa: E402
+import stubs  # noqa: E402
 
 from cos import teammate  # noqa: E402
 
-# Each stub logs {cmd, argv (rex's without its connection flags), conv, dir, as} and answers from world.json. The box path is baked in: Reason runs with a
-# stripped environment.
-STUB = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys, time
-box, cmd, args = pathlib.Path(BOX), pathlib.Path(sys.argv[0]).name, sys.argv[1:]
-world = json.loads((box / "world.json").read_text())
+# Each stub logs {cmd, argv (rex's without its connection flags), conv, dir, as} and answers from world.json. The box
+# path comes from __file__ (not env): Reason runs with a stripped environment.
+STUB = f"""#!{sys.executable} -S
+""" + r"""import json, os, sys
+box = os.path.dirname(os.path.abspath(__file__))
+cmd, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+world_p = os.path.join(box, "world.json")
+with open(world_p) as f:
+    world = json.load(f)
 conv = (os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
         or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))
 if cmd == "rex":
     args = [a for a in args if a not in ("--autostart=false", "--timeout", "8s")]
 if cmd == "rex-agents" and args == ["resume", "--help"]:
     sys.exit(print("--tab | --new-session [LABEL] | --with WORKER"))
-with (box / "calls.jsonl").open("a") as f:
+with open(os.path.join(box, "calls.jsonl"), "a") as f:
     f.write(json.dumps({"cmd": cmd, "argv": args, "conv": conv, "dir": os.environ.get("LEDGER_DIR"),
                         "as": os.environ.get("LEDGER_AS")}) + "\n")
+def save():
+    with open(world_p, "w") as f:
+        json.dump(world, f)
 def out(value):
     print(json.dumps(value))
     sys.exit(0)
 def after(event):  # what the agy pane shows from then on
     if event in world.get("agy", {}).get("then", {}):
         world["agy"].update(world["agy"]["then"][event])
-        (box / "world.json").write_text(json.dumps(world))
+        save()
 if cmd == "lsof":
+    import time
     time.sleep(world["agy"].get("lsof_s", 0))
     if args != ["-a", "-p", "4242", "-Fn"] or world["agy"].get("lsof_rc"):
         sys.exit(print("lsof: no", file=sys.stderr) or 1)
@@ -55,10 +63,11 @@ if cmd == "lsof":
     sys.exit(0)
 if cmd == "reason-network":
     if args[0] == "listen":
-        inbox = box / f"inbox-{args[args.index('--as') + 1]}"
-        if inbox.exists():
-            print(inbox.read_text())
-            inbox.unlink()
+        inbox = os.path.join(box, f"inbox-{args[args.index('--as') + 1]}")
+        if os.path.exists(inbox):
+            with open(inbox) as f:
+                print(f.read())
+            os.unlink(inbox)
             sys.exit(0)
         sys.exit(1)
     if args[:2] == ["who", "--json"]:
@@ -92,8 +101,9 @@ if cmd == "rex":
             sys.exit(print("Error: request timed out", file=sys.stderr) or 1)
         screen, *later = world["agy"]["screen"].split(" ", 1)  # "a b": a on this capture, b from the next on
         world["agy"].update(screen=later[0] if later else screen)
-        (box / "world.json").write_text(json.dumps(world))
-        sys.exit(sys.stdout.write((pathlib.Path(SCREENS) / (screen + ".txt")).read_text()) and 0)
+        save()
+        with open(os.path.join(SCREENS, screen + ".txt")) as f:
+            sys.exit(sys.stdout.write(f.read()) and 0)
     if args[0] in ("send", "send-key"):
         if world["agy"].get("fails") == args[0]:
             sys.exit(print("Error: block is read-only", file=sys.stderr) or 1)
@@ -104,7 +114,7 @@ if cmd == "rex":
     if args[:2] == ["block", "close"]:  # its pane, and the worker rex-agents lists in it, go
         world["panes"] = {b: p for b, p in world.get("panes", {}).items() if b != args[-1]}
         world["workers"] = [w for w in world.get("workers", []) if w.get("block") != args[-1]]
-        (box / "world.json").write_text(json.dumps(world))
+        save()
         sys.exit(0)
     if args[0] == "new":
         out({"session_id": "session:new", "initial_windows": [{"window_id": "window:w", "block_ids": ["block:new"]}]})
@@ -114,7 +124,7 @@ if cmd == "rex":
 if cmd == "ledger" and args[:1] == ["ask"]:
     sys.exit(1) if world.get("ask_fails") else out({"seq": 5})
 if cmd == "ledger":
-    board = world.get("boards", {}).get(pathlib.Path(os.environ.get("LEDGER_DIR", "")).name)
+    board = world.get("boards", {}).get(os.path.basename(os.environ.get("LEDGER_DIR", "")))
     sys.exit(1) if board is None else out(board)
 if cmd == "rex-agents" and args[:2] == ["status", "--all"]:
     sys.exit(1) if world.get("status_fails") else out({"workers": world.get("workers", [])})
@@ -123,7 +133,7 @@ if cmd == "rex-agents" and args[:1] == ["resume"]:
     if world.get("reopened"):  # another resume opened the worker in a pane of its own meanwhile
         world["workers"] = world.get("workers", []) + [world["reopened"]]
         world["panes"] = dict(world.get("panes", {}), **{world["reopened"]["block"]: world["reopened_pane"]})
-        (box / "world.json").write_text(json.dumps(world))
+        save()
     if any(w.get("name") == name for w in world.get("workers", [])):  # any pane labelled with it, a husk too
         sys.exit(print(f"Error: Worker {name} already has a Rex pane; close it before relaunching", file=sys.stderr)
                  or 1)
@@ -158,10 +168,9 @@ class Deliver(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.box = self.tmp / "box"
         self.box.mkdir()
+        script = STUB.replace("SCREENS", repr(str(SCREENS)))
         for name in ("rex", "rex-agents", "ledger", "claude", "reason-network", "gh", "lsof"):
-            stub = self.box / name
-            stub.write_text(STUB.replace("BOX", repr(str(self.box))).replace("SCREENS", repr(str(SCREENS))))
-            stub.chmod(0o755)
+            stubs.link(self.box / name, script)
         self.state, self.home, self.cwd = self.tmp / "state", self.tmp / "home", self.tmp / "wt"
         for d in (self.state, self.home, self.cwd):
             d.mkdir()
@@ -1056,7 +1065,7 @@ class Agy(unittest.TestCase):
         Reason sends whole, the text and the keys typed into the pane."""
         pane = {"locks": [NATIVE], "records": status("idle"), "screen": "idle", "then": self.TURN if then is None else then}
         self.world({"panes": {PANE: "agy"}, "live": [NATIVE], "agy": {**pane, **agy_}, **(more or {})})
-        with mock.patch.multiple(agy, STEP_S=0.01, TYPED_S=0.5, TURN_S=0.5):
+        with mock.patch.multiple(agy, STEP_S=0.04, TYPED_S=0.5, TURN_S=0.1):
             reply, calls = self.deliver(conv=AGY)
         for c in calls:
             if c["cmd"] == "rex" and c["argv"][0] in ("send", "send-key"):
@@ -1122,8 +1131,8 @@ class Agy(unittest.TestCase):
             self.refused("failed", "state", records=records)
 
     def test_a_read_that_may_work_next_time_is_unknown_and_a_lasting_cause_fails(self):
-        with mock.patch.object(effects, "PANE_READ_S", 1):
-            self.refused("unknown", "lsof timed out", lsof_s=3)
+        with mock.patch.object(effects, "PANE_READ_S", 0.2):
+            self.refused("unknown", "lsof timed out", lsof_s=1)
         self.refused("unknown", "could not capture its pane", capture_fails=True)
         self.refused("failed", "lsof could not read its process (exit 1): 'lsof: no\\n'", lsof_rc=1)
         self.refused("failed", "it holds no conversation lock", locks=[])

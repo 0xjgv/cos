@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import reaper
+import stubs
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
@@ -20,9 +21,7 @@ URL = "https://github.com/o/r/pull/{}"
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, "#!/bin/sh\n" + body + "\n")
 
 
 def iso(ago_s):
@@ -56,13 +55,13 @@ class Watches(unittest.TestCase):
         bin_.mkdir()
         stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
-        stub(bin_, "rex-agents", f'[ -e {t}/rex-down ] && exit 1; case $1 in status) cat {t}/workers.json ;; esac')
+        stub(bin_, "rex-agents", 't=${0%/bin/*}; [ -e "$t/rex-down" ] && exit 1; case $1 in status) cat "$t/workers.json" ;; esac')
         stub(bin_, "rex", "exit 1")
-        stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; exit 1')
-        stub(bin_, "reason-network", f'case $1 in who) [ -e {t}/who-down-$CLAUDE_CODE_SESSION_ID ] && exit 1; '
-                                     f'f={t}/who-$CLAUDE_CODE_SESSION_ID; '
-                                     f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
-                                     f'*) echo "$*" >>{t}/wrote ;; esac')
+        stub(bin_, "gh", 't=${0%/bin/*}; echo "$*" >>"$t/gh.log"; exit 1')
+        stub(bin_, "reason-network", 't=${0%/bin/*}; case $1 in who) [ -e "$t/who-down-$CLAUDE_CODE_SESSION_ID" ] && exit 1; '
+                                     'f="$t/who-$CLAUDE_CODE_SESSION_ID"; '
+                                     '[ -e "$f" ] && cat "$f" || echo \'{"person":"me","sessions":[]}\' ;; '
+                                     '*) echo "$*" >>"$t/wrote" ;; esac')
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),

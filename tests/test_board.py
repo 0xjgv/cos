@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import board  # noqa: E402
 import prstate  # noqa: E402
+import stubs  # noqa: E402
 import waiting  # noqa: E402
 from wake_harness import seed  # noqa: E402
 
@@ -30,9 +31,7 @@ def iso(ago_s):
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, "#!/bin/sh\n" + body + "\n")
 
 
 def node(n, ci="SUCCESS", review="APPROVED", state="OPEN", threads=()):
@@ -63,9 +62,9 @@ class Board(unittest.TestCase):
         bin_.mkdir()
         stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
-        stub(bin_, "gh", f'echo "$*" >>{t}/calls; case "$1 $2" in "api graphql") cat {t}/graphql.json ;; *) exit 1 ;; esac')
-        stub(bin_, "rex-agents", f'echo "rex-agents $*" >>{t}/calls; cat {t}/workers.json')
-        stub(bin_, "rex", f'echo "rex $*" >>{t}/calls; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
+        stub(bin_, "gh", 't=${0%/bin/*}; echo "$*" >>"$t/calls"; case "$1 $2" in "api graphql") cat "$t/graphql.json" ;; *) exit 1 ;; esac')
+        stub(bin_, "rex-agents", 't=${0%/bin/*}; echo "rex-agents $*" >>"$t/calls"; cat "$t/workers.json"')
+        stub(bin_, "rex", 't=${0%/bin/*}; echo "rex $*" >>"$t/calls"; [ -e "$t/$7.status" ] && exec cat "$t/$7.status"; exit 1')
         self.env = {k: v for k, v in os.environ.items() if k not in (
             "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
             "ANTIGRAVITY_CONVERSATION_ID")}
