@@ -1071,7 +1071,8 @@ for `cos pr` (from its doc's `last`, `no_checks` and `acks`),
 `cos start --recover` and the resume checks' `effects.pr_state`;
 `python3 cos/bin/change.py read <key> [--timeout N]` prints one state as JSON;
 when a PR cannot be read, `cos close` and `cos evidence` exit 1 with its reason (`change: no read of <PR>`).
-Each PR is read every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while it has checks running, a fresh head or a wake to confirm, by its own state alone; a pushed branch with no PR yet is read every `COS_POLL_HOT_S` for 30 minutes after its newest push, then every `COS_POLL_S`.
+Each PR is read every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while it has checks running, a merge state GitHub is still computing (`mergeable` `UNKNOWN`), a fresh head or a wake to confirm, by its own state alone;
+a pushed branch with no PR yet is read every `COS_POLL_HOT_S` for 30 minutes after its newest push, then every `COS_POLL_S`.
 Each pass also asks GitHub one light question (1 point of the hourly 5,000 for 20 PRs, where the full read costs 62) about the open PRs whose read is not due: when each was updated and the ids of its newest comment and newest review, a thread reply being a review too.
 It reads in full at once each PR whose answer differs from what its last full read saw, so feedback on a quiet PR is found within a minute; a thread resolved or a check run again changes none of the three and waits for the PR's own read.
 A changed PR whose full read then fails is read again at the next pass whose probe answers, and at its own time at the latest.
@@ -1215,7 +1216,7 @@ Other tools read it with `wakes.read()`:
 | `requested` | Logins and team slugs with a pending review request |
 | `changes_on_head` | Whether a review requested changes on the head (each reviewer's latest opinion, else the review decision), the `changes-requested` flag |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `people` (logins of the accounts other than bots that wrote in it, its opener and its last 5 comments, the PR's author only as opener), `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
-| `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`); the status named `cos`, cos's own verdict, counts in none of them: alone it reads as no check (`NONE`), and when it is the only red one, `rollup` reads `PENDING` while something is, else `SUCCESS` |
+| `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`); a cancelled run a newer one replaced (Wake rule, below) counts in none of them, nor in `rollup`; the status named `cos`, cos's own verdict, counts in none of them: alone it reads as no check (`NONE`), and when it is the only red one, `rollup` reads `PENDING` while something is, else `SUCCESS` |
 | `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the loop first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the doc keeps the wait per head in its `no_checks`, which a merged or closed read leaves as it is, so a PR reopened at that head resumes it; `cos board --live` and `cos pr` read that wait from the doc, and with `wakes.db` unread `cos pr` starts it at itself |
 | `updated_at`, `committed_at` | The PR's last activity and its head commit's date |
 | `head_repo`, `merged_by`, `merged_at`, `viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
@@ -1243,6 +1244,7 @@ cut to 200 characters.
 
 **Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING),
 `ci-failed` (a check failed;
+not a cancelled run that a newer one at the same head replaced, one with the same name, app, workflow and event from another workflow run, started later or still waiting to start, and not skipped: the PR reads as the newer run does;
 not one GitHub Actions never started for the account's billing,
 its one annotation "The job was not started because recent account payments have failed or your spending limit needs to be increased": that one reads `BLOCKED`,
 wakes no lead,

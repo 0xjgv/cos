@@ -435,8 +435,9 @@ def close(doc, now):
 
 
 def hot(s, now):
-    """Whether s, a read or a stored last (one an earlier build stored may hold no checks), reads open and busy."""
-    return s["state"] == "OPEN" and ("checks" in s and prstate.pending(s)
+    """Whether s, a read or a stored last (one an earlier build stored may hold no checks), reads open and busy: a check
+    pending, a merge state GitHub is still computing (mergeable UNKNOWN) or a fresh head."""
+    return s["state"] == "OPEN" and ("checks" in s and prstate.pending(s) or s.get("mergeable") == "UNKNOWN"
                                      or now - (prstate.epoch(s.get("committed_at")) or 0) < FRESH_S)
 
 

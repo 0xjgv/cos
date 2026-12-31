@@ -1,0 +1,3 @@
+A PR's conflict is found sooner: an open PR read while GitHub is still computing its merge state (`mergeable` `UNKNOWN`) is read again after `COS_POLL_HOT_S` (60 s), not `COS_POLL_S` (330 s).
+A check run that GitHub Actions cancelled and a newer run of the same check replaced at the same head no longer reads as `ci-failed`, so it wakes no lead and keeps no PR from reading ready: the PR reads as the newer run does.
+Two runs are the same check when their name, app, workflow and event match and they come from two workflow runs; a skipped run replaces none, and a cancelled run nothing replaced still reads as failed.

@@ -572,7 +572,8 @@ class ProbeTests(Polled, unittest.TestCase):
         for kind, fields in (("probe", ("updatedAt", "comments(last:1){nodes{id}}", "reviews(last:1){nodes{id}}")),
                              ("gh", (" updatedAt ", " comments(last:100){nodes{id author{__typename login} body url createdAt}}",
                                      " reviews(last:100){nodes{id author{__typename login} state body url submittedAt}}",
-                                     "... on CheckRun{name status conclusion detailsUrl checkSuite{app{slug}} "))):
+                                     "... on CheckRun{name status conclusion startedAt detailsUrl ",
+                                     " checkSuite{id app{slug} workflowRun{event workflow{id}}}"))):
             for field in fields:
                 self.assertIn(field, asked[kind])
 
@@ -722,6 +723,23 @@ class CadenceTests(Polled, unittest.TestCase):
         self.t += 1  # within DRIFT_S of its due
         self.tick()
         self.assertEqual(self.reads(), [["1", "2"], ["1", "2"]])
+
+    def test_a_merge_state_github_is_still_computing_reads_at_the_hot_delay_until_it_shows_the_conflict(self):
+        green = checks({"name": "e2e", "conclusion": "SUCCESS"})
+        self.fixture("pr-o-r-1", node(1, mergeable="UNKNOWN", **green))
+        self.fixture("pr-o-r-2", node(2, state="CLOSED", mergeable="UNKNOWN", **green))
+        self.subscribe(1, 1)
+        self.subscribe(2, 1)
+        self.fx.replies[conv(2, 1)] = "unknown"  # its end notice never lands, so the closed PR stays in the reads
+        self.tick()
+        self.assertEqual((self.due_in(self.state(1)), self.due_in(self.state(2))), (60, 330))
+        self.assertEqual(self.state(1)["last"]["flags"], [])
+        self.fixture("pr-o-r-1", node(1, mergeable="CONFLICTING", **green))
+        self.t += 60
+        self.tick()
+        self.assertEqual(self.state(1)["last"]["flags"], ["conflict"])
+        self.assertEqual([s.split("\n")[0] for s in self.sends(1)], [f"send a1/s1 WAKE conflict · {URL.format(1)} @ a1"])
+        self.assertEqual(self.due_in(self.state(1)), 330)
 
     def test_an_idle_pr_reads_at_the_cold_delay(self):
         self.fixture("pr-o-r-1", node(1, **checks({"name": "e2e", "conclusion": "SUCCESS"})))
@@ -992,6 +1010,72 @@ class Killed(BaseException):
 
 def kill(*_):
     raise Killed
+
+
+class ReplacedRunTests(Polled, unittest.TestCase):
+    """A check run GitHub Actions cancelled counts only while no newer run of the same check replaced it."""
+
+    @staticmethod
+    def run_of(conclusion, start, suite, name="test", app="github-actions", workflow="W1", event="pull_request", **more):
+        """A check run as GitHub's GraphQL gives it, started at second start (None: not started)."""
+        return {"name": name, "status": "COMPLETED", "conclusion": conclusion, "detailsUrl": f"https://ci/{suite}/{name}",
+                "startedAt": None if start is None else f"2026-01-01T00:00:{start:02}Z",
+                "checkSuite": {"id": suite, "app": {"slug": app},
+                               "workflowRun": {"event": event, "workflow": {"id": workflow}} if workflow else None}, **more}
+
+    def read(self, *runs, state="FAILURE", total=None):
+        """PR 1's last as a pass stores it from runs, in either order, under GitHub's own rollup state, which counts a
+        replaced run."""
+        got = []
+        for nodes in (runs, runs[::-1]):
+            pr = node(1, **checks(*nodes))
+            pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"].update(
+                state=state, contexts={"totalCount": total or len(nodes), "nodes": list(nodes)})
+            self.fixture("pr-o-r-1", pr)
+            self.subscribe(1, 1)
+            self.t += wakes.POLL
+            self.tick()
+            last = self.state(1)["last"]
+            got.append((last["checks"]["rollup"], last["flags"], last["ready"], last["checks"]["pass"],
+                        sorted(c["url"] for c in last["checks"]["failed"]), last["checks"]["pending"]))
+        self.assertEqual(got[0], got[1], "the order GitHub lists the runs in changes nothing")
+        return got[0]
+
+    def test_a_replaced_run_reads_as_the_newest_run_does(self):
+        old = self.run_of("CANCELLED", 10, "s1")
+        self.assertEqual(self.read(old, self.run_of("SUCCESS", 17, "s2")), ("SUCCESS", [], True, 1, [], []))
+        self.assertFalse([s for s in self.sends(1) if "WAKE" in s])
+        for start, status in ((17, "IN_PROGRESS"), (None, "QUEUED")):
+            self.assertEqual(self.read(old, self.run_of(None, start, "s2", status=status)),
+                             ("PENDING", [], False, 0, [], ["test"]), status)
+        for result in ("FAILURE", "CANCELLED"):
+            self.assertEqual(self.read(old, self.run_of(result, 17, "s2")),
+                             ("FAILURE", ["ci-failed"], False, 0, ["https://ci/s2/test"], []), result)
+
+    def test_a_cancelled_run_nothing_replaced_reads_as_failed(self):
+        old, red = self.run_of("CANCELLED", 10, "s1"), ("FAILURE", ["ci-failed"], False)
+        self.assertEqual(self.read(old), (*red, 0, ["https://ci/s1/test"], []))
+        for why, other in (("an older run", self.run_of("SUCCESS", 5, "s2")),
+                           ("a run of the same second", self.run_of("SUCCESS", 10, "s2")),
+                           ("another job", self.run_of("SUCCESS", 17, "s2", name="lint")),
+                           ("another workflow", self.run_of("SUCCESS", 17, "s2", workflow="W2")),
+                           ("another app", self.run_of("SUCCESS", 17, "s2", app="other")),
+                           ("another event", self.run_of("SUCCESS", 17, "s2", event="push")),
+                           ("a job of one name in the same workflow run", self.run_of("SUCCESS", 17, "s1")),
+                           ("a skipped run, which ran nothing", self.run_of("SKIPPED", 17, "s2"))):
+            self.assertEqual(self.read(old, other), (*red, 1, ["https://ci/s1/test"], []), why)
+
+    def test_a_real_failure_beside_a_newer_passing_run_of_the_same_name_reads_as_failed(self):
+        for result in ("FAILURE", "TIMED_OUT"):
+            for more in ({"workflow": "W2"}, {"app": "other", "workflow": None}, {}):
+                self.assertEqual(self.read(self.run_of(result, 10, "s1"), self.run_of("SUCCESS", 17, "s2", **more)),
+                                 ("FAILURE", ["ci-failed"], False, 1, ["https://ci/s1/test"], []), (result, more))
+
+    def test_a_replaced_run_hides_no_failure_beside_it_nor_one_the_read_did_not_hold(self):
+        pair = self.run_of("CANCELLED", 10, "s1"), self.run_of("SUCCESS", 17, "s2")
+        self.assertEqual(self.read(*pair, self.run_of("FAILURE", 12, "s1", name="lint")),
+                         ("FAILURE", ["ci-failed"], False, 1, ["https://ci/s1/lint"], []))
+        self.assertEqual(self.read(*pair, total=3), ("FAILURE", ["ci-failed"], False, 1, [""], []))
 
 
 class CrashTests(Wakes, unittest.TestCase):

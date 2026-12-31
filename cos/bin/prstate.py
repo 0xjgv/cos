@@ -27,7 +27,8 @@ FRAGMENT = """fragment pr on PullRequest{
     comments(first:1){nodes{author{__typename login} body url createdAt originalCommit{oid}}}
     replies: comments(last:5){nodes{id author{__typename login} body}}}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount nodes{
-    ... on CheckRun{name status conclusion detailsUrl checkSuite{app{slug}} annotations(first:2){nodes{message}}}
+    ... on CheckRun{name status conclusion startedAt detailsUrl annotations(first:2){nodes{message}}
+      checkSuite{id app{slug} workflowRun{event workflow{id}}}}
     ... on StatusContext{context state targetUrl}}}}}}}}"""
 # What the wakes loop's probe asks each pass: 1 point for 20 PRs.
 MARK = """fragment pr on PullRequest{headRefOid updatedAt comments(last:1){nodes{id}} reviews(last:1){nodes{id}}}"""
@@ -115,20 +116,41 @@ def mark(pr):
                                    for field in ("comments", "reviews"))]
 
 
+def replaced(check, checks):
+    """Whether check, a cancelled run, has a newer run of the same check in checks, all of one head: the same name, app,
+    workflow and event, in another check suite (one workflow run is one suite, whose jobs may share a name), started
+    later or not started yet. A skipped run ran nothing, so it replaces none."""
+    def read(c):
+        suite = c.get("checkSuite") or {}
+        run = suite.get("workflowRun") or {}
+        return suite.get("id"), (c.get("name"), (suite.get("app") or {}).get("slug"),
+                                 (run.get("workflow") or {}).get("id"), run.get("event"))
+    start, (suite, same) = check.get("startedAt"), read(check)
+    if check.get("conclusion") != "CANCELLED" or not start or not suite:
+        return False
+    return any(read(c)[1] == same and read(c)[0] not in (None, suite) and c.get("conclusion") != "SKIPPED"
+               and (c["startedAt"] > start if c.get("startedAt") else c.get("status") in PENDING) for c in checks)
+
+
 def github_facts(pr):
     """The FACTS of a PR's GraphQL node, parsed and judged nowhere: derive makes its state from them. number may be
     None; changes_on_head is whether a review requested changes on the head (each reviewer's latest opinion, else
     the PR's review decision); base_oid is GitHub's baseRefOid, the base verify.judge reads a review's patch id on;
+    a cancelled check run that a newer one replaced (replaced) counts nowhere in checks, its rollup included;
     checks.pending_ci_only is whether every pending check is a job of GitHub Actions (the app github-actions), False when
     none is pending or a check went unread.
     ValueError for a node check_facts refuses (no lifecycle, say)."""
     author = (pr.get("author") or {}).get("login")
     commit = (((pr.get("commits") or {}).get("nodes") or [{}])[0] or {}).get("commit") or {}
     rollup = commit.get("statusCheckRollup") or {}
-    passed, failed, pending, blocked, ours, apps = 0, [], [], [], [], set()
-    for c in ((rollup.get("contexts") or {}).get("nodes") or []):
+    nodes = (rollup.get("contexts") or {}).get("nodes") or []
+    passed, dropped, failed, pending, blocked, ours, apps = 0, 0, [], [], [], [], set()
+    for c in nodes:
         if c.get("context") == "cos":  # cos's own verdict (verify.post), which judge already gates the queue on
             ours.append(c.get("state"))
+            continue
+        if replaced(c, nodes):
+            dropped += 1
             continue
         name = c.get("name") or c.get("context") or "?"
         result = c.get("conclusion") or c.get("state")
@@ -143,9 +165,9 @@ def github_facts(pr):
         else:
             passed += 1
     counted = passed + len(failed) + len(pending) + len(blocked)
-    unread = ((rollup.get("contexts") or {}).get("totalCount") or 0) > counted + len(ours)
+    unread = ((rollup.get("contexts") or {}).get("totalCount") or 0) > counted + dropped + len(ours)
     ci = (rollup.get("state") or "SUCCESS") if rollup and not (ours and not counted and not unread) else "NONE"
-    if ci in ("FAILURE", "ERROR") and (blocked or FAILED.intersection(ours)) and not failed and not unread:
+    if ci in ("FAILURE", "ERROR") and (blocked or dropped or FAILED.intersection(ours)) and not failed and not unread:
         ci = "PENDING" if pending else "BLOCKED" if blocked else "SUCCESS"
     if ci in ("FAILURE", "ERROR") and not failed:
         failed.append({"name": "checks failed", "url": ""})

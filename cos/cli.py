@@ -105,9 +105,9 @@ HELP = (
             "sessions here, `cos watch`, `cos unwatch`, `cos ack`, `cos decide` and each pass; a pass holds "
             "<state root>/wakes.lock, so a second one at once does nothing and says so",
             "a pass reads from GitHub each PR and pushed branch whose read is due, 20 PRs to a `gh api graphql` "
-            "call: every COS_POLL_S seconds (330), or COS_POLL_HOT_S (60) while a PR has checks running, a head "
-            "committed in the last 30 minutes or a wake waiting for its confirming read, or while a branch was "
-            "pushed in the last 30 minutes with no PR yet; a failed read moves that key's next read on",
+            "call: every COS_POLL_S seconds (330), or COS_POLL_HOT_S (60) while a PR has checks running, a merge "
+            "state GitHub is still computing, a head committed in the last 30 minutes or a wake waiting for its "
+            "confirming read, or while a branch was pushed in the last 30 minutes with no PR yet; a failed read moves that key's next read on",
             "a pass also probes the open PRs whose read is not due, 20 to a call that costs 1 point, for when each was "
             "updated and its newest comment and review, and reads in full at once each one that changed since its last "
             "full read; a probe that fails says so on stderr and moves no read",
@@ -1039,7 +1039,8 @@ ENV = """the environment cos reads
   REX_SERVER              `cos install-launchd` copies it, with PATH, into the com.0xjgv.cos job
   COS_SOURCE              the git repo `cos update main` clones (https://github.com/0xjgv/cos)
   COS_POLL_S              seconds between the wakes loop's full GitHub reads of a PR nothing changed on (330)
-  COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
+  COS_POLL_HOT_S          the same while a PR has checks running, a merge state GitHub is still computing,
+                          a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a wake waits for its confirming read and for checks at most (10)
   COS_ACK_MIN, COS_ACK_S  minutes (15), or seconds, a delivered wake waits for its owner's push or ack
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
