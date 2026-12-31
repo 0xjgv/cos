@@ -343,6 +343,14 @@ session "agy push from another tool" "$(agy PostToolUse g-1 "$tmp/wt" view_file 
 unchanged "agy: a push named outside run_command"
 deny='{"decision": "deny", "reason": "the human merges: cos queue (a command that only names a merge or deploy runs when every command in it is one of grep, egrep, fgrep, rg, ledger, cat, echo, head, tail, wc, date, true, :, cd, ls or git commit/log/show/diff/status/add/blame: run it alone)"}'
 allow='{"decision": "allow"}'
+# A chief is denied the same, and told of its own command, which the guard lets run.
+told=${deny%\"\}}"; a chief merges a ready PR outside the human's own repos with cos merge <PR url>, when the human says so\"}"
+for cmd in "gh pr merge 7 --squash" "gh api -X PUT repos/o/r/pulls/7/merge" "python3 scripts/deploy_web.py --prod"; do
+  COS_ROLE=chief session "a chief's guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$told"
+  COS_ROLE=lead session "a lead's guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
+done
+COS_ROLE=chief session "a chief's cos merge" \
+  "$(agy PreToolUse g-1 /w run_command "cos merge https://github.com/o/r/pull/7")" "$allow"
 for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT repos/o/r/pulls/7/merge" \
            "gh api -XPUT repos/o/r/pulls/7/merge" "gh api --method=put repos/o/r/pulls/7/merge" \
            "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'" \

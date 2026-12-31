@@ -102,6 +102,7 @@ INERT = {"grep": (), "egrep": (), "fgrep": (), "rg": ("--pre", "--hostname-bin")
 GATED_REASON = ("the human merges: cos queue (a command that only names a merge or deploy runs when every command in it "
                 "is one of {} or git {}: run it alone)".format(", ".join(w for w in INERT if " " not in w),
                                                               "/".join(w[4:] for w in INERT if " " in w)))
+CHIEF_MERGES = "; a chief merges a ready PR outside the human's own repos with cos merge <PR url>, when the human says so"
 # A decide the asker's own model runs, whose tool shells run under the asker: ledger decide --dialog refuses it too
 # (no call is answering then), and this says why at once. Named anywhere in the command, as a merge is.
 DECIDES = re.compile(r"\b(?:ledger|cos)\s+decide\b")
@@ -907,6 +908,8 @@ def main(kind=None):
         command = (hook.get("tool_input") or {}).get("command")
         why = gated(command) or (DECIDES_REASON if asker(kind, conv) and isinstance(command, str)
                                  and DECIDES.search(command) else None)
+        if why == GATED_REASON and os.environ.get("COS_ROLE") == "chief":
+            why += CHIEF_MERGES
         if kind == "antigravity":
             # agy denies a tool on any other answer, {} included.
             print(json.dumps({"decision": "deny", "reason": why} if why else {"decision": "allow"}))

@@ -120,7 +120,7 @@ class Machine(unittest.TestCase):
         # as the loop reads the PR:
         # read-<name>.json, else nothing; before, MERGED once pr-merged exists, else OPEN. A merge that succeeds runs
         # on-merge, when it exists: what lands while the merge runs.
-        merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
+        merge_read = '{"data":{"repository":{"nameWithOwner":"%s","viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f'"api graphql") n=; o=; r=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; o0=*) o=${{a#o0=}} ;; '
@@ -128,7 +128,7 @@ class Machine(unittest.TestCase):
                          f'[ -n "$p" ] && rm {t}/read-fails-$p 2>/dev/null && exit 1; '
                          f'[ -n "$p" ] && [ -e {t}/merged-$p ] && exec cat {t}/read-$p.json; '
                          f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
-                         f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
+                         f"else printf '{merge_read}' \"$(cat {t}/github-name 2>/dev/null || echo $o/$r)\" \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
                          f'u=${{3#https://github.com/}}; r=${{u#*/}}; '
                          f'touch "{t}/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}"; '
@@ -1684,6 +1684,148 @@ class Decide(Machine):
         self.assertEqual(get(listed)[0], 404)
 
 
+class ChiefMerge(Machine):
+    """cos merge: what a ledger's live chief merges and records, and each refusal, which calls no gh pr merge and
+    writes nothing. The chief is this test's process (Machine.chief), shown above the command by the fixture's ps."""
+
+    URL = "https://github.com/o/r/pull/1"
+
+    def setUp(self):
+        super().setUp()
+        self.chief()
+        self.config = self.tmp / "config/cos"
+        self.config.mkdir(parents=True)
+        self.env.update(COS_ROLE="chief", LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", FAKE_PS_AGENT="claude",
+                        FAKE_PS_AGENT_PID=str(os.getpid()), XDG_CONFIG_HOME=str(self.tmp / "config"))
+
+    def merges(self, url=URL, **env):
+        return self.cos("merge", url, env={**self.env, **env})
+
+    def refused(self, *why, url=URL, code=1, **env):
+        before = (self.ledger / "events.jsonl").read_bytes()
+        got = self.merges(url, **env)
+        self.assertEqual((got.returncode, got.stdout), (code, ""), got.stderr)
+        for part in (f"cos merge: {url} was not merged, nothing recorded: ", *why):
+            self.assertIn(part, got.stderr)
+        self.assertNotIn("pr merge", self.read("gh.log"))
+        self.assertEqual((self.ledger / "events.jsonl").read_bytes(), before)
+
+    def move(self, url):
+        """r's PR is url, at its ready head, in its task, wakes.db and on GitHub."""
+        self.prs["r"].update(url=url, task_url=url)
+        self.append(kind="set", task="r", fields={"pr": url})
+        self.sync()
+
+    def test_a_ready_pr_merges_at_its_head_and_is_recorded_as_the_chiefs(self):
+        got = self.merges()
+        self.assertEqual((got.returncode, got.stdout),
+                         (0, f"merged {self.URL} at {'1' * 40} (squash); recorded on r\n"), got.stderr)
+        self.assertIn(f"pr merge {self.URL} --squash --match-head-commit {'1' * 40}\n", self.read("gh.log"))
+        last = self.log()[-1]
+        self.assertEqual({k: last.get(k) for k in ("kind", "actor", "task", "text")},
+                         {"kind": "say", "actor": "driver", "task": "r",
+                          "text": f"chief merged: {self.URL} @ {'1' * 40} (squash)"})
+        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+        self.assertLessEqual(self.doc(1)["due"], time.time())  # its end notice goes at the next pass
+
+    def test_a_merge_whose_record_failed_says_the_merge_stands(self):
+        (self.tmp / "on-merge").write_text(f"chmod 444 {self.ledger}/events.jsonl")
+        got = self.merges()
+        (self.ledger / "events.jsonl").chmod(0o644)
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertTrue(got.stderr.startswith(f"cos merge: merged {self.URL} at {'1' * 40} (squash). The merge stands; "
+                                              "only its record on r failed: "), got.stderr)
+        self.assertIn(f'Record it: ledger say r "chief merged: {self.URL} @ {"1" * 40} (squash)"', got.stderr)
+        self.assertNotIn("not merged", got.stderr)
+
+    def test_a_corgea_pr_is_the_humans_in_either_case_and_by_the_name_github_gives(self):
+        for owner in ("Corgea", "corgea"):
+            with self.subTest(owner):
+                url = f"https://github.com/{owner}/x/pull/1"
+                self.move(url)
+                self.refused("the human merges corgea/x's PRs: cos queue", url=url)
+                self.assertEqual(self.read("gh.log"), "")
+        self.move(self.URL)
+        (self.tmp / "github-name").write_text("Corgea/x")  # o/r moved there, and GitHub redirects its old URL
+        self.refused("GitHub has it in Corgea/x, whose PRs the human merges: cos queue")
+
+    def test_the_humans_file_names_the_kept_repos_and_a_bad_one_refuses_every_merge(self):
+        path = self.config / "merges.json"
+        path.write_text('{"version": 1, "human": ["Acme/*", "O/R"]}')
+        self.refused("the human merges o/r's PRs: cos queue")
+        for bad in ("{", "[]", '{"version": 2, "human": []}', '{"version": true, "human": []}', '{"version": 1}',
+                    '{"version": 1, "human": "Corgea/*"}', '{"version": 1, "human": ["Corgea"]}'):
+            with self.subTest(bad):
+                path.write_text(bad)
+                self.refused(str(path), "so no chief merges")
+        path.unlink()
+        path.mkdir()
+        self.refused(f"cannot read the repos kept for the human in {path}")
+        path.rmdir()
+        path.write_text('{"version": 1, "human": ["Acme/*"]}')
+        self.assertEqual(self.merges().returncode, 0)
+
+    def test_a_pr_not_ready_is_refused_with_its_cause(self):
+        ready = dict(self.prs["r"])
+        for why, change in (("checks FAILURE", {"checks": dict(ready["checks"], rollup="FAILURE")}),
+                            ("checks PENDING", {"checks": dict(ready["checks"], rollup="PENDING")}),
+                            ("threads", {"flags": ["threads"]})):
+            with self.subTest(why):
+                self.prs["r"] = dict(ready, ready=False, **change)
+                self.sync()
+                self.refused("cos queue does not list it as ready: ", why)
+        self.prs["r"] = ready
+        self.sync()
+        self.append(kind="set", task="r", fields={"held": "1" * 40})
+        self.refused("it is held at 1111111: its task r was sent back")
+        self.append(kind="set", task="r", fields={"held": "", "check": "make test"})
+        self.refused("it is not ready: not verified at 1111111: ")
+
+    def test_a_pr_the_human_sent_back_at_this_head_is_refused(self):
+        human = {k: v for k, v in self.env.items() if k not in ("COS_ROLE", "LEDGER_DIR", "LEDGER_AS", "FAKE_PS_AGENT")}
+        self.cos("decide", "cos-x:ready:r", "reject", "--reason", "no", env=human)
+        self.assertEqual(self.decision()["verdict"], "reject")
+        self.refused("cos queue does not list it as ready")
+
+    def test_a_head_or_base_that_moved_is_refused(self):
+        self.on_github(1, "main", "f" * 40)
+        self.refused(f"its head is {'f' * 40} on GitHub, not {'1' * 40} as shown")
+        self.on_github(1, "dev", "1" * 40)
+        self.refused("its base is dev on GitHub, not main as shown")
+
+    def test_only_the_ledgers_live_chief_merges(self):
+        why = "only a ledger's chief runs cos merge, and "
+        self.refused(why, code=3, COS_ROLE="lead")
+        self.refused(why, code=3, COS_ROLE="")
+        self.refused(why, code=3, LEDGER_DIR="")
+        self.refused(why, code=3, LEDGER_DIR=str(self.tmp / "state/cos-y"))  # another ledger, with no chief
+        self.refused(why, code=3, FAKE_PS_AGENT_PID="4194305")  # an agent that is not the recorded chief
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        rec["procs"][0]["start"] = "Mon Jan  1 00:00:00 2001"  # the pid is another process's now
+        (self.ledger / "chief.json").write_text(json.dumps(rec))
+        self.refused(why, code=3)
+        (self.ledger / "chief.json").unlink()
+        self.refused(why, code=3)
+
+    def test_a_watch_pr_or_another_ledgers_is_the_humans(self):
+        self.watch(watched(7))
+        self.refused("it is a cos watch PR, on no task", "the human merges it in cos queue (watch:ready:o/r#7)",
+                     url="https://github.com/o/r/pull/7")
+        other = self.tmp / "state/cos-y"
+        self.chief(other)
+        self.refused("it is a task's in cos-x", "the human merges it in cos queue (cos-x:ready:r)", LEDGER_DIR=str(other))
+
+    def test_a_wakes_db_or_ledger_it_cannot_read_refuses(self):
+        self.corrupt()
+        self.refused("wakes.db not read: ")
+        self.sync()
+        (self.tmp / "board-fails").touch()
+        self.refused("ledger read failed")
+
+    def test_a_url_that_names_no_pr_is_refused(self):
+        self.refused("it is no PR URL", url="https://github.com/o/r/issues/1", code=2)
+
+
 class Asker(Machine):
     """The asker's pane: the question its wait hands over, and what its hook records of the answer."""
 
@@ -2375,7 +2517,7 @@ class BaseMoved(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(review_queue.merge(item), (True, "squash"))
         self.assertEqual((run.call_args.args[2:5], item["merged"]), (("pr", "merge", item["pr"]), "squash"))
-        self.assertEqual(err.getvalue(), "cos decide: base check could not run: RuntimeError('odd\\nrecord')\n")
+        self.assertEqual(err.getvalue(), "cos: base check could not run: RuntimeError('odd\\nrecord')\n")
 
     def test_a_merge_goes_on_when_the_base_moved_elsewhere_or_the_check_cannot_run(self):
         for files, gone in (({"c.py": "g's"}, False), ({"a.py": "g's"}, True)):

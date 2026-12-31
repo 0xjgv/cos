@@ -250,4 +250,13 @@ A label that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, b
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
-`Queue` holds what the queue lists, `Decide` what a decision records, merges and sends, and `Asker` the asker's pane, each a unit of its own on the machine `Machine` sets up.
+`cos merge`, run under the chief `chief.json` records (this test's own pid, as the fixture `ps`'s `FAKE_PS_AGENT_PID`): a ready PR merged at its head with `--match-head-commit`, noted `chief merged: <url> @ <sha> (<method>)` on its task with no decision event, and due a read at once;
+a merge whose note fails saying the merge stands and how to record it, never that it was not merged;
+and each refusal with its cause, no `gh pr merge` call and the ledger's bytes unchanged: a `Corgea/x` and a `corgea/x` PR, with no `gh` call at all, and an `o/r` PR GitHub now has in `Corgea/x`;
+a repo `merges.json` names in another case, and each malformed or unreadable `merges.json`, while one that names only other repos lets the merge through;
+failing checks, pending checks, open threads, a held head, a head `cos verify` has not verified, and one the human rejected;
+a head or base that moved on GitHub;
+a caller with another `COS_ROLE` or none, no `LEDGER_DIR`, a ledger with no chief, an agent `chief.json` does not record, a recorded pid another process has now, or no `chief.json`;
+a `watch:ready:` PR and another ledger's, each naming the queue item the human merges;
+an unreadable `wakes.db`, an unreadable ledger, and a URL that names no PR.
+`Queue` holds what the queue lists, `Decide` what a decision records, merges and sends, `ChiefMerge` what `cos merge` does, and `Asker` the asker's pane, each a unit of its own on the machine `Machine` sets up.

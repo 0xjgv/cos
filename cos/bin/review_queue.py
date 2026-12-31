@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """cos queue and cos decide: one ranked queue of what needs the human, and each decision on it
-recorded as a ledger event.
+recorded as a ledger event; and cos merge, a chief's own merge of a ready PR in it.
 
   cos queue [--json]                                  print the queue
   cos queue --serve [--port N]                        serve it as a local page for batch review
   cos queue --next                                    decide it one item at a time, one keystroke each
   cos decide <id> approve|reject|note [--reason <text>]
+  cos merge <PR url>                                  the chief merges a ready PR of its ledger
 
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
 ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board and inbox, and the leads' panes
@@ -82,6 +83,13 @@ unless the human runs them (human.py: no agent marker set, no agent CLI among it
 and write nothing;
 cos queue reads for anyone.
 
+cos merge is the chief's: it merges as a ready item's approve does, only a ready PR, not held, that a task of the
+chief's own ledger holds, and only in a repo that ~/.config/cos/merges.json does not keep for the human (Corgea/* with
+no file; one it cannot read refuses every merge). It writes no decision: the task gets the note `chief merged: <url> @
+<sha> (<method>)`. It refuses, with nothing merged or written, a caller that is not that ledger's live chief
+(not_chief). Checks and threads are as cos serve's loop last read them; the repo, base and head are read right before
+the merge.
+
 The ledger's asker (cos asker, a Claude Code session beside the chief) puts its asks and ready PRs (not held) to
 the human with AskUserQuestion, one at a time, each question's text ending [cos <id>] (waiting, questions). cos
 claim-hook reads the human's answers from Claude Code's own record of the dialog, never from the model, and decides
@@ -121,9 +129,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import board
+import claim
 import effects
 import human
 import keys
+import profiles
 import prstate
 import restart
 import verify
@@ -833,10 +843,12 @@ def in_ledger(ledger):
             os.environ["LEDGER_DIR"] = before
 
 
-def merge(item):
+def merge(item, kept=None):
     """Merge a ready PR at the head the human saw, by the repo's default merge method, read here with the PR's base and
     head on GitHub: refused unless each is the item's, an item with no base included, since the loop's read may predate
     a retarget or a push, and when the base moved over its files since cos verify (verify.moved, at the tip read here).
+    kept, for a chief's merge, the patterns of the repos the human alone merges (profiles.kept_repos): refused when the
+    repo GitHub names is one, since GitHub redirects the URL of a repo that was renamed or moved to another owner.
     Returns (merged, method or why not); a merge marks the item merged (its method)."""
     ref, gh = keys.change_ref(item["pr"], strict=True), str(prstate.HERE / "cos-gh")
     if not ref or ref[0] != "pr" or not item["sha"]:
@@ -846,7 +858,8 @@ def merge(item):
     o, r, n = ref[1]
     ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}",
                        "-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
-                       "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid baseRef{target{oid}}}}}",
+                       "nameWithOwner viewerDefaultMergeMethod "
+                       "pullRequest(number:$n){baseRefName headRefOid baseRef{target{oid}}}}}",
                        timeout=60)
     try:
         repo = json.loads(out)["data"]["repository"]
@@ -856,6 +869,12 @@ def merge(item):
     except (ValueError, KeyError, TypeError, AttributeError):
         return False, (f"cannot read the repo's merge method and the PR's base and head: "
                        f"{(err or out).strip() or 'no output'}")
+    if kept is not None:
+        name = repo.get("nameWithOwner")
+        if not isinstance(name, str) or not name:
+            return False, "cannot read which repo GitHub merges it in"
+        if profiles.kept_for_human(name, kept):
+            return False, f"GitHub has it in {name}, whose PRs the human merges: cos queue"
     for what, was in (("base", item["base"]), ("head", item["sha"])):
         if now[what] != was:
             return False, f"its {what} is {now[what]} on GitHub, not {was} as shown"
@@ -865,7 +884,7 @@ def merge(item):
         if over.get("paths"):
             return False, prstate.moved_line(over)
     except Exception as e:  # a bug in this check, or a record it cannot take, must not stop every merge
-        print(f"cos decide: base check could not run: {e!r}", file=sys.stderr)
+        print(f"cos: base check could not run: {e!r}", file=sys.stderr)
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],
@@ -875,11 +894,87 @@ def merge(item):
     return (True, method) if ok else (False, (err or out).strip() or "gh pr merge failed")
 
 
+def not_chief():
+    """None when the live chief of the ledger LEDGER_DIR names runs this process, else why not: COS_ROLE is not chief,
+    or no process its chief.json records is the nearest agent above this one (claim.chiefs_own)."""
+    ledger = os.environ.get("LEDGER_DIR")
+    if os.environ.get("COS_ROLE") != "chief" or not ledger:
+        return "this is no chief's session (COS_ROLE=chief and LEDGER_DIR)"
+    pids = {p["pid"] for p in restart.running(restart.chief_record(ledger))}
+    return None if claim.chiefs_own(pids) else f"it does not run in the live chief {ledger}/chief.json records"
+
+
+def to_merge(url, ledger):
+    """(the ready item of ledger's own task that holds the PR url, None), else (None, why a chief may not merge it)."""
+    try:
+        objects = wakes.read()
+    except wakes.Error as exc:
+        return None, f"wakes.db not read: {exc}"
+    key, read = keys.change_key(url), ([], objects)  # no Rex worker: a prompt is no PR
+
+    def rows(only):
+        items, problems, _, _ = queue(only=only, read=read)
+        return [i for i in items if i["kind"] in ("ready", "stalled") and keys.change_key(i["pr"]) == key], problems
+    found, problems = rows(Path(ledger).name)
+    mine = [i for i in found if i["dir"]]  # not a cos watch item, which a ledger named watch reads too
+    for i in mine:
+        if i["kind"] != "ready":
+            return None, f"it is not ready: {i['ask']}"
+        if i["held"]:
+            return None, f"it is held at {i['sha'][:7]}: its task {i['task']} was sent back"
+    if mine:
+        return mine[0], None
+    if problems:
+        return None, "; ".join(problems)
+    others = [i for i in rows(None)[0] if i["kind"] == "ready"]
+    if others:
+        whose = "a cos watch PR, on no task" if others[0]["dir"] is None else f"a task's in {others[0]['ledger']}"
+        return None, f"it is {whose}, not a task's in this ledger: the human merges it in cos queue ({others[0]['id']})"
+    last = (objects.get(("PR", key)) or {}).get("last") or {}
+    return None, "cos queue does not list it as ready" + (f": {pr_status(last)['detail']}" if last.get("checks") else "")
+
+
+def as_chief(url):
+    """cos merge: (exit code, text) of the chief's merge of PR url at the head cos queue lists as ready, then a note on
+    its task that the chief merged it. It is no decision of the human's, and a refusal writes nothing."""
+    def refused(why, code=1):
+        return code, f"cos merge: {url} was not merged, nothing recorded: {why}"
+    why = not_chief()
+    if why:
+        return refused(f"only a ledger's chief runs cos merge, and {why}", 3)
+    ref = keys.change_ref(url)
+    if not ref or ref[0] != "pr":
+        return refused("it is no PR URL", 2)
+    try:
+        kept = profiles.kept_repos()
+    except profiles.Error as exc:
+        return refused(exc)
+    name = "/".join(ref[1][:2])
+    if profiles.kept_for_human(name, kept):
+        return refused(f"the human merges {name}'s PRs: cos queue")
+    ledger = os.environ["LEDGER_DIR"]
+    item, why = to_merge(url, ledger)
+    if item is None:
+        return refused(why)
+    ok, how = merge(item, kept)
+    if not ok:
+        return refused(how)
+    try:
+        done, note = f"merged {item['pr']} at {item['sha']} ({how})", f"chief merged: {item['pr']} @ {item['sha']} ({how})"
+        ok, _, err = run("ledger", "say", item["task"], note)
+        if not ok:
+            return 1, (f"cos merge: {done}. The merge stands; only its record on {item['task']} failed: "
+                       f"{err.strip() or 'no output'}. Record it: ledger say {item['task']} \"{note}\"")
+        return 0, f"{done}; recorded on {item['task']}"
+    finally:
+        read_now(item)
+
+
 def read_now(item):
     """Marks item's PR, merged at its head, due a read at once (wakes.hurry), so cos serve's next pass, within a minute,
-    reads it and sends its end notice, not its next poll. as_human calls it once act or act_watch returns or raises, on every exit
-    after a merge: after the decision's record and any delivery of its reason were tried, since that notice may close the
-    lead. A PR wakes.db does not hold, or a wakes.db that cannot be written, waits for the loop's next poll."""
+    reads it and sends its end notice, not its next poll. as_human calls it once act or act_watch
+    returns or raises, and as_chief once its note was tried, on every exit after a merge: after the record and any
+    delivery of its reason were tried, since that notice may close the lead. A PR wakes.db does not hold, or a wakes.db that cannot be written, waits for the loop's next poll."""
     try:
         with wakes.editing("PR", keys.change_key(item["pr"])) as doc:
             wakes.hurry(doc, 0)
@@ -1545,6 +1640,13 @@ def main(argv):
         if not agent():
             report(redeliver())
         got, text = decide(a.id[0], a.id[1], a.reason)
+        print(text, file=sys.stdout if got == 0 else sys.stderr)
+        return got
+    if argv[:1] == ["merge"]:
+        p = argparse.ArgumentParser(prog="cos merge", description=__doc__,
+                                    formatter_class=argparse.RawDescriptionHelpFormatter)
+        p.add_argument("url", help="the PR's URL")
+        got, text = as_chief(p.parse_args(argv[1:]).url)
         print(text, file=sys.stdout if got == 0 else sys.stderr)
         return got
     p = argparse.ArgumentParser(prog="cos queue", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -14,7 +14,7 @@ You own this codebase and the outcome of every piece of work I hand you. Work is
 
 ## What needs me
 
-- A merge. I merge, on GitHub or by approving it in `cos queue`. You never merge and never ask me to.
+- A merge. A PR in a repo I keep for myself (Corgea's, unless `~/.config/cos/merges.json`, which you never edit, names others) only I merge, on GitHub or by approving it in `cos queue`. Any other PR you merge only when I tell you to in this conversation, that PR and no other, with `cos merge <PR url>` and never another way; when it refuses, the PR stays unmerged: tell me the cause. Never ask me to merge.
 - Anything destructive or irreversible, and anything that leaves our systems: customer messages, prod changes, tickets assigned to other people.
 - Visual or UX approval, user-facing copy, and product or preference calls.
 - A block you cannot clear: access you lack, or a review still missing after you requested reviewers.
