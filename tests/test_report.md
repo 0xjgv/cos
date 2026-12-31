@@ -97,3 +97,12 @@ The median weighted tokens line names how many tasks have transcript data and sh
 A build with no merges says it has no comparison data, and a repo with only untracked tasks still shows exclusion counts.
 A comparison without any merge in the window shows that it has no data.
 A `clean` class, dirty build ID and identical pair of build IDs each name the invalid task and exit 1.
+The improvement opportunities section groups merges by repo and takes the union of classed lessons and confirmed escapes with each affected task counted once.
+The transcript and human ask counts are for affected tasks, while the incomplete outcome coverage is for the repo's merges in the window.
+A lesson dated before the window counts when its task merged in the window, and a recent note on an older merge contributes nothing to opportunities.
+Duplicate notes, the same class from both a lesson and an escape on one task, one affected task per repo and the reserved `clean` class do not inflate counts.
+A PR-linked escape counts on the task that built the PR even when another task records it.
+Classes sort by confirmed escapes first, then affected tasks, then name, and repositories sort by name.
+Every intervention of the class shows the exact baseline and candidate build recurrence in that repo, with a missing build marked `no data`.
+Untracked launches can count toward recurrence in the repo.
+A repo needs at least two affected tasks of the same class to appear, and the section is absent when no repo qualifies.
