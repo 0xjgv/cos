@@ -1262,7 +1262,8 @@ class Decide(Machine):
         self.assertEqual(self.sends(), ["me/chief@m cos decide: the human decided cos-x:ready:n (your PR "
                                         "https://github.com/o/r/pull/8 @ 8888888): reject, reason: split it; treat it as "
                                         "changes requested: fix what it names, record the correction "
-                                        '(ledger say n "lesson: ..."), push once, end your turn'])
+                                        '(ledger say n "lesson: [<class>] <what was wrong> -> <what was right>"), '
+                                        'push once, end your turn'])
 
     def test_an_answer_for_a_chief_with_no_address_is_never_closed_or_sent_until_it_has_one(self):
         # The task-less ask #13's asker is the chief, whose conversation has no Reason address; chief.json's previous,
@@ -1323,7 +1324,7 @@ class Decide(Machine):
         self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 "
                                         "@ 1111111): reject, reason: split the migration; treat it as "
                                         'changes requested: fix what it names, record the correction (ledger say r '
-                                        '"lesson: ..."), push once, end your turn'])
+                                        '"lesson: [<class>] <what was wrong> -> <what was right>"), push once, end your turn'])
         self.assertEqual(self.read("resumed"), "")
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
         self.assertIn("is not in the queue", self.decide("cos-x:ready:r", "approve", code=1))
