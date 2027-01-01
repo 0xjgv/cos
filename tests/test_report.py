@@ -10,12 +10,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "cos/bin/report.py"
-sys.path.insert(0, str(REPORT.parent))
-import report  # noqa: E402
 UUID = "0b6f6c3e-1111-4222-8333-444455556666"
 GONE = "9a9a9a9a-1111-4222-8333-444455556666"  # a conversation with no transcript on this machine
 USAGE = "usage: cos report [--since <days> | --all]\n"
@@ -260,12 +257,6 @@ class Report(unittest.TestCase):
     def test_lessons_classed_clean_stay_in_the_recent_classes(self):
         self.append(("juliet", 1, "say", {"text": "lesson: [clean] one"}), ("golf", 1, "say", {"text": "lesson: [clean] two"}))
         self.assertIn("  [clean] on 2 tasks: golf, juliet\n", self.run_report().stdout)
-
-    def test_a_ledger_call_that_hangs_is_stopped_and_named(self):
-        (self.tmp / "bin/ledger").write_text("#!/bin/sh\nexec sleep 60\n")
-        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(report, "LEDGER_S", 1):
-            with self.assertRaisesRegex(report.Unread, "ledger board --all failed: .* timed out after 1 seconds"):
-                report.report(7)
 
     def test_since_widens_the_window(self):
         done = self.run_report("--since", "30")

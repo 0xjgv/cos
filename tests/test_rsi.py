@@ -7,7 +7,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos/bin"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import report  # noqa: E402
+from cos import teammate  # noqa: E402
 from lab import ROOT, Lab  # noqa: E402
 
 ECHO_QUESTION = 'print(json.dumps({"result": a[a.index("-p")+1], "session_id": "test"}))'
@@ -91,6 +93,8 @@ class Sweep(unittest.TestCase):
 
     def test_a_sweep_with_no_notes_to_give_says_why(self):
         lab = self.lab
+        (lab.state / "empty").mkdir()
+        (lab.state / "empty/events.jsonl").touch()
         lab.env["LEDGER_DIR"] = str(lab.state / "gamma")
         lab.sh("ledger", "new", "quiet", "no classed note")
         lab.sh("ledger", "say", "quiet", "lesson: free")
@@ -106,19 +110,39 @@ class Sweep(unittest.TestCase):
             self.assertIn("  ledger 1: 2 merged", answer)
             self.assertNotIn("-note", answer)
 
-    def test_a_ledger_renamed_while_it_is_read_stops_the_sweep(self):
-        state, measure = self.lab.state, report.measure
+    def test_a_ledger_swapped_while_it_is_read_stops_the_sweep(self):
+        # beta asks. While alpha and beta swap names, alpha's notes sit at beta's path; each swap is for some reads only.
+        state, ledger, histories = self.lab.state, report.ledger, report.histories
         (state / "alias").unlink()
 
-        def measured(folder, *args):
-            found = measure(folder, *args)
-            (state / "alpha").rename(state / "archived")
-            (state / "beta").rename(state / "alpha")  # beta asks: alpha's path now names its folder
-            return found
+        def swap():
+            for a, b in (("alpha", "held"), ("beta", "alpha"), ("held", "beta")):
+                (state / a).rename(state / b)
 
-        with mock.patch.dict(os.environ, self.lab.env, clear=True), mock.patch.object(report, "measure", measured):
-            with self.assertRaisesRegex(report.Unread, "alpha was replaced while it was read"):
-                report.sweep()
+        def during(read, when):
+            def swapped(folder, *args):
+                if not (Path(folder).name == "beta" and when(args)):
+                    return read(folder, *args)
+                swap()
+                try:
+                    return read(folder, *args)
+                finally:
+                    swap()
+            return swapped
+
+        recall, never = (lambda args: args[0] == "recall"), (lambda args: False)
+        with mock.patch.dict(os.environ, self.lab.env, clear=True):
+            for recalls, logs in ((recall, never), (never, lambda args: True), (recall, lambda args: True)):
+                with mock.patch.object(report, "ledger", during(ledger, recalls)), \
+                        mock.patch.object(report, "histories", during(histories, logs)):
+                    with self.assertRaisesRegex(report.Unread, "beta was replaced while it was read"):
+                        report.sweep()
+
+    def test_a_sweep_whose_ledgers_hang_ends_at_its_limit(self):
+        self.lab.stub("ledger", "import time; time.sleep(60)")
+        with mock.patch.dict(os.environ, self.lab.env, clear=True), mock.patch.object(teammate, "SWEEP_S", 1):
+            with self.assertRaisesRegex(RuntimeError, "reading the ledgers took over 1 s"):
+                teammate.sweep_evidence()
 
     def test_notes_rank_by_tasks_when_tasks_share_a_pr(self):
         lab = self.lab

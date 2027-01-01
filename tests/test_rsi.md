@@ -7,6 +7,7 @@ With no `LEDGER_DIR`, one that holds no ledger or a ledger with no classed note,
 A malformed `intervention` is a count in the sweep, which still runs, while `cos report --since` names its task and exits 1.
 A scoped teammate named `rsi` gets no evidence.
 A malformed ledger fails the report and stops the ask before Claude runs.
-A ledger folder replaced while the sweep reads it stops the sweep, so its notes never pass for the asker's.
+Two ledgers that swap names during the recall, the history read or both, then swap back, stop the sweep, so no other ledger's notes pass for the asker's.
+A sweep whose `ledger` calls hang ends at its limit, before the model runs.
 Two tasks that share a PR count as two when the notes' classes are ranked.
 The `teammates` skill says the evidence goes to her only on Claude Code.

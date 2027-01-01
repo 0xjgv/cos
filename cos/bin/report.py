@@ -64,7 +64,6 @@ DEFAULTS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remote
             "refs/heads/master")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 BUILD = re.compile(r"[0-9a-f]{7,64}")
-LEDGER_S = 120
 SWEEP_DAYS, TOP_CLASSES, TOP_NOTES, NOTE_CHARS = 30, 3, 5, 500
 LAUNCH_FIELDS = ("cos_build", "terms_digest", "model", "effort", "harness")
 
@@ -104,6 +103,8 @@ class Measured(NamedTuple):
     results: dict  # {task: its Outcome}
     declared: list
     malformed: list
+    history: dict  # {task: its events}
+    log: tuple  # the identity of the events.jsonl history came from
 
 
 class Unread(RuntimeError):
@@ -123,7 +124,7 @@ def shown(text):
 def ledger(directory, *args):
     """ledger <args> --json on the ledger at directory, read; Unread with ledger's own error when it fails."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", LEDGER_DIR=directory)
-    ok, output, error = effects.run("ledger", *args, "--json", env=env, timeout=LEDGER_S)
+    ok, output, error = effects.run("ledger", *args, "--json", env=env)
     try:
         if ok:
             return json.loads(output)
@@ -132,19 +133,27 @@ def ledger(directory, *args):
     raise Unread(f"ledger {' '.join(args)} failed: {error.strip() or output.strip() or 'no output'}")
 
 
+def identity(file):
+    stat = os.stat(file)
+    return stat.st_dev, stat.st_ino
+
+
 def histories(directory):
-    """{task: its events} in the ledger at directory, from one read by the ledger's own reader."""
+    """({task: its events}, the identity of the file they came from) for the ledger at directory, from one read by the
+    ledger's own reader."""
     path = Path(__file__).resolve().parents[1] / "ledger/store.py"  # by path, as cos/ledger loads keys.py
     spec = importlib.util.spec_from_file_location("ledger_store", path)
     store = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(store)
-    found = defaultdict(list)
+    found, log = defaultdict(list), store.Store(directory)
     try:
-        for e in store.Store(directory).read()[0]:
-            found[e.get("task")].append(e)
+        with open(log.log, "rb") as fh:
+            log.log = Path(f"/dev/fd/{fh.fileno()}")  # the file whose identity is returned, whatever its path names next
+            for e in log.read()[0]:
+                found[e.get("task")].append(e)
+            return found, identity(fh.fileno())
     except store.Corrupt as e:
         raise Unread(f"{directory}/events.jsonl: {e}") from None
-    return found
 
 
 def merge(task, history, url, since):
@@ -501,7 +510,8 @@ def opportunities(groups, merges, results, lessons, units, declared):
 def measure(root, days, errors):
     """The Measured work of the ledger at root in the last days; errors gains each source that could not be read."""
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
-    tasks, history = ledger(root, "board", "--all")["tasks"], histories(root)
+    tasks = ledger(root, "board", "--all")["tasks"]
+    history, log = histories(root)
     merges, unknown, malformed = {}, [], []
     for t in tasks:
         if t["state"] == "done" and keys.is_pr(t["fields"].get("pr")) and t["updated"] >= since:
@@ -524,7 +534,7 @@ def measure(root, days, errors):
                 lessons[match[1]].add(n["task"])
     sections, results = outcomes(tasks, list(filter(None, map(outcome_note, recalled["notes"]))), errors)
     return Measured(since, tasks, merges, unknown, recalled, lessons, unclassified, sections, results,
-                    list(interventions(tasks, malformed)), malformed)
+                    list(interventions(tasks, malformed)), malformed, history, log)
 
 
 def report(days):
@@ -632,27 +642,26 @@ def evidence(rows):
 def sweep():
     """(the lines --all prints, the notes of LEDGER_DIR's ledger or why there are none). The notes name tasks, so only
     the rsi teammate's prompt takes them (cos/teammate.py)."""
-    def identity(folder):
-        stat = os.stat(folder)
-        return stat.st_dev, stat.st_ino
-
     here = os.environ.get("LEDGER_DIR")
     try:
-        mine = here and identity(here)
+        mine = here and identity(f"{here}/events.jsonl")
     except OSError:
         mine = None
     why = "LEDGER_DIR names no ledger" if here else "LEDGER_DIR is not set"
     notes = [f"notes of the asking ledger: absent, {why}"]
     rows, findings, compared, malformed, seen, recent = [], Counter(), Counter(), 0, set(), []
     for folder in effects.ledgers()[1]:
-        this = identity(folder)
+        this = identity(f"{folder}/events.jsonl")
         if this in seen:
             continue
         seen.add(this)
         errors = []
         m = measure(folder, SWEEP_DAYS, errors)
-        if identity(folder) != this:  # its notes could pass for the asker's
-            raise Unread(f"{folder} was replaced while it was read")
+        held = {(e["seq"], tid): e.get("text") or "" for tid, events in m.history.items() for e in events}
+        last = max((seq for seq, _ in held), default=0)
+        if m.log != this or not all(held.get((n["seq"], n["task"]), "").endswith(n["text"]) for n in m.recalled["notes"]
+                                    if n["seq"] <= last):
+            raise Unread(f"{folder} was replaced while it was read")  # its notes could pass for the asker's
         found = list(classed(m.recalled, folder))
         rows += found
         findings.update((n["tag"], finding_origin(n["text"]) or "unclassified") for n in m.recalled["notes"]
@@ -662,7 +671,7 @@ def sweep():
         label = f"ledger {len(seen)}"
         if this == mine:
             label += " (this ledger)"
-            fresh = [row for row in found if row[1] not in (None, "clean") and row[0]["at"] >= m.since]
+            fresh = [row for row in found if row[1] not in (None, "clean") and row[0]["at"] >= m.since and row[0]["seq"] <= last]
             notes = evidence(fresh) if fresh else \
                 [f"notes of this ledger: absent, it has no classed note in the last {SWEEP_DAYS} days"]
         unread = len(errors) - len(m.unknown)
@@ -686,7 +695,8 @@ def sweep():
     return [*out, f"each ledger, the last {SWEEP_DAYS} days, with its classes on two or more merged tasks:", *recent], notes
 
 
-def main(argv):
+def main(argv, notes=False):
+    """cos report; notes adds the asking ledger's to --all's, for the rsi teammate's sweep (cos/teammate.py)."""
     days = 7
     if argv[:1] == ["--since"] and len(argv) == 2 and re.fullmatch(r"[1-9][0-9]{0,4}", argv[1]):
         days = int(argv[1])
@@ -694,7 +704,11 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        out, errors = (sweep()[0], []) if argv == ["--all"] else report(days)
+        if argv == ["--all"]:
+            counts, behind = sweep()
+            out, errors = counts + behind * notes, []
+        else:
+            out, errors = report(days)
     except (OSError, Unread) as e:
         print(f"cos report: {shown(e)}", file=sys.stderr)
         return 1
