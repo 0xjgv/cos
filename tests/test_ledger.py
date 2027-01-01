@@ -802,9 +802,9 @@ class Ledger(unittest.TestCase):
     def test_a_malformed_poller_setting_stops_no_ledger_verb(self):
         # The ledger loads keys.py, which reads no setting: the poller's are prstate's alone.
         env = dict(self.env, COS_NO_CHECKS_S="x", COS_SETTLE_MAX_MIN="x", COS_POLL_S="x")
-        self.run_l("new", "x", "X", env=env)
-        self.run_l("set", "x", "pr=https://github.com/o/r/pull/1", env=env)
-        self.assertEqual(self.run_l("--help", env=env).returncode, 0)
+        self.run_l("new", "x", "X", env=env, sub=True)
+        self.run_l("set", "x", "pr=https://github.com/o/r/pull/1", env=env, sub=True)
+        self.assertEqual(self.run_l("--help", env=env, sub=True).returncode, 0)
 
     def test_set_if_pr_and_a_lost_answers_replay_compare_change_keys(self):
         self.human()

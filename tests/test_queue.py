@@ -103,11 +103,13 @@ class Machine(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         bin_, t = self.tmp / "bin", self.tmp
         bin_.mkdir()
-        # ledger show fails while show-fails exists; ledger board fails once, taking board-fails; ledger decide --json,
-        # the record after its --check, fails while decide-fails exists, its arguments logged to refused.
+        # ledger show fails while show-fails exists; ledger board fails once, taking board-fails; ledger inbox
+        # fails while inbox-fails exists; ledger decide --json, the record after its --check, fails while decide-fails
+        # exists, its arguments logged to refused.
         stub(bin_, "ledger", f't=${{0%/bin/*}}; '
                              f'[ "$1" = show ] && [ -e "$t/show-fails" ] && {{ echo "show refused" >&2; exit 1; }}; '
                              f'[ "$1" = board ] && rm "$t/board-fails" 2>/dev/null && {{ echo "board refused" >&2; exit 1; }}; '
+                             f'[ "$1" = inbox ] && [ -e "$t/inbox-fails" ] && {{ echo "inbox refused" >&2; exit 1; }}; '
                              f'[ "$1" = decide ] && [ -e "$t/decide-fails" ] && for a; do [ "$a" = --json ] && '
                              f'{{ echo "$*" >>"$t/refused"; echo "decide refused" >&2; exit 1; }}; done; '
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
@@ -1026,6 +1028,13 @@ class Queue(Machine):
 
 class Decide(Machine):
     """cos decide, cos queue --next and the page: what each records, merges and sends, and what each refuses."""
+
+    def test_a_ledger_whose_inbox_cannot_be_read_gives_no_ready_pr_to_approve(self):
+        (self.tmp / "inbox-fails").touch()
+        out = self.decide("cos-x:ready:r", "approve", code=1)
+        self.assertIn("cos-x:ready:r is not in the queue", out)
+        self.assertIn("ledger read failed", out)
+        self.assertNotIn("pr merge", self.read("gh.log"))
 
     def test_decide_on_an_ask_answers_it_and_tells_its_lead(self):
         out = self.decide("cos-x:ask:#15", "reject", "--reason", "merge, keep history")

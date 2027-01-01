@@ -197,11 +197,15 @@ class SyncTests(RepoTest):
             (st / "machine.json").write_text(json.dumps({"reason": name}))
             for fn, text in files.items():
                 (st / "memory" / "o-r" / fn).write_text(text)
-            subprocess.run([*CLI, "memory", "sync", "--remote", str(cls._join_remote)], cwd=cls._repo_tpl,
-                           env={**env, "COS_STATE": str(st)}, check=True, capture_output=True, text=True, timeout=60)
-        subprocess.run([*CLI, "memory", "sync"], cwd=cls._repo_tpl,
-                       env={**env, "COS_STATE": str(cls._sync_tmp / "mini")}, check=True, capture_output=True,
-                       text=True, timeout=60)
+            cls._quiet([*CLI, "memory", "sync", "--remote", str(cls._join_remote)], cwd=cls._repo_tpl,
+                       env={**env, "COS_STATE": str(st)})
+        cls._quiet([*CLI, "memory", "sync"], cwd=cls._repo_tpl, env={**env, "COS_STATE": str(cls._sync_tmp / "mini")})
+
+    @staticmethod
+    def _quiet(args, **kw):
+        done = subprocess.run(args, capture_output=True, text=True, timeout=60, **kw)
+        if done.returncode or done.stderr:
+            raise AssertionError(f"{args}: exit {done.returncode}: {done.stdout}{done.stderr}")
 
     def setUp(self):
         super().setUp()

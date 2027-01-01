@@ -337,20 +337,19 @@ def report(lines):
         print(f"cos queue: {line}", file=sys.stderr)
 
 
-def ledger_items(ledger, live, reads, objects, claimed=None, target=None, prs_only=False):
+def ledger_items(ledger, live, reads, objects, claimed=None, target=None):
     """The ledger's queue items; claimed, when given, gains the PR of each open task, so its cos watch item
-    does not bypass the task's decisions. target, when given as (kind, ref), skips unrelated panes, task histories
-    and inbox reads while resolving one item. prs_only skips prompts and asks (cos start's queue cap)."""
+    does not bypass the task's decisions. target, when given as (kind, ref), skips unrelated panes and task
+    histories while resolving one item."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     found = effects.read_board(env)
-    need_inbox = not prs_only and (target is None or target[0] == "ask")
-    inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env) if need_inbox else []
+    inbox = read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
     if found is None or inbox is None:
         return None
     name, items = Path(ledger).name, []
     prs = board.reads(objects or {}, found["tasks"])
     tasks = {t.get("id"): t for t in found["tasks"]}
-    want_prompt = not prs_only and (target is None or target[0] == "prompt")
+    want_prompt = target is None or target[0] == "prompt"
     want_pr = target is None or target[0] in ("ready", "stalled")
 
     def add(kind, ref, t, at, ask, **extra):
@@ -614,7 +613,7 @@ def verdicts(sha, pr, events):
             and (not e.get("pr") or keys.change_key(e["pr"]) == keys.change_key(pr))}
 
 
-def queue(only=None, reads=None, read=None, target=None, prs_only=False):
+def queue(only=None, reads=None, read=None, target=None):
     """(the ranked items, the problems met reading them, the Rex workers, the wakes docs or None). only, a ledger's
     name or WATCH, keeps the items of that ledger or the cos watch items; None keeps all. While cos watch items are
     listed, every ledger is read, so a PR an open task of any ledger holds is left to its ledger item, and each one
@@ -623,7 +622,7 @@ def queue(only=None, reads=None, read=None, target=None, prs_only=False):
     every = effects.ledgers()[1]
     found = [d for d in every if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
-    live = [] if prs_only else read[0] if read else effects.live_workers() if found else []
+    live = read[0] if read else effects.live_workers() if found else []
     if live is None:
         problems.append("rex-agents status --all failed: leads waiting on a prompt are not listed")
     try:
@@ -636,8 +635,7 @@ def queue(only=None, reads=None, read=None, target=None, prs_only=False):
     claimed = set()
     for ledger in every if watching else found:
         kept = ledger in found
-        got = ledger_items(ledger, live if kept else None, reads, objects, claimed, target if kept else None,
-                           prs_only=prs_only)
+        got = ledger_items(ledger, live if kept else None, reads, objects, claimed, target if kept else None)
         if got is None:
             problems.append(f"{ledger}: {UNREAD}")
         if kept:

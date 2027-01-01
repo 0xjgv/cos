@@ -4,6 +4,7 @@ an alert an earlier build asked the driver and the chief's items left out;
 a decision event with `standing` true at a ready PR's head, with `standing-waits:` and `standing-lapsed:` notes on it, deciding no head: the PR listed as a plain ready item at its rank, and the human's reject taking it out;
 a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line;
 and refused inside an agent with nothing written;
+an approve of a ready PR refused, merging nothing, while its ledger's inbox cannot be read, though its board can;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
 a PR whose lead is woken for no more bot review listed stalled at once as `<n> bot review rounds, lead not woken: <line>`, and not at three rounds or with a conflict beside it;
 a ready PR whose task has a `check`, `brief`, `needs_review` or `done_items` field listed stalled at once as `not verified at <sha7>: <its first problem>: <line>` while `verify.judge` does not verify its head, as `cos evidence` judges it, while a task with neither, and no evidence file, stays ready;

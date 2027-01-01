@@ -367,6 +367,8 @@ for cmd in sys.argv[3:]:
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             claim.main(None)
+    except SystemExit as e:
+        err.write(f"exited {e.code}")
     finally:
         sys.stdin = saved
     got = (out.getvalue() + err.getvalue()).rstrip("\n")
