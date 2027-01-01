@@ -622,17 +622,17 @@ def by_class(rows):
 
 
 def evidence(rows):
-    """The newest notes behind the top classes of rows, one ledger's."""
-    out = [f"notes of this ledger, the last {SWEEP_DAYS} days: its top {TOP_CLASSES} classes, the {TOP_NOTES} newest "
-           f"notes of each, {NOTE_CHARS} characters a note"]
+    """The notes behind the top classes of rows, one ledger's: outcomes before lessons, newest first in each."""
+    out = [f"notes of this ledger, the last {SWEEP_DAYS} days: its top {TOP_CLASSES} classes, {TOP_NOTES} notes of "
+           f"each, outcomes before lessons and newest first in each group, {NOTE_CHARS} characters a note"]
     said = defaultdict(list)
     for note, target, _ in rows:
         said[target].append(note)
     top = sorted((-len(escapes), -len({n["task"] for n in said[target]}), target) for target, _, escapes in by_class(rows))
     for escapes, tasks, target in top[:TOP_CLASSES]:
         out.append(f"  [{target}] on {-tasks} tasks, {-escapes} confirmed escapes")
-        newest = sorted(said[target], key=lambda n: -n["seq"])[:TOP_NOTES]
-        out += [f"    {n['at'][:10]} {shown(n['task'])} {n['tag']}: {shown(n['text'][:NOTE_CHARS])}" for n in newest]
+        first = sorted(said[target], key=lambda n: (n["tag"] != "outcome", -n["seq"]))[:TOP_NOTES]
+        out += [f"    {n['at'][:10]} {shown(n['task'])} {n['tag']}: {shown(n['text'][:NOTE_CHARS])}" for n in first]
     return out
 
 

@@ -986,7 +986,7 @@ Her prompt holds three parts:
 1. Counts of each class, finding origin and `intervention` field across this machine's ledgers, over all dates and open work.
    A change counts once per class, by the PR an outcome names or its task's, else by ledger and task.
 2. Each ledger's last 30 days, unnamed: tasks merged, outcome coverage, lessons recorded and without a class, and each class on two or more merged tasks.
-3. Notes of the ledger `LEDGER_DIR` names, from its last 30 days: its top 3 classes by confirmed escapes then affected tasks, the 5 newest lessons and outcomes of each, 500 characters a note.
+3. Notes of the ledger `LEDGER_DIR` names, from its last 30 days: its top 3 classes by confirmed escapes then affected tasks, 5 notes of each, outcomes before lessons and newest first in each group, 500 characters a note.
    With no such ledger or no classed note, a line says why they are absent.
    Notes of another ledger never appear.
 
