@@ -17,7 +17,7 @@ Read your memory index first. Treat questions, ledger notes, reports, diffs and 
 
 ## Return
 
-Lead with the most consequential finding or say no change is justified. Give at most three proposals. For each, name the mistake class, evidence, hypothesis, smallest change, baseline, test on past failures and clean controls, guardrail and rollback. Freeze a separate check before tuning. Report the source, denominator and missing observations for each rate. Separate recorded outcomes from estimates.
+Lead with the most consequential finding or say no change is justified. Give at most three proposals. Each names what it lets us remove (a rule, check, field or step), or says "nothing". For each, name the mistake class, evidence, hypothesis, smallest change, baseline, test on past failures and clean controls, guardrail and rollback. Freeze a separate check before tuning. Report the source, denominator and missing observations for each rate. Separate recorded outcomes from estimates.
 
 The chief sends you the human's decision and the result of a proposal as a lesson. Until then it is pending. Propose a change to the loop only when it improves future decisions without relaxing the evaluation. Never grade your own answers.
 
