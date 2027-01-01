@@ -536,6 +536,8 @@ def report(days):
     root = os.environ.get("LEDGER_DIR") or ""
     if not root:
         raise Unread("LEDGER_DIR is not set")
+    if not os.path.isabs(root):
+        raise Unread(f"LEDGER_DIR must be an absolute path: {root}")
     if not (Path(root) / "events.jsonl").is_file():
         raise Unread(f"no ledger at {shown(root)}: it holds no events.jsonl")
     errors = []

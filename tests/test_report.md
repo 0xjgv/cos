@@ -42,13 +42,15 @@ leaves every file and folder under the state root and `HOME` as it was,
 bytes and mtimes included,
 but `HOME/Library`,
 where macOS's `python3` caches its own startup modules,
-the ledger child run with no `-B` and its bytecode cache sent under the state root,
-so a write of its own would show.
+so a write of the report's,
+which reads the ledger in its own process,
+would show.
 A title, a lesson and an `open_risk` note holding a newline, an escape sequence and U+061C, a bidirectional format character, print on one line, quoted and escaped, with no raw control or format character in stdout.
 Lessons classed `[clean]` stay in the recent classes.
 `--since 30` widens the window to take the task merged 10 days ago.
 Failures exit 1 with the cause on stderr: a `LEDGER_DIR` with no `events.jsonl`,
-a ledger `ledger` refuses as malformed,
+a relative `LEDGER_DIR`,
+a ledger with a malformed line,
 a reviewer log line that is no JSON object (named with `1 lines skipped`, while the rest of the report prints in full),
 and an unreadable reviewer log (named with its `PermissionError`, while the other log's asks still count under a label saying one log was unread),
 no readable reviewer log (no counts printed),

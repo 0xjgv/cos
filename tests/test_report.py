@@ -279,6 +279,11 @@ class Report(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout, done.stderr),
                          (1, "", f"cos report: no ledger at {empty}: it holds no events.jsonl\n"))
 
+    def test_a_relative_ledger_dir_is_refused(self):
+        done = self.run_report(LEDGER_DIR=os.path.relpath(self.led))
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("LEDGER_DIR must be an absolute path: ", done.stderr)
+
     def test_a_ledger_that_fails_exits_1_with_its_error(self):
         with open(self.led / "events.jsonl", "r+") as fh:
             body = fh.read()
