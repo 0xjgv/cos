@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import os
@@ -38,15 +39,29 @@ class Ledger(unittest.TestCase):
                      "GIT_OBJECT_DIRECTORY": str(git / "objects")}
         with unittest.mock.patch.dict(os.environ, inherited):
             self.setUp()
-        self.run_l("ask", "-", "Ship it?", "--to", "human")
+        self.run_l("ask", "-", "Ship it?", "--to", "human", sub=True)
         self.assertFalse((git / "ledger").exists())
         self.assertEqual([(e["kind"], e["actor"]) for e in self.log()], [("ask", "driver")])
 
-    def run_l(self, *argv, who=None, ok=True, cwd=None, env=None):
+    def run_l(self, *argv, who=None, ok=True, cwd=None, env=None, sub=False):
         env = env or self.env
         env = dict(env, LEDGER_AS=who) if who else env
-        r = subprocess.run([*LEDGER, *argv], cwd=cwd or self.repo, env=env,
-                           capture_output=True, text=True)
+        if sub:
+            r = subprocess.run([*LEDGER, *argv], cwd=cwd or self.repo, env=env,
+                               capture_output=True, text=True)
+        else:
+            out, err, prev_cwd = io.StringIO(), io.StringIO(), os.getcwd()
+            try:
+                os.chdir(cwd or self.repo)
+                with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    try:
+                        rc = cli.main(list(argv))
+                    except SystemExit as exc:
+                        rc = exc.code if isinstance(exc.code, int) else 1
+            finally:
+                os.chdir(prev_cwd)
+            r = subprocess.CompletedProcess(list(argv), rc, out.getvalue(), err.getvalue())
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
         return r
@@ -769,6 +784,9 @@ class Ledger(unittest.TestCase):
                 r = self.run_l("set", "x", f"pr={url}", "--json", ok=False)
                 self.assertEqual(json.loads(r.stderr)["error"], "bad_pr")
                 self.assertIn("compare key", json.loads(r.stderr)["message"])
+        r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40,
+                       "--pr", "", "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "bad_pr")
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
         # Kept as given: a ledger's tasks hold their PR as their lead wrote it, owner and repo in capitals included.
         for sha, url in zip("abc", ("https://github.com/o/r/pull/1", "https://github.com/O/R.js/pull/1",
@@ -784,9 +802,9 @@ class Ledger(unittest.TestCase):
     def test_a_malformed_poller_setting_stops_no_ledger_verb(self):
         # The ledger loads keys.py, which reads no setting: the poller's are prstate's alone.
         env = dict(self.env, COS_NO_CHECKS_S="x", COS_SETTLE_MAX_MIN="x", COS_POLL_S="x")
-        self.run_l("new", "x", "X", env=env)
-        self.run_l("set", "x", "pr=https://github.com/o/r/pull/1", env=env)
-        self.assertEqual(self.run_l("--help", env=env).returncode, 0)
+        self.run_l("new", "x", "X", env=env, sub=True)
+        self.run_l("set", "x", "pr=https://github.com/o/r/pull/1", env=env, sub=True)
+        self.assertEqual(self.run_l("--help", env=env, sub=True).returncode, 0)
 
     def test_set_if_pr_and_a_lost_answers_replay_compare_change_keys(self):
         self.human()

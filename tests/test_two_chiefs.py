@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import deliver  # noqa: E402
@@ -34,10 +36,9 @@ class TwoChiefsTests(unittest.TestCase):
         self.root = Path(folder.name)
         (self.root / "bin").mkdir()
         # The real ledger, for the code under test that runs it (deliver.lead_task reads every ledger's board).
-        shim = self.root / "bin" / "ledger"
-        shim.write_text(f"#!/bin/sh\nPYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
-                        f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"\n")
-        shim.chmod(0o755)
+        stubs.link(self.root / "bin" / "ledger",
+                   f"#!/bin/sh\nPYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
+                   f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"\n")
         env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS")}
         # XDG_STATE_HOME: no rex-agents record of this machine's is read.
         env.update(PATH=f"{self.root / 'bin'}{os.pathsep}{env['PATH']}", XDG_STATE_HOME=str(self.root / "xdg"))

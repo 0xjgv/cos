@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chief_messages as cm  # noqa: E402
+import stubs  # noqa: E402
 from cos.bin import profiles, terms  # noqa: E402
 
 CASES, Reply = cm.CASES, cm.Reply
@@ -198,8 +199,7 @@ class Run(unittest.TestCase):
         self.addCleanup(self.ev.live.h.stop)
         self.enterContext(self.ev.own_root())
         self.ev.claude = str(self.tmp / "claude")
-        Path(self.ev.claude).write_text(f"#!{sys.executable}\n{FAKE}")
-        Path(self.ev.claude).chmod(0o755)
+        stubs.link(self.ev.claude, f"#!{sys.executable}\n{FAKE}")
 
     def play(self, name, reply, n, unmet=""):
         with mock.patch.dict(os.environ, REPLY=json.dumps(reply) if isinstance(reply, tuple) else reply, UNMET=unmet,

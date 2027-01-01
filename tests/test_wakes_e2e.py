@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import wakes  # noqa: E402
@@ -45,36 +47,34 @@ while f"o{i}" in vals:
     i += 1
 print(json.dumps({"data": data}))
 '''
-# reason-network, its stub directory STUB baked in (effects.as_reason runs it with a bare environment): `who` reads
-# who-<CLAUDE_CODE_SESSION_ID>.json, else no session; `send` appends its arguments to sends.jsonl.
-REASON = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
-d, args = pathlib.Path(STUB), sys.argv[1:]
+# reason-network, finding its stub directory beside its bin/ (effects.as_reason runs it with a bare environment):
+# `who` reads who-<CLAUDE_CODE_SESSION_ID>.json, else no session; `send` appends its arguments to sends.jsonl.
+REASON = f"#!{sys.executable} -S\n" + r"""import json, os, sys
+d, args = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stub"), sys.argv[1:]
 if args[:1] == ["who"]:
-    f = d / f"who-{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.json"
-    print(f.read_text() if f.exists() else json.dumps({"person": "me", "sessions": []}))
+    f = os.path.join(d, f"who-{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.json")
+    print(open(f).read() if os.path.exists(f) else json.dumps({"person": "me", "sessions": []}))
 elif args[:1] == ["send"]:
-    with (d / "sends.jsonl").open("a") as f:
+    with open(os.path.join(d, "sends.jsonl"), "a") as f:
         f.write(json.dumps(args[1:]) + "\n")
 else:
     sys.exit(1)
 """
 # rex: each call goes to rex.log, less leadpane's global flags; a block is a pane while pane-<id>.json holds what
 # `rex block call` answers for it.
-REX = r"""#!/usr/bin/env python3
-import json, pathlib, sys
-d, args = pathlib.Path(STUB), sys.argv[1:]
+REX = f"#!{sys.executable} -S\n" + r"""import json, os, sys
+d, args = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stub"), sys.argv[1:]
 if args[:3] == ["--autostart=false", "--timeout", "8s"]:
     args = args[3:]
-with (d / "rex.log").open("a") as f:
+with open(os.path.join(d, "rex.log"), "a") as f:
     f.write(" ".join(args) + "\n")
-pane = lambda block: d / f"pane-{block.split(':', 1)[-1]}.json"
-if args[:2] == ["session", "inspect"] and pane(args[2]).exists():
+pane = lambda block: os.path.join(d, f"pane-{block.split(':', 1)[-1]}.json")
+if args[:2] == ["session", "inspect"] and os.path.exists(pane(args[2])):
     print(json.dumps({"session_id": "session:p"}))
 elif args[:2] == ["session", "inspect"]:
     sys.exit(print(f'Error: session target "{args[2]}" not found', file=sys.stderr) or 3)
 elif args[:2] == ["block", "call"]:
-    print(json.dumps(json.loads(pane(args[args.index("-b") + 1]).read_text())[args[-1]]))
+    print(json.dumps(json.loads(open(pane(args[args.index("-b") + 1])).read())[args[-1]]))
 else:
     sys.exit(print(f"stub rex: {args}", file=sys.stderr) or 1)
 """
@@ -121,15 +121,12 @@ class CutoverTests(unittest.TestCase):
         self.stubs, self.bin, self.cwd, self.state = (self.dir / d for d in ("stub", "bin", "session", "state"))
         for d in (self.stubs, self.bin, self.cwd, self.dir / "home"):
             d.mkdir()
-        (self.dir / "gh.py").write_text(GH)
-        for name, text in (("gh", f'#!/bin/sh\nexec "{sys.executable}" "{self.dir / "gh.py"}" "$@"\n'),
+        for name, text in (("gh", f"#!{sys.executable} -S\n" + GH.lstrip("\n")),
                            ("cos", f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {str(ROOT)!r})\n"
                                    "from cos.cli import main\nsys.exit(main())\n"),
-                           ("reason-network", REASON.replace("STUB", repr(str(self.stubs)), 1)),
-                           ("rex", REX.replace("STUB", repr(str(self.stubs)), 1)),
+                           ("reason-network", REASON), ("rex", REX),
                            ("claude", REFUSED), ("rex-agents", REFUSED)):
-            (self.bin / name).write_text(text)
-            (self.bin / name).chmod(0o755)
+            stubs.link(self.bin / name, text)
         self.env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "TMPDIR") if k in os.environ}
         self.env.update(GIT, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", HOME=str(self.dir / "home"),
                         XDG_STATE_HOME=str(self.dir / "xdg"), COS_STATE=str(self.state), STUB=str(self.stubs),

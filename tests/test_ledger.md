@@ -1,4 +1,4 @@
-`tests/test_ledger.py`: ledger's verbs run through `cos.ledger.cli.main` in a fresh interpreter on a temp repo,
+`tests/test_ledger.py`: ledger's verbs run through `cos.ledger.cli.main` on a temp repo (and in a fresh interpreter for direct-run, concurrent and process-boundary cases),
 its `LEDGER_DIR` the repo's `.git/ledger` and Git's repository overrides (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`) cleared,
 so a direct run under another checkout's writes only its own ledger: task lifecycle and checked transitions,
 `wait_for` naming a live other task,

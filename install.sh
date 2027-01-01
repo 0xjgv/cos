@@ -51,6 +51,7 @@ trap 'rm -rf "$tmp"' 0
 trap 'exit 1' HUP INT TERM
 
 bin_dir=$(uv tool dir --bin)
+tool_dir=$(uv tool dir)
 # Each Claude Code config cos launches from, once: this shell's, ~/.claude, the leads' and each account
 # (~/.claude-<name> holding .claude.json, as cos/bin/actions.py accounts() lists them).
 claude_configs() {
@@ -67,7 +68,7 @@ claude_configs() {
 # A link into a cos install (this one or an older one) or a dangling one is renewed; the user's own
 # directory or link is left alone. A failure warns: the install and its service refresh go on.
 link_skill() {
-    skills=$("$(uv tool dir)/cos/bin/python" -I -c 'import cos, os; print(os.path.join(os.path.dirname(cos.__file__), "skills"))') ||
+    skills=$("$tool_dir/cos/bin/python" -I -c 'import cos, os; print(os.path.join(os.path.dirname(cos.__file__), "skills"))') ||
         { echo "cos install: cannot find the installed cos package: its skills are not linked" >&2; return 0; }
     { claude_configs; printf '%s\n' "$HOME/.agents"; } | awk '!seen[$0]++' | while IFS= read -r config; do
         for skill in "$skills"/*/; do
@@ -80,7 +81,7 @@ link_skill() {
             elif [ -e "$link" ]; then
                 continue
             fi
-            { mkdir -p "${link%/*}" && ln -sfn "$skill" "$link"; } ||
+            { { [ -d "${link%/*}" ] || mkdir -p "${link%/*}"; } && ln -sfn "$skill" "$link"; } ||
                 echo "cos install: could not link the $name skill at $link" >&2
         done
     done
@@ -113,7 +114,7 @@ if [ "$version" = main ]; then
     build="${tag#v} ($(git -C "$src" describe --always --exclude '*'))"
     wheel_version=${tag#v}
     echo "Cloned main: $build"
-    if [ "$("$bin_dir/cos" version 2>/dev/null)" = "$build" ] && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
+    if [ "$("$bin_dir/cos" version 2>/dev/null)" = "$build" ] && at_version ledger && [ ! -d "$tool_dir/ledger" ]; then
         link_skill
         echo "$bin_dir/cos is already at main's head: nothing to build or install"
         step refresh refresh
@@ -134,7 +135,7 @@ wheel_version=${wheel_version%-py3-none-any.whl}
 
 case $release in
 /*) ;;
-*) if at_version cos && at_version ledger && [ ! -d "$(uv tool dir)/ledger" ]; then
+*) if at_version cos && at_version ledger && [ ! -d "$tool_dir/ledger" ]; then
        link_skill
        echo "$bin_dir/cos is already up to date: $wheel_version"
        refresh  # an install cut short, or one whose refresh failed, stops here the next time
@@ -160,7 +161,7 @@ install_wheel
 # A standalone ledger tool's receipt still claims $bin_dir/ledger after --force takes it:
 # uninstalling that tool later would delete cos's link. Remove it now (which also deletes
 # the link), then install again to put the link back.
-if [ -d "$(uv tool dir)/ledger" ]; then
+if [ -d "$tool_dir/ledger" ]; then
     uv tool uninstall --quiet ledger || die "could not remove the old ledger tool"
     install_wheel
 fi

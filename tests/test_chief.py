@@ -11,6 +11,7 @@ from unittest import mock
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 from test_asker import FAKE_REX  # noqa: E402  (the stateful fake Rex the asker's pane meets)
+import stubs  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,32 +38,33 @@ class ChiefTests(unittest.TestCase):
         (self.root / "home").mkdir()
         self.stub_reason()
         # Rex: the chief's tab holds its pane alone; each call is logged, and a split opens block:asker.
-        self.script("rex", f"""#!{sys.executable}
-import json, sys
-open({str(self.root / "rex.log")!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
+        self.script("rex", f"""#!{sys.executable} -S
+import json, os, sys
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(root, "rex.log"), "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
 if "inspect" in sys.argv:
     print(json.dumps({{"session_id": "session:chief-tests", "windows": [{{"window_id": "window:1", "layers": [
         {{"blocks": [{{"block_id": "block:first", "label": "chief"}}]}}]}}]}}))
 elif "split" in sys.argv:
     print(json.dumps({{"block_ids": ["block:asker"]}}))
 """)
-        self.script("claude", f"""#!{sys.executable}
-import os
-import json
-from pathlib import Path
-import sys
+        self.script("claude", f"""#!{sys.executable} -S
+import json, os, sys
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if "--report" in sys.argv:
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
                       os.environ["COS_ROLE"], os.environ.get("COS_PROFILE"), os.environ.get("COS_TERMS")]))
-    Path({str(self.root / "env.json")!r}).write_text(json.dumps(
-        {{k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "COS_CHIEF_PROMPT")}}))
+    with open(os.path.join(root, "env.json"), "w") as f:
+        json.dump({{k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "COS_CHIEF_PROMPT")}}, f)
 if "--hold" not in sys.argv:
     raise SystemExit(0)
 conv = next(sys.argv[i + 1] for i, a in enumerate(sys.argv) if a in ("--session-id", "--resume"))
-sessions = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "sessions"
-sessions.mkdir(parents=True, exist_ok=True)
-(sessions / f"{{os.getpid()}}.json").write_text(json.dumps({{"sessionId": conv}}))
-(Path(os.environ["LEDGER_DIR"]) / "ready").touch()
+sessions = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "sessions")
+os.makedirs(sessions, exist_ok=True)
+with open(os.path.join(sessions, f"{{os.getpid()}}.json"), "w") as f:
+    json.dump({{"sessionId": conv}}, f)
+open(os.path.join(os.environ["LEDGER_DIR"], "ready"), "a").close()
 print("ready", flush=True)
 sys.stdin.readline()
 """)
@@ -271,9 +273,7 @@ sys.stdin.readline()
         self.assertEqual(args[args.index("--"):], ["--", "--no-side"])
 
     def script(self, name, source):
-        path = self.bin / name
-        path.write_text(source)
-        path.chmod(0o755)
+        stubs.link(self.bin / name, source)
 
     def stop(self, proc):
         if proc.poll() is None:
@@ -459,7 +459,7 @@ print(json.dumps([sys.argv[1:], Path({str(folder / "o.md")!r}).read_text()]))
 
     def stub_reason(self, live_convs=()):
         """Reason's `who` lists each conversation in live_convs online."""
-        self.script("reason", f"""#!{sys.executable}
+        self.script("reason", f"""#!{sys.executable} -S
 import json, os
 # A Claude Code session's address is me/<id>@mini, a Codex or agy one's codex/<id>@mini or agy/<id>@mini.
 who, me = next(((w, os.environ[k]) for k, w in (("CLAUDE_CODE_SESSION_ID", "me"), ("CODEX_THREAD_ID", "codex"),

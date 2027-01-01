@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import stubs
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import effects  # noqa: E402
 import prstate  # noqa: E402
@@ -67,8 +69,7 @@ class RootHub(unittest.TestCase):
         self.root, self.wt, self.other = self.tmp / "root", self.tmp / "wt-b", self.tmp / "other"
         stub = self.tmp / "stub"
         stub.mkdir()
-        (stub / "wt-impl").write_text(WT_IMPL)
-        (stub / "wt-impl").chmod(0o755)
+        stubs.link(stub / "wt-impl", WT_IMPL)
         env = mock.patch.dict(os.environ, PATH=f"{stub}{os.pathsep}{os.environ['PATH']}", STUB=str(stub),
                               GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t",
                               GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")

@@ -14,6 +14,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 TIMES = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:?\d\d)?|\b1[789]\d{8}(\.\d+)?\b")
 # Bytecode every lab of this process shares, outside each home, whose files are compared: without it each run compiles cos
@@ -74,19 +76,19 @@ if ROOT and TRACE:
     builtins.lab_hit = hit
 '''
 
-# What each stub starts with, after E, its state's folder: its arguments a, its state in get and put, and the rex-agents
-# owner the caller is.
+# What each stub starts with, after E, its state's folder: its arguments a, and its state in get and put.
 HEAD = r'''
-import hashlib, json, os, plistlib, shutil, subprocess, sys
+import json, os, sys
 HOME, a = os.environ["HOME"], sys.argv[1:]
 def get(n, d): return json.loads((E / n).read_text()) if (E / n).exists() else d
 def put(n, v): (E / n).write_text(json.dumps(v))
 def add(n, v): put(n, get(n, []) + [v])
 def opt(n): return a[a.index(n) + 1] if n in a else ""
-me = hashlib.sha256(("claude-code:" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
 '''
 STUBS = {
     "rex-agents": r'''
+import hashlib, subprocess
+me = hashlib.sha256(("claude-code:" + os.environ.get("CLAUDE_CODE_SESSION_ID", "")).encode()).hexdigest()[:16]
 name, rec = opt("--name"), pathlib.Path(HOME) / ".local/state/rex-agents/workers" / me / (opt("--name") + ".json")
 pane = {"name": name, "owner": me, "session": "s"}
 if a[:1] == ["status"]: print(json.dumps({"workers": get("panes", [])}))
@@ -109,6 +111,7 @@ elif "close" in a: put("panes", []); (E / "husk").unlink(missing_ok=True)
 else: sys.exit(1)
 ''',
     "wt-impl": r'''
+import subprocess
 g = lambda *x: subprocess.run(["git", *x], stdout=sys.stderr).returncode
 if a[0] == "rm": sys.exit(g("worktree", "remove", ".worktrees/" + a[1]) or g("branch", "-d", a[1]))
 wt = os.getcwd() + "/.worktrees/" + a[0]
@@ -140,6 +143,7 @@ else: sys.exit("reason is down")
     # and with <ext>/no-screen nobody is logged in at the screen.
     # A job it starts or restarts is cos serve: a pid of its own in <ext>/pid, named with its build in serve.lock.
     "launchctl": r'''
+import plistlib, subprocess
 def serve():
     put("pid", get("pid", 100) + 1)
     build = subprocess.run(["cos", "version"], capture_output=True, text=True, env={**os.environ, "LAB_TRACE": ""}).stdout
@@ -163,6 +167,7 @@ elif a[0] == "bootstrap":
 elif a[0] == "kickstart": serve()
 ''',
     "claude": r'''
+import subprocess
 conv = opt("--session-id") or opt("--resume")
 if not conv: sys.exit()
 add("convs", conv)
@@ -201,7 +206,7 @@ class Lab:
             d.mkdir()
         (self.root / "hook/sitecustomize.py").write_text(HOOK)
         for name, args in (("cos", ""), ("ledger", "sys.argv.insert(1, 'ledger'); ")):
-            self.exe(name, f"import sys; sys.argv[0] = {str(self.bin / name)!r}; {args}from cos.cli import main; sys.exit(main())\n")
+            self.exe(name, f"import os, sys; sys.argv[0] = os.path.abspath(__file__); {args}from cos.cli import main; sys.exit(main())\n")
         for name, body in STUBS.items():
             self.stub(name, body)
         self.env = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.home), "USER": getpass.getuser(),
@@ -236,19 +241,27 @@ class Lab:
     def save(self):
         """Keep the machine as it stands, for restore to put back."""
         self.kept = Path(f"{self.root}-kept")
-        shutil.copytree(self.root, self.kept, symlinks=True)
+        stubs.copytree(self.root, self.kept)
 
     def restore(self):
         """The machine as save found it, at the same path, so each path it holds still names its own files."""
         shutil.rmtree(self.root)
-        shutil.copytree(self.kept, self.root, symlinks=True)
+        stubs.copytree(self.kept, self.root)
 
     def exe(self, name, text):
-        (self.bin / name).write_text(f"#!{sys.executable}\n{text}")
-        (self.bin / name).chmod(0o755)
+        stubs.link(self.bin / name, f"#!{sys.executable}\n{text}")
+
+    def wrap(self, name, extra=""):
+        """A minimal passthrough stub that logs the call and execs the real binary after lab.bin."""
+        self.exe(name, f"import os, sys\na = sys.argv[1:]\n"
+                       f"if 'lab_hit' in dir(__builtins__): lab_hit('call', [{name!r}, *a])\n{extra}"
+                       f"b = os.path.dirname(os.path.abspath(__file__))\n"
+                       f"os.environ['PATH'] = ':'.join(p for p in os.environ['PATH'].split(':') if p != b)\n"
+                       f"os.execvp({name!r}, [{name!r}, *a])\n")
 
     def stub(self, name, body):
-        self.exe(name, f"import pathlib; E = pathlib.Path({str(self.ext)!r})\n{HEAD}if 'lab_hit' in dir(__builtins__): lab_hit('call', [{name!r}, *a])\n{body}")
+        self.exe(name, f"import os, pathlib; E = pathlib.Path(os.path.abspath(__file__)).parent.parent / 'ext'\n"
+                       f"{HEAD}if 'lab_hit' in dir(__builtins__): lab_hit('call', [{name!r}, *a])\n{body}")
 
     def runs(self, src):
         """From now on cos is the one in the tree src."""

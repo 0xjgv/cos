@@ -10,8 +10,10 @@ A FILTER keeps the unit it names, else the units whose name contains it; one tha
 import argparse
 import fcntl
 import json
+import math
 import os
 import re
+import select
 import shutil
 import signal
 import site
@@ -53,13 +55,63 @@ def base():
     env = {k: os.environ[k] for k in PASSED if k in os.environ}
     env["PYTHONUSERBASE"] = site.getuserbase()
     if uv := shutil.which("uv"):  # a unit whose uv lookup failed resolves packages into its temp HOME instead
-        done = subprocess.run([uv, "cache", "dir", "--color", "never"], stdout=subprocess.PIPE, text=True)
-        if done.returncode == 0 and done.stdout.strip():
-            env["UV_CACHE_DIR"] = os.path.abspath(done.stdout.strip())
+        if cache := os.environ.get("UV_CACHE_DIR"):
+            env["UV_CACHE_DIR"] = os.path.abspath(cache)
+        else:
+            done = subprocess.run([uv, "cache", "dir", "--color", "never"], stdout=subprocess.PIPE, text=True)
+            if done.returncode == 0 and done.stdout.strip():
+                env["UV_CACHE_DIR"] = os.path.abspath(done.stdout.strip())
     return {**env, **JUNK}
 
 
-def units(env, root=ROOT):
+def timings_path():
+    return Path.home() / ".cache" / "cos-test-times.json"
+
+
+def load_timings():
+    """{unit name: last elapsed seconds} cached under HOME, or {} when absent or unreadable."""
+    try:
+        data = json.loads(timings_path().read_text())
+        if not isinstance(data, dict):
+            return {}
+        found = {}
+        for k, v in data.items():
+            if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool):
+                secs = float(v)
+                if math.isfinite(secs):
+                    found[k] = secs
+        return found
+    except (OSError, ValueError, OverflowError):
+        return {}
+
+
+def save_timings(done):
+    """Merge passing units' elapsed times into the HOME cache atomically under a lock; ignore cache I/O failures."""
+    passed = [(name, secs) for name, why, secs, _ in done if why is None]
+    if not passed:
+        return
+    path = timings_path()
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path.with_name(f"{path.name}.lock"), "a") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                merged = load_timings()
+                for name, secs in passed:
+                    merged[name] = round(secs, 3)
+                tmp.write_text(json.dumps(merged, sort_keys=True))
+                os.replace(tmp, path)
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def units(env, root=ROOT, times=None):
     found = [(p.name, ["bash", f"tests/{p.name}"]) for p in sorted(root.glob("tests/*.sh"))]
     files = sorted(p.name for p in root.glob("tests/test_*.py"))
     # Discovery imports every test module, and writes no bytecode beside it: cos verify lists a tree before its check.
@@ -73,7 +125,9 @@ def units(env, root=ROOT):
         else:
             found += [(n, [*discover, "-k", n + "."]) for n in names]
     tests = {n: count for names in classes.values() for n, count in names.items()}
-    return sorted(found, key=lambda u: (not u[0].endswith(".sh"), -tests.get(u[0], 0), u[0]))
+    known = times or {}
+    return sorted(found, key=lambda u: (u[0] not in known, -known.get(u[0], 0.0),
+                                        not u[0].endswith(".sh"), -tests.get(u[0], 0), u[0]))
 
 
 def slot():
@@ -129,7 +183,9 @@ class Unit:
         os.close(self.held)
         shutil.rmtree(self.home, ignore_errors=True)
         self.out.seek(0)
-        return self.out.read().decode(errors="replace")
+        data = self.out.read().decode(errors="replace")
+        self.out.close()
+        return data
 
 
 def stop(units):
@@ -150,6 +206,17 @@ def run(todo, jobs, done, cut, env, timeout, told):
     seconds is stopped and fails. Once told holds a signal, no unit starts: one that has ended goes to done all the
     same, and the units still running are stopped, each to cut as (name, seconds, output)."""
     running = []
+    sig_r, sig_w = os.pipe()
+    os.set_blocking(sig_r, False)
+    os.set_blocking(sig_w, False)
+
+    def wake(_signum, _frame):
+        try:
+            os.write(sig_w, b"\0")
+        except OSError:
+            pass
+
+    prev_chld = signal.signal(signal.SIGCHLD, wake)
 
     def settle(late=()):
         for unit in [u for u in running if u.proc.poll() is not None]:
@@ -165,12 +232,24 @@ def run(todo, jobs, done, cut, env, timeout, told):
         while (todo or running) and not told:
             while todo and not told and len(running) < jobs and (held := slot()) is not None:
                 running.append(Unit(*todo.pop(0), env, held))
-            time.sleep(0.1)
+            if not told and not any(u.proc.poll() is not None for u in running):
+                try:
+                    select.select([sig_r], [], [], 0.1)
+                except InterruptedError:
+                    pass
+                try:
+                    while os.read(sig_r, 4096):
+                        pass
+                except BlockingIOError:
+                    pass
             late = [u for u in running if u.proc.poll() is None and time.monotonic() - u.start > timeout]
             stop(late)
             settle(late)
         settle()
     finally:
+        signal.signal(signal.SIGCHLD, prev_chld)
+        os.close(sig_r)
+        os.close(sig_w)
         stop(running)
         for unit in running:
             cut.append((unit.name, time.monotonic() - unit.start, unit.close()))
@@ -192,7 +271,7 @@ def main():
     if args.root and not args.list:
         parser.error("--root needs --list")
     env = base()
-    found = units(env, args.root.resolve() if args.root else ROOT)
+    found = units(env, args.root.resolve() if args.root else ROOT, None if args.list else load_timings())
     names = {name for name, _ in found}
     keeps = {f: [u for u in found if (u[0] == f if f in names else f in u[0])] for f in args.filters}
     if unmatched := [f for f, kept in keeps.items() if not kept]:
@@ -211,6 +290,7 @@ def main():
             signal.signal(sig, lambda signum, frame: told.append(signum))
     start, done, cut = time.monotonic(), [], []
     run(todo, args.j, done, cut, env, args.timeout, told)
+    save_timings(done)
     interrupted = bool(told)
     failed = [d for d in done if d[1]]
     for name, why, _, output in failed:

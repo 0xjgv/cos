@@ -9,14 +9,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, "#!/bin/sh\n" + body + "\n")
 
 
 def git(where, *args):
@@ -32,9 +32,9 @@ class FlagTests(unittest.TestCase):
         bin_.mkdir()
         stub(bin_, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
-        stub(bin_, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
-                                     f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
-                                     f'send) shift; echo "$*" >>{shlex.quote(str(t))}/sent ;; esac')
+        stub(bin_, "reason-network", 't=${0%/bin/*}; case $1 in who) f="$t/who-$CLAUDE_CODE_SESSION_ID"; '
+                                     '[ -e "$f" ] && cat "$f" || echo \'{"person":"me","sessions":[]}\' ;; '
+                                     'send) shift; echo "$*" >>"$t/sent" ;; esac')
         self.state = t / "state"
         self.x = self.repo("x")
         self.cos_x = self.ledger("cos-x", self.x)

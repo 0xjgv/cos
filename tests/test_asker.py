@@ -9,16 +9,19 @@ import time
 import unittest
 from pathlib import Path
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 CLI = [sys.executable, "-m", "cos.cli"]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import asker  # noqa: E402
 import leadpane  # noqa: E402
 
-# A fake Rex: one session, one tab, its panes in state.json; each call is logged there.
-FAKE_REX = """#!{python}
-import json, sys
-path = {state!r}
+# A fake Rex: one session, one tab, its panes in rex.json (beside this stub or its bin/); each call is logged there.
+FAKE_REX = """#!{python} -S
+import json, os, sys
+d = os.path.dirname(os.path.abspath(__file__))
+path = os.path.join(os.path.dirname(d) if os.path.basename(d) == "bin" else d, "rex.json")
 st = json.load(open(path))
 args = [a for a in sys.argv[1:] if a != "--autostart=false"]
 if args[:1] == ["--timeout"]:
@@ -53,9 +56,7 @@ if out is not None:
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text(body)
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, body)
 
 
 # What the launching shell may carry from another session: the asker gets none of it.
@@ -78,12 +79,12 @@ class AskerTests(unittest.TestCase):
         # claude reports its argv, its environment's identity and role variables, its pid and cwd; with STUB_HOLD it
         # stays until a line comes on its stdin.
         self.report = self.root / "claude.json"
-        self.script("claude", f"""#!{sys.executable}
+        self.script("claude", f"""#!{sys.executable} -S
 import json, os, sys
 keys = {sorted([*INHERITED, "LEDGER_DIR", "LEDGER_AS", "COS_ROLE"])!r}
 out = {{"argv": sys.argv[1:], "env": {{k: os.environ.get(k) for k in keys}}, "pid": os.getpid(), "cwd": os.getcwd(),
         "state": os.environ.get("COS_STATE")}}
-open({str(self.report)!r}, "w").write(json.dumps(out))
+open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "claude.json"), "w").write(json.dumps(out))
 if os.environ.get("STUB_HOLD"):
     print("ready", flush=True)
     sys.stdin.readline()
@@ -93,9 +94,7 @@ if os.environ.get("STUB_HOLD"):
                         LEDGER_DIR=str(self.ledger), REX_BLOCK="block:a")
 
     def script(self, name, source):
-        path = self.bin / name
-        path.write_text(source)
-        path.chmod(0o755)
+        stubs.link(self.bin / name, source)
 
     def cos(self, *args, env=None, timeout=30):
         return subprocess.run([*CLI, *args], env=env or self.env, cwd=self.root, capture_output=True, text=True,
@@ -256,7 +255,7 @@ if os.environ.get("STUB_HOLD"):
         (self.ledger / "asks").mkdir(exist_ok=True)
         (self.ledger / "asks" / f"{held['conv']}.json").write_text(json.dumps(
             {"cleared": ["toolu_1"], "ids": {"toolu_1": [port]}, "answering": [], "asked": question}))
-        self.script("rex", FAKE_REX.format(python=sys.executable, state=str(self.root / "rex.json")))
+        self.script("rex", FAKE_REX.format(python=sys.executable))
         (self.root / "rex.json").write_text(json.dumps({"blocks": {
             "block:chief": {"label": "chief", "fg": "claude"}, "block:a": {"label": "cos-asker:cos-x", "fg": "claude"}},
             "log": []}))
@@ -326,7 +325,7 @@ class Open(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.state = self.tmp / "rex.json"
         self.rex({"block:chief": {"label": "chief", "fg": "claude"}})
-        stub(self.tmp, "rex", FAKE_REX.format(python=sys.executable, state=str(self.state)))
+        stub(self.tmp, "rex", FAKE_REX.format(python=sys.executable))
         path = os.environ["PATH"]
         os.environ["PATH"] = f"{self.tmp}:{path}"
         self.addCleanup(os.environ.__setitem__, "PATH", path)

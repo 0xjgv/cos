@@ -27,6 +27,8 @@ import tomllib
 import unittest
 from unittest import mock
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __version__, cli  # noqa: E402
@@ -42,8 +44,7 @@ OLD_NAMES = ("cos-heartbeat", "cos-close", "cos-start", "cos-evidence", "retro",
 
 def stub(folder, name, body):
     path = Path(folder) / name
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(path, "#!/bin/sh\n" + body + "\n")
     return path
 
 
@@ -356,20 +357,19 @@ class ProfileLaunchTests(unittest.TestCase):
                         COS_LEAD_CONFIG=str(self.claude_config), COS_STATE=str(self.tmp / "state"))
 
     def harness(self, name):
-        path = self.bin / name
-        path.write_text(f"#!{sys.executable}\n"
-                        "import json, os, sys\n"
-                        "if sys.argv[1:3] == ['plugin', 'list']:\n"
-                        "    with open(os.environ['TEST_CODEX_PLUGINS']) as plugins:\n"
-                        "        print(plugins.read())\n"
-                        "    sys.exit(0)\n"
-                        "keys = ('LEDGER_DIR', 'LEDGER_AS', 'REX_AGENTS_RECORD')\n"
-                        "print(json.dumps({'cwd': os.getcwd(), 'args': sys.argv[1:],"
-                        " 'claude_config': os.environ.get('CLAUDE_CONFIG_DIR'),"
-                        " 'path': os.environ['PATH'], 'role': [os.environ.get(k) for k in ('COS_ROLE', 'COS_PROFILE')],"
-                        " 'lead_env': [k for k in keys if k in os.environ]}))\n"
-                        "sys.exit(7)\n")
-        path.chmod(0o755)
+        stubs.link(self.bin / name,
+                   f"#!{sys.executable} -S\n"
+                   "import json, os, sys\n"
+                   "if sys.argv[1:3] == ['plugin', 'list']:\n"
+                   "    with open(os.environ['TEST_CODEX_PLUGINS']) as plugins:\n"
+                   "        print(plugins.read())\n"
+                   "    sys.exit(0)\n"
+                   "keys = ('LEDGER_DIR', 'LEDGER_AS', 'REX_AGENTS_RECORD')\n"
+                   "print(json.dumps({'cwd': os.getcwd(), 'args': sys.argv[1:],"
+                   " 'claude_config': os.environ.get('CLAUDE_CONFIG_DIR'),"
+                   " 'path': os.environ['PATH'], 'role': [os.environ.get(k) for k in ('COS_ROLE', 'COS_PROFILE')],"
+                   " 'lead_env': [k for k in keys if k in os.environ]}))\n"
+                   "sys.exit(7)\n")
 
     def launch(self, *args):
         return cos(["profile", *args], env=self.env, cwd=self.cwd)
@@ -495,9 +495,9 @@ class PrTests(unittest.TestCase):
         task = {"id": "cor-1838", "lead": "cor-1838", "state": "review",
                 "fields": {"pr": self.PR["url"], "sha": "03ffe30", "after": "cor-1837"}}
         (self.tmp / "board.json").write_text(json.dumps({"tasks": [task]}))
-        stub(self.tmp, "ledger", f'[ "$1 $2 $3" = "board --all --json" ] && cat {self.tmp}/board.json')
-        stub(self.tmp, "gh", f'echo "$*" >>{self.tmp}/gh.log; case "$1 $2" in "api graphql") cat {self.tmp}/pr.json ;; '
-                             f'"auth token") exit 1 ;; *) exit 9 ;; esac')
+        stub(self.tmp, "ledger", 't=${0%/*}; [ "$1 $2 $3" = "board --all --json" ] && cat "$t/board.json"')
+        stub(self.tmp, "gh", 't=${0%/*}; echo "$*" >>"$t/gh.log"; case "$1 $2" in "api graphql") cat "$t/pr.json" ;; '
+                             '"auth token") exit 1 ;; *) exit 9 ;; esac')
         # The ledgers' state root is tmp with LEDGER_DIR set (its parent) or not (COS_STATE); wakes.db is COS_STATE's.
         self.ledger = self.tmp / "cos-x"
         self.env = dict(os.environ, PATH=f"{self.tmp}:{os.environ['PATH']}", LEDGER_DIR=str(self.ledger),
@@ -650,16 +650,17 @@ class LaunchdTests(unittest.TestCase):
         (root / "state").mkdir()
         (root / "gui").touch()
         stub(root / "bin", "launchctl",
-             f'echo "$*" >>"{root}/launchctl.log"\n'
-             f'[ "$1" = print-disabled ] && {{ cat "{root}/disabled.txt" 2>/dev/null; exit 0; }}\n'
-             f'[ "$1" = bootstrap ] && [ -e "{root}/bootstrap-fails" ] && exit 5\n'
-             f'[ "$1" = bootout ] && [ -e "{root}/bootout-fails" ] && exit 5\n'
-             f'[ "$1" = print ] || exit 0\n'
-             f'[ -e "{root}/print-fails" ] && case $2 in *restate-server) echo "Bad request." >&2; exit 5;; esac\n'
-             f'[ -e "{root}/print-fails-${{2##*/}}" ] && {{ echo "Bad request." >&2; exit 5; }}\n'
-             f'case $2 in gui/*/*|system/*) ;; *) [ -e "{root}/gui" ]; exit;; esac\n'
-             f'grep -qx "${{2##*/}}" "{root}/loaded.txt" 2>/dev/null || exit 113\n'
-             f'cat "{root}/pid-${{2##*/}}" 2>/dev/null; exit 0')
+             't=${0%/bin/*}\n'
+             'echo "$*" >>"$t/launchctl.log"\n'
+             '[ "$1" = print-disabled ] && { cat "$t/disabled.txt" 2>/dev/null; exit 0; }\n'
+             '[ "$1" = bootstrap ] && [ -e "$t/bootstrap-fails" ] && exit 5\n'
+             '[ "$1" = bootout ] && [ -e "$t/bootout-fails" ] && exit 5\n'
+             '[ "$1" = print ] || exit 0\n'
+             '[ -e "$t/print-fails" ] && case $2 in *restate-server) echo "Bad request." >&2; exit 5;; esac\n'
+             '[ -e "$t/print-fails-${2##*/}" ] && { echo "Bad request." >&2; exit 5; }\n'
+             'case $2 in gui/*/*|system/*) ;; *) [ -e "$t/gui" ]; exit;; esac\n'
+             'grep -qx "${2##*/}" "$t/loaded.txt" 2>/dev/null || exit 113\n'
+             'cat "$t/pid-${2##*/}" 2>/dev/null; exit 0')
         # restate-server on PATH and its ingress in the shell, as on a machine that ran it: no job takes either.
         stub(root / "bin", "restate-server", "exit 0")
         self.env = dict(os.environ, HOME=str(root / "home"), PATH=f"{root / 'bin'}:/usr/bin:/bin",
@@ -984,13 +985,14 @@ class WatchTests(unittest.TestCase):
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         # An Antigravity shell is is_me only when Reason is told its agent and conversation.
-        self.reason = stub(bin_dir, "reason-network", f"""echo 'reason-network: a newer version is out' >&2
+        self.reason = stub(bin_dir, "reason-network", """t=${0%/bin/*}
+echo 'reason-network: a newer version is out' >&2
 [ -n "$ANTIGRAVITY_CONVERSATION_ID" ] && [ "$REASON_NETWORK_AGENT $REASON_NETWORK_SESSION" != "antigravity $ANTIGRAVITY_CONVERSATION_ID" ] &&
-  {{ echo '{{"person": "me", "sessions": []}}'; exit 0; }}
-[ "$1" = send ] && {{ [ -e "{self.root}/send-fails" ] && exit 1; echo "$*" >>"{self.root}/sent.log"; exit 0; }}
-[ "$1 $2" = "who --json" ] && echo '{{"person": "me",
-  "sessions": [{{"address": "me/other", "is_me": false}}, {{"address": "me/fix-login", "is_me": true}}]}}'""")
-        stub(bin_dir, "gh", f'case "$1 $2" in "api graphql") cat "{self.root}/pr.json" ;; *) exit 1 ;; esac')
+  { echo '{"person": "me", "sessions": []}'; exit 0; }
+[ "$1" = send ] && { [ -e "$t/send-fails" ] && exit 1; echo "$*" >>"$t/sent.log"; exit 0; }
+[ "$1 $2" = "who --json" ] && echo '{"person": "me",
+  "sessions": [{"address": "me/other", "is_me": false}, {"address": "me/fix-login", "is_me": true}]}'""")
+        stub(bin_dir, "gh", 't=${0%/bin/*}; case "$1 $2" in "api graphql") cat "$t/pr.json" ;; *) exit 1 ;; esac')
         pr = dict(PrTests.PR, url=self.URL, number=7, headRefName="Feat/7", headRepository={"nameWithOwner": "o/r"})
         (self.root / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
         self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.state),

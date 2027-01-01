@@ -55,6 +55,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stubs
 from test_wakes_e2e import GH, REASON, REX, ROOT, node
 sys.path.insert(0, str(ROOT))
 from cos import cli
@@ -980,13 +981,10 @@ class Harness:
         for d in (self.stubs, self.bin, self.dir / "home"):
             d.mkdir()
         (self.dir / "gh.py").write_text(GH)
-        logged = shlex.quote(str(self.stubs / "rex-agents.log"))
-        for name, text in (("gh", f'#!/bin/sh\nexec python3 {shlex.quote(str(self.dir / "gh.py"))} "$@"\n'),
-                           ("reason-network", REASON.replace("STUB", repr(str(self.stubs)), 1)),
-                           ("rex", REX.replace("STUB", repr(str(self.stubs)), 1)),
-                           ("rex-agents", f'#!/bin/sh\nprintf "%s\\n" "$*" >>{logged}\n')):
-            (self.bin / name).write_text(text)
-            (self.bin / name).chmod(0o755)
+        for name, text in (("gh", f"#!{sys.executable} -S\n" + GH.lstrip("\n")),
+                           ("reason-network", REASON), ("rex", REX),
+                           ("rex-agents", '#!/bin/sh\nt=${0%/bin/*}; printf "%s\\n" "$*" >>"$t/stub/rex-agents.log"\n')):
+            stubs.link(self.bin / name, text)
         self.env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "TMPDIR") if k in os.environ}
         self.env.update(GIT, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", HOME=str(self.dir / "home"),
                         XDG_STATE_HOME=str(self.dir / "xdg"), COS_STATE=str(self.dir / "state"), STUB=str(self.stubs),

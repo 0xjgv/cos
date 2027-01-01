@@ -37,15 +37,11 @@ Not shown: a PR with no task and no subscriber in wakes.db.
 Runs under the system python3 (3.9); stdlib only.
 """
 
-import argparse
 import json
 import os
-import secrets
 import sys
 import time
-from http.server import HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 import board
 import effects
@@ -407,30 +403,33 @@ setInterval(load, (INTERVAL) * 1000);
 """
 
 
-class Page(review_queue.Page):
-    """Read-only: the queue page's token and Host checks, and no POST."""
-
-    def do_GET(self):
-        url = urlsplit(self.path)
-        token = (parse_qs(url.query).get("t") or [""])[0] or self.headers.get("X-Cos-Token") or ""
-        if not self.allowed(token):
-            return self.reply(403, {"ok": False, "message": "forbidden"})
-        if url.path == "/":
-            return self.reply(200, PAGE.replace("(INTERVAL)", str(INTERVAL_S)).encode(), "text/html; charset=utf-8")
-        if url.path == "/data":
-            try:
-                rows, events, problems, wakes_read = report()
-            except Exception as exc:  # bad state must show on the page, not drop the connection
-                return self.reply(500, {"ok": False, "message": f"cos watches failed: {exc!r}"})
-            return self.reply(200, {"rows": rows, "events": events, "problems": problems, "wakes": wakes_read,
-                                    "interval": INTERVAL_S})
-        self.reply(404, {"ok": False, "message": "not found"})
-
-    def do_POST(self):
-        self.reply(405, {"ok": False, "message": "read-only"})
-
-
 def serve(port):
+    import secrets
+    from http.server import HTTPServer
+    from urllib.parse import parse_qs, urlsplit
+
+    class Page(review_queue.Page):
+        """Read-only: the queue page's token and Host checks, and no POST."""
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            token = (parse_qs(url.query).get("t") or [""])[0] or self.headers.get("X-Cos-Token") or ""
+            if not self.allowed(token):
+                return self.reply(403, {"ok": False, "message": "forbidden"})
+            if url.path == "/":
+                return self.reply(200, PAGE.replace("(INTERVAL)", str(INTERVAL_S)).encode(), "text/html; charset=utf-8")
+            if url.path == "/data":
+                try:
+                    rows, events, problems, wakes_read = report()
+                except Exception as exc:  # bad state must show on the page, not drop the connection
+                    return self.reply(500, {"ok": False, "message": f"cos watches failed: {exc!r}"})
+                return self.reply(200, {"rows": rows, "events": events, "problems": problems, "wakes": wakes_read,
+                                        "interval": INTERVAL_S})
+            self.reply(404, {"ok": False, "message": "not found"})
+
+        def do_POST(self):
+            self.reply(405, {"ok": False, "message": "read-only"})
+
     server = HTTPServer(("127.0.0.1", port), Page)
     port = server.server_address[1]
     Page.token, Page.hosts = secrets.token_urlsafe(24), {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -443,6 +442,7 @@ def serve(port):
 
 
 def main(argv):
+    import argparse
     p = argparse.ArgumentParser(prog="cos watches", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--json", action="store_true", help="print the rows and events as JSON")
     p.add_argument("--serve", action="store_true", help="serve them as a local page")

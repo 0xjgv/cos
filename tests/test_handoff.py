@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import stubs
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import spec  # noqa: E402
@@ -20,9 +22,7 @@ BRIEF = ("## Goal\nShip it.\n\n## Done criteria\n- It works. proof: a test.\n\n#
 
 
 def stub(folder, name, body):
-    path = Path(folder) / name
-    path.write_text("#!/bin/sh\n" + body + "\n")
-    path.chmod(0o755)
+    stubs.link(Path(folder) / name, "#!/bin/sh\n" + body + "\n")
 
 
 def git(where, *args):
@@ -38,9 +38,9 @@ class HandoffTests(unittest.TestCase):
         self.bin.mkdir()
         stub(self.bin, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                                  f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
-        stub(self.bin, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
-                                         f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
-                                         f'send) shift; echo "$*" >>{shlex.quote(str(t))}/sent ;; esac')
+        stub(self.bin, "reason-network", 't=${0%/bin/*}; case $1 in who) f="$t/who-$CLAUDE_CODE_SESSION_ID"; '
+                                         '[ -e "$f" ] && cat "$f" || echo \'{"person":"me","sessions":[]}\' ;; '
+                                         'send) shift; echo "$*" >>"$t/sent" ;; esac')
         self.state = t / "state"
         self.x = self.repo("x")
         self.cos_x = self.ledger("cos-x", self.x)

@@ -6,41 +6,40 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stubs  # noqa: E402
 from wake_harness import REAL_EFFECTS, URL, Wakes, after_do, conv, footer, pr_facts  # noqa: E402
 
 import effects  # noqa: E402
 
-# The commands deliver.act, deliver.close and deliver.popup run, each a script that reads and logs in the stub
-# directory STUB (baked in: effects.as_reason runs reason-network with a bare environment).
+# The commands deliver.act, deliver.close and deliver.popup run, each a script that reads and logs in its stub
+# directory beside bin/ (effects.as_reason runs reason-network with a bare environment).
 # reason-network: `who` reads who-<CLAUDE_CODE_SESSION_ID>.json, else no session; `send` logs to reason-network.log
 # and lands in sessions.jsonl unless it is a pop-up.
-REASON = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
-d, args = pathlib.Path(STUB), sys.argv[1:]
+REASON = r"""import json, os, sys
+d, args = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stub"), sys.argv[1:]
 if args[:1] == ["who"]:
-    f = d / f"who-{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.json"
-    print(f.read_text() if f.exists() else json.dumps({"person": "me", "sessions": []}))
+    f = os.path.join(d, f"who-{os.environ.get('CLAUDE_CODE_SESSION_ID', '')}.json")
+    print(open(f).read() if os.path.exists(f) else json.dumps({"person": "me", "sessions": []}))
 elif args[:1] == ["send"]:
-    with (d / "reason-network.log").open("a") as f:
+    with open(os.path.join(d, "reason-network.log"), "a") as f:
         f.write(" ".join(args) + "\n")
     if args[1] != "--notify":
-        with (d / "sessions.jsonl").open("a") as f:
+        with open(os.path.join(d, "sessions.jsonl"), "a") as f:
             f.write(json.dumps({"to": args[-2], "text": args[-1]}) + "\n")
 """
 # rex: a block is a pane while pane-<id>.json holds what `rex block call` answers for it; `new` and `run` run their
 # command.
-REX = r"""#!/usr/bin/env python3
-import json, pathlib, subprocess, sys
-d, args = pathlib.Path(STUB), sys.argv[1:]
+REX = r"""import json, os, subprocess, sys
+d, args = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stub"), sys.argv[1:]
 if args[:1] == ["--autostart=false"]:
     args = args[3:] if args[1:3] == ["--timeout", "8s"] else args[1:]
-pane = lambda block: d / f"pane-{block.split(':', 1)[-1]}.json"
+pane = lambda block: os.path.join(d, f"pane-{block.split(':', 1)[-1]}.json")
 if args[:2] == ["session", "inspect"]:
-    if not pane(args[2]).exists():
+    if not os.path.exists(pane(args[2])):
         sys.exit(print(f'Error: session target "{args[2]}" not found', file=sys.stderr) or 3)
     print(json.dumps({"session_id": "session:p"}))
 elif args[:2] == ["block", "call"]:
-    print(json.dumps(json.loads(pane(args[args.index("-b") + 1]).read_text())[args[-1]]))
+    print(json.dumps(json.loads(open(pane(args[args.index("-b") + 1])).read())[args[-1]]))
 elif args[:2] == ["ls", "--json"]:
     print(json.dumps({"sessions": []}))
 elif args[:1] in (["new"], ["run"]):
@@ -50,15 +49,14 @@ else:
     sys.exit(print(f"stub rex: {args}", file=sys.stderr) or 1)
 """
 # claude: a resume lands in sessions.jsonl as "claude <its arguments>" with the prompt it was given.
-CLAUDE = r"""#!/usr/bin/env python3
-import json, pathlib, sys
-args = sys.argv[1:]
-with (pathlib.Path(STUB) / "sessions.jsonl").open("a") as f:
+CLAUDE = r"""import json, os, sys
+d, args = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stub"), sys.argv[1:]
+with open(os.path.join(d, "sessions.jsonl"), "a") as f:
     f.write(json.dumps({"to": " ".join(["claude", *args[:args.index("--")]]), "text": args[-1]}) + "\n")
 """
-LOGGED = r"""#!/usr/bin/env python3
-import pathlib, sys
-with (pathlib.Path(STUB) / (pathlib.Path(sys.argv[0]).name + ".log")).open("a") as f:
+LOGGED = r"""import os, sys
+d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stub")
+with open(os.path.join(d, os.path.basename(sys.argv[0]) + ".log"), "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\n")
 sys.exit(1)
 """
@@ -75,10 +73,10 @@ class RealOutsideTests(Wakes, unittest.TestCase):
         self.stubs, bin_dir, self.home, self.wt = (self.dir / d for d in ("stub", "bin", "home", "wt"))
         for d in (self.stubs, bin_dir, self.home, self.wt):
             d.mkdir()
+        py = f"#!{sys.executable} -S\n"
         for name, text in (("reason-network", REASON), ("rex", REX), ("claude", CLAUDE), ("rex-agents", LOGGED),
                            ("gh", LOGGED)):
-            (bin_dir / name).write_text(text.replace("STUB", repr(str(self.stubs)), 1))
-            (bin_dir / name).chmod(0o755)
+            stubs.link(bin_dir / name, py + text)
         env = mock.patch.dict(os.environ, {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home),
                                            "REASON_NETWORK": str(bin_dir / "reason-network"),
                                            "XDG_STATE_HOME": str(self.dir / "xdg"), "COS_GH_BIN": str(bin_dir / "gh")})
