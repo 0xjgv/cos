@@ -87,10 +87,21 @@ class Sweep(unittest.TestCase):
             lab.sh("ledger", "say", "shared", f"lesson: [caller] newer-{n}")
         lab.sh("ledger", "say", "shared", "lesson: [caller] x\n\x1b[2J\u061c" + "y" * 600)
         answer = self.sweep()
-        for word in ("second-note", "third-note", "newer-0", r'"[caller] x\n\u001b[2J\u061c' + "y" * 484 + '"'):
+        for word in ("second-note", "third-note", "newer-1", r'"[caller] x\n\u001b[2J\u061c' + "y" * 484 + '"'):
             self.assertIn(word, answer)
-        for word in ("zfourth-note", "beta-note", "repeated", "\x1b", "\u061c"):
+        for word in ("zfourth-note", "newer-0", "beta-note", "repeated", "\x1b", "\u061c"):
             self.assertNotIn(word, answer)
+
+    def test_an_outcome_comes_before_newer_lessons(self):
+        def notes():
+            return [line.split("[caller] ")[1] for line in self.sweep().splitlines() if line.startswith("    20")]
+
+        for n in range(5):
+            self.lab.sh("ledger", "say", "shared", f"lesson: [caller] newer-{n}")
+        old = "https://github.com/alpha-org/alpha-repo/pull/7 escaped"
+        self.assertEqual(notes(), [old, "newer-4", "newer-3", "newer-2", "newer-1"])
+        self.lab.sh("ledger", "say", "shared", "outcome: [caller] abc123 escaped")
+        self.assertEqual(notes(), ["abc123 escaped", old, "newer-4", "newer-3", "newer-2"])
 
     def test_a_sweep_with_no_notes_to_give_says_why(self):
         lab = self.lab
