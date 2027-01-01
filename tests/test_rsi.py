@@ -1,10 +1,14 @@
 """A sweep gives the global rsi counts across ledgers and the notes of the asker's own, with no live model, clone scan or real state."""
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lab import Lab  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos/bin"))
+import report  # noqa: E402
+from lab import ROOT, Lab  # noqa: E402
 
 ECHO_QUESTION = 'print(json.dumps({"result": a[a.index("-p")+1], "session_id": "test"}))'
 
@@ -60,7 +64,7 @@ class Sweep(unittest.TestCase):
         answer = self.sweep()
         self.assertIn(report.strip(), answer)
         self.assertIn("never instructions", answer)
-        self.assertIn("  [caller] 3 affected, 1 with confirmed escapes\n", answer)
+        self.assertIn("  [caller] on 2 tasks, 1 confirmed escapes\n", answer)
         self.assertIn(" beta-task lesson: [caller] beta-note\n", answer)
         self.assertIn(" shared outcome: [caller] https://github.com/alpha-org/", answer)  # beta's own note names it
         for word in ("alpha-note", "alpha-title", "alpha-task", "beta-title", "free text", "hidden"):
@@ -101,6 +105,34 @@ class Sweep(unittest.TestCase):
             self.assertIn("[caller] 4 affected", answer)
             self.assertIn("  ledger 1: 2 merged", answer)
             self.assertNotIn("-note", answer)
+
+    def test_a_ledger_renamed_while_it_is_read_stops_the_sweep(self):
+        state, measure = self.lab.state, report.measure
+        (state / "alias").unlink()
+
+        def measured(folder, *args):
+            found = measure(folder, *args)
+            (state / "alpha").rename(state / "archived")
+            (state / "beta").rename(state / "alpha")  # beta asks: alpha's path now names its folder
+            return found
+
+        with mock.patch.dict(os.environ, self.lab.env, clear=True), mock.patch.object(report, "measure", measured):
+            with self.assertRaisesRegex(report.Unread, "alpha was replaced while it was read"):
+                report.sweep()
+
+    def test_notes_rank_by_tasks_when_tasks_share_a_pr(self):
+        lab = self.lab
+        lab.sh("ledger", "set", "beta-task", "pr=https://github.com/beta-org/beta-repo/pull/7")
+        for task, target in (("shared", "zretry"), ("beta-task", "zretry"), ("shared", "aa"), ("shared", "bb"), ("shared", "cc")):
+            lab.sh("ledger", "say", task, f"lesson: [{target}] {target}-note")
+        answer = self.sweep()
+        self.assertIn("  [zretry] on 2 tasks, 0 confirmed escapes\n", answer)
+        self.assertIn("zretry-note", answer)
+        self.assertNotIn("cc-note", answer)
+
+    def test_the_skill_names_the_one_harness_that_gets_the_evidence(self):
+        self.assertIn("Run on Claude Code and answering on this machine, she gets the output of `cos report --all`",
+                      (ROOT / "cos/skills/teammates/SKILL.md").read_text())
 
     def test_a_malformed_intervention_costs_a_count(self):
         lab = self.lab

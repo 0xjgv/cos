@@ -45,6 +45,8 @@ where macOS's `python3` caches its own startup modules,
 the ledger child run with no `-B` and its bytecode cache sent under the state root,
 so a write of its own would show.
 A title, a lesson and an `open_risk` note holding a newline, an escape sequence and U+061C, a bidirectional format character, print on one line, quoted and escaped, with no raw control or format character in stdout.
+Lessons classed `[clean]` stay in the recent classes.
+A `ledger` call that hangs is stopped at its limit and named.
 `--since 30` widens the window to take the task merged 10 days ago.
 Failures exit 1 with the cause on stderr: a `LEDGER_DIR` with no `events.jsonl`,
 a ledger `ledger` refuses as malformed,

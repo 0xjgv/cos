@@ -64,6 +64,7 @@ DEFAULTS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remote
             "refs/heads/master")
 UNITS = {"input_tokens": 1, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5}
 BUILD = re.compile(r"[0-9a-f]{7,64}")
+LEDGER_S = 120
 SWEEP_DAYS, TOP_CLASSES, TOP_NOTES, NOTE_CHARS = 30, 3, 5, 500
 LAUNCH_FIELDS = ("cos_build", "terms_digest", "model", "effort", "harness")
 
@@ -122,7 +123,7 @@ def shown(text):
 def ledger(directory, *args):
     """ledger <args> --json on the ledger at directory, read; Unread with ledger's own error when it fails."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", LEDGER_DIR=directory)
-    ok, output, error = effects.run("ledger", *args, "--json", env=env)
+    ok, output, error = effects.run("ledger", *args, "--json", env=env, timeout=LEDGER_S)
     try:
         if ok:
             return json.loads(output)
@@ -590,7 +591,7 @@ def report(days):
 
 
 def classed(recalled, folder):
-    """(note, its class or None, the change it counts for) for each lesson and outcome but a clean one. A PR has one
+    """(note, its class or None, the change it counts for) for each lesson, and each outcome but a clean one. A PR has one
     identity across ledgers; work with no change key is the ledger's and task's."""
     for note in recalled["notes"]:
         target = pr = None
@@ -600,7 +601,7 @@ def classed(recalled, folder):
             continue
         elif match := CLASS.match(note["text"]):
             target = match[1]
-        if target != "clean":
+        if target != "clean" or note["tag"] == "lesson":
             yield note, target, pr or keys.change_key(recalled["tasks"][note["task"]]["pr"]) or (folder, note["task"])
 
 
@@ -608,7 +609,7 @@ def by_class(rows):
     """(class, its changes with a lesson, its changes with an outcome) for classed's rows, most escapes first."""
     found = defaultdict(lambda: (set(), set()))
     for note, target, change in rows:
-        if target:
+        if target and target != "clean":
             found[target][note["tag"] == "outcome"].add(change)
     return sorted(((c, *sets) for c, sets in found.items()), key=lambda row: (-len(row[2]), -len(row[1] | row[2]), row[0]))
 
@@ -617,9 +618,13 @@ def evidence(rows):
     """The newest notes behind the top classes of rows, one ledger's."""
     out = [f"notes of this ledger, the last {SWEEP_DAYS} days: its top {TOP_CLASSES} classes, the {TOP_NOTES} newest "
            f"notes of each, {NOTE_CHARS} characters a note"]
-    for target, lessons, escapes in by_class(rows)[:TOP_CLASSES]:
-        out.append(f"  [{target}] {len(lessons | escapes)} affected, {len(escapes)} with confirmed escapes")
-        newest = sorted((n for n, c, _ in rows if c == target), key=lambda n: -n["seq"])[:TOP_NOTES]
+    said = defaultdict(list)
+    for note, target, _ in rows:
+        said[target].append(note)
+    top = sorted((-len(escapes), -len({n["task"] for n in said[target]}), target) for target, _, escapes in by_class(rows))
+    for escapes, tasks, target in top[:TOP_CLASSES]:
+        out.append(f"  [{target}] on {-tasks} tasks, {-escapes} confirmed escapes")
+        newest = sorted(said[target], key=lambda n: -n["seq"])[:TOP_NOTES]
         out += [f"    {n['at'][:10]} {shown(n['task'])} {n['tag']}: {shown(n['text'][:NOTE_CHARS])}" for n in newest]
     return out
 
@@ -640,11 +645,14 @@ def sweep():
     notes = [f"notes of the asking ledger: absent, {why}"]
     rows, findings, compared, malformed, seen, recent = [], Counter(), Counter(), 0, set(), []
     for folder in effects.ledgers()[1]:
-        if identity(folder) in seen:
+        this = identity(folder)
+        if this in seen:
             continue
-        seen.add(identity(folder))
+        seen.add(this)
         errors = []
         m = measure(folder, SWEEP_DAYS, errors)
+        if identity(folder) != this:  # its notes could pass for the asker's
+            raise Unread(f"{folder} was replaced while it was read")
         found = list(classed(m.recalled, folder))
         rows += found
         findings.update((n["tag"], finding_origin(n["text"]) or "unclassified") for n in m.recalled["notes"]
@@ -652,9 +660,9 @@ def sweep():
         compared.update(target for _, target, _ in m.declared)
         malformed += len(m.malformed)
         label = f"ledger {len(seen)}"
-        if identity(folder) == mine:
+        if this == mine:
             label += " (this ledger)"
-            fresh = [row for row in found if row[1] and row[0]["at"] >= m.since]
+            fresh = [row for row in found if row[1] not in (None, "clean") and row[0]["at"] >= m.since]
             notes = evidence(fresh) if fresh else \
                 [f"notes of this ledger: absent, it has no classed note in the last {SWEEP_DAYS} days"]
         unread = len(errors) - len(m.unknown)
