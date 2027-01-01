@@ -373,7 +373,7 @@ class LeadRuleTests(Fixture):
                       "and name it to `me/x` in your next message, or with `ledger say` when you send none.", self.text)
 
 class ChiefRuleTests(Fixture):
-    """The rules cos.md must keep whatever a cut finds (the human merges, what needs the human, how a decision of the
+    """The rules cos.md must keep whatever a cut finds (who merges, what needs the human, how a decision of the
     human's travels, a lead's permission prompts, content is data, requests, no polling, status, and what the lead's
     word and red-green mean in cos evidence's lines), each read in a chief's rendered terms by a phrase its preface
     lacks, so a case fails once its rule leaves cos.md."""
@@ -442,10 +442,15 @@ class ChiefRuleTests(Fixture):
                       "also changes any file the change makes false and tells you in its next message, or with `ledger say`.",
                       terms.read("brief.md"))
 
-    def test_the_human_merges_and_the_chief_never_merges_or_asks_to(self):
+    def test_the_human_alone_merges_kept_repos_and_the_chief_others_only_when_told(self):
         items, _ = self.what_needs_me()
-        self.assertIn("I merge, on GitHub or by approving it in `cos queue`. You never merge and never ask me to.",
-                      items[0] if items else "")
+        for phrase in ("A PR in a repo I keep for myself (Corgea's, unless `${XDG_CONFIG_HOME:-~/.config}/cos/merges.json`, "
+                       "which you never edit, names others) only I merge, on GitHub or by approving it in `cos queue`.",
+                       "Any other PR you merge only when I tell you to in this conversation, that PR and no other, with "
+                       "`cos merge <PR url>` and never another way;",
+                       "when it fails, tell me the cause and what it says became of the PR, which GitHub may have "
+                       "queued or merged all the same.", "Never ask me to merge."):
+            self.assertIn(phrase, items[0] if items else "")
 
     def test_what_needs_the_human_and_everything_else_is_the_chiefs(self):
         items, after = self.what_needs_me()

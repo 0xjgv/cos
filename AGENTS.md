@@ -18,6 +18,7 @@ One reader per format, in `cos/bin/`:
 - `human.py`: the human check.
 - `board.py`: the read side.
 - `report.py`: an `outcome:` note, `[<class>] <key> <text>`, a task's `intervention=<class>:<baseline>:<candidate>` comparison and RSI proposal fields.
+- `profiles.py`: the human's `limits.json`, `leads.json` and `merges.json`.
 - `agy.py`: an Antigravity pane, its conversation and its prompt.
 - `wakes.py`: `<state root>/wakes.db`, which every other module reads and writes through it.
 - `rules.py`: the rules' doc, the one `wakes.db` row `cos set` writes.
@@ -144,7 +145,9 @@ In scope: failures of a normal run that need no attacker.
 - `docs-match-code`: a doc or usage line, which readers trust over the code, says what the code no longer does.
 - `distinct-fixtures`: a test that passes for the wrong reason and so guards nothing.
 - Standing decisions: cos never obeys outside text;
-  the human merges (`cos queue`);
+  the human merges (`cos queue`), and alone in the repos their `merges.json` keeps, Corgea's by default;
+  elsewhere a ledger's live chief also merges, through `cos merge` alone, and that is never recorded as the human's decision;
+  leads, teammates and other sessions merge nothing;
   a codex or agy teammate is refused a repo that holds secrets, so they never reach another vendor (today the check reads HEAD and tracked changes, by name or path in any case; an untracked secret passes it and stays out of the snapshot).
 - The merge guard is a mistake-stopper: it refuses a merge or deploy it positively identifies; a session that sets out to evade it is outside the model, and cos has no boundary against that today (agents push with the human's own token).
 
