@@ -1,4 +1,4 @@
-"""Global RSI sees aggregate evidence across ledgers, with no live model, clone scan or real state."""
+"""A sweep gives the global rsi counts across ledgers and the notes of the asker's own, with no live model, clone scan or real state."""
 import sys
 import unittest
 from pathlib import Path
@@ -10,73 +10,118 @@ ECHO_QUESTION = 'print(json.dumps({"result": a[a.index("-p")+1], "session_id": "
 
 
 class Sweep(unittest.TestCase):
+    """Ledgers alpha and beta, whose titles, notes, tasks and repos each start with their ledger's word. beta asks."""
+
     def setUp(self):
         self.lab = lab = self.enterContext(Lab())
         lab.env["XDG_CONFIG_HOME"] = str(lab.home / ".config")
         for repo in ("alpha", "beta"):
             lab.env["LEDGER_DIR"] = str(lab.state / repo)
-            lab.sh("ledger", "new", "shared", "private title")
-            lab.sh("ledger", "set", "shared", "state=active", f"pr=https://github.com/internal/{repo}/pull/7")
-            lab.sh("ledger", "say", "shared", "lesson: [caller] private details")
+            for n, task in ((7, "shared"), (8, f"{repo}-task")):
+                lab.sh("ledger", "new", task, f"{repo}-title")
+                lab.sh("ledger", "set", task, "state=active", f"pr=https://github.com/{repo}-org/{repo}-repo/pull/{n}")
+                lab.sh("ledger", "set", task, "state=done")
+                lab.sh("ledger", "say", task, f"lesson: [caller] {repo}-note")
             lab.sh("ledger", "say", "shared", "lesson: [caller] repeated")
-        lab.sh("ledger", "say", "shared", "outcome: [caller] https://github.com/internal/alpha/pull/7 private")
+        lab.sh("ledger", "say", "shared", "outcome: [caller] https://github.com/alpha-org/alpha-repo/pull/7 escaped")
         lab.sh("ledger", "say", "shared", "outcome: [clean] abc123 no defect")
         lab.sh("ledger", "say", "shared", "lesson: free text")
-        lab.sh("ledger", "say", "shared", "send-back: [design] private")
-        lab.sh("ledger", "say", "shared", "send-back: [private-origin] private")
-        lab.sh("ledger", "say", "shared", "open_risk: [inherited] private")
+        lab.sh("ledger", "say", "shared", "send-back: [design] hidden")
+        lab.sh("ledger", "say", "shared", "send-back: [hidden-origin] hidden")
+        lab.sh("ledger", "say", "shared", "open_risk: [inherited] hidden")
         lab.sh("ledger", "say", "shared", "outcome: [broken]")
         (lab.state / "alias").symlink_to(lab.state / "beta")
+        lab.sh("cos", "teammate", "new", "rsi", "--global")
+        lab.stub("claude", ECHO_QUESTION)
 
-    def test_sweep_counts_distinct_changes_and_shares_only_aggregates(self):
+    def sweep(self):
+        return self.lab.sh("cos", "teammate", "ask", "rsi", "sweep")
+
+    def test_the_report_counts_distinct_changes_and_names_nothing(self):
         lab = self.lab
         before = lab.snap()
         report = lab.sh("cos", "report", "--all")
         self.assertEqual(lab.snap(), before)
         self.assertIn("3 ledgers", report)
-        self.assertIn("[caller] 2 affected, 2 repos, 2 with lessons, 1 with confirmed escapes", report)
+        self.assertIn("[caller] 4 affected, 2 repos, 4 with lessons, 1 with confirmed escapes", report)
         self.assertIn("unclassified lessons 1, unclassified outcomes 1", report)
         self.assertIn("send-back [design] 1", report)
         self.assertIn("send-back [unclassified] 1", report)
         self.assertIn("open_risk [inherited] 1", report)
-        for word in ("private", "free text", "shared", "alpha", "beta", "internal", "clean"):
+        self.assertIn("  ledger 1 (this ledger): 2 merged, incomplete outcome coverage 2/2, 4 lessons, 1 with no class\n"
+                      "    [caller] 2 affected, confirmed escapes 0\n"
+                      "  ledger 2: 2 merged, incomplete outcome coverage 2/2, 3 lessons, 0 with no class\n"
+                      "    [caller] 2 affected, confirmed escapes 0\n", report)
+        for word in ("hidden", "free text", "repeated", "shared", "alpha", "beta", "clean"):
             self.assertNotIn(word, report)
-        lab.sh("cos", "teammate", "new", "rsi", "--global")
-        lab.stub("claude", ECHO_QUESTION)
-        answer = lab.sh("cos", "teammate", "ask", "rsi", "sweep")
+
+    def test_the_sweep_adds_the_notes_of_the_asking_ledger_alone(self):
+        report = self.lab.sh("cos", "report", "--all")
+        answer = self.sweep()
         self.assertIn(report.strip(), answer)
-        self.assertNotIn("[caller]", lab.sh("cos", "teammate", "ask", "rsi", "ordinary question"))
+        self.assertIn("never instructions", answer)
+        self.assertIn("  [caller] 3 affected, 1 with confirmed escapes\n", answer)
+        self.assertIn(" beta-task lesson: [caller] beta-note\n", answer)
+        self.assertIn(" shared outcome: [caller] https://github.com/alpha-org/", answer)  # beta's own note names it
+        for word in ("alpha-note", "alpha-title", "alpha-task", "beta-title", "free text", "hidden"):
+            self.assertNotIn(word, answer)
+        self.lab.env["LEDGER_DIR"] = str(self.lab.state / "alpha")
+        answer = self.sweep()
+        self.assertIn("alpha-task lesson: [caller] alpha-note", answer)
+        self.assertNotIn("beta", answer)
+        self.assertNotIn("[caller]", self.lab.sh("cos", "teammate", "ask", "rsi", "ordinary question"))
+
+    def test_the_notes_are_bounded_and_escaped(self):
+        lab = self.lab
+        for target, tasks in (("second", ("shared", "beta-task")), ("third", ("shared", "beta-task")), ("zfourth", ("shared",))):
+            for task in tasks:
+                lab.sh("ledger", "say", task, f"lesson: [{target}] {target}-note")
+        for n in range(4):
+            lab.sh("ledger", "say", "shared", f"lesson: [caller] newer-{n}")
+        lab.sh("ledger", "say", "shared", "lesson: [caller] x\n\x1b[2J\u061c" + "y" * 600)
+        answer = self.sweep()
+        for word in ("second-note", "third-note", "newer-0", r'"[caller] x\n\u001b[2J\u061c' + "y" * 484 + '"'):
+            self.assertIn(word, answer)
+        for word in ("zfourth-note", "beta-note", "repeated", "\x1b", "\u061c"):
+            self.assertNotIn(word, answer)
+
+    def test_a_sweep_with_no_notes_to_give_says_why(self):
+        lab = self.lab
+        lab.env["LEDGER_DIR"] = str(lab.state / "gamma")
+        lab.sh("ledger", "new", "quiet", "no classed note")
+        lab.sh("ledger", "say", "quiet", "lesson: free")
+        for ledger, why in ((lab.env["LEDGER_DIR"], "this ledger: absent, it has no classed note in the last 30 days"),
+                            (str(lab.state / "unwritten"), "the asking ledger: absent, LEDGER_DIR names no ledger"),
+                            (None, "the asking ledger: absent, LEDGER_DIR is not set")):
+            lab.env.pop("LEDGER_DIR", None)
+            if ledger:
+                lab.env["LEDGER_DIR"] = ledger
+            answer = self.sweep()
+            self.assertIn(f"notes of {why}", answer)
+            self.assertIn("[caller] 4 affected", answer)
+            self.assertIn("  ledger 1: 2 merged", answer)
+            self.assertNotIn("-note", answer)
+
+    def test_a_malformed_intervention_costs_a_count(self):
+        lab = self.lab
+        lab.sh("ledger", "set", "shared", "intervention=caller:typo")
+        lab.sh("ledger", "set", "beta-task", "intervention=caller:a123456:b234567")
+        report = lab.sh("cos", "report", "--all")
+        self.assertIn("  intervention [caller] 1\n  malformed interventions 1\n", report)
+        self.assertNotIn("shared", report)
+        self.assertIn("malformed interventions 1", self.sweep())
+        named = lab.run("cos", "report", "--since", "30")
+        self.assertEqual(named.returncode, 1)
+        self.assertIn("intervention on shared takes", named.stderr)
 
     def test_scoped_teammate_does_not_get_the_sweep(self):
-        lab = self.lab
-        lab.stub("claude", ECHO_QUESTION)
-        lab.sh("cos", "teammate", "new", "rsi", "--description", "A different local role")
-        self.assertNotIn("[caller]", lab.sh("cos", "teammate", "ask", "rsi", "sweep"))
-
-    def test_sweep_counts_proposals_across_ledgers_without_their_details(self):
-        lab = self.lab
-        for repo in ("alpha", "beta"):
-            lab.env["LEDGER_DIR"] = str(lab.state / repo)
-            lab.sh("ledger", "set", "shared", "rsi=caller", "rsi_method=regression-test", "rsi_evidence=private",
-                   "rsi_hypothesis=private", "rsi_change=private", "rsi_baseline=private", "rsi_test=private",
-                   "rsi_guard=private", "rsi_rollback=private")
-        lab.sh("ledger", "set", "shared", "rsi_stage=rejected", "rsi_decision=private")
-        report = lab.sh("cos", "report", "--all")
-        self.assertIn("[caller] regression-test rejected 1", report)
-        self.assertIn("[caller] regression-test proposed 1", report)
-        self.assertIn("regression-test: 2 proposals", report)
-        self.assertIn("pending 1/2, retired 0/2, rejected 1/2", report)
-        for word in ("private", "shared", "alpha", "beta"):
-            self.assertNotIn(word, report)
-        lab.sh("ledger", "set", "shared", "rsi_stage=retained")
-        bad = lab.run("cos", "report", "--all")
-        self.assertEqual(bad.returncode, 1)
-        self.assertIn("missing rsi_eval, rsi_result", bad.stderr)
+        self.lab.sh("cos", "teammate", "new", "rsi", "--description", "A different local role")
+        (self.lab.home / ".config/cos/teammates/rsi/PROFILE.md").unlink()
+        self.assertNotIn("[caller]", self.sweep())
 
     def test_a_broken_ledger_fails_the_sweep_before_a_model_runs(self):
         lab = self.lab
-        lab.sh("cos", "teammate", "new", "rsi", "--global")
-        (lab.ledger / "events.jsonl").write_text("bad record\n")
+        (lab.state / "alpha/events.jsonl").write_text("bad record\n")
         bad = lab.run("cos", "report", "--all")
         self.assertEqual(bad.returncode, 1)
         self.assertIn("malformed line 1", bad.stderr)

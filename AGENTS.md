@@ -6,7 +6,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9).
 A script finds its siblings and prompts relative to its own path (a Bash script by `$(dirname "$(realpath "$0")")`), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos serve` (`cos/serve.py`) is the one process launchd keeps alive; it runs `cos wakes`, the pass of `wakes.py`, each minute.
 `scripts/restate_cutover.py`, which `make install` and `cos update main` run before they install, carries a machine's Restate state into its `wakes.db` once.
-`grep -n -E '^ *(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path.
+`grep -n -E '^ *(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path, and `report.py` loads `cos/ledger/store.py`.
 
 One reader per format, in `cos/bin/`:
 - `keys.py`: a change's key, parsed from a PR or compare URL.
@@ -17,7 +17,7 @@ One reader per format, in `cos/bin/`:
 - `when.py`: the `when` grammar.
 - `human.py`: the human check.
 - `board.py`: the read side.
-- `report.py`: an `outcome:` note, `[<class>] <key> <text>`, a task's `intervention=<class>:<baseline>:<candidate>` comparison and RSI proposal fields.
+- `report.py`: an `outcome:` note, `[<class>] <key> <text>`, and a task's `intervention=<class>:<baseline>:<candidate>` comparison.
 - `profiles.py`: the human's `limits.json`, `leads.json` and `merges.json`.
 - `agy.py`: an Antigravity pane, its conversation and its prompt.
 - `wakes.py`: `<state root>/wakes.db`, which every other module reads and writes through it.

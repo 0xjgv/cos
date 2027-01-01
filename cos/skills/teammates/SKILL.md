@@ -26,7 +26,7 @@ Create a teammate when the same kind of question keeps coming, or when its notes
 1. In the repo it serves, run `cos teammate new <name> --description "<what it answers, one line>"`. It writes `teammates/<name>/PROFILE.md` in the main checkout (outside a repo, in the current directory); sharpen the role there. Sessions in that directory, under it, and in repos under it reach it.
    For one every session should reach, whatever its repo, add `--global`: it writes `~/.config/cos/teammates/<name>/PROFILE.md`.
    cos ships four roles that need no description: `cos teammate new <design-advisor|optimizer|reviewer|rsi> --global`.
-   For recurring mistakes across repositories, ask the global `rsi` teammate with `cos teammate ask rsi sweep`. A local Claude run receives the aggregate counts from `cos report --all`. For a specific proposal or recheck, give her the evidence from the asking repo and keep the human's decision in its ledger.
+   For recurring mistakes, ask the global `rsi` teammate with `cos teammate ask rsi sweep`. Answering on this machine, she gets the output of `cos report --all` and recent notes of the ledger `LEDGER_DIR` names.
 2. Ask it a question. There is nothing to start.
 
 The folder starts untracked in the main checkout and lasts only once committed. A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`. Its `harness:` runs it on Claude Code, Codex or agy, within the human's model limits; on Claude Code, an `account: <name>|default` line picks the Claude Code account it runs on (`~/.claude-<name>`, or `~/.claude`); without it, it runs on the asker's account, or, for a teammate whose `machine:` is another machine, on that machine's `cos serve`'s. On Claude Code, anything more comes from `.claude/settings.json` and `.mcp.json` beside it, which grant access and so are the human's to add; a Codex or agy teammate cannot keep them and is refused.
@@ -35,14 +35,7 @@ A teammates root (the global one, or a `teammates/` its repo does not track) tha
 
 ## Close the learning loop
 
-When a class recurs, ask `rsi` which prior attempts apply and what would disprove her proposal.
-The chief records one proposal per task using `ledger set` with `rsi` (class), `rsi_method`, `rsi_evidence`, `rsi_hypothesis`, `rsi_change`, `rsi_baseline`, `rsi_test`, `rsi_guard` and `rsi_rollback`.
-Keep the source evidence with the task.
-Use generic class and method names because the sweep includes both.
-
-Record paired evaluation results in `rsi_eval` before asking the human to approve a change.
-Set `rsi_stage` and keep the human's actual decision in `rsi_decision`.
-Once observing, record `intervention=<class>:<baseline>:<candidate>`.
-Ask her to recheck the results from `cos report`, including incomplete outcomes and cost, and record the evidence in `rsi_result`.
-Use `inconclusive` when evidence is missing.
-Ask her to compare proposal methods against the same held-out cases before changing the process itself.
+When a class recurs, run `cos teammate ask rsi sweep`, once per class until there is new evidence.
+The chief records a proposal as an ordinary task whose title names the class, with her proposal as a `ledger say` on it.
+Once a build holds the change, set `intervention=<class>:<baseline>:<candidate>` on that task and read the comparison in `cos report`, including incomplete outcomes.
+Send her the human's decision and the result with `cos teammate ask rsi "lesson: ..."`.

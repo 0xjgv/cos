@@ -1,2 +1,3 @@
-Create a global teammate with `cos teammate new rsi --global` and ask her to find recurring mistakes with `cos teammate ask rsi sweep`.
-The local Claude role receives class counts from `cos report --all` across this machine's ledgers, with task details left in the original ledgers.
+Create a global teammate with `cos teammate new rsi --global` and ask her to find recurring mistakes with `cos teammate ask rsi sweep`, as the chief now does when a class recurs.
+She gets the output of `cos report --all`, which counts classes across this machine's ledgers and gives each one's last 30 days without names, and recent lesson and outcome notes of the asking ledger alone.
+A malformed `intervention` costs one line in `cos report --all`, and a ledger that cannot be read stops the sweep.

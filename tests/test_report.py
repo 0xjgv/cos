@@ -376,35 +376,16 @@ class Report(unittest.TestCase):
         self.assertEqual(done.stderr, f"cos report: ledger show november holds no move into done while its pr was "
                                       f"{pr(41)}, so its merge time is unknown\n")
 
-    def test_a_task_named_as_an_inbox_item_is_named_and_left_unknown(self):
+    def test_a_task_named_as_an_inbox_item_is_dated_by_its_own_history(self):
         ask = subprocess.run(["ledger", "ask", "juliet", "q", "--to", "human", "--as", "driver", "--json"], capture_output=True, text=True,
                              env=self.env)
         self.assertEqual(ask.returncode, 0, ask.stderr + ask.stdout)
-        item = json.loads(ask.stdout)["seq"]
-        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        with open(self.led / "events.jsonl", "a") as fh:
-            for seq, (kind, fields) in enumerate((("new", {"title": "Digits", "lead": None}),
-                                                  ("set", {"fields": {"pr": pr(31), "state": "done"}})), item + 1):
-                fh.write(json.dumps({"v": 3, "seq": seq, "actor": "driver", "task": str(item), "kind": kind, "at": at,
-                                     **fields}) + "\n")
+        item = str(json.loads(ask.stdout)["seq"])  # ledger show <item> prints the ask, not the task
+        self.append((item, 0, "new", {"title": "Digits"}), (item, 0, "set", {"fields": {"pr": pr(31), "state": "done"}}))
         done = self.run_report()
-        self.assertEqual(done.returncode, 1)
-        self.assertIn(f"merged: 5 tasks, and 1 done whose merge time is unknown: {item}\n", done.stdout)
-        self.assertEqual(done.stderr, f"cos report: ledger show {item} names no task {item}, so its merge time is unknown\n")
-
-    def test_a_task_whose_history_names_something_else_is_named_and_left_unknown(self):
-        # A task named all digits: ledger show 123 reads it as inbox item #123, which does not exist.
-        n = len(EVENTS)
-        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        with open(self.led / "events.jsonl", "a") as fh:
-            for seq, (kind, fields) in enumerate((("new", {"title": "Digits", "lead": None}),
-                                                  ("set", {"fields": {"pr": pr(30), "state": "done"}})), n + 1):
-                fh.write(json.dumps({"v": 3, "seq": seq, "actor": "driver", "task": "123", "kind": kind, "at": at,
-                                     **fields}) + "\n")
-        done = self.run_report()
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("merged: 5 tasks, and 1 done whose merge time is unknown: 123\n", done.stdout)
-        self.assertTrue(done.stderr.startswith("cos report: ledger show 123 failed: "), done.stderr)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("merged: 6 tasks\n", done.stdout)
+        self.assertIn(f"  {item} {pr(31)} Digits\n", done.stdout)
 
     def test_usage_errors_exit_2(self):
         for args in (["--since", "0"], ["--since", "x"], ["--since"], ["--since", "7", "extra"], ["extra"]):
@@ -650,98 +631,6 @@ intervention: compare [missed-caller], merged tasks in this report
         done = self.run_report()
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertNotIn("improvement opportunities:", done.stdout)
-
-
-class Proposals(unittest.TestCase):
-    run_report, append, log = Report.run_report, Report.append, Report.log
-    fields = {
-        "rsi": "missed-caller", "rsi_method": "regression-test", "rsi_evidence": "task-12, task-17",
-        "rsi_hypothesis": "Replay both misses to expose incomplete scans", "rsi_change": "Check every caller",
-        "rsi_baseline": "same frozen inputs", "rsi_test": "fewer misses", "rsi_guard": "unchanged human asks",
-        "rsi_rollback": "revert the change",
-    }
-    evaluation = {"rsi_eval": "eval/replay-a.json"}
-    decision = {"rsi_decision": "decision 37"}
-    observation = {"intervention": f"missed-caller:{BASELINE}:{CANDIDATE}"}
-    result = {"rsi_result": "outcome sample in report 14"}
-
-    def setUp(self):
-        Report.setUp(self)
-        (self.led / "events.jsonl").write_text("")
-
-    def record(self, task, fields, kind=None):
-        initial = {"kind": "request", "text": "test request", "from": "human"} if kind == "request" else {}
-        self.append((task, 42, "new", {"title": task, "fields": initial}),
-                    (task, 41, "set", {"fields": fields}))
-
-    def test_records_and_counts_current_stage_whatever_the_window(self):
-        self.record("earliest", self.fields)
-        self.record("rejected", {**self.fields, **self.decision, "rsi_stage": "rejected"})
-        self.record("evaluated", {**self.fields, **self.evaluation, "rsi_stage": "evaluated"})
-        self.record("approved", {**self.fields, **self.evaluation, **self.decision, "rsi_stage": "approved"})
-        self.record("other-method", {**self.fields, "rsi_method": "prompt-edit"})
-        observed = {**self.fields, **self.evaluation, **self.decision, **self.observation}
-        self.record("observing", {**observed, "rsi_stage": "observing"})
-        for stage in ("effective", "ineffective", "inconclusive", "retained", "retired"):
-            self.record(stage, {**observed, **self.result, "rsi_stage": stage})
-        done = self.run_report("--since", "1")
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertIn("rsi proposals:\n", done.stdout)
-        self.assertIn("  earliest [missed-caller] method=regression-test stage=proposed\n", done.stdout)
-        self.assertIn("  retained [missed-caller] method=regression-test stage=retained\n", done.stdout)
-        self.assertIn("rsi_eval=eval/replay-a.json", done.stdout)
-        self.assertIn("rsi_decision=decision 37", done.stdout)
-        self.assertIn("rsi_result=outcome sample in report 14", done.stdout)
-        self.assertIn("  prompt-edit: 1 proposal, effective 0/1, ineffective 0/1, inconclusive 0/1, "
-                      "pending 1/1, retired 0/1, rejected 0/1\n", done.stdout)
-        self.assertIn("  regression-test: 10 proposals, effective 2/10, ineffective 1/10, inconclusive 1/10, "
-                      "pending 4/10, retired 1/10, rejected 1/10\n", done.stdout)
-        self.assertIn("    stages: proposed 1, evaluated 1, approved 1, observing 1, effective 1, "
-                      "ineffective 1, inconclusive 1, retained 1, retired 1, rejected 1\n", done.stdout)
-
-    def test_malformed_records_are_reported_and_do_not_enter_method_totals(self):
-        stage_fields = {**self.fields, **self.evaluation, **self.decision}
-        self.record("valid", self.fields)
-        self.record("orphaned", {"rsi_method": "typo"})
-        self.record("bad-class", {**self.fields, "rsi": "clean"})
-        self.record("bad-method", {**self.fields, "rsi_method": "A method"})
-        self.record("bad-stage", {**self.fields, "rsi_stage": "success"})
-        self.record("no-eval", {**self.fields, "rsi_stage": "evaluated"})
-        self.record("no-approval", {**self.fields, **self.evaluation, "rsi_stage": "approved"})
-        self.record("no-rejection", {**self.fields, "rsi_stage": "rejected"})
-        self.record("no-comparison", {**stage_fields, "rsi_stage": "observing"})
-        self.record("different-class", {**stage_fields, "rsi_stage": "observing",
-                                        "intervention": f"stale-base:{BASELINE}:{CANDIDATE}"})
-        self.record("invalid-comparison", {**stage_fields, "rsi_stage": "observing",
-                                            "intervention": f"missed-caller:{BASELINE}:{BASELINE}"})
-        self.record("no-result", {**stage_fields, **self.observation, "rsi_stage": "effective"})
-        self.record("on-request", self.fields, kind="request")
-        done = self.run_report()
-        self.assertEqual(done.returncode, 1, done.stderr)
-        for task, cause in (
-            ("orphaned", "missing rsi,"), ("bad-class", "invalid rsi"), ("bad-method", "invalid rsi_method"),
-            ("bad-stage", "invalid rsi_stage"), ("no-eval", "missing rsi_eval"), ("no-approval", "missing rsi_decision"),
-            ("no-rejection", "missing rsi_decision"), ("no-comparison", "requires a valid intervention"),
-            ("different-class", "requires a valid intervention"), ("invalid-comparison", "requires a valid intervention"),
-            ("no-result", "missing rsi_result"),
-        ):
-            self.assertIn(f"RSI proposal on {task}: {cause}", done.stderr)
-        self.assertNotIn("  on-request [missed-caller]", done.stdout)
-        self.assertIn("  regression-test: 1 proposal, effective 0/1, ineffective 0/1, inconclusive 0/1, "
-                      "pending 1/1, retired 0/1, rejected 0/1\n", done.stdout)
-
-    def test_proposal_fields_are_escaped_and_reporting_is_read_only(self):
-        escaped = {field: ESC for field in self.fields if field not in ("rsi", "rsi_method")}
-        self.record("control-characters", {**self.fields, **escaped, "rsi_stage": "retained",
-                                            "rsi_eval": ESC, "rsi_decision": ESC, "rsi_result": ESC, **self.observation})
-        (self.home / "Library").mkdir()
-        before = snapshot((self.state, None), (self.home, "Library"))
-        done = self.run_report()
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertEqual(snapshot((self.state, None), (self.home, "Library")), before)
-        for field in (*escaped, "rsi_eval", "rsi_decision", "rsi_result"):
-            self.assertIn(f'{field}="x\\n\\u001b[2J\\u061c"', done.stdout)
-        self.assertEqual([c for c in done.stdout if not c.isprintable() and c != "\n"], [])
 
 
 def git(where, *args, date=None, data=b""):

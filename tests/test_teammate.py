@@ -2606,6 +2606,18 @@ class OverReasonTest(RepoTest):
         entry = teammate.entries(self.tmp / "state/teammates/ds/requests.jsonl")[0][-1]
         self.assertEqual((entry["from"], entry["model"], entry["head"]), ("lead-y via mp/lead-y", "claude-opus-5-6", None))
 
+    def test_a_sweep_from_another_machine_gets_no_ledger_of_this_one_and_says_so(self):
+        self.machine("laptop")
+        rsi = write_profile(self.tmp / "config/cos/teammates/rsi/PROFILE.md", "description: d\nmachine: laptop\n")
+        (self.tmp / "state/teammates/rsi").mkdir(parents=True)
+        (self.tmp / "state/teammates/rsi/profile.json").write_text(json.dumps({"profile": str(rsi)}))
+        self.request(teammate="rsi", question="sweep")
+        with mock.patch.dict(os.environ, LEDGER_DIR=str(self.tmp / "state/led")), \
+                mock.patch.object(teammate, "sweep_evidence", side_effect=AssertionError("read this machine's ledgers")):
+            rc, _, _, claude = self.run_quietly(lambda: teammate.host(once=True))
+        self.assertEqual((rc, len(claude)), (0, 1))
+        self.assertIn("No report or notes attached: the asker is on another machine", str(claude[0]))
+
     def test_host_asks_a_teammate_for_a_member_of_its_team_alone_and_tells_any_other_sender_why(self):
         self.machine("laptop")
         (self.tmp / "state/teammates/ds").mkdir(parents=True)

@@ -365,8 +365,9 @@ HELP = (
             "else; a commit keeps it",
             "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer, "
             "reviewer or rsi, `--harness` replacing its own and dropping its `thread_effort`",
-            "`cos teammate ask rsi sweep` includes the local `cos report --all` counts for a global Claude "
-            "teammate named rsi answering here. A failed report stops the ask before the model runs",
+            "`cos teammate ask rsi sweep` gives a global Claude teammate named rsi answering here the output of "
+            "`cos report --all` and recent notes of the ledger LEDGER_DIR names, or why there are none. A ledger that "
+            "cannot be read stops the ask before the model runs",
             "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
             "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
@@ -491,12 +492,10 @@ HELP = (
             "naming the ledgers; `--all` prints a section per ledger in the state root, from the same one query")),
         ("report", "[--since <days> | --all]", "how leads did, or recurring classes across ledgers", "rL",
          ("report [--since <days> | --all]",), (
-            "`--all` counts classes across all local ledgers and dates, including open work, without printing "
-            "repo names, task IDs or note bodies. PRs count once per class across ledgers",
-            "RSI proposals on ledger tasks appear at their current stage regardless of date. Set rsi=<class>, "
-            "rsi_method=<method> and the plan fields described in the README. Reports check required fields, "
-            "including evaluation, decision and result references by stage. `--all` summarizes proposals by class, "
-            "method and stage",
+            "`--all` counts classes and `intervention` fields across all local ledgers and dates, including open work, "
+            "then gives each ledger's last 30 days: merged tasks, outcome coverage, lessons and recurring classes. It "
+            "prints no repo name, task ID or note text, counts a PR once per class across ledgers, and counts a "
+            "malformed intervention, an unknown merge time or a failed clone read instead of failing",
             "for the ledger LEDGER_DIR names and the last <days> days (7 by default): the tasks whose PR merged, and "
             "each done task whose merge time its history cannot give; "
             "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "
