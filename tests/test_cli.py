@@ -242,7 +242,7 @@ class HelpTests(unittest.TestCase):
     def test_every_dispatched_command_has_help_and_no_other(self):
         self.assertEqual(set(cli.COMMANDS),
                          set(cli.SCRIPTS) | set(cli.HANDLERS)
-                         | {"board", "queue", "decide", "watches", "restart-me", "version"})
+                         | {"board", "queue", "decide", "merge", "watches", "restart-me", "version"})
 
     def test_help_for_a_command_prints_its_usage_and_hints(self):
         for name in cli.COMMANDS:
@@ -257,8 +257,7 @@ class HelpTests(unittest.TestCase):
             self.assertIn(field, start)
         report = cos(["help", "report"]).stdout
         self.assertIn("across all local ledgers", report)
-        self.assertIn("rsi_method=<method>", report)
-        self.assertIn("`--all` summarizes proposals by class, method and stage", report)
+        self.assertIn("then gives each ledger's last 30 days", report)
         self.assertIn("improvement opportunities", report)
         self.assertIn("two or more merged tasks in the same repo", report)
         self.assertIn("intervention=<class>:<baseline>:<candidate>", report)

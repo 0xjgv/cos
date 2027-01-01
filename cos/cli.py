@@ -171,9 +171,10 @@ HELP = (
             "<clone|build|install|refresh>: <cause>`, and cos stays as it was unless the install had begun")),
         ("leftovers", "[--remove]", "list what older cos versions left here that no cos code uses now", "w",
          ("leftovers [--remove]",), (
-            "lists and writes nothing; every install runs it last: a `remove` line counts files of one name cos can "
-            "prove it made, a `kept` line names one it cannot, or a record no rerun can make again; the last line "
-            "counts what cos keeps: verify records, ledgers, and the worktrees and branches of closed tasks",
+            "lists and writes nothing; an install whose refresh worked runs it last: a `remove` line counts files of "
+            "one name cos can prove it made, a `kept` line names one it cannot, or a record no rerun can make again; "
+            "the last line counts what cos keeps: verify records, ledgers, and the worktrees and branches of closed "
+            "tasks",
             "`--remove` deletes the `remove` lines' files alone, and a second run finds none left; one it cannot read "
             "or delete is named with the cause on stderr, exit 1")),
         ("version", "", "print the cos version and the commit it was built from", "r", ("version",), (
@@ -362,8 +363,9 @@ HELP = (
             "else; a commit keeps it",
             "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer, "
             "reviewer or rsi, `--harness` replacing its own and dropping its `thread_effort`",
-            "`cos teammate ask rsi sweep` includes the local `cos report --all` counts for a global Claude "
-            "teammate named rsi answering here. A failed report stops the ask before the model runs",
+            "`cos teammate ask rsi sweep` gives a global teammate named rsi, on Claude Code or Codex and answering here, the "
+            "output of `cos report --all` and recent notes of the ledger LEDGER_DIR names. A global rsi "
+            "on agy or asked from another machine gets no evidence, and its prompt says why. A ledger that cannot be read stops the ask before the model runs",
             "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
             "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
@@ -488,12 +490,10 @@ HELP = (
             "naming the ledgers; `--all` prints a section per ledger in the state root, from the same one query")),
         ("report", "[--since <days> | --all]", "how leads did, or recurring classes across ledgers", "rL",
          ("report [--since <days> | --all]",), (
-            "`--all` counts classes across all local ledgers and dates, including open work, without printing "
-            "repo names, task IDs or note bodies. PRs count once per class across ledgers",
-            "RSI proposals on ledger tasks appear at their current stage regardless of date. Set rsi=<class>, "
-            "rsi_method=<method> and the plan fields described in the README. Reports check required fields, "
-            "including evaluation, decision and result references by stage. `--all` summarizes proposals by class, "
-            "method and stage",
+            "`--all` counts classes and `intervention` fields across all local ledgers and dates, including open work, "
+            "then gives each ledger's last 30 days: merged tasks, outcome coverage, lessons and recurring classes. It "
+            "prints no repo name, task ID or note text, counts a PR once per class across ledgers, and counts a "
+            "malformed intervention, an unknown merge time or a failed clone read instead of failing",
             "for the ledger LEDGER_DIR names and the last <days> days (7 by default): the tasks whose PR merged, and "
             "each done task whose merge time its history cannot give; "
             "reviewer asks per merged task (median, max, the three highest), an ask a line of a `reviewer` or "
@@ -620,7 +620,7 @@ HELP = (
             "PR head sha, time, by: human), then acts: an ask is answered with the verdict and reason; a ready PR's "
             "approve merges it first, as the repo owner's gh login when gh holds one, else gh's current one, with the "
             "repo's default merge method and only "
-            "at the head the item shows (--match-head-commit; a failed or refused merge records nothing); a stalled PR's "
+            "at the head the item shows (--match-head-commit; a failed or refused merge, or one GitHub only queued, records nothing); a stalled PR's "
             "approve prints the PR to merge on GitHub",
             "every approve or reject of an ask, a ready PR or a stalled PR then tells the asker in one line (the "
             "item, the verdict, the option's text, the reason; a PR's reject asks for changes): an ask's asker is "
@@ -653,6 +653,24 @@ HELP = (
             "was told is unknown, and sends nothing",
             "only the human decides: it refuses unless you run it in your own terminal (README's Only the human "
             "decides)")),
+        ("merge", "<PR url>", "a chief's merge of a ready PR outside the human's own repos", "wL",
+         ("merge <PR url>",), (
+            "for a ledger's live chief alone, from its own session: a lead, a teammate, the asker, a session the chief "
+            "starts, a command run through any program but a shell and your own terminal, outside the chief, are refused "
+            "(exit 3); you merge with `cos decide` or on GitHub",
+            "takes a PR `cos queue` lists as ready, not held, for a task of the chief's own ledger; a `watch:ready:` "
+            "item or another ledger's PR is yours to merge",
+            "never a repo ${XDG_CONFIG_HOME:-~/.config}/cos/merges.json keeps for you: Corgea/* with no file, and a "
+            "file it cannot read refuses every merge (README's Who merges); the repo GitHub names counts too, so a "
+            "moved repo's old URL does not pass",
+            "merges as `cos decide`'s approve does: the repo's default method, only at the head the queue lists "
+            "(--match-head-commit), and not once the base changed or moved over the PR's files",
+            "checks, review and threads are as `cos serve` last read them, about a minute ago for a busy PR and longer "
+            "for a quiet one or with `cos serve` down; only the repo, the PR's state, base and head and its task's hold and "
+            "decisions are read right before the merge",
+            "a PR GitHub only queued is said to be queued and not merged yet, with no note",
+            "then notes `chief merged: <url> @ <sha> (<method>)` on the task, never a decision of yours; exit 1 saying "
+            "the merge stands means only that note failed; a refusal merges and writes nothing")),
         ("watch", "<PR url> [--take]", "have the wakes loop wake this session for its PR", "w",
          ("watch <PR url> [--take]",), (
             "run it from the agent session that owns the PR: it needs no chief",
@@ -776,7 +794,7 @@ HELP = (
             "settings; "
             "`--harness` names the harness whose payload it reads, as the hooks `cos chief` and `cos start` pass do",
             "as a PreToolUse hook it denies `gh pr merge`, a merge API call and production deploys in an agent "
-            "session: the human merges (cos queue; README's Harnesses)",
+            "session: the human merges (cos queue), or the chief with `cos merge` (README's Who merges)",
             "it denies a pattern kill too (`pkill`, `killall`, a `kill` in a command that runs `pgrep`, `pidof` or "
             "`ps`, a `kill` of pid -1 or 0): every agent session's command line carries cos's terms, so one matches "
             "them all",
@@ -1037,7 +1055,8 @@ ENV = """the environment cos reads
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl),
                           and this machine's wakes.db, which a LEDGER_DIR elsewhere does not move
   XDG_CONFIG_HOME        your model limits live in ${XDG_CONFIG_HOME:-~/.config}/cos/limits.json, lead
-                          harnesses per repo in leads.json beside it, global
+                          harnesses per repo in leads.json and the repos whose
+                          PRs you alone merge in merges.json beside it, global
                           teammates in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
@@ -1786,7 +1805,7 @@ def main(argv=None):
         run(SCRIPTS[command], rest, f"cos {command}")
     if command == "board":
         run("board.py", rest, "cos board")
-    if command in ("queue", "decide"):
+    if command in ("queue", "decide", "merge"):
         run("review_queue.py", [command, *rest], f"cos {command}")
     if command == "restart-me":
         run("restart.py", rest, "cos restart-me")

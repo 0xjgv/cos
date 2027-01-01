@@ -36,27 +36,23 @@ A task whose `repairs` names, in another case, the PR another task built prints 
 one set before the window whose repaired PR no task on the ledger built prints `built by no task on this ledger`;
 and one whose `repairs` is a compare key another task's `pr` holds prints `no PR URL`.
 Two runs on the same inputs print the same output.
-A run,
-launched as `python3 cos/bin/report.py` with no `-B`,
-leaves every file and folder under the state root and `HOME` as it was,
-bytes and mtimes included,
-but `HOME/Library`,
-where macOS's `python3` caches its own startup modules,
-the ledger child run with no `-B` and its bytecode cache sent under the state root,
-so a write of its own would show.
+A run, launched as `python3 cos/bin/report.py` with no `-B`, leaves every file and folder under the state root and `HOME` as it was, bytes and mtimes included, but `HOME/Library`, where macOS's `python3` caches its own startup modules, so the test sees any file the report writes elsewhere.
+The report reads the ledger in its own process.
 A title, a lesson and an `open_risk` note holding a newline, an escape sequence and U+061C, a bidirectional format character, print on one line, quoted and escaped, with no raw control or format character in stdout.
+Lessons classed `[clean]` stay in the recent classes.
 `--since 30` widens the window to take the task merged 10 days ago.
 Failures exit 1 with the cause on stderr: a `LEDGER_DIR` with no `events.jsonl`,
-a ledger `ledger` refuses as malformed,
+a relative `LEDGER_DIR`,
+a ledger with a malformed line,
 a reviewer log line that is no JSON object (named with `1 lines skipped`, while the rest of the report prints in full),
 and an unreadable reviewer log (named with its `PermissionError`, while the other log's asks still count under a label saying one log was unread),
 no readable reviewer log (no counts printed),
-and a done task whose history `ledger show` cannot give (a name of digits alone, read as an inbox item that does not exist, or as one that does),
+and a done task whose PR was set only today,
 named on the merged line as one whose merge time is unknown,
-as is a done task whose PR was set only today,
 after a done before the window,
 while one whose done and PR both came before the window is left out quietly,
 though a note and a repeated `state=done` and `pr=` today keep it updated.
+A task whose name is an inbox item's number is dated by its own history.
 A merge dates by the move into done made while the current PR was set, a `pr=` that cleared it counted.
 A file where the `subagents/` folder would be means no subagents, and the lead transcript's tokens still count.
 An unlistable `subagents/` folder, or one under an unreadable parent, is named with its cause, exit 1, and its task's tokens are left out as not in reach; a state root holding a newline and an escape sequence, with no reviewer log, prints escaped.
@@ -106,12 +102,3 @@ Classes sort by confirmed escapes first, then affected tasks, then name, and rep
 Every intervention of the class shows the exact baseline and candidate build recurrence in that repo, with a missing build marked `no data`.
 Untracked launches can count toward recurrence in the repo.
 A repo needs at least two affected tasks of the same class to appear, and the section is absent when no repo qualifies.
-`Proposals` records RSI proposal fields on scratch ledger tasks beyond the report's date window and checks every stage.
-The report prints the current proposal, its plan and its reference fields.
-A rejection needs a decision reference but can precede evaluation.
-Method totals keep pending, inconclusive, retired and rejected proposals in the denominator, group retained with effective and distinguish retired from ineffective.
-Missing plan fields, an invalid class, method or stage, and missing evaluation, human decision, intervention or result fields name the task and exit 1.
-An observation linked to a different class or an invalid pair of builds fails without inflating the method totals.
-Proposal fields on a request are absent from the task report.
-The plan and references print escaped when they contain a newline, escape sequence and bidirectional format character.
-The test checks that reporting proposals leaves the scratch ledger, state root and home unchanged, except for `HOME/Library` where macOS's system `python3` may cache startup modules.

@@ -68,7 +68,7 @@ A LaunchDaemon whose file changed waits for the admin's commands, which restart 
 Until they run, the old `cos serve` keeps the old code.
 A job launchd will not let go keeps its file, is named on stderr with the cause, and makes the refresh exit 1; run it again.
 On a machine where no job runs this cos, a refresh does nothing.
-Last, every install runs `cos leftovers`, which lists what older versions left here and writes nothing.
+Last, an install whose refresh worked runs `cos leftovers`, which lists what older versions left here and writes nothing.
 `cos leftovers --remove` deletes the rows it marks `remove`: files no cos code uses now, under names only cos gives, that hold what cos wrote there (the doctor's, the old revive's and the heartbeat's state, the wheels of earlier versions), and dead skill links into a cos install.
 A file it cannot prove cos's is named `kept` with the reason, and so is each record no rerun can make again (old logs, `distill/`, `improve/`, Restate's data), which is yours to delete.
 A file it cannot read or delete is named on stderr with the cause, and it exits 1.
@@ -83,7 +83,7 @@ and the same for `com.0xjgv.cos-doctor` where an older install left it,
 and delete their files in `~/Library/LaunchAgents` (for a LaunchDaemon an admin runs `sudo launchctl bootout system/<label>` and removes `/Library/LaunchDaemons/<label>.plist`),
 the `cos claim-hook` entries in each Claude Code config's `settings.json`,
 and each `skills/teammates` and `skills/handoff` link there and in `~/.agents` that points into the cos install.
-Then run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the installed version's wheel.
+Then run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` (or your `COS_HOME`) drops every wheel an install downloaded.
 Releases are not signed: the checksums come from the same release as the wheel.
 
 `cos serve` runs its parts in threads: `cos teammate host`, and `cos wakes` (the wakes loop, [Leads](#leads)), `cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto` each minute; `--host-only`, which an older `com.0xjgv.cos` passes, changes nothing.
@@ -174,6 +174,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve [--port N]]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
+| `cos merge <PR url>` | The chief's own merge of a ready PR, outside the repos you keep for yourself ([Who merges](#who-merges)) |
 | `cos asker` | The session that puts your decisions to you, on your phone too ([below](#the-asker)) |
 | `cos watches [--json\|--serve [--port N]]` | Every PR cos watches, its owner and its wakes |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call and its acks in `wakes.db` |
@@ -291,8 +292,9 @@ Claude Code and agy run a hook with `sh -c`, which reads no startup file (measur
 The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2, which Claude Code and Codex read as a refusal of every shell command (a live Codex worker showed it).
 
 The guard is cos's, on every harness: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and the production deploys with "the human merges: cos queue" and the inert commands that may name one, in that harness's reply shape.
+To a chief (`COS_ROLE=chief`) the reason adds that it merges with `cos merge <PR url>`, when you say so ([Who merges](#who-merges)).
 It denies a pattern kill too (`pkill`, `killall`, a `kill` in a command that runs `pgrep`, `pidof` or `ps`, or a `kill` of pid `-1` or `0`), with the stop to use instead, since every agent session's command line carries cos's terms and so matches one.
-A Claude Code chief therefore holds no merge for your approval in its pane: approve it in `cos queue` or merge on GitHub.
+A Claude Code chief therefore holds no merge for your approval in its pane: approve it in `cos queue`, merge on GitHub or, outside the repos you keep, tell the chief to merge it.
 Codex does not support a hook's `ask` (it runs the command), and agy under `--dangerously-skip-permissions` runs it too, so the guard denies everywhere.
 `cos start` gives a Claude Code lead the guard in its `rex-agents launch --settings` (and warns that the lead runs unguarded when rex-agents has no `--settings`),
 beside the hooks of the user's own settings,
@@ -326,7 +328,7 @@ It does not see a name the text does not hold: a variable (`m=merge; gh pr $m`),
 It reads quoting as Python's `shlex` does, so bash's `$'...'` can also hide a command from it (`$'\''` closes no quote there).
 It names no merge in a REST call `curl` makes (a mutation's name counts in any command), a push or a ref update to the default branch, or a workflow run.
 A `python` flag that takes a value (`python3 -X dev deploy_web.py`) or `python3 -m` hides a deploy, and so do assignments or a wrapper in a command handed to another program as text (`watch -n 5 'A=1 python3 deploy_web.py'`, `ssh host nohup python3 deploy_web.py`).
-Merges need the human,
+A raw merge needs the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,
 the GitHub page,
@@ -471,6 +473,44 @@ but never while a `PostToolUse` records (inferred from Claude Code running one t
 so a call left cleared (the asker died, or you dismissed the dialog) records nothing from it,
 nor does one a killed hook left answering in an earlier asker's conversation;
 its `PreToolUse` hook also refuses a Bash command that names `ledger decide` or `cos decide`, though a model set on forging one still can (a script file that runs it).
+
+### Who merges
+
+You merge any PR, in `cos queue` or on GitHub.
+A chief merges one only with `cos merge <PR url>`, and its terms let it only when you tell it to in that conversation.
+Leads, teammates, the asker and every other session merge nothing.
+
+`cos merge` refuses, with the cause and with nothing merged or recorded, unless all of these hold:
+
+- It runs in the ledger's live chief: `COS_ROLE` is `chief`, and only shells stand between it and a live process `$LEDGER_DIR/chief.json` records.
+  Any other process between, such as a `claude -p` the chief starts, whatever `ps` calls it, or `timeout`, is named and refused (exit 3).
+  A chief whose `claude` runs under a wrapper (an npm install's `node`) is refused too: merge its PRs yourself, or install Claude Code's own binary.
+- The PR's repo is not one you keep for yourself, by its URL and by the name GitHub gives it right before the merge, since GitHub redirects the old URL of a repo that moved.
+- `cos queue` lists the PR as ready, not held, for a task of that ledger.
+  A `watch:ready:` item, or a PR of another ledger's task, is yours to merge.
+- GitHub, read right before the merge, still shows the PR open at the base and head the queue lists, and the base has not moved over the PR's files since `cos verify`, as for your own approve.
+  When that base check cannot run (a fetch that fails, say), the merge goes on, also as for yours.
+- Its task, read last, still holds that PR, not held and with no decision of yours at that head.
+
+It merges with the repo's default method, only at that head (`--match-head-commit`), then notes `chief merged: <url> @ <sha> (<method>)` on the task.
+A PR in a repo with a merge queue may only be queued: `cos merge`, like your own approve, then says it is queued on GitHub and not merged yet, exits 1 and records nothing.
+One GitHub merged at another head than the one judged is said so, with both heads, and is not recorded either.
+That note is no decision event: only you record a decision.
+When the note fails, it exits 1 saying the merge stands, with the `ledger say` line that records it.
+Checks, review and threads are as `cos serve` last read them, as for your own approve: a check that failed since that read does not stop the merge.
+
+The repos you keep are in `${XDG_CONFIG_HOME:-~/.config}/cos/merges.json`:
+
+```json
+{"version": 1, "human": ["Corgea/*"]}
+```
+
+Each entry is an `fnmatch` pattern on `<owner>/<repo>`, in either case, or `*` for every repo.
+With no file, cos keeps `Corgea/*`; a file replaces that, so name `Corgea/*` in yours to keep it.
+A file cos cannot read, or a malformed one (bad JSON, a `version` other than 1, `human` missing or not a list, an entry that is neither `*` nor `<owner>/<repo>`, a link to nothing), refuses every chief's merge, naming its path.
+The file is yours: cos never writes it, and a chief or lead never edits it.
+Your own `cos decide` and `cos queue` never read it.
+This stops a mistake, not a session that sets out to merge: an agent's `gh` carries your own token.
 
 ### Lead harness per repo
 
@@ -630,7 +670,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured), a `--thread` continuation, a fix-delta round, at high (`thread_effort: high`, the human's pick).
   A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id, and one of a known class with no entry says `no guideline` (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads: copy the rule from `cos/agents/teammates/reviewer.md` into it).
-  `rsi` [learns across repositories](#learn-across-repositories) and proposes changes to prevent recurring mistakes (`claude:opus:high`).
+  `rsi` [learns across repositories](#learn-across-repositories) and proposes changes to prevent recurring mistakes (`codex:gpt-6.3-astra:xhigh`).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.
@@ -936,28 +976,30 @@ A complete line that is no JSON object (`[]`, `3`, `null`) is a malformed line, 
 ### Learn across repositories
 
 Create the global teammate once with `cos teammate new rsi --global`.
-She keeps verified lessons in her memory, checks prior attempts and proposes a test, a guardrail and a rollback for each change.
-Run `cos report --all` to see the evidence she gets on a sweep.
-Run `cos teammate ask rsi sweep` to ask her what to investigate across projects.
-Only a global Claude teammate named `rsi` answering on this machine receives the counts, and only for the exact question `sweep`.
-If the report fails, that local sweep stops before the model runs.
-A question relayed to another machine skips the report and its checks.
+When a class recurs, the chief runs `cos teammate ask rsi sweep`, once per class until there is new evidence, and brings you her proposal.
+Only a global teammate named `rsi`, run on Claude Code or Codex and answering on this machine, gets the evidence, and only for the exact question `sweep`.
+So a sweep sends it to Anthropic or OpenAI.
+A sweep on agy or relayed to another machine gets none, and her prompt says why.
 
-The sweep covers all dates and open work in the ledgers under this machine's state root.
-It counts each change once per class across lessons and confirmed outcome notes, using the PR named by an outcome when present and falling back to the ledger and task for work without a change key.
-Only recognized change URLs contribute to the repo count.
-It counts send-backs and open risks by note and reports unclassified notes separately.
-It omits raw notes, task IDs and repository names.
-Use generic class and method names because the model sees them.
-The sweep also includes [proposal counts by method and stage](#compare-ways-to-improve).
-A sweep runs on demand and covers only recorded evidence.
-No other machine or clone is scanned.
+Her prompt holds three parts:
 
-From the repo that owns a mistake, ask a specific question such as `cos teammate ask rsi "What regression test would have caught the repeated launch mistake here?"`.
-Give her the local evidence needed to check the cause and ask again with the results after a change.
-The chief records decisions and results on the original task.
-Use `cos teammate tidy rsi` to consolidate her memory.
-Global memory follows the same sync settings as the other global teammates.
+1. Counts of each class, finding origin and `intervention` field across this machine's ledgers, over all dates and open work.
+   A change counts once per class, by the PR an outcome names or its task's, else by ledger and task.
+2. Each ledger's last 30 days, unnamed: tasks merged, outcome coverage, lessons recorded and without a class, and each class on two or more merged tasks.
+3. Notes of the ledger `LEDGER_DIR` names, from its last 30 days: its top 3 classes by confirmed escapes then affected tasks, 5 notes of each, outcomes before lessons and newest first in each group, 500 characters a note.
+   With no such ledger or no classed note, a line says why they are absent.
+   Notes of another ledger never appear.
+
+`cos report --all` prints parts 1 and 2, with no task ID, repository name or note text.
+Use generic class names because every sweep shows them.
+A malformed `intervention`, a merge whose time is unknown or a clone git cannot read costs a count; `cos report --since 30` in that ledger names it.
+A ledger that cannot be read stops the sweep before the model runs.
+
+Record a proposal as an ordinary task whose title names the class, with her proposal as a `ledger say` on it.
+Once a build holds the change, set [`intervention=`](#compare-two-builds) on that task to compare recurrence before and after.
+The chief sends her your decision and the result with `cos teammate ask rsi "lesson: ..."`, and `cos teammate tidy rsi` merges them into her memory.
+Global memory follows the same sync settings as the other global teammates, and no raw note, task detail or path goes into it.
+To test a change to the review policy, [replay the historical reviews](tests/rsi_replay.md) with `python3.13 tests/rsi_replay.py` from this checkout, then use fresh withheld cases, since the published ones informed the proposal.
 
 ### Find recurring mistakes
 
@@ -1036,64 +1078,6 @@ Token counts use the lead conversation the task currently names and its subagent
 They can miss earlier conversations after a relaunch or include work after merge.
 Different models, task difficulty, or missing observations can explain a difference between builds.
 The report leaves the decision to keep or revert the change to you.
-
-### Track an improvement from proposal to retirement
-
-Use one ledger task per proposal.
-Ask `rsi` for the cause, a small change and what evidence would disprove it.
-Record the plan before testing.
-
-```sh
-ledger set fix-callers rsi=missed-caller rsi_method=regression-test \
-  "rsi_evidence=two missed callers on tasks a and b" \
-  "rsi_hypothesis=testing imports catches indirect callers" \
-  "rsi_change=exercise the two indirect imports" \
-  "rsi_baseline=current suite passes both broken examples" \
-  "rsi_test=fail both broken cases and pass five clean controls" \
-  "rsi_guard=no new failures on the held-out suite" \
-  "rsi_rollback=revert the test commit"
-cos report
-```
-
-Keep the original cases, expected answers, comparison method, costs and stop criteria fixed.
-Use separate cases for tuning and evaluation.
-For a review policy, [replay the historical reviews](tests/rsi_replay.md) with `python3.13 tests/rsi_replay.py` from this checkout.
-The published cases can expose a regression.
-Use fresh withheld cases to test a proposal informed by those results.
-
-Set `rsi_stage` on the same task as the evidence arrives.
-Keep earlier references and replace the example values with the actual results.
-The chief records the human's decision.
-A report checks the current fields and matching build pair.
-It cannot verify an approval, enforce transitions, change a policy or roll back a build.
-
-| Stage | What to record |
-| --- | --- |
-| `proposed` (default) | The plan above. Use the same class as the lesson and a method name made of lowercase letters and digits, with optional single hyphens between words. |
-| `evaluated` | Add `rsi_eval` pointing to the paired results and controls. |
-| `rejected` | Add `rsi_decision` pointing to the refusal. A proposal can be rejected before evaluation. |
-| `approved` | Keep the evaluation and add `rsi_decision` pointing to the approval. |
-| `observing` | Also set [the intervention](#compare-two-builds) for this class when the new build is in use. |
-| `effective`, `ineffective`, `inconclusive` | Add `rsi_result` with the observation window, recurrence, coverage and guardrail results. |
-| `retained`, `retired` | Keep the build pair and result. Update the decision reference with the reason to keep or withdraw the change. |
-
-Use `ledger show fix-callers` for the history.
-The report counts only the current stage of each proposal, regardless of `--since`.
-Missing required fields, an invalid stage or a mismatched intervention make the report exit 1.
-
-### Compare ways to improve
-
-Use `cos report --all` for counts by class, method and stage across ledgers.
-Method totals count every proposal once, including rejected and inconclusive attempts.
-Retained changes count as effective.
-Proposals through observation count as pending.
-Retired changes have their own count.
-A method tried only on easy cases can look better.
-
-Ask `rsi` to compare methods on the same classes and held-out examples before proposing a change to the loop.
-For example, the [review replay](tests/rsi_replay.md) found four more known defects with a mixed pair at higher cost, with most of the gain tied to how the examples were selected.
-Test the next proposal on cases found independently of the reviewers, record how each defect was discovered and compare results by source before changing the default.
-Record that proposed change to the evaluation process as its own task and apply the same checks to it.
 
 ### Requests
 
@@ -1313,7 +1297,7 @@ Other tools read it with `wakes.read()`:
 | `flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, `base-moved`, in that order |
 | `moved` | On an open PR ready but for its base, once the base's head is past the tip `cos verify` recorded for this head: `sha`, `base` (that tip), `branch`, `tip` (the base's head), `paths[]` (the files both changed since, escaped), `change` (the base's newest commit to a file the PR changes) and `why` (what kept the check from running, else empty) |
 | `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no actionable flag |
-| `next` | `close`, `lead fixing`, `<n> bot review rounds, lead not woken` (while nothing else is flagged), `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
+| `next` | `close`, `lead fixing`, `<n> bot review rounds, lead not woken` (while nothing else is flagged), `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` (ready: it waits for you to merge it, or to tell its chief to merge it when [Who merges](#who-merges) allows that) or `waiting on review` |
 | `rerequest` | Logins to re-request now |
 | `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/ci:<12 hex digits>` while a check failed (of the SHA-256 of each failed check's name and URL, so a run that fails again at one head, whose jobs have new URLs, is a new key), or `/m:<moved's change>` while its base moved, then `/c:<id>` and `/r:<id>` of `comments` not in `acked`: what a wake was sent for. A state stored under a key an earlier build wrote keeps it while it stands |
 

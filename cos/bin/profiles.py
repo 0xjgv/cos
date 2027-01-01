@@ -27,6 +27,8 @@ EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra") 
 # The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID. Astra runs at
 # max for the packaged reviewer teammate (cos/agents/teammates/reviewer.md).
 LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}}
+# The repos whose PRs the human alone merges when ~/.config/cos/merges.json is absent.
+KEPT = {"version": 1, "human": ["Corgea/*"]}
 # shortcut: models their maker no longer serves; add one when it retires.
 RETIRED = ("claude-2*", "claude-instant-*", "claude-3-*")
 # shortcut: hand map, update when a model ships.
@@ -139,6 +141,33 @@ def lead_harnesses():
         except Error as e:
             raise Error(f"malformed lead harness for {pattern} in {path}, so cos launches nothing: {e}")
     return specs
+
+
+def kept_repos():
+    """The patterns in the human's merges.json of the repos whose PRs the human alone merges, KEPT's with no file. A
+    file cos cannot read, or a pattern that is neither `*` nor <owner>/<repo>, refuses every chief's merge."""
+    path = user_config() / "merges.json"
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        broken = next((p for p in (path, *path.parents) if p.is_symlink() and not p.exists()), None)
+        if broken:
+            raise Error(f"cannot read the repos kept for the human in {path}, so no chief merges: {broken} links to "
+                        "nothing")
+        data = KEPT
+    except (OSError, ValueError) as e:
+        raise Error(f"cannot read the repos kept for the human in {path}, so no chief merges: {e}")
+    version = data.get("version") if isinstance(data, dict) else None
+    kept = data.get("human") if type(version) is int and version == 1 else None  # JSON true is no version
+    if not isinstance(kept, list) or not all(isinstance(p, str) and re.fullmatch(r"\*|[^/\s]+/[^/\s]+", p) for p in kept):
+        raise Error(f"malformed repos kept for the human in {path}, so no chief merges: want "
+                    '{"version": 1, "human": ["<owner/repo pattern>"]}')
+    return kept
+
+
+def kept_for_human(name, kept):
+    """Whether one of kept_repos' patterns matches the repo name, <owner>/<repo>, in either case."""
+    return any(fnmatch.fnmatchcase(name.lower(), pattern.lower()) for pattern in kept)
 
 
 def origin_name(root):

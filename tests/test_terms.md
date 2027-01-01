@@ -83,7 +83,7 @@ it records each send-back as a `send-back: [<origin>] <finding>` note on the lea
 it posts a fact with `--replaces <seq>` for each earlier post it overtakes, and a lasting rule in a post of its own;
 `brief.md` asks for a `review: <reason>` line only on a change that can break silently where no test or proof shows it, never a doc-only or test-only one;
 `brief.md` says the `files:` line is a start, not a fence;
-the human merges, and the chief never merges or asks the human to, both in What needs me's first bullet, whatever its label or line breaks;
+the human alone merges a PR of a repo they keep (Corgea's by default), and the chief merges any other only when told to in that conversation, with `cos merge`, and never asks the human to merge, all in What needs me's first bullet, whatever its label or line breaks;
 What needs me lists a merge, then, each whole with its continuation lines, anything destructive, irreversible or leaving our systems, visual, copy and product calls, and a block the chief cannot clear, then says everything else is the chief's, with no "Should I…?";
 a decision of the human's goes through `ledger ask --to human`, one per item, never AskUserQuestion and never only in chat, and the questions filed this turn, no older one, end the message as one numbered list;
 the chief writes to the human only an answer, a question it filed, news they asked for or bad news, ends any other turn with `Nothing for you.`, and leaves its own steps, other open work and bare numbers out;
@@ -101,7 +101,7 @@ every promise and unfinished ask is a ledger request, an ask filed with `ledger 
 the chief never messages a lead for status, runs no background waiter for lead work, the human's answers or ledger events, and never polls;
 status is the `cos board` lines, each PR a Markdown link, a list of PRs waiting on the human comes from a fresh unfiltered board's "needs the human" group, whose `worker=waiting_input` rows are pane prompts, not PRs, and board output is never grepped or cut with `head`;
 a lead sends `DONE: PR ...` only for a criterion on its word, and any other PR needs no check of the chief's;
-`cos evidence` checks the evidence file against the brief's number of done criteria and the record of `cos verify`,
+`cos evidence` checks the evidence file against the number of done criteria `cos start` read in the brief and the record of `cos verify`,
 which ran each criterion's command,
 a criterion on the lead's word is one cos did not run,
 which the chief checks itself on the artifact,

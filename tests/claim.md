@@ -52,6 +52,10 @@ Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCal
 a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where agy runs its commands) writes nothing, and one that `cd`s into the repository writes that worktree;
 `PreToolUse` prints `{"decision": "deny", "reason"}` for `gh pr merge`,
 with a reason that starts "the human merges: cos queue" and names the inert commands a command that only names a merge may run,
+and for a chief (`COS_ROLE=chief`),
+not a lead,
+ends with its own `cos merge <PR url>`,
+a command the guard lets run,
 a `gh api` PUT (`-X PUT`, `-XPUT` or `--method=put`) to `pulls/<n>/merge`,
 `mergePullRequest` and the deploy scripts,
 each of them with quoting in its own words too (`gh pr 'merge'`, `"merge"`, `mer''ge`, `mer\ge`, `'pr'`, `g""h`, `$'gh' pr $'merge'`, after a quoted flag value, inside `bash -c "..."` and in a heredoc a shell reads;
