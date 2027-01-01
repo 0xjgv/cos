@@ -1,2 +1,1 @@
-Track proposals, evaluations, decisions and observed results on ledger tasks with `cos report`.
-Compare methods across ledgers with `cos report --all` and replay review policies on the frozen experiment with `python3.13 tests/rsi_replay.py`.
+Record an improvement as an ordinary task, compare the builds before and after it with `intervention=<class>:<baseline>:<candidate>` and `cos report`, and replay review policies on the frozen experiment with `python3.13 tests/rsi_replay.py`.

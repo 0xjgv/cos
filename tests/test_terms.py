@@ -525,9 +525,10 @@ class ChiefRuleTests(Fixture):
                       "`outcome: [clean] <sha> <why it is no defect>` on the task the line names.", self.text)
         self.assertIn("An escape in a cos-built PR that no task on this ledger holds goes on the request or task where it "
                       "came up, as `ledger say <it> \"outcome: [<class>] <PR URL> <what was wrong>\"`.", self.text)
-        self.assertIn("When a class shows on two tasks (`cos report` lists them), propose to me its fix at the highest level that "
-                      "works: one owner in the code, a type or a check whose error names the fix, a test proven to fail "
-                      "on the past mistake, a guideline entry, and a memory note only when none fits.", self.text)
+        self.assertIn("When a class shows on two tasks (`cos report` lists them), run `cos teammate ask rsi sweep`, "
+                      "once per class until new evidence, then propose to me its fix at the highest level that works: one owner in the code, a type or a check whose error names the fix, a test proven to fail "
+                      "on the past mistake, a guideline entry, and a memory note only when none fits. Send her my decision "
+                      "and the result with `cos teammate ask rsi \"lesson: ...\"`.", self.text)
         self.assertIn("`ledger say <lead> \"lesson: [<class>] <what was wrong> -> <what was right>\"`, `<class>` a "
                       "guideline id or a short kebab-case name for the mistake.", self.text)
 

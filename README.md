@@ -670,7 +670,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured), a `--thread` continuation, a fix-delta round, at high (`thread_effort: high`, the human's pick).
   A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id, and one of a known class with no entry says `no guideline` (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads: copy the rule from `cos/agents/teammates/reviewer.md` into it).
-  `rsi` [learns across repositories](#learn-across-repositories) and proposes changes to prevent recurring mistakes (`claude:opus:high`).
+  `rsi` [learns across repositories](#learn-across-repositories) and proposes changes to prevent recurring mistakes (`codex:gpt-6.3-astra:xhigh`).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.
@@ -976,28 +976,30 @@ A complete line that is no JSON object (`[]`, `3`, `null`) is a malformed line, 
 ### Learn across repositories
 
 Create the global teammate once with `cos teammate new rsi --global`.
-She keeps verified lessons in her memory, checks prior attempts and proposes a test, a guardrail and a rollback for each change.
-Run `cos report --all` to see the evidence she gets on a sweep.
-Run `cos teammate ask rsi sweep` to ask her what to investigate across projects.
-Only a global Claude teammate named `rsi` answering on this machine receives the counts, and only for the exact question `sweep`.
-If the report fails, that local sweep stops before the model runs.
-A question relayed to another machine skips the report and its checks.
+When a class recurs, the chief runs `cos teammate ask rsi sweep`, once per class until there is new evidence, and brings you her proposal.
+Only a global teammate named `rsi`, run on Claude Code or Codex and answering on this machine, gets the evidence, and only for the exact question `sweep`.
+So a sweep sends it to Anthropic or OpenAI.
+A sweep on agy or relayed to another machine gets none, and her prompt says why.
 
-The sweep covers all dates and open work in the ledgers under this machine's state root.
-It counts each change once per class across lessons and confirmed outcome notes, using the PR named by an outcome when present and falling back to the ledger and task for work without a change key.
-Only recognized change URLs contribute to the repo count.
-It counts send-backs and open risks by note and reports unclassified notes separately.
-It omits raw notes, task IDs and repository names.
-Use generic class and method names because the model sees them.
-The sweep also includes [proposal counts by method and stage](#compare-ways-to-improve).
-A sweep runs on demand and covers only recorded evidence.
-No other machine or clone is scanned.
+Her prompt holds three parts:
 
-From the repo that owns a mistake, ask a specific question such as `cos teammate ask rsi "What regression test would have caught the repeated launch mistake here?"`.
-Give her the local evidence needed to check the cause and ask again with the results after a change.
-The chief records decisions and results on the original task.
-Use `cos teammate tidy rsi` to consolidate her memory.
-Global memory follows the same sync settings as the other global teammates.
+1. Counts of each class, finding origin and `intervention` field across this machine's ledgers, over all dates and open work.
+   A change counts once per class, by the PR an outcome names or its task's, else by ledger and task.
+2. Each ledger's last 30 days, unnamed: tasks merged, outcome coverage, lessons recorded and without a class, and each class on two or more merged tasks.
+3. Notes of the ledger `LEDGER_DIR` names, from its last 30 days: its top 3 classes by confirmed escapes then affected tasks, the 5 newest lessons and outcomes of each, 500 characters a note.
+   With no such ledger or no classed note, a line says why they are absent.
+   Notes of another ledger never appear.
+
+`cos report --all` prints parts 1 and 2, with no task ID, repository name or note text.
+Use generic class names because every sweep shows them.
+A malformed `intervention`, a merge whose time is unknown or a clone git cannot read costs a count; `cos report --since 30` in that ledger names it.
+A ledger that cannot be read stops the sweep before the model runs.
+
+Record a proposal as an ordinary task whose title names the class, with her proposal as a `ledger say` on it.
+Once a build holds the change, set [`intervention=`](#compare-two-builds) on that task to compare recurrence before and after.
+The chief sends her your decision and the result with `cos teammate ask rsi "lesson: ..."`, and `cos teammate tidy rsi` merges them into her memory.
+Global memory follows the same sync settings as the other global teammates, and no raw note, task detail or path goes into it.
+To test a change to the review policy, [replay the historical reviews](tests/rsi_replay.md) with `python3.13 tests/rsi_replay.py` from this checkout, then use fresh withheld cases, since the published ones informed the proposal.
 
 ### Find recurring mistakes
 
@@ -1076,64 +1078,6 @@ Token counts use the lead conversation the task currently names and its subagent
 They can miss earlier conversations after a relaunch or include work after merge.
 Different models, task difficulty, or missing observations can explain a difference between builds.
 The report leaves the decision to keep or revert the change to you.
-
-### Track an improvement from proposal to retirement
-
-Use one ledger task per proposal.
-Ask `rsi` for the cause, a small change and what evidence would disprove it.
-Record the plan before testing.
-
-```sh
-ledger set fix-callers rsi=missed-caller rsi_method=regression-test \
-  "rsi_evidence=two missed callers on tasks a and b" \
-  "rsi_hypothesis=testing imports catches indirect callers" \
-  "rsi_change=exercise the two indirect imports" \
-  "rsi_baseline=current suite passes both broken examples" \
-  "rsi_test=fail both broken cases and pass five clean controls" \
-  "rsi_guard=no new failures on the held-out suite" \
-  "rsi_rollback=revert the test commit"
-cos report
-```
-
-Keep the original cases, expected answers, comparison method, costs and stop criteria fixed.
-Use separate cases for tuning and evaluation.
-For a review policy, [replay the historical reviews](tests/rsi_replay.md) with `python3.13 tests/rsi_replay.py` from this checkout.
-The published cases can expose a regression.
-Use fresh withheld cases to test a proposal informed by those results.
-
-Set `rsi_stage` on the same task as the evidence arrives.
-Keep earlier references and replace the example values with the actual results.
-The chief records the human's decision.
-A report checks the current fields and matching build pair.
-It cannot verify an approval, enforce transitions, change a policy or roll back a build.
-
-| Stage | What to record |
-| --- | --- |
-| `proposed` (default) | The plan above. Use the same class as the lesson and a method name made of lowercase letters and digits, with optional single hyphens between words. |
-| `evaluated` | Add `rsi_eval` pointing to the paired results and controls. |
-| `rejected` | Add `rsi_decision` pointing to the refusal. A proposal can be rejected before evaluation. |
-| `approved` | Keep the evaluation and add `rsi_decision` pointing to the approval. |
-| `observing` | Also set [the intervention](#compare-two-builds) for this class when the new build is in use. |
-| `effective`, `ineffective`, `inconclusive` | Add `rsi_result` with the observation window, recurrence, coverage and guardrail results. |
-| `retained`, `retired` | Keep the build pair and result. Update the decision reference with the reason to keep or withdraw the change. |
-
-Use `ledger show fix-callers` for the history.
-The report counts only the current stage of each proposal, regardless of `--since`.
-Missing required fields, an invalid stage or a mismatched intervention make the report exit 1.
-
-### Compare ways to improve
-
-Use `cos report --all` for counts by class, method and stage across ledgers.
-Method totals count every proposal once, including rejected and inconclusive attempts.
-Retained changes count as effective.
-Proposals through observation count as pending.
-Retired changes have their own count.
-A method tried only on easy cases can look better.
-
-Ask `rsi` to compare methods on the same classes and held-out examples before proposing a change to the loop.
-For example, the [review replay](tests/rsi_replay.md) found four more known defects with a mixed pair at higher cost, with most of the gain tied to how the examples were selected.
-Test the next proposal on cases found independently of the reviewers, record how each defect was discovered and compare results by source before changing the default.
-Record that proposed change to the evaluation process as its own task and apply the same checks to it.
 
 ### Requests
 

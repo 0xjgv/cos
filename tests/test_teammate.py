@@ -2324,6 +2324,20 @@ class GlobalAskTest(RepoTest):
         self.assertEqual(rc, 0)
         return args
 
+    def test_a_sweep_attaches_the_evidence_on_claude_and_codex_and_says_why_not_on_agy(self):
+        self.home = self.home.with_name("rsi")
+        none = "No report or notes attached: cos gives them to rsi on Claude Code or Codex alone, and this run is on agy."
+        for spec, result, given in (("claude:sonnet:high", OK_RUN, True), ("codex:gpt-6.1-sol:high", CODEX_RUN, True),
+                                    ("agy:gemini-4-neon-xhigh", AGY_RUN, False)):
+            write_profile(self.home / "PROFILE.md", f"description: d\nharness: {spec}\n")
+            runs = []
+            with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs, result)), \
+                    mock.patch.object(teammate, "sweep_evidence", return_value="THE EVIDENCE") as read, \
+                    mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+                self.assertEqual(teammate.ask("rsi", "sweep"), 0, spec)
+            told = str(runs[-1])
+            self.assertEqual(("THE EVIDENCE" in told, none in told, read.called), (given, not given, given), spec)
+
     def test_asked_here_it_reads_the_askers_worktree_with_its_secrets_denied_and_outside_a_repo_none(self):
         args = self.ask("claude:sonnet:high")
         self.assertEqual(args[args.index("--add-dir") + 1], str(self.wt))
@@ -2605,6 +2619,18 @@ class OverReasonTest(RepoTest):
                                                  "out": "ANSWER: 7\n\nthread: s-1\n", "err": ""})
         entry = teammate.entries(self.tmp / "state/teammates/ds/requests.jsonl")[0][-1]
         self.assertEqual((entry["from"], entry["model"], entry["head"]), ("lead-y via mp/lead-y", "claude-opus-5-6", None))
+
+    def test_a_sweep_from_another_machine_gets_no_ledger_of_this_one_and_says_so(self):
+        self.machine("laptop")
+        rsi = write_profile(self.tmp / "config/cos/teammates/rsi/PROFILE.md", "description: d\nmachine: laptop\n")
+        (self.tmp / "state/teammates/rsi").mkdir(parents=True)
+        (self.tmp / "state/teammates/rsi/profile.json").write_text(json.dumps({"profile": str(rsi)}))
+        self.request(teammate="rsi", question="sweep")
+        with mock.patch.dict(os.environ, LEDGER_DIR=str(self.tmp / "state/led")), \
+                mock.patch.object(teammate, "sweep_evidence", side_effect=AssertionError("read this machine's ledgers")):
+            rc, _, _, claude = self.run_quietly(lambda: teammate.host(once=True))
+        self.assertEqual((rc, len(claude)), (0, 1))
+        self.assertIn("No report or notes attached: the asker is on another machine", str(claude[0]))
 
     def test_host_asks_a_teammate_for_a_member_of_its_team_alone_and_tells_any_other_sender_why(self):
         self.machine("laptop")

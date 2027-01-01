@@ -3,6 +3,8 @@ A teammate with `machine:` asked on another machine through a stub `reason-netwo
 It is refused with one line and rc 1, never run here, when the machine is not on the team, `reason-network team` fails, the send fails or no reply comes.
 On its own machine it answers here, and a teammate with no machine never asks Reason.
 `cos teammate host` answers one request as the teammate, replies to its sender with `--reply-to` and logs `from` the asker via its address, its `model`, and no `head`.
+Asked `sweep`, a global `rsi` there reads none of its own machine's ledgers and is told so.
+A global `rsi` on claude or codex gets a sweep's evidence; on agy no ledger is read and she is told why.
 It replies rc 1 with nothing run for a teammate that lives elsewhere or is unknown, and answers a stray message with a note.
 It asks a teammate for a sender whose Reason person is on its team (the other machine's, its own, from a reply session, a lead or a terminal) and for no other: a person the team does not list,
 a person the team does not list whose session is named as a member is (`eve/mp`),
