@@ -36,15 +36,8 @@ A task whose `repairs` names, in another case, the PR another task built prints 
 one set before the window whose repaired PR no task on the ledger built prints `built by no task on this ledger`;
 and one whose `repairs` is a compare key another task's `pr` holds prints `no PR URL`.
 Two runs on the same inputs print the same output.
-A run,
-launched as `python3 cos/bin/report.py` with no `-B`,
-leaves every file and folder under the state root and `HOME` as it was,
-bytes and mtimes included,
-but `HOME/Library`,
-where macOS's `python3` caches its own startup modules,
-so a write of the report's,
-which reads the ledger in its own process,
-would show.
+A run, launched as `python3 cos/bin/report.py` with no `-B`, leaves every file and folder under the state root and `HOME` as it was, bytes and mtimes included, but `HOME/Library`, where macOS's `python3` caches its own startup modules, so the test sees any file the report writes elsewhere.
+The report reads the ledger in its own process.
 A title, a lesson and an `open_risk` note holding a newline, an escape sequence and U+061C, a bidirectional format character, print on one line, quoted and escaped, with no raw control or format character in stdout.
 Lessons classed `[clean]` stay in the recent classes.
 `--since 30` widens the window to take the task merged 10 days ago.
