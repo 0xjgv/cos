@@ -286,7 +286,7 @@ class Report(unittest.TestCase):
             fh.write("not json\n" + body)
         done = self.run_report()
         self.assertEqual((done.returncode, done.stdout), (1, ""))
-        self.assertTrue(done.stderr.startswith("cos report: ledger board --all failed: "), done.stderr)
+        self.assertTrue(done.stderr.startswith(f"cos report: {self.led}/events.jsonl: "), done.stderr)
         self.assertIn("malformed line 1", done.stderr)
 
     def test_a_reviewer_log_line_that_is_no_json_object_is_named_and_the_rest_counted(self):

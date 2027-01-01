@@ -96,15 +96,15 @@ class Measured(NamedTuple):
     tasks: list
     merges: dict  # {task: its Merge}, oldest first
     unknown: list  # done tasks whose merge time the history cannot give
-    recalled: dict  # ledger recall's notes and their tasks
+    prs: dict  # {task or request: its pr}
+    notes: list  # each tagged note, oldest first
     lessons: dict  # {class: the merged tasks with a lesson of it, whatever its date}
     unclassified: list  # whether each lesson in the window lacks a class
     sections: list  # the outcomes lines
     results: dict  # {task: its Outcome}
     declared: list
     malformed: list
-    history: dict  # {task: its events}
-    log: tuple  # the identity of the events.jsonl history came from
+    log: tuple  # the identity of the events.jsonl all this came from
 
 
 class Unread(RuntimeError):
@@ -121,39 +121,35 @@ def shown(text):
     return text if text.isprintable() else json.dumps(text)
 
 
-def ledger(directory, *args):
-    """ledger <args> --json on the ledger at directory, read; Unread with ledger's own error when it fails."""
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", LEDGER_DIR=directory)
-    ok, output, error = effects.run("ledger", *args, "--json", env=env)
-    try:
-        if ok:
-            return json.loads(output)
-    except ValueError:
-        pass
-    raise Unread(f"ledger {' '.join(args)} failed: {error.strip() or output.strip() or 'no output'}")
-
-
 def identity(file):
     stat = os.stat(file)
     return stat.st_dev, stat.st_ino
 
 
-def histories(directory):
-    """({task: its events}, the identity of the file they came from) for the ledger at directory, from one read by the
-    ledger's own reader."""
-    path = Path(__file__).resolve().parents[1] / "ledger/store.py"  # by path, as cos/ledger loads keys.py
-    spec = importlib.util.spec_from_file_location("ledger_store", path)
-    store = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(store)
-    found, log = defaultdict(list), store.Store(directory)
+def sibling(name):
+    """cos/ledger/<name>.py by its path, as cos/ledger loads keys.py."""
+    path = Path(__file__).resolve().parents[1] / f"ledger/{name}.py"
+    spec = importlib.util.spec_from_file_location(f"ledger_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read_ledger(directory):
+    """(the ledger's state, its tasks but requests, its tagged notes oldest first, the identity of its log) from one
+    read of one opened file by the ledger's own reader, so a folder renamed meanwhile never mixes two ledgers."""
+    store, model = sibling("store"), sibling("model")
+    log = store.Store(directory)
     try:
         with open(log.log, "rb") as fh:
-            log.log = Path(f"/dev/fd/{fh.fileno()}")  # the file whose identity is returned, whatever its path names next
-            for e in log.read()[0]:
-                found[e.get("task")].append(e)
-            return found, identity(fh.fileno())
+            log.log, which = Path(f"/dev/fd/{fh.fileno()}"), identity(fh.fileno())
+            events, _ = log.read()
     except store.Corrupt as e:
         raise Unread(f"{directory}/events.jsonl: {e}") from None
+    state = model.fold(events)
+    notes = [{**e, "tag": tag, "text": text} for e in events if e["kind"] == "say" and e["task"] in state.tasks
+             for tag, text in [model.tag_of(e["text"])] if tag]
+    return state, [t for t in state.tasks.values() if not model.is_request(t)], notes, which
 
 
 def merge(task, history, url, since):
@@ -510,31 +506,30 @@ def opportunities(groups, merges, results, lessons, units, declared):
 def measure(root, days, errors):
     """The Measured work of the ledger at root in the last days; errors gains each source that could not be read."""
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
-    tasks = ledger(root, "board", "--all")["tasks"]
-    history, log = histories(root)
+    state, tasks, notes, log = read_ledger(root)
     merges, unknown, malformed = {}, [], []
     for t in tasks:
         if t["state"] == "done" and keys.is_pr(t["fields"].get("pr")) and t["updated"] >= since:
             try:
-                found = merge(t["id"], history[t["id"]], t["fields"]["pr"], since)
+                found = merge(t["id"], state.history[t["id"]], t["fields"]["pr"], since)
                 if found and found.at >= since:
                     merges[t["id"]] = found
             except Unread as e:
                 errors.append(str(e))
                 unknown.append(t["id"])
     merges = dict(sorted(merges.items(), key=lambda kv: (kv[1].at, kv[0])))
-    recalled = ledger(root, "recall", "--tag", "lesson", "--tag", "outcome", "--tag", "send-back", "--tag", "open_risk")
     lessons, unclassified = defaultdict(set), []
-    for n in recalled["notes"]:
+    for n in notes:
         if n["tag"] == "lesson":
             match = CLASS.match(n["text"])
             if n["at"] >= since:
                 unclassified.append(not match)
             if match and n["task"] in merges:
                 lessons[match[1]].add(n["task"])
-    sections, results = outcomes(tasks, list(filter(None, map(outcome_note, recalled["notes"]))), errors)
-    return Measured(since, tasks, merges, unknown, recalled, lessons, unclassified, sections, results,
-                    list(interventions(tasks, malformed)), malformed, history, log)
+    sections, results = outcomes(tasks, list(filter(None, map(outcome_note, notes))), errors)
+    prs = {t["id"]: t["fields"].get("pr") for t in state.tasks.values()}
+    return Measured(since, tasks, merges, unknown, prs, notes, lessons, unclassified, sections, results,
+                    list(interventions(tasks, malformed)), malformed, log)
 
 
 def report(days):
@@ -559,7 +554,7 @@ def report(days):
                   {task: n for task, n in units.items() if n is not None}, lambda n: f"{n / 1e6:.1f}M")
     out += [f"  not in reach: {', '.join(map(shown, gone))}"] if gone else []
     classes = defaultdict(list)
-    for n, target, _ in classed(m.recalled, root):
+    for n, target, _ in classed(m, root):
         if target and n["at"] >= m.since:
             classes[target].append(n)
     out.append(f"lessons: {len(m.unclassified)} recorded, {sum(m.unclassified)} with no class")
@@ -568,7 +563,7 @@ def report(days):
         if len(on) >= 2:
             out.append(f"  [{name}] on {len(on)} tasks: {', '.join(map(shown, on))}")
             out += [f"    {shown(n['task'])}: {shown(n['text'])}" for n in found]
-    findings = [n for n in m.recalled["notes"] if n["tag"] in ("open_risk", "send-back")]
+    findings = [n for n in m.notes if n["tag"] in ("open_risk", "send-back")]
     by = {"open_risk": Counter(), "send-back": Counter()}  # {tag: {origin, None when none or unknown: findings}}
     for n in findings:
         if n["at"] >= m.since:
@@ -600,10 +595,10 @@ def report(days):
     return out, errors + m.malformed
 
 
-def classed(recalled, folder):
+def classed(m, folder):
     """(note, its class or None, the change it counts for) for each lesson, and each outcome but a clean one. A PR has one
     identity across ledgers; work with no change key is the ledger's and task's."""
-    for note in recalled["notes"]:
+    for note in m.notes:
         target = pr = None
         if note["tag"] == "outcome":
             _, target, _, pr = outcome_note(note) or (None,) * 4
@@ -612,7 +607,7 @@ def classed(recalled, folder):
         elif match := CLASS.match(note["text"]):
             target = match[1]
         if target != "clean" or note["tag"] == "lesson":
-            yield note, target, pr or keys.change_key(recalled["tasks"][note["task"]]["pr"]) or (folder, note["task"])
+            yield note, target, pr or keys.change_key(m.prs[note["task"]]) or (folder, note["task"])
 
 
 def by_class(rows):
@@ -657,21 +652,18 @@ def sweep():
         seen.add(this)
         errors = []
         m = measure(folder, SWEEP_DAYS, errors)
-        held = {(e["seq"], tid): e.get("text") or "" for tid, events in m.history.items() for e in events}
-        last = max((seq for seq, _ in held), default=0)
-        if m.log != this or not all(held.get((n["seq"], n["task"]), "").endswith(n["text"]) for n in m.recalled["notes"]
-                                    if n["seq"] <= last):
+        if m.log != this:
             raise Unread(f"{folder} was replaced while it was read")  # its notes could pass for the asker's
-        found = list(classed(m.recalled, folder))
+        found = list(classed(m, folder))
         rows += found
-        findings.update((n["tag"], finding_origin(n["text"]) or "unclassified") for n in m.recalled["notes"]
+        findings.update((n["tag"], finding_origin(n["text"]) or "unclassified") for n in m.notes
                         if n["tag"] in ("send-back", "open_risk"))
         compared.update(target for _, target, _ in m.declared)
         malformed += len(m.malformed)
         label = f"ledger {len(seen)}"
         if this == mine:
             label += " (this ledger)"
-            fresh = [row for row in found if row[1] not in (None, "clean") and row[0]["at"] >= m.since and row[0]["seq"] <= last]
+            fresh = [row for row in found if row[1] not in (None, "clean") and row[0]["at"] >= m.since]
             notes = evidence(fresh) if fresh else \
                 [f"notes of this ledger: absent, it has no classed note in the last {SWEEP_DAYS} days"]
         unread = len(errors) - len(m.unknown)

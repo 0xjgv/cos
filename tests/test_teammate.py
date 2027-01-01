@@ -2324,6 +2324,20 @@ class GlobalAskTest(RepoTest):
         self.assertEqual(rc, 0)
         return args
 
+    def test_a_sweep_attaches_the_evidence_on_claude_and_codex_and_says_why_not_on_agy(self):
+        self.home = self.home.with_name("rsi")
+        none = "No report or notes attached: cos gives them to rsi on Claude Code or Codex alone, and this run is on agy."
+        for spec, result, given in (("claude:sonnet:high", OK_RUN, True), ("codex:gpt-6.1-sol:high", CODEX_RUN, True),
+                                    ("agy:gemini-4-neon-xhigh", AGY_RUN, False)):
+            write_profile(self.home / "PROFILE.md", f"description: d\nharness: {spec}\n")
+            runs = []
+            with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs, result)), \
+                    mock.patch.object(teammate, "sweep_evidence", return_value="THE EVIDENCE") as read, \
+                    mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+                self.assertEqual(teammate.ask("rsi", "sweep"), 0, spec)
+            told = str(runs[-1])
+            self.assertEqual(("THE EVIDENCE" in told, none in told, read.called), (given, not given, given), spec)
+
     def test_asked_here_it_reads_the_askers_worktree_with_its_secrets_denied_and_outside_a_repo_none(self):
         args = self.ask("claude:sonnet:high")
         self.assertEqual(args[args.index("--add-dir") + 1], str(self.wt))

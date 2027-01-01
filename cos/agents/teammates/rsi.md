@@ -1,6 +1,6 @@
 ---
 description: Owns recursive self-improvement across repos. Ask for a sweep, a proposal for a recurring mistake, or a recheck of an intervention.
-harness: claude:opus:high
+harness: codex:gpt-6.3-astra:xhigh
 ---
 # RSI teammate
 

@@ -1,4 +1,5 @@
 """A sweep gives the global rsi counts across ledgers and the notes of the asker's own, with no live model, clone scan or real state."""
+import io
 import os
 import sys
 import unittest
@@ -37,7 +38,7 @@ class Sweep(unittest.TestCase):
         lab.sh("ledger", "say", "shared", "open_risk: [inherited] hidden")
         lab.sh("ledger", "say", "shared", "outcome: [broken]")
         (lab.state / "alias").symlink_to(lab.state / "beta")
-        lab.sh("cos", "teammate", "new", "rsi", "--global")
+        lab.sh("cos", "teammate", "new", "rsi", "--global", "--harness", "claude:opus:high")
         lab.stub("claude", ECHO_QUESTION)
 
     def sweep(self):
@@ -111,38 +112,36 @@ class Sweep(unittest.TestCase):
             self.assertNotIn("-note", answer)
 
     def test_a_ledger_swapped_while_it_is_read_stops_the_sweep(self):
-        # beta asks. While alpha and beta swap names, alpha's notes sit at beta's path; each swap is for some reads only.
-        state, ledger, histories = self.lab.state, report.ledger, report.histories
+        # beta asks. While alpha and beta swap names for one read, alpha's notes sit at beta's path.
+        state, read = self.lab.state, report.read_ledger
         (state / "alias").unlink()
 
         def swap():
             for a, b in (("alpha", "held"), ("beta", "alpha"), ("held", "beta")):
                 (state / a).rename(state / b)
 
-        def during(read, when):
-            def swapped(folder, *args):
-                if not (Path(folder).name == "beta" and when(args)):
-                    return read(folder, *args)
+        def swapped(folder):
+            if Path(folder).name != "beta":
+                return read(folder)
+            swap()
+            try:
+                return read(folder)
+            finally:
                 swap()
-                try:
-                    return read(folder, *args)
-                finally:
-                    swap()
-            return swapped
 
-        recall, never = (lambda args: args[0] == "recall"), (lambda args: False)
-        with mock.patch.dict(os.environ, self.lab.env, clear=True):
-            for recalls, logs in ((recall, never), (never, lambda args: True), (recall, lambda args: True)):
-                with mock.patch.object(report, "ledger", during(ledger, recalls)), \
-                        mock.patch.object(report, "histories", during(histories, logs)):
-                    with self.assertRaisesRegex(report.Unread, "beta was replaced while it was read"):
-                        report.sweep()
+        with mock.patch.dict(os.environ, self.lab.env, clear=True), mock.patch.object(report, "read_ledger", swapped):
+            with self.assertRaisesRegex(report.Unread, "beta was replaced while it was read"):
+                report.sweep()
 
-    def test_a_sweep_whose_ledgers_hang_ends_at_its_limit(self):
-        self.lab.stub("ledger", "import time; time.sleep(60)")
-        with mock.patch.dict(os.environ, self.lab.env, clear=True), mock.patch.object(teammate, "SWEEP_S", 1):
-            with self.assertRaisesRegex(RuntimeError, "reading the ledgers took over 1 s"):
-                teammate.sweep_evidence()
+    def test_a_sweep_past_its_limit_ends_before_the_model_and_is_logged_as_timed_out(self):
+        lab = self.lab
+        with mock.patch.dict(os.environ, lab.env, clear=True), mock.patch.object(teammate, "SWEEP_S", 0.001), \
+                mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(teammate.ask("rsi", "sweep"), 1)
+        self.assertIn("Command 'cos report --all' timed out after 0.001 seconds", err.getvalue())
+        self.assertEqual(lab.calls("claude"), [])
+        log = next(lab.home.rglob("teammates/rsi/requests.jsonl"))
+        self.assertIs(teammate.entries(log)[0][-1]["timed_out"], True)
 
     def test_notes_rank_by_tasks_when_tasks_share_a_pr(self):
         lab = self.lab
@@ -154,8 +153,8 @@ class Sweep(unittest.TestCase):
         self.assertIn("zretry-note", answer)
         self.assertNotIn("cc-note", answer)
 
-    def test_the_skill_names_the_one_harness_that_gets_the_evidence(self):
-        self.assertIn("Run on Claude Code and answering on this machine, she gets the output of `cos report --all`",
+    def test_the_skill_names_the_harnesses_that_get_the_evidence(self):
+        self.assertIn("Run on Claude Code or Codex and answering on this machine, she gets the output of `cos report --all`",
                       (ROOT / "cos/skills/teammates/SKILL.md").read_text())
 
     def test_a_malformed_intervention_costs_a_count(self):

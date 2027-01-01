@@ -670,7 +670,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured), a `--thread` continuation, a fix-delta round, at high (`thread_effort: high`, the human's pick).
   A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id, and one of a known class with no entry says `no guideline` (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads: copy the rule from `cos/agents/teammates/reviewer.md` into it).
-  `rsi` [learns across repositories](#learn-across-repositories) and proposes changes to prevent recurring mistakes (`claude:opus:high`).
+  `rsi` [learns across repositories](#learn-across-repositories) and proposes changes to prevent recurring mistakes (`codex:gpt-6.3-astra:xhigh`).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.
@@ -977,8 +977,9 @@ A complete line that is no JSON object (`[]`, `3`, `null`) is a malformed line, 
 
 Create the global teammate once with `cos teammate new rsi --global`.
 When a class recurs, the chief runs `cos teammate ask rsi sweep`, once per class until there is new evidence, and brings you her proposal.
-Only a global Claude teammate named `rsi` answering on this machine gets the evidence, and only for the exact question `sweep`.
-A sweep relayed to another machine gets none and says so.
+Only a global teammate named `rsi`, run on Claude Code or Codex and answering on this machine, gets the evidence, and only for the exact question `sweep`.
+So a sweep sends it to Anthropic or OpenAI.
+A sweep on agy or relayed to another machine gets none, and her prompt says why.
 
 Her prompt holds three parts:
 

@@ -6,7 +6,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9).
 A script finds its siblings and prompts relative to its own path (a Bash script by `$(dirname "$(realpath "$0")")`), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos serve` (`cos/serve.py`) is the one process launchd keeps alive; it runs `cos wakes`, the pass of `wakes.py`, each minute.
 `scripts/restate_cutover.py`, which `make install` and `cos update main` run before they install, carries a machine's Restate state into its `wakes.db` once.
-`grep -n -E '^ *(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path, and `report.py` loads `cos/ledger/store.py`.
+`grep -n -E '^ *(import|from) ' cos/bin/<file>` lists what a script imports; `cos/ledger/` loads `keys.py`, `when.py` and `human.py` by path, and `report.py` loads `cos/ledger/store.py` and `model.py`.
 
 One reader per format, in `cos/bin/`:
 - `keys.py`: a change's key, parsed from a PR or compare URL.
@@ -76,7 +76,7 @@ One reader per format, in `cos/bin/`:
 ## Rules
 
 - `cos` and `ledger` are the installed commands, from one wheel: the scripts in `cos/bin/` run through `cos`'s subcommands, and `ledger` runs `cos/ledger` (so does `cos ledger`).
-  Scripts, prompts and docs call ledger as `ledger <verb>` from PATH; write everything else with the `cos` subcommands.
+  Scripts (but `report.py`, which reads a whole ledger at once), prompts and docs call ledger as `ledger <verb>` from PATH; write everything else with the `cos` subcommands.
 - Never point a test or a `cos serve` or `cos wakes` of your own at the real ledgers or `wakes.db` under `~/.local/state/cos/` or at this machine's restate-server,
   and never let a test call the real `launchctl` or write `/Library/LaunchDaemons` (stub `launchctl` and patch `cli.LAUNCH_DAEMONS`, as `tests/test_cli.py` does): a pass on the real `wakes.db` wakes real sessions,
   leads included,
